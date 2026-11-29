@@ -1,14 +1,25 @@
-# Stage 08 — Profit, invariants and repeatability (P2O5/K2O)
+# Stage 08 — Profit, invariants and repeatability
 
-**Intent.** Reconcile a fixed-seed year's cost vs yield/quality gain including runoff loss; repeat a second season.
+**Stage verdict:** Not verifiable
+**Findings:** F-I5
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Item | Current source | Evidence |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Costs | catalog purchase + application posting | source-verified |
-| Benefit/loss | yield sufficiency + runoff loss | source-verified |
-| Persistence | soil pools/inventory persist | source-verified |
-| Invariants | `assertStateInvariants` | source-verified |
+| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified |
 
-**Economic result: Not verifiable.** No fixed-seed dispatcher run was executed; one seed/reference margin cannot establish entity profitability. Technical support: **Partially functional** (F-I1, F-I2, F-I4). **Evidence matrix:** channels [source-verified Pass]; persistence [source-verified Pass]; invariants [source-verified Pass]; profitability [not probed — Not verifiable].
+## Complete trace
 
-**Findings:** F-I5 (Medium). **Regression:** + margin reconciles to ledger; - negative inventory/cash rejected.
+- **Exposed:** n/a
+- **Reachable:** n/a
+- **Executed:** n/a
+- **Effective:** state survives tick
+- **Observable:** n/a
+- **Settled:** purchase/application post once
+- **Repeatable:** no runtime season
+
+## Fix / next step
+
+Run an authorized fixed-seed 365-day probe and report marginal contribution.

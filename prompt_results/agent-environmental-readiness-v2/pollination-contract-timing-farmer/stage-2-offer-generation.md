@@ -1,12 +1,15 @@
-# Stage 2 — Offer generation (pollination-contract timing)
+# Stage 2 — Offer generation (pollination-contract-timing farmer)
 
-**Intent.** Offers should be generated from real crop flowering, not a generic season window (`lat.md/events-markets.md`, `lat.md/crops.md`).
+**Purpose.** Are offers generated with real timing, and from what window?
 
-**Source-verified [S].** `nextPollinationOffer` (`registry-apiary-contracts.ts:66-214`) builds `bloomWindows` from fields whose stand stage/GDD projects flowering (`:79-137`), labels them "crop in bloom" or "projected bloom from <stage>" (`:133-137`), and returns those offers first (`:184-199`). Only when no fields exist does it fall back to `rules.nectar_season_start_day`/`end_day` labeled "calendar bloom fallback" (`:144-155`, `:201-214`).
+## What works
 
-**Explicit gap check result:** the prompt's suspected gap ("offers follow a nectar-season window rather than crop flowering") **no longer reproduces** when fields exist — confirmed live this run.
+`pollinationOffers` (`tools/livestock/registry-apiary-contracts.ts:67-216`) enumerates fields with pollination-sensitive stands, computes daily GDD via `gddForDay` using seeded `weatherForRunDay` (`:87-101`), and projects start/end offsets from `gddTarget * 0.5…0.7` (`:102-116`). It publishes `fieldId`, `cropId`, `acres`, `requiredHives`, `observationOnly` (if the window already started) and a `settlementRisk` basis (`:121-138,184-199`). The nectar-season window (`apiary.json:14-15`) is only a fallback when no field stands exist (`:202-215`). `stageForGdd` from `phenology.ts:433` labels the current stage. `source-verified`; `lat.md/crops.md#Crop development`.
 
-**Findings.**
-- **Medium (F38-03) [S]** — `offerId` embeds mutable start/end days (`registry-apiary-contracts.ts:186,204`), so a GDD-driven window revision changes the ID and yields `STALE_OFFER`/`POLLINATION_WINDOW_ELAPSED`. **Fix:** stable identity + mutable window payload.
+## What is broken / missing
 
-**Resolved:** crop-bloom-timed offer generation is live.
+No open finding that offers ignore crop flowering — that prior gap is resolved. The observationOnly/stale-offer handling (F38-03) is the caveat: the window is GDD-derived and shifts as the season advances.
+
+## How to fix
+
+No offer-generation fix required beyond F38-03 (stable identity).

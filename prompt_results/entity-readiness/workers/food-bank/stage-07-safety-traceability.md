@@ -1,27 +1,33 @@
 # Stage 7 — Safety, food-safety and traceability
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Are residue/contamination/trace holds real gates that produce specific non-destructive rejections with a recovery path?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `lotConsumptionBlock` gate on donation lot | `src/farmbench/tools/registry/community.ts:1266-1279` | source-verified |
-| `neighbourSaleBlock` residue/trace gates | `src/farmbench/engine/community.ts:325-379` | source-verified |
-| `chainAuditReport` traceability | `src/farmbench/engine/chain-audit.ts` | source-verified |
-| Specific enabling tools on rejection | `src/farmbench/engine/food-safety.ts`, `community.ts:325-379` | source-verified |
+| `engine/food-safety.ts#lotConsumptionBlock` (called `tools/registry/community.ts:1266-1269`) | source-verified | hold, residue, trace, soundness gate reused from sales |
+| `engine/community.ts#neighbourSaleBlock` | source-verified | neighbour-specific sale block also applied |
+| `tools/registry/community.ts:1270-1280` | source-verified | returns block code + `enablingTool`, no state mutation |
+| `communityReport` (`:382-428`) | source-verified | publishes neighbour flags but no per-lot hold view in `get_community` |
 
-## Complete trace
+## End-to-end trace
 
-- Product donation requires sound, traceable, non-residue-held lot; honey/finished goods use withdrawal/traceability gates; rejection codes name the enabling tool (`record_chain_audit`, `dry_batch`, etc.).
-- Gates are evaluated from persisted state after lot resolution, so a caller cannot swap in a sound label.
-- Safety failure does not improve standing — `commitDonation` not reached.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `donate` product | block check before debit | unsafe lot rejected cleanly | n/a | lot intact | code + enablingTool | no standing | `community.ts:1266-1280` | source-verified |
+| Observable | lot status tools | status reads | read-only | n/a | lot state | hold flags via lot tools | n/a | `food-safety.ts#lotConsumptionBlock` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Unsafe/untraceable lot cannot be donated — yes. Observable before donation — via `get_community`/lot status. Non-destructive rejection — yes.
+**Mostly functional.** Safety gates are live, specific and non-destructive; `get_community` alone does not expose per-lot holds, but lot status tools do. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- None beyond `findings-and-fixes.md`.
+Positive: a sound graded-out lot with clean trace donates. Negative: a residue-hold lot returns the block code with no inventory or standing change.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

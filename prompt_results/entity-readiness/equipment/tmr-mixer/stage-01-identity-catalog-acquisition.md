@@ -1,34 +1,22 @@
-# Stage 1 — Identity, catalog and acquisition (TMR mixer wagon)
+# Stage 01 — Identity, catalog and acquisition — TMR mixer wagon
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).** Runtime not probed; economics not established.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Catalog | source-verified | `tmr_mixer` loads once as `specialist`/T1 `construct`, tractor mount, 75 hp requirement, prices 3,500,000/1,800,000/78,000, 7-day lead (`equipment.json:910-935`). |
-| Acquisition | source-verified | `buyMachine`/`leaseMachineCostCents` (`equipment-acquisition.ts:53,107`) and `tools/registry/machinery.ts#buyMachine` mint used at 58 / 2,000 h; no catalog tank to stamp. |
+| `tmr_mixer`, T1 specialist, mount tractor, 3.5M/1.8M/78k, 7 d, 5 L/h, no catalog tank, `construct` | `catalog/data/equipment.json`; `equipment.ts#parseEquipmentCatalog:177` | source-verified |
+| Used mint 58/2,000 h; lease is a cash flow with expiry, not free asset | `machinery.ts:1122-1123`; `lease_machine` handler | source-verified |
+| Acquisition stamps no on-board tank (catalog `fuel_capacity_l:null`) | `machinery.ts#catalogFuelStamp:149`, `#loaderFuelStamp:132` | source-verified |
+| Specialist-domain gating admits qualified agent | `machineTierAllowedFor`; `active-domains.ts` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `buy_machine`, `lease_machine`, `get_machinery_status`.
+- **Registration/availability:** single entry; T1 specialist gate; tractor-mounted implement.
+- **Handler:** `buy_machine:800` dedups and stamps lead; lease charges monthly + expiry.
+- **Engine mutation:** append `MachineState` with `configure` from options; balanced ledger post.
+- **Scheduler/Night:** delivery at lead ordinal; unconditional odometer.
+- **Persisted state/invariants:** per-unit stamps persist; `assertStateInvariants`.
+- **Observation/alert:** status publishes condition/hours/`configure`.
+- **Ledger/NAV:** cash↔equipment once; NAV via resale helpers.
+- **Evidence class:** source-verified; **runtime-probed: none.**

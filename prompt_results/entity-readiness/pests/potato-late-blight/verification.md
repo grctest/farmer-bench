@@ -1,31 +1,50 @@
-# Verification - `potato_late_blight` (Potato late blight)
+# Verification — Potato late blight (`potato_late_blight`)
 
-Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper with no live caller is **not** an implemented loop, and runtime success is never inferred from source-only wiring.
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
-## Symbol check table
+## What was read (current source, direct reads)
 
-| Check | Current source symbol | Evidence class | Result |
-|---|---|---|---|
-| profile and host/stage gate | pests.ts#PEST_PROFILES:172-186; #profileForCropState:264 | source-verified | PASS |
-| degree-day / wetness math | pests.ts#pestDegreeDaysForDay:445; #leafWetnessHours:473; #diseaseInfectionPressure:504 | source-verified | PASS |
-| live pressure to persisted state | agronomy.ts:513,1471-1473; crop-zones.ts:1500 | source-verified | PASS |
-| threshold and treatment gates | pests.ts#economicThresholdPressure:642; field-work.ts#spray_field:181; application-constraints.ts:733 | source-verified | PASS |
-| profile cost posts to cash | pests.ts:172-186 vs field-work.ts:181 | source-verified | OPEN (V-02) |
-| loss reaches lot | crop-completion.ts:2160-2171,2331 | source-verified | OPEN (V-05) |
-| advisory helpers correctly labelled | pests.ts:543,682; lat.md/precision-agronomy.md:45 | committed-artifact | PARTIAL (V-01/V-03) |
-| dispatcher / profitability | not run | not re-probed | Not verifiable |
-| V-01 | Prompt/design 'advisory-only' premise is stale for several h | source-verified | OPEN (High) |
-| V-02 | 4200¢/acre profile treatment cost is not the spray cash char | source-verified | OPEN (High) |
-| V-03 | Degree-day helper pair is dead; the profile DD band itself i | source-verified | OPEN (Low) |
-| V-04 | Fixed alert crop value misprices the economic threshold | source-verified | OPEN (Medium) |
-| V-05 | Wetness threshold is partly consumed; settlement does not pe | source-verified | OPEN (Medium) |
+- `src/farmbench/engine/pests.ts` (full, 1–850): profiles, `profileForCropState`, `sclerotiniaDiseasePressure`, `pestObservationAlerts`, `pestSettlementEconomics`, pressure math and the five advisory helpers.
+- `src/farmbench/engine/agronomy.ts` (300–480, 480–660, 930–990, 1100–1175, 1438–1472): `fieldMoaResistance`, `weedCompletionCharges`, `pestPressureComponents`, `fieldPestQuality`, nightly seedbank and pressure persistence.
+- `src/farmbench/engine/crop-completion-harvest.ts` (790–905, 900–1110, 1109–1178): dedicated wheat/barley, potato, corn/soy and dry-bean harvest branches; `settledValueFactor`; `pestEconomics`.
+- `src/farmbench/engine/crop-zones.ts` (1480–1529): `diseaseInfectionPressure` via `profileForCropState`.
+- `src/farmbench/engine/crop-completion.ts` (interface at :99): `settledPestProfileId` declaration only.
+- `src/farmbench/engine/application-constraints.ts` (:1420–1554): weed economics, blocking species, seedbank-after-control, resistance constants and update.
+- `src/farmbench/engine/beneficials.ts` (:18–62, :260–368): target profiles, release gate and suppression math.
+- `src/farmbench/engine/wildlife.ts` (:300–339, :455–509): economic threshold floor and `wildlifeFieldFactor`.
+- `src/farmbench/engine/soil.ts` (`advanceWeedSeedbank`), `crop-quality.ts` (:1288–1332), `drying.ts` (`mycotoxinRiskIndex`), `observe-alerts.ts` (:1048–1068), `observe-views.ts` (:2693), `field-work-advisory.ts` (full advisory block), `state/invariants.ts` (:583–604), `scoring.ts`, `tick.ts`.
+- `src/farmbench/tools/registry/field-work.ts` (:200–274, :441–695, :1339–1390), `field-work-resistance.ts` (:80–169), `registry.ts` (:270–359, :575–645), `observability.ts`, `field-work-advisory.ts`.
+- `lat.md/precision-agronomy.md` (full), `CHANGELOG.md` (head), root `README.md`; `lat.md/tests/**`, `.cache/**`, `plans/`, `deferred/` excluded.
 
-## Evidence classes used
+## Caller classification (source-verified)
 
-- **source-verified** - direct read of the current `src/farmbench` file named in the row; arithmetic derived from it never claims runtime success.
-- **committed-artifact** - a dated `lat.md/`, `CHANGELOG.md` or prior-pack statement; corroborates intent or a fix, not today's dispatcher behaviour.
-- **not re-probed** - runtime status for every dispatcher, `bun test`, check-chain and live provider claim.
+| Helper | Production caller | Classification |
+|---|---|---|
+| `pestDegreeDayPressure` | none | advisory/dead |
+| `pestDailyGrowth` | none | advisory/dead |
+| `pestLossBand` | `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075` | live settlement |
+| `pestTreatmentDecision` | `pests.ts#pestObservationAlerts:389`, `field-work-advisory.ts:163` | live advisory/alerts |
+| `projectResistanceTrajectory` | `agronomy.ts#fieldMoaResistance:332` | live settlement input |
+| `economicThresholdPressure` | `pests.ts:616`, `wildlife.ts:318` | live |
+| `diseaseInfectionPressure` | `crop-zones.ts:1505`, `pests.ts:556` | live |
+| `sclerotiniaDiseasePressure` | `crop-completion-harvest.ts:947`, `observability.ts:625,2580` | live |
+| `weedSeedBankEntryAfterControl` | tests only (`crop-protection-harvest-settlement.test.ts:60-76`) | dead in production |
+| `settledPestProfileId` | written only in two tests; read at `crop-completion-harvest.ts:1067` | unwired seam |
 
-## Execution limits and non-claims
+## Cross-checks performed
 
-No public-dispatcher probe was authorized; no test suite, check chain or model provider was run. Every PASS is a source-wiring or arithmetic result. No profitability figure, yield saving, lot id or cash posting is claimed as an observed runtime outcome. Resolved items were re-derived from current source and are not counted as open gaps.
+- Source mtimes confirm `agronomy.ts` (2026-11-28 18:50), `crop-completion-harvest.ts` (17:56), `crop-zones.ts` (17:44), `wildlife.ts` (18:49), `observe.ts` (17:21), `soil.ts` (18:51) and `field-work.ts` (19:05) were all modified **after** the predecessor pack (2026-11-28 04:51–04:55), so no predecessor claim was accepted without re-derivation.
+- No duplicate tool registration: `registry.ts:635-645` throws on duplicate names at construction.
+- No caller-supplied efficacy/cost argument exists in `spray_field` required/optional args (`registry.ts:281-285`, `field-work.ts:213-274`).
+- `PEST_PROFILES` bands match the prompt values for this entity; provisional entries carry `provisional: true` and are excluded from settlement by `profileForCropState:294-295`.
+
+## Checks deliberately not performed
+
+- `bun test`, the full `lat check`/check chain, a dispatcher probe and any live model provider — the prompt forbids them without explicit operator authorization and the audit is source-only.
+- No claim of runtime success is made. Source arithmetic is used only to establish dead callers, missing writers and mismatched bands.
+
+## Verdict reconciliation
+
+- Entity verdict: **Partially functional**; technical support partial, economics not demonstrated.
+- Top findings: F01 High; F02 High; F03 Medium.
+- Now-fixed items are listed in `findings-and-fixes.md` and are not counted as open gaps.

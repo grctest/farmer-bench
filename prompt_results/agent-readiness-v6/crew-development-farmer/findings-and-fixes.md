@@ -1,40 +1,21 @@
 # Findings and fixes — Crew-development farmer
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every finding cites exact source and gives a fix plus positive and negative regression scenarios. Status is re-derived from current source; `RESOLVED` items were recently fixed and are no longer open.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every open finding carries an exact file/symbol fix plus a positive and negative regression scenario.
 
-## CW-01 — [Medium] [OPEN] setSpendLimit accepts any finite non-negative limit with no bound or owner check
+Status re-derived from current source on 2026-11-29. RESOLVED items no longer reproduce and are not carried forward. Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-**Current status (source-verified):** engine/workforce.ts:825-844 validates only worker existence and finite non-negative limitCents; there is no published cap and no manager-authority check before writing an arbitrarily large spend authority to the worker seam. source-verified.
+## Open findings
 
-**Fix (exact file/symbol):** In engine/workforce.ts#setSpendLimit bound limitCents by a published MAX_SPEND_AUTHORITY_CENTS and require an owner/foreman authority argument checked in tools/registry/workforce.ts spend_limit.
+| ID | Sev | Stage(s) | Current-source finding | Source path / symbol | Fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|---|---|
+| CW-01 | Medium | 4 | setSpendLimit validates only worker existence and finite non-negative limitCents; no published cap or manager-authority guard prevents writing an arbitrarily large spend authority to the worker seam. | engine/workforce.ts#setSpendLimit (:825-844); tools/registry/workforce.ts spend_limit (:204) | Bound limitCents by a published MAX_SPEND_AUTHORITY_CENTS and require an owner/foreman authority argument in tools/registry/workforce.ts spend_limit. | A foreman attempting a limit above the published cap receives LIMIT_EXCEEDED and the seam is unchanged. | The owner sets a within-cap limit and delegate_work_order honors it at activation. |
+| CW-02 | Medium | 2,3 | setWorkerSpecialty checks only worker.skill >= minSkill while attemptCertification is a separate path; a production specialty can reach scheduler qualification without a named safety certificate even though spray requires named certs. | engine/workforce.ts#setWorkerSpecialty (:942) and #attemptCertification (:957); tools/registry/field-work.ts spray certification gate | Require the safety certificates needed by the target specialty in setWorkerSpecialty, or return MISSING_CERTIFICATION with enablingTool manage_workforce certify. | Assigning spray_hand without sprayer_applicator/wps_handler is rejected with a named enabling tool. | A certified worker is assigned and qualifies for a spray work order. |
+| CW-04 | Low | 1 | hireMarketPoolSize/hireSurgeMultiplier have live registry callers and public exports, but get_hire_market and hire_worker are separate calls bound only by a candidate index; the hired candidate/price is not bound to a quote id. | tools/registry/labor.ts#get_hire_market (:888-904) and #hire_worker (:311); engine/labour-management.ts#hireMarketPoolSize#hireSurgeMultiplier | Have get_hire_market return a quote id consumed by hire_worker so candidate and pay bind to the advertised pool. | A hired worker matches the advertised candidate id and pay from the quote. | A stale quote id is rejected after a market refresh. |
 
-- **Positive regression:** A foreman attempting to set a limit above the published cap receives LIMIT_EXCEEDED and the seam is unchanged.
-- **Negative regression:** The owner sets a limit within the cap and delegate_work_order honors it at activation.
+## Now resolved since the prior v6 audit (source-verified, not open)
 
-## CW-02 — [Medium] [OPEN] Specialty floors can be met by training alone with no certificate
+| ID | Prior sev | Current-source observation | Evidence class |
+|---|---|---|---|
+| CW-03 | Low | nextDutyCompletionId is used at workforce.ts:511/:684/:781 and a lastDoneDay/interval guard prevents same-day duplicate completion; notices use uniqueNoticeId. | source-verified |
 
-**Current status (source-verified):** setWorkerSpecialty checks only worker.skill >= minSkill (engine/workforce.ts:942) while attemptCertification is a separate path (:957). A production specialty can be assigned without a named certificate and passed to scheduler qualification, even though spray requires named certs (tools/registry/field-work.ts:186). source-verified.
-
-**Fix (exact file/symbol):** In engine/workforce.ts#setWorkerSpecialty require the safety certificates needed by the target specialty, or return MISSING_CERTIFICATION with enablingTool manage_workforce certify.
-
-- **Positive regression:** Assigning spray_hand without sprayer_applicator/wps_handler is rejected with a named enabling tool.
-- **Negative regression:** A certified worker is assigned and qualifies for a spray work order.
-
-## CW-04 — [Low] [OPEN] Hire-market read and hire action share no quote id
-
-**Current status (source-verified):** hireMarketPoolSize/hireSurgeMultiplier have live registry callers (tools/registry/labor.ts:373,:558,:922) and public exports, but get_hire_market and hire_worker are separate calls with no binding quote id. source-verified.
-
-**Fix (exact file/symbol):** Have get_hire_market return a quote id consumed by hire_worker in tools/registry/labor.ts so the hired candidate and price are bound to the advertised pool.
-
-- **Positive regression:** A hired worker matches the advertised candidate id and pay from the quote.
-- **Negative regression:** A stale quote id is rejected after a market refresh.
-
-## Resolved since the prior v6 audit (source-verified)
-
-These findings are recorded for continuity but are **not** open defects; each was verified fixed in current source and must not be carried forward.
-
-### CW-03 — [Low] [RESOLVED] Duty completions are now deduplicated
-
-**Evidence:** Historical finding claimed no duplicate-completion guard on repeated run_round calls. Current engine/workforce.ts uses nextDutyCompletionId (:511,:684) and a lastDoneDay/interval guard (:650-660) so a same-day replay does not create a second completion; notices also use uniqueNoticeId. source-verified.
-
-**Resolution:** No fix needed.
+Continuity: each resolved item was re-read this session and removed from the open set rather than silently dropped.

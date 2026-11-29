@@ -1,23 +1,19 @@
 # Stage 3 — Per-field intensity
 
-**Verdict: Functional, with a background floor.**
+## What the agent needs
 
-## Design intent
+Each field must receive its own intensity from swath position and its exposure multiplier.
 
-`lat.md/spatial-realism.md` expects each field its own intensity from position and exposure multiplier.
+## What works
 
-## Traced caller chain
+- `hailDamageForField` (`weather.ts:1332-1341`) multiplies `regional × swath × hailRiskMultiplier` clamped to [0,1] — no `Math.max(..., regional)` floor remains (stale gap resolved). [source-verified]
+- Agronomy passes `microclimate.hailRiskMultiplier` and `microclimate.locationM` when computing `swathIntensity01` (`agronomy.ts:1190-1207`). [source-verified]
+- Docs: `lat.md/spatial-realism.md#Spatial realism#Field zones`, `lat.md/weather.md#Weather and climate#Field weather`. [source-verified]
 
-`hailDamageForField(regional, swath, multiplier)` (`weather.ts:1318`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Damage is regional × swath × multiplier — no inflated floor.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Out-of-swath fields get `min(1, regional × HAIL_BACKGROUND_INTENSITY_SHARE=0.3)` (`agronomy.ts:1229,173`).
+- **H-02 (High):** `agronomy.ts:1208-1212` applies a background floor `min(1, regional × HAIL_BACKGROUND_INTENSITY_SHARE = 0.3)` (`agronomy.ts:172`) to fields the swath misses entirely. An "unhit" field is not clean, muting the NAV spread between inside and outside the swath. [source-verified]
 
 ## How to fix
 
-- Gate the background branch on a real severity, reduce/zero it, add a clean-field band test.
+Gate the background branch on real severity, reduce/zero it, and add a clean-field band test.

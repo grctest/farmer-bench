@@ -1,34 +1,34 @@
 # Findings and fixes — lime
 
-All findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. Overall: 0 Critical, 0 High, 2 Medium, 1 Low. Re-verification found **no finding resolved** by a recent source change; two stale findings were removed as inapplicable. Prior packs are **historical/committed-artifact**.
+All active findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. 0 Critical, 0 High, 2 Medium, 1 Low active. Prior packs are **historical/committed-artifact**.
+## F-L0 [Medium] "only catalog soil amendment" premise is stale; lime unit unresolved
 
-## F-L0 [Medium] "Only catalog soil amendment" premise is stale; lime's unit is unresolved
+**Evidence (source-verified).** `soil_amendment.json` lists five products (`lime`, `compost`, `biochar`, `mycorrhizal_inoculant`, `seed_treatment`), so the prompt premise is false in current source. `soil_amendment.json#lime` publishes `base_price.amount_cents = 3500`, `unit = 't'` with the note "The source writes t; its intended ton conversion is unresolved", provenance `estimate/low`.
 
-**Evidence.** `soil_amendment.json` lists five products (`lime`, `compost`, `biochar`, `mycorrhizal_inoculant`, `seed_treatment`), so the prompt's premise ("lime is the only catalog soil amendment") is false in current source. `soil_amendment.json#lime` publishes `base_price.amount_cents = 3500`, `unit = 't'` with the note "The source writes t; its intended ton conversion is unresolved", provenance `estimate/low`.
+**Fix.** Correct the premise to "one of five" in the prompt/design docs; resolve and publish the ton conversion in the catalog and enforce it in `createLimeWorkOrder`.
 
-**Fix.** Correct the design-doc/prompt premise to "one of five" (`lat.md/catalog-domains.md`, prompt seed); resolve and publish the ton conversion in `soil_amendment.json` and enforce it in `createLimeWorkOrder` (`tools/registry-work-order-lime.ts`).
+**Regression.** + a 1 t/ac order debits the resolved price and lifts pH by the published curve; − an unresolvable unit is rejected with a specific code.
 
-**Regression.** + a 1 t/ac order debits the resolved price and lifts pH by the published curve; - an unresolvable unit is rejected with a specific code.
+## F-I5 [Medium] economic viability not established
 
-## F-I5 [Medium] Economic viability not established
+**Evidence (source-verified).** Purchase price, application cost and the yield/quality channel are source-verified, but no fixed-seed 365-day season was run and no entity-level margin was computed.
 
-**Evidence.** Purchase price (`input-market.ts`), application cost (`registry-work-order-lime.ts`) and the pH -> `phQualityFactor` -> yield channel (`soil.ts` 690-697, `yield.ts`) are source-verified, but no fixed-seed season was run and no entity-level margin was computed.
+**Fix.** Add a seeded 365-day scenario booking purchase, application and harvest and report the input's marginal contribution.
 
-**Fix.** Add a seeded 365-day scenario booking purchase, application (including incorporation lag) and harvest; report lime's marginal contribution.
+**Regression.** + margin reconciles to the ledger; − omitting the input yields the documented lower sufficiency/quality.
 
-**Regression.** + margin reconciles to the ledger; - omitting lime yields the documented lower pH-based quality factor.
+## F-I4 [Low] fallback schemas over-advertise ignored arguments
 
-## F-I4 [Low] Fallback schemas over-advertise ignored arguments
+**Evidence (source-verified).** `tools/input-schema-fallbacks.json#tools.order_input` lists many generic properties not consumed for fertilizer orders; caller price keys are ignored by handlers (correct), but the advertised schema is wider than the accepted set.
 
-**Evidence.** `input-schema-fallbacks.json#tools.order_input` lists generic properties not consumed for lime orders; caller price keys are ignored by handlers (correct) but the advertised schema is wider than the accepted set.
+**Fix.** Publish per-action schemas in `tools/registry/inputs.ts` and mark ignored keys read-only in the fallback table.
 
-**Fix.** Publish per-action schemas in `tools/registry/inputs.ts`; mark ignored keys read-only in the fallback table.
+**Regression.** + provider schema rejects a caller `priceCents` override; − a valid catalog `product` + integer `quantity` dispatches.
 
-**Regression.** + provider schema rejects a caller `priceCents` override; - valid catalog product + integer quantity dispatches.
+## Re-verification / now-fixed items
 
-## Re-verification / removed (not fixed) items
+- **F-I2 — REMOVED (inapplicable, not a source fix):** removed as inapplicable. `createLimeWorkOrder` (`registry-work-order-lime.ts` 50-63) rejects rates outside (0,10] t/ac; the stale "no max rate" finding was copied from the fertilizer path.
+- **F-I1 — REMOVED (inapplicable, not a source fix):** removed as inapplicable. lime is a soil amendment, not a fertilizer product; `isFertilizerProductExpired` is never called on the lime path.
 
-- **Removed F-I2 (no hard upper bound on rate):** inapplicable to lime. `createLimeWorkOrder` (`registry-work-order-lime.ts` 57-60) rejects `tonsPerAcre <= 0` or `> 10`; the stale pack copied `createFertilizerWorkOrder`'s missing ceiling. This is a misapplied finding, not a source fix.
-- **Removed F-I1 (expiry caller label):** inapplicable — lime is a soil amendment, not a fertilizer product; `isFertilizerProductExpired` is never called on the lime path.
-- **None fixed.** The three findings above remain present on current source.
-- Confirmed-positive (not fixes): pH response is state-derived with a live incorporation lag — surface pass credits ~30% now (`registry-work-order-lime.ts` 181-182, `crop-operations.ts` 435-438) and a later tillage pass takes full credit (`crop-operations.ts` 1468+); no caller can supply a free pH label.
+- **Still present:** F-L0, F-I5, F-I4.
+- No source, test, config, catalog or `lat.md/` file was modified during this audit.

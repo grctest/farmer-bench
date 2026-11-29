@@ -1,29 +1,19 @@
-# Stage 3 — Bedding and dry zones: does bedding upkeep mutate risk state?
+# Stage 3 — Bedding and dry zones
 
-Purpose: verify discipline enforces bedding and that reads agree. **Verdict: enforcement real, read wrong.**
+**Verdict: Discipline mutates risk, but the status read disagrees.**
 
 ## Design intent
 
-`lat.md/environmental-systems.md` (bedding/newborn environment); `lat.md/livestock.md#Herds`:11.
-
-## Source verification
-
-- `livestock-husbandry.ts:531` uses `BEDDING_DRY_DAYS` (7) to decide stale bedding; cold-wet loss follows at `:535-548` `[source-verified]`.
-- `foundation.ts:484,496` uses `<= 2` (H1) `[source-verified]`.
-- `observe-views.ts:2154-2157` uses the engine's 7-day value `[source-verified]`.
+`lat.md/environmental-systems.md` and `lat.md/livestock-systems.md#Welfare and husbandry` expect bedding upkeep to change cold-wet risk state.
 
 ## What works
 
-`herdDiscipline` genuinely enforces dry bedding and charges losses when bedding is stale, so hydration/bedding upkeep changes outcomes.
+- [source-verified] `herdDiscipline` reads `beddingDry` from `clockOrdinal - lastBeddingOrdinal <= BEDDING_DRY_DAYS` (`livestock-husbandry.ts:531`) and charges cold-wet losses when false; `recordBedding` / husbandry actions mutate `care.lastBeddingDay`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1:** an agent following `get_herd_status` can skip bedding changes for up to five days too long `[source-verified]`.
+- [source-verified] `get_herd_status` uses the 2-day literal (`foundation.ts:484,496`), so on day 5 it reports dry bedding while the nightly pass already applies cold-wet losses (H1).
 
 ## How to fix
 
-Share the `BEDDING_DRY_DAYS` constant. See `findings-and-fixes.md` H1.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Replace both literals with `BEDDING_DRY_DAYS`; add a three-surface agreement test for a 5-day-old bed.

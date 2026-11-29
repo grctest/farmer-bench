@@ -1,51 +1,53 @@
 # pasture and grazing-lease farmer — agent-readiness audit (v6, re-run)
 
-Overall verdict: **Partially functional**. Technical support is **partially functional — per-acre/AUM leases materialize grazable fields, rotation gates and rest/parasite recovery are live, and stocking pressure reaches the tick; field-pasture intake uses only the first field while density sums all acres, and the lease result mislabels consumed rate inputs as ignored**. Economic viability is **Not verifiable without a fixed-seed season**.
+Overall verdict: **Partially functional**. Technical support is **partially functional — per-acre/AUM leases materialize grazable fields, rotation gates and rest/parasite recovery are live, and stocking pressure reaches the tick; field-pasture intake still uses only the first eligible field while density sums all acres, the lease result mislabels consumed rate inputs as ignored, and paddock creation faults at the 64-cap instead of returning a domain code**. Economic viability is **Not verifiable without a fixed-seed season**.
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Persona
-An agent leasing the acres or AUMs the herd needs, rotating paddocks on rest and residual rules, watching stocking density, and resting pasture back to growth. It buys no pasture and formulates no TMR.
+A grass renter taking pasture by the acre or AUM, rotating paddocks on rest/residual rules, watching stocking density, and converting grass into herd condition without owning the ground. Leased grass is the whole edge.
 
 ## Scope
-Leased grass and rotation only. Cropland leases, purchased feed, breeding and marketing are out of scope except where a grazing decision changes them.
+Leased grass and rotation only. Cropland leases, purchased feed, breeding and marketing are out of scope except where a grazing decision directly changes them.
 
 ## Stage documents
 | Stage | File | Technical verdict |
 |---|---|---|
-| 1 Orientation | stage-1-orientation.md | Fully functional |
-| 2 Leasing | stage-2-leasing.md | Partially functional |
-| 3 Rotation and enabling | stage-3-rotation-and-enabling.md | Fully functional |
-| 4 Growth and recovery | stage-4-growth-and-recovery.md | Fully functional |
-| 5 Stocking | stage-5-stocking.md | Partially functional |
-| 6 Reserves and condition | stage-6-reserves-and-condition.md | Partially functional |
-| 7 Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
+| Orientation | stage-1-orientation.md | Fully functional |
+| Leasing | stage-2-leasing.md | Partially functional |
+| Rotation and enabling | stage-3-rotation-and-enabling.md | Fully functional |
+| Growth and recovery | stage-4-growth-and-recovery.md | Fully functional |
+| Stocking | stage-5-stocking.md | Partially functional |
+| Reserves and condition | stage-6-reserves-and-condition.md | Fully functional |
+| Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
 ## Supporting documents
-- `findings-and-fixes.md` — ranked findings, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
-- `verification.md` — evidence classes, symbol-location audit, gate coverage, and probe limitations.
+- `findings-and-fixes.md` — ranked findings with open/resolved status, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
+- `verification.md` — evidence classes, symbol-location audit, gate coverage and probe limitations.
 
 ## Key symbol index (current owners)
 | Symbol | Current location |
 |---|---|
 | `grazingLeaseCents` | `src/farmbench/engine/parcel-transfers.ts` |
-| `createLeaseAgreement` | `src/farmbench/engine/lease-engine.ts` |
-| `leasesToolEntries` | `src/farmbench/tools/registry/leases.ts:222 (lease_pasture :942-1141)` |
-| `PADDOCK_REST_DAYS_REQUIRED / RESIDUAL_MIN_CM / checkRotation / grazePaddock / restPaddockGrowth / PARASITE_DECAY_PER_REST_DAY / manureHandlingEconomics` | `src/farmbench/engine/grazing.ts` |
+| `createLeaseAgreement / leasesToolEntries` | `src/farmbench/engine/lease-engine.ts, src/farmbench/tools/registry/leases.ts (:962+)` |
+| `PADDOCK_REST_DAYS_REQUIRED / RESIDUAL_MIN_CM / checkRotation / grazePaddock / restPaddockGrowth / PARASITE_DECAY_PER_REST_DAY` | `src/farmbench/engine/grazing.ts` |
+| `manureHandlingEconomics` | `src/farmbench/engine/grazing.ts` |
 | `AU_PER_HEAD_BY_SPECIES / stockingDensityAuHa / overstockingConditionPenalty / overstockingMortalityUplift / pastureGrowthKgHa / grazingDaysAvailable` | `src/farmbench/engine/housing-grazing.ts` |
-| `pastureIntake` | `src/farmbench/engine/livestock-tick-helpers.ts:126` |
-| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts (:950-975 stocking)` |
+| `pastureIntake` | `src/farmbench/engine/livestock-tick-helpers.ts (:126-160)` |
+| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts` |
 | `reserveCoverageDays / allocateSequentialShares / conditionDrift` | `src/farmbench/engine/livestock-reserves.ts` |
-| `failedInfrastructureKinds` | `src/farmbench/engine/infrastructure-assets.ts` |
-| `fieldWorkToolEntries / housingToolEntries` | `src/farmbench/tools/registry/field-work.ts / housing.ts` |
-| `leaseRentNight` | `src/farmbench/engine/finance/obligations-night.ts:282` |
-| `validatePaddockState` | `src/farmbench/engine/housing.ts` |
+| `failedInfrastructureKinds / fieldWorkToolEntries / housingToolEntries` | `src/farmbench/engine/infrastructure-assets.ts, src/farmbench/tools/registry/field-work.ts, src/farmbench/tools/registry/housing.ts (:811+)` |
+| `leaseRentNight / postLedgerEntry / scoreFarmRun` | `src/farmbench/engine/finance/obligations-night.ts, src/farmbench/engine/ledger.ts (:141), src/farmbench/engine/scoring.ts (:968)` |
+| `validatePaddockState` | `src/farmbench/engine/housing.ts (:394+)` |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts (:115)` |
 
 ## Re-run summary
-Findings carried forward (all re-verified source-verified): 3. Now-fixed/resolved: see `findings-and-fixes.md`. Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).
+Open findings carried forward (source-verified): **3**. Now-fixed/resolved since `b22a8a34`: **0** (none). Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).

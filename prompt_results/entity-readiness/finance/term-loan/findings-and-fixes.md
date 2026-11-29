@@ -1,47 +1,35 @@
-# Findings and fixes — `term loan`
-Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic/hidden state/material friction; Low = localized schema/doc drift.
+# Findings and fixes — `term loan` (current-source re-run, 2026-11-28)
+
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead or exploitable; **Medium** = partial mechanic, hidden state, friction; **Low** = localized drift.
+
+All statuses re-derived from current `src/`. Open counts: Critical 0 · High 0 · Medium 2 · Low 1. Three prior findings no longer reproduce.
+
 ## Open findings
-### TL-01 — Medium — Caller-forged filing flags in `get_credit_status`
 
-- **Finding:** `tools/registry/finance.ts:991-998` accepts the five filing/rate flags from args outside `whatIf`, while rating/product/amount are gated; settlement derives them from state. Materially misleading observation. **source-verified.**
-- **Fix (exact symbols):** Move those keys inside the `whatIf` branch and add to `ignoredArgs` otherwise (`finance.ts:965-988`).
-- **Positive regression:** Recorded filings yield the recorded decision.
-- **Negative regression:** Forged flags are ignored and echoed.
 ### TL-02 — Medium — Reputation terms multiplier not wired to term pricing
+- **Finding:** `engine/reputation.ts#reputationTermsMultiplier:112-114` is never called by `engine/credit.ts#creditRateBps:677-683` (product/rating/prime only) or `engine/finance/lending-night.ts#interestAccrualNight:78-84`. Defaults are remembered (`credit.ts:490-500`, `applyCreditRatingEvent`/`recordLoanDefaultConsequences`) but a defaulted borrower's next term is not re-priced from standing. **source-verified.**
+- **Fix (exact symbols):** In `finance/lending-night.ts#interestAccrualNight` (and term-issuance pricing in `finance.ts#issueTermLoan`), read the persisted lender/borrower reputation score and apply `reputationTermsMultiplier`; keep a neutral-score no-op. Otherwise document the multiplier as buyer-side only in `lat.md/finance.md`.
+- **Positive regression:** A recorded default raises the next term loan's rate from persisted standing.
+- **Negative regression:** Neutral standing keeps the published prime + rating spread unchanged.
 
-- **Finding:** `reputation.ts#reputationTermsMultiplier:112-114` has no caller in `credit.ts#creditRateBps:677-686` or `finance/lending-night.ts#interestAccrualNight:78-84`. Defaults are remembered via `applyCreditRatingEvent`/`recordLoanDefaultConsequences` but do not widen the term rate. **source-verified.**
-- **Fix (exact symbols):** Apply `getReputationScore(state, LENDER_REPUTATION_KEY)` through `reputationTermsMultiplier` in term pricing, or document buyer-side-only scope.
-- **Positive regression:** A default raises the next term rate.
-- **Negative regression:** Neutral score keeps the published spread.
-### TL-03 — Medium — Fractional amounts on shared finance surface misclassified
-
-- **Finding:** `finance.ts#borrowOperatingLine:237` accepts any positive `amountCents`; `validateEntries` (`ledger.ts:411-415`) requires safe integers, so the `TypeError` is classified `HARNESS_ERROR`. `request_credit` itself validates integers (`finance-credit.ts:167`), so this is the shared finance surface (also OL-03). **source-verified.**
-- **Fix (exact symbols):** Validate safe integer at tool and engine boundaries with `ToolInputError`.
-- **Positive regression:** An integer amount posts one balanced pair.
-- **Negative regression:** A fractional amount returns `VALIDATION_ERROR`.
-### TL-04 — Medium — Disbursement can land beyond the scored year
-
-- **Finding:** `tools/registry/finance-credit.ts:379-382` schedules at `day + lagDays` (up to 60) with no horizon guard. A guarantee fee can be charged now for cash that never arrives inside 365 days. **source-verified.**
-- **Fix (exact symbols):** Add a horizon check returning a specific code with `disbursementDay`/`enablingTool`.
-- **Positive regression:** An early request disburses in-year.
-- **Negative regression:** A late request is refused with no fee.
 ### TL-05 — Medium — Entity economics not evidenced
-
 - **Finding:** No seed-1 term-loan driver or published interest figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence. **source-verified / committed-artifact.**
-- **Fix (exact symbols):** Add driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed cost and two-year continuity.
-- **Positive regression:** Recomputed cost matches the ledger.
-- **Negative regression:** A caller rate cannot alter it.
-### TL-06 — Low — Refinance bypasses duplicate guard and capitalizes fee without cash leg
+- **Fix (exact symbols):** Add a term-loan lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed interest cost and two-year standing continuity, with `reference:check` hash coverage.
+- **Positive regression:** Recomputed interest matches the ledger and standing persists across year boundary.
+- **Negative regression:** A caller-supplied rate cannot alter the published figure.
 
-- **Finding:** `tools/registry/finance.ts#refinance_loan:458-489` builds `replacementId = loan.id + "-refi"` and mutates `finance.termLoans` directly instead of calling `issueTermLoan` (which validates and checks duplicate ids at `finance.ts:374-392`); the 1% fee is capitalized with no cash posting. Documented in the tool description, so no mint occurs, but a refinanced loan can be refinanced again with compounding capitalized fees. **source-verified.**
-- **Fix (exact symbols):** Route through a shared validated loan-replacement helper keyed by a persisted sequence; disclose cumulative capitalized fees.
-- **Positive regression:** One refinance replaces exactly one loan with a unique id and published fee.
-- **Negative regression:** Repeat refinance cannot reuse an id or hide cumulative fees.
+### TL-06 — Low — Refinance bypasses duplicate guard and capitalises a compounding fee
+- **Finding:** `tools/registry/finance.ts#refinance_loan:456-537` builds `replacementId = loan.id + "-refi"` and mutates `state.finance.termLoans` directly instead of routing through `finance.ts#issueTermLoan` (which validates terms and guards duplicate ids). The fee (`REFINANCE_FEE_PCT`, 1%) is capitalised into the replacement balance with an interest/term_loan ledger pair (`:512-528`), no cash leg. A refinanced loan can be refinanced again (`id-refi-refi`) with a further capitalised fee. The tool description discloses the capitalisation, so no immediate mint occurs. **source-verified.**
+- **Fix (exact symbols):** Route replacements through a shared validated helper keyed by a persisted sequence (cf. `finance-credit.ts:348-357`), reject reuse of an existing id, and disclose cumulative capitalised fees in the status payload. Add a `refinance_loan` negative regression that refuses a second refinance of the same id.
+- **Positive regression:** One refinance replaces exactly one loan with a unique id, one published fee and a balanced ledger pair.
+- **Negative regression:** Re-refinancing the replacement is refused with a specific code and no fee capitalisation.
 
-## Now-fixed / resolved items (verified against current source)
+## Now-fixed / resolved items (no longer reproduce against current source)
 
-No stale finding in this pack was verified as fixed in current source: TL-01 through TL-06 remain open (see findings-and-fixes.md).
+- **TL-01 (was Medium) — RESOLVED — caller-forged filing flags.** `tools/registry/finance.ts:969,1008-1022,1051` gates all override keys inside `whatIf` and echoes `ignoredArgs` otherwise. **source-verified — fixed.**
+- **TL-03 (was Medium) — RESOLVED — fractional amount misclassified as harness fault.** `finance.ts#borrowOperatingLine:238-240` throws `ToolInputError`; `tools/registry/finance.ts:271-277` returns `VALIDATION_ERROR`. The shared surface is now safe for both instruments. **source-verified — fixed.**
+- **TL-04 (was Medium) — RESOLVED — disbursement beyond scored year.** `finance-credit.ts:308-325` returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee posts at `:365-396`. **source-verified — fixed.**
 
 ## Verified present (no finding)
 
-`issueTermLoan` terms validation and balanced posting (`finance.ts:370-421`), `creditDecision` underwriting (`credit.ts:215-273`), nightly accrual/service/rollover (`finance/lending-night.ts:64-189`), covenant constants and lien gate (`lender.ts:22-34,66-88,661-691,795+`), default memory (`credit.ts:490-500`), ledger/invariant/scoring guards — all **source-verified**.
+`issueTermLoan` terms validation and balanced posting (`finance.ts`), `creditDecision` underwriting (`credit.ts:215-273`), nightly accrual/service/rollover (`finance/lending-night.ts:64-102`), covenant constants and lien gate (`lender.ts`), default memory (`credit.ts:490-500`), balanced ledger (`ledger.ts`), `computeNav` liabilities and invariants — all **source-verified**.

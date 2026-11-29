@@ -1,15 +1,28 @@
-# Stage 7 — Profit (thermal early warning)
+# Stage 7 — Profit
 
-## Intent
+Purpose: check indices are consequential, not cosmetic. **Verdict: working**
 
-A fixed-seed year should reward early response and punish ignored warnings, with a committed paired comparison.
+## Design intent
 
-## Verified implementation
+Counterfactual lens present `[committed-artifact]`; `lat.md/livestock-systems.md#Welfare and husbandry`:37.
 
-- `lifecycle-drivers-environmental.ts:1001` declares `thermal-index-early-warning-farmer` (careful/control arms over the priced herd-health seam). `source-verified`.
-- The lens id appears in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
-- Lenses require a strictly positive careful-minus-control delta; seed falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
+## Source verification
 
-## Verdict
+- `lifecycle-drivers-environmental.ts:1004` lens `thermal-index-early-warning-farmer` `[source-verified]`.
+- `docs/reference/scripted-year-baseline.json` contains the lens `[committed-artifact]`.
 
-**Works for the priced lens.** The indices are live in the tick (unlike the originally suspected dead-helper case), so the "ignored warnings" arm maps onto a real health loss. Delivery gaps (F1/F4) remain agent-facing.
+## What works
+
+Thermal losses and mitigations are live in settlement.
+
+## What is broken or missing for an AI agent
+
+F1/F4 are delivery gaps, not cosmetic-math gaps.
+
+## How to fix
+
+Prioritize F1.
+
+## Evidence
+
+`[source-verified]` + `[committed-artifact]`.

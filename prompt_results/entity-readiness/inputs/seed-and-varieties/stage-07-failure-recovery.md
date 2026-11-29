@@ -1,32 +1,35 @@
-# Stage — Failure modes and recovery (seed-* / variety ids)
+# Stage 7 — Failure modes and recovery (`seed-* / variety ids`)
 
-Insufficient inventory, non-integer quantity, unknown crop/SKU and cash shortfall are specific non-destructive codes; out-of-band population is a warning, not a reject (residual friction).
+Purchase/planting rejections are specific and non-destructive: unknown product, crop mismatch, unlicensed trait seed, missing seed chain and out-of-range population factor all fail without posting.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Insufficient inventory | input-market.ts:1297-1330 INSUFFICIENT_INVENTORY | source-verified | present |
-| Integer quantity | VALIDATION_ERROR on non-integer (:1305-1318) | source-verified | present |
-| Out-of-band | population_out_of_band warning only (:800-806) | source-verified | soft gate |
+| Unknown product / crop mismatch | order + planting validation | source-verified | present |
+| Trait license / seed chain | `seedLotPlantingEligibility` (engine/varieties.ts:338): `SEED_LICENSE_REQUIRED`, `SEED_CHAIN_REQUIRED` | source-verified | present |
+| Population factor bounds | 0.2..1.5 `VALIDATION_ERROR` (registry-work-order-planting.ts:1394-1402) | source-verified | present |
+| Out-of-band rate | warning only, not rejection | source-verified | gap |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `plant_field`, `order_input`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Guard returns `{state,code}` without mutation.
-- **Engine mutation:** None on reject.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** No mint on reject.
-- **Observation:** Enabling tool disclosed.
-- **Ledger/NAV:** Nothing posted on reject.
+- **Public tool/action:** `order_input`, planting work order.
+- **Registration/availability:** dispatcher validates/normalizes args.
+- **Handler:** checks precede any ledger or stand mutation.
+- **Engine mutation:** only on success.
+- **Scheduler/Night caller:** n/a for failures.
+- **Persisted state/invariants:** unchanged state on rejection.
+- **Observation/alert:** specific codes/enabling tools (`relicense_seed`, `order_input`).
+- **Ledger/NAV:** no posting on rejection.
 
 ## Related findings
 
-- F-02 (soft band gate).
+F-02 (out-of-band rate is advisory).
+
+## Resolved / now-fixed
+
+None newly resolved.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no dispatcher probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

@@ -1,35 +1,44 @@
-# Verification — `river_bottom_80 (River bottom 80)`
+# Verification — River bottom 80
 
-All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
+## Method
 
-## Symbol / live-caller verification
+Source-first re-run against current `src/` and `lat.md/`, as required by the prompt. Design docs were read first; findings were re-derived from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was checked for a live caller. Prior audit packs were used only to preserve finding IDs and suggest probes. No semantic-search API key was required; direct reads and `lat locate` were used.
 
-| Symbol (exact) | Location | Live caller / status | Class |
-|---|---|---|---|
-| parcels.json | catalog/data/parcels.json | parseParcelCatalog | source-verified |
-| LandParcelState / FieldState | engine/state/land-state.ts; field-state.ts | catalog load | source-verified |
-| parcelClosingCostsCents / parcelCapitalGainCents | engine/parcel-transfers.ts:69 | buy/sell | source-verified |
-| createLeaseAgreement / renewLeasesOnNoticeDay | engine/lease-engine.ts | lease tools | source-verified |
-| LEASE_NOTICE_DAY / LEASE_INSTALLMENT_DAYS | engine/lease-engine.ts:27,30 | lease settlement | source-verified |
-| expireRentRenegotiations | engine/lease-engine.ts:1358 | financial-lifecycle.ts:343 | source-verified |
-| createSoil / isTrafficable / updateSoilWithFlux | engine/soil.ts | yield/field status | source-verified |
-| withFieldHistory / rotationAcceptance | engine/field-history.ts | planting | source-verified |
-| assertFieldZones / fieldZonesYieldFactor | engine/field-zones.ts | zone commit | source-verified |
-| tileDrainageForSoilWater / drainageNightEffects | engine/tile-drainage.ts | Night | source-verified |
-| leaseAuctionReserveCentsPerAcre / settleLeaseAuction | engine/lease-engine.ts | auction | source-verified |
-| lienSaleGuard / SALE_REQUIRES_LIEN_RELEASE | engine/lender.ts:655,674 | sell_land | source-verified |
-| computeNav / computeDetailedNav / SOIL_QUALITY_CENTS_PER_ACRE | engine/scoring.ts:757,1484,251 | NAV | source-verified |
-| buildObservation | engine/observe.ts:2377 | alerts | source-verified |
-| assertStateInvariants / runTick | state/invariants.ts:106; tick.ts:80 | commit/tick | source-verified |
+## Persona and evidence record
 
-## Claim classification summary
+- **Fixed seed:** 1 (published regression seed; not re-probed this run)
+- **Ruleset:** standard (default whole-field)
+- **Opening scenario:** catalog opening state, yearIndex 0, day 1 (engine/clock.ts:77)
+- **Horizon:** 365 days / 1 season; second season considered by source traversal only
+- **Runtime:** NOT re-probed (no bun test, no check chain, no live provider, no dispatcher probe without operator authorization)
+- **Evidence classes:** source-verified — direct read of current src/ on this re-run; committed-artifact — dated evidence, not proof of today behavior; runtime-probed — a dispatcher run was executed; historical — prior audit claim, re-derived here.
 
-- **source-verified:** all stage facts, findings and line citations in this folder.
-- **committed-artifact:** none relied on as proof of current behavior.
-- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
-- **historical:** prior audit content treated as unverified and rewritten from source.
+## Stage verdicts
 
-## Explicit non-claims
+- `identity-catalog-discovery` — Identity, catalog and discovery: Fully functional
+- `acquisition-and-tenure` — Acquisition and tenure: Fully functional
+- `lease-terms-and-renewal` — Lease terms and renewal: Fully functional
+- `soil-state-and-quality` — Soil state and quality: Fully functional
+- `field-condition-and-trafficability` — Field condition and trafficability: Fully functional
+- `crop-history-and-rotation-memory` — Crop history and rotation memory: Partially functional
+- `spatial-zones-and-per-zone-truth` — Spatial zones and per-zone truth: Fully functional
+- `drainage-and-water-interaction` — Drainage and water interaction: Fully functional
+- `auction-and-neighbour-competition` — Auction and neighbour competition: Fully functional
+- `observation-and-alerts` — Observation and alerts: Fully functional
+- `sale-capital-gain-and-lien` — Sale, capital gain and lien: Fully functional
+- `profit-invariants-and-repeatability` — Profit, invariants and repeatability: Partially functional
 
-- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
-- No claim of river_bottom_80 (River bottom 80)-attributable profitability for seed 1001 or any other seed.
+## Checks performed
+
+- Catalog row and field symbols: direct file reads (parcels.json, LandParcelState, FieldState, scoring.ts, lease-engine.ts, parcel-transfers.ts).
+- Every helper named in the prompt was searched for a production caller; dead/advisory claims were re-graded against current source.
+- Now-fixed items were promoted out of the open findings list; only gaps that still reproduce remain.
+- Evidence labels are attached to every material claim; no runtime success is asserted.
+
+## Checks not performed
+
+- No `bun test`, full `check` chain, live model provider or fixed-seed public-dispatcher probe was executed. Runtime behavior is therefore marked **not re-probed**; a committed reference artifact is dated evidence only.
+
+## Deliverable scope
+
+Only this `prompt_results/entity-readiness/...` folder was rewritten. Source, tests, configuration, `lat.md/`, prompts and golden/reference artifacts were left untouched.

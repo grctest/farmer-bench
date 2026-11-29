@@ -1,56 +1,46 @@
 # Stage 2: What it actually does versus what it only records
 
-Re-audit of the residue lab against current source for stage 2 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries` registers run_residue_test (63.71), cancel_residue_test (63.72) and clear_honey_residue (63.73), each once. |
-| Exported schema | Closed schemas admit lotId/sampleId/testKind; `ignoredResultArgs` (:29) includes fineCents so a caller cannot self-certify a negative result. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `runResidueTest:85-250` derives withdrawalActive from lot/herd state, calls `residueTestOutcome`, persists the result, posts the 1,500c fee and a once-per-lot 30,000c fine when the draw fails. |
-| Engine mutation | `food-safety.ts#residueTestOutcome:132` returns passed/reason/fineCents from real treatment and withdrawal state; `#traceabilityComplete:310`, `#apiarySaleBlocked:517` gate every sale outlet. |
-| Scheduler / Night caller | Withdrawal clocks advance via herd treatment state and runTick; positive screens are checked at sale. |
-| Persisted state / invariants | Residue results on inventory lots; residueFinePosted markers under extendedSystems.marketSalePaths; validated by the invariant hub. |
-| Observation / alert | get_food_safety_status publishes withdrawal, positive-screen and block status; enable tools named for failed gates. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | engine/food-safety.ts#residueTestRequired#residueTestOutcome#herdWithdrawalActive#traceabilityComplete#apiarySaleBlocked#RESIDUE_TEST_FEE_CENTS#RESIDUE_TEST_FINE_CENTS; tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries#runResidueTest#cancelResidueTest#clearHoneyResidue |
+| Public tool / action | `run_residue_test` with closed schema `lotId`, optional `productId`, `testKind` enum `antibiotic-screen|foreign-matter`, `sampleId`; required `lotId`,`testKind`. |
+| Exported schema | `food-safety-residue-lab.ts#runResidueTest:61-74`; caller result keys rejected via `ignoredResultArgs:33`. |
+| Registration / availability | One registry entry (order 63.71), phase `M/A/E`, domain `observe`. |
+| Handler / dispatcher | `runResidueTest:75-249` validates lot/product, derives `withdrawalActive`, calls `residueTestOutcome`, persists result, posts fee/fine. |
+| Engine mutation | `food-safety.ts#residueTestOutcome:132` returns `passed`, `reason`, `fineCents` from treatment/withdrawal/lineage state; `withPersistedResidueResults` persists. |
+| Scheduler / Night caller | Sale-time checks in `food-safety.ts#residueSaleEligibility:462`, `markets.ts:747`, `market-channels.ts:731` consume the persisted result. |
+| Persisted state / invariants | `residueTestResult` on the lot; `residueFinePosted` marker; invariant hub validates. |
+| Observation / alert | `get_food_safety_status` (:402) and enablingTool `get_residue_status` in handler data (:243). |
+| Ledger / NAV settlement | Fee 1,500¢ and fine 30,000¢ post once via `postLedgerEntry` (:147-201); cash feeds `scoreFarmRun`. |
+| Exact source symbols | `food-safety.ts#residueTestOutcome#withPersistedResidueResults#residueSaleEligibility`; `food-safety-residue-lab.ts#runResidueTest`. |
 
 ## Stage-specific reality
 
-runResidueTest persists a result that gates every sale outlet; a stored negative label without the gate would not be an implemented service.
+A stored negative label is not sufficient: `residueTestOutcome` consumes persisted treatment and withdrawal state, and `traceabilityComplete` is passed in (:134). Every sale outlet re-checks the persisted result, so the service changes real sale eligibility rather than only appending a record. The fine path is live (H-1 fixed).
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Engine helpers cited as exposed tools | `food-safety.ts#residueTestRequired:42#residueTestOutcome:132` | source-verified | partial — L-1 |
-| Positive screen reachable and fine posted from state | `food-safety-residue-lab.ts#runResidueTest:103-201` | source-verified | full — H-1 fixed |
-| Withdrawal/traceability/apiary gates enforced at sale | `food-safety.ts#herdWithdrawalActive#traceabilityComplete#apiarySaleBlocked` | source-verified | full |
-| cancel_residue_test cancels a pending request | `food-safety-residue-lab.ts#cancelResidueTest:256-297` | source-verified | partial — L-3 |
-| Fee/fine post once and scored lots exclude blocked lots | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
+| Outcome consumes real treatment/withdrawal state | `food-safety.ts#residueTestOutcome:132`, `food-safety-residue-lab.ts:103-135` | source-verified | full |
+| Result gates every sale outlet | `food-safety.ts#residueSaleEligibility:462`, `markets.ts:747`, `market-channels.ts:731` | source-verified | full |
+| Caller cannot self-certify a pass | `food-safety-residue-lab.ts#FORBIDDEN_RESULT_ARGS:24` | source-verified | full |
 
 ## Gate assessment
 
-| Gate | Status |
-|---|---|
-| Exposed | full |
-| Reachable | full |
-| Executed | full |
-| Effective | full |
-| Observable | full |
-| Settled | full |
-| Repeatable | full |
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
 ## Findings
 
-None specific to this stage.
+- None. The H-1 positive-screen/fine gap is now-fixed (see `findings-and-fixes.md`).
 
 ## Stage verdict
 
-Test result gates every sale outlet and persists on the lot.
+The test is consequential: it consumes real state and gates every sale outlet; recording-only behavior is not present.
 
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none. No runtime success claimed.

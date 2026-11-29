@@ -1,33 +1,23 @@
-# Stage 1 — Orientation: can the agent see today's smoke, lightning and allowable tasks?
+# Stage 1 — Orientation
 
-Purpose: the agent reads the consolidated work window each morning and decides whether spray, harvest or crew work is permissible. **Verdict: verdicts and alerts are real, but the dedicated tool strips the alert explanation and the human-play briefing is seedless.**
+**Verdict: Functional, but the dedicated read drops alert detail.**
 
 ## Design intent
 
-`lat.md/weather.md#Weather and climate#Work windows`:51-55 defines the seeded smoke/lightning seam, the `manage_work_windows` tool and the spray/harvest/outdoor statuses; `lat.md/tool-domains.md#Registry groups` and `#Schema fallbacks` define tool exposure and argument aliases. `README.md` frames the public tool surface as the agent's only view.
-
-## Source verification
-
-- `engine/work-windows.ts:50-77` `workWindowForDay` produces a 0–100 smoke index and a lightning boolean from the isolated `weather.ops` stream using the run seed, year index and day `[source-verified]`.
-- `engine/work-windows.ts:122-176` `assessWorkWindow` returns `spray`, `harvest` and `outdoor` assessments with status, reasons, canonical `code` and `enablingTool` `[source-verified]`.
-- `engine/work-windows.ts:221-255` `workWindowAlerts` emits `workwindow:smoke` and `workwindow:lightning` alerts with `message`, `severity: high` and `enablingTool: manage_work_windows` `[source-verified]`.
-- `tools/registry/work-windows.ts:18-63` exposes `manage_work_windows` with `enable` and `read`; `read` accepts `fieldId` to supply trafficability `[source-verified]`.
-- `engine/weather.ts:1081` default-enables the seam on the seeded climate tick `[source-verified]`.
+`lat.md/weather.md#Work windows` promises morning reads of smoke index, lightning probability and allowable tasks; `lat.md/tool-catalog.md#Observation and memory` lists observation tools.
 
 ## What works
 
-The agent can call `manage_work_windows action=read` (or `get_observation`) and see a concrete smoke index, lightning flag and per-operation verdict with a canonical code such as `SMOKE_RESTRICTED` or `LIGHTNING_WINDOW`. The seam is on by default in seeded runs, so no opt-in is required.
+- [source-verified] `assessWorkWindow` (`engine/work-windows.ts:124-202`) returns spray/harvest/outdoor verdicts with codes `OK`, `SMOKE_RESTRICTED`, `LIGHTNING_WINDOW`, `TRAFFICABILITY` and an `enablingTool`.
+- [source-verified] `workWindowAlerts` (`:247-282`) emits high-severity notices with message, severity and enabling tool; `buildObservation` consumes them (`observe-views.ts:1196`).
+- [source-verified] `get_field_status` and the `manage_work_windows` read tool accept a `fieldId` for field trafficability (`tools/registry/work-windows.ts:18-56`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **L6:** `tools/registry/work-windows.ts:56` returns only `alert.id` — the message, severity and enabling tool that justify a closure are discarded from the tool the prompt tells the agent to read first `[source-verified]`.
-- **L7:** `runner/play.ts:67` calls `buildObservation(state)` with no seed, so a human-play agent sees neutral `0`/`false` flags; `lat.md/tool-catalog.md#Observation and memory` omits `manage_work_windows` `[source-verified]`.
-- **M4:** the top-level observation's headline uses `state.fields.some(...)` (`observe-views.ts:1465-1468`), so one trafficable field hides frozen fields in the morning briefing `[source-verified]`.
+- [source-verified] `tools/registry/work-windows.ts:56` returns `alerts: workWindowAlerts(state).map((a) => a.id)`, discarding message/severity/enablingTool (L6). The full detail is only in `get_observation`.
+- [source-verified] `manage_work_windows` is absent from `lat.md/tool-catalog.md` (present in `lat.md/weather.md:53`), so a catalog-following agent may not discover it (L7).
+- [source-verified] `runner/play.ts:67` calls `buildObservation(state)` without the session seed held by `startPlayDay` (`:59-61`), so human-play briefings show neutral smoke/lightning (L7).
 
 ## How to fix
 
-Return full alert objects from the `read` action; pass the session seed into `buildObservation` in `runner/play.ts`; document the tool in the tool catalog; publish a per-field `workWindow` map plus a `worstCase` aggregate. See `findings-and-fixes.md` L6, L7, M4.
-
-## Evidence
-
-All statements `[source-verified]` by direct reads of the cited files. No `[runtime-probed]` evidence; no live model provider invoked.
+- Return full alert objects from the work-window tool; add the tool to the catalog doc; thread the session seed into `buildObservation` in `play.ts:67`.

@@ -1,14 +1,26 @@
-# Stage 04 — Best and worst use (nitrogen fertilizer)
+# Stage 4 — Best and worst use
 
-**Intent.** Correct rate/timing improves the intended variable; over-application/out-of-window produces observable penalties.
+**Stage verdict:** Partial
+**Findings:** F-I1, F-I2
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Good use | planned prescription or valid rate; split stages rewarded via `splitNitrogenEfficacy`; incorporation via `ureaIncorporationEfficacy` | Pass |
-| Bad use | `TOP_DRESS_CUTOFF` (registry-work-orders.ts 1011-1039) rejects late top-dress; acidification of soil pH from heavy N (`crop-operations.ts` 277+); nutrient leaching/loss in `soil.ts` | Pass |
-| Expiry bypass | `expiredOverride:true` clears the block | F-I1 |
-| Rate ceiling | no published maximum | F-I2 |
+| Efficacy/loss curves | `nutrient-timing.ts / soil.ts` | source-verified |
+| Guard checks | `registry-work-orders.ts / registry-work-order-lime.ts` | source-verified |
 
-**Evidence matrix:** cut-off gate [source-verified Pass]; efficacy reward [source-verified Pass]; acidification/leaching [source-verified Pass]; expiry override [source-verified F-I1]; no ceiling [source-verified F-I2].
+## Complete trace
 
-**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + correct split/incorporated application -> higher sufficiency; - late top-dress/expired-stock claim/over-rate handled with specific code.
+- **Exposed:** application work order
+- **Reachable:** inventory + field
+- **Executed:** rate/timing/window guards
+- **Effective:** over-application is priced only through extra inventory and downstream penalties
+- **Observable:** notices/ignoredArgs
+- **Settled:** one posting
+- **Repeatable:** second cycle guarded
+
+## Fix / next step
+
+Add a published max rate and engine-owned expiry for fertilizer products.

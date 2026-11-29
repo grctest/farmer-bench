@@ -1,32 +1,21 @@
-# Stage 5 — Rest and resume — solo do-it-yourself farmer
+# Rest and resume — solo DIY farmer
 
-**Verdict: Fully functional. Evidence: source-verified.**
-
-Sleep/Night settlement, carry-over, `autoResumeDecision`, repair/weather recovery and `activate_work_order` must preserve resumable orders across a rest day without hiring.
+**Verdict: Fully functional for technical rest/resume — economics unproven (SOLO-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol / action | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Resume decision | `engine/scheduler/carry-over.ts#autoResumeDecision`, `#applyResumeCancel` | live Night scheduler + tool callers | source-verified |
-| Injury-safe cancel | `engine/scheduler/index.ts:1881–1904` | `!(ownerPaused && ownerUnavailable)` suppresses stale auto-cancel | source-verified (SOLO-04 resolved) |
-| Owner pause | `pausedReason === 'paused_owner_injury'` | `:1893–1895` | operator pause does not auto-resume while unavailable | source-verified |
-| Recovery tool | `rest_until_fit`, `activate_work_order` | registered | no-hire resume path | source-verified |
-| Sunk cost | stale cancel notice | `STALE_PAUSED_ORDER` notice with day/year id | honest sunk cost for genuinely stale orders | source-verified |
+| Exposed | `advance_one_day`, `rest_until_fit`, Night settlement, `activate_work_order` | registries live | source-verified |
+| Carry-over | `autoResumeDecision:502`, `applyResumeCancel` | live | source-verified |
+| Stale pause | `scheduler/index.ts:1900-1929` suppresses cancel when owner unavailable | SOLO-04 resolved | source-verified |
+| Operator pause | owner-paused orders do not auto-resume | live | source-verified |
+| Horizon | sleep clamp, terminal state | live | source-verified |
 
 ## Trace
 
-- **Exposed / reachable:** resume and rest tools provider-visible.
-- **Executed / effective:** orders survive a rest day when conditions permit; weather-paused orders resume via `autoResumeDecision`.
-- **Observable / recoverable:** specific cancel/resume notices; countdown in `get_work_orders`.
-- **Settled / durable:** paused orders persist across Night and year boundary (absolute run-day TTL).
-- **Repeatable:** second resume cycle works; guard paths fail safely.
-
-## What works
-Both stale gaps are fixed: recovery-day disclosure (SOLO-02) and injury-safe auto-cancel suppression (SOLO-04).
-
-## What is broken or missing
-No active finding at this stage.
+Orders survive rest days when conditions permit, operator pauses do not auto-resume, and stale orders cancel with honest sunk costs; unavailable-owner pauses survive (SOLO-04 resolved). No profitability claim (SOLO-01).
 
 ## How to fix
-None required.
+
+Add no-hire seed drivers.

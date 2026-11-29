@@ -1,14 +1,25 @@
-# Stage 08 — Profit, invariants and repeatability (lime)
+# Stage 08 — Profit, invariants and repeatability
 
-**Intent.** Reconcile a fixed-seed year's purchase/application cost vs pH quality gain; repeat a second season.
+**Stage verdict:** Not verifiable
+**Findings:** F-I5
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Item | Current source | Evidence |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Costs | catalog purchase + application posting | source-verified |
-| Benefit | pH -> `phQualityFactor` -> yield | source-verified |
-| Persistence | soil pH and pending incorporation persist across ticks/year | source-verified |
-| Invariants | `assertStateInvariants` | source-verified |
+| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified |
 
-**Economic result: Not verifiable.** No fixed-seed dispatcher run was executed; one seed/reference margin cannot establish entity profitability. Technical support: **Partially functional** (F-L0, F-I4). **Evidence matrix:** channels [source-verified Pass]; persistence [source-verified Pass]; invariants [source-verified Pass]; profitability [not probed — Not verifiable].
+## Complete trace
 
-**Findings:** F-I5 (Medium). **Regression:** + margin reconciles to ledger, pH/pending credit persist; - negative inventory/cash rejected.
+- **Exposed:** n/a
+- **Reachable:** n/a
+- **Executed:** n/a
+- **Effective:** state survives tick
+- **Observable:** n/a
+- **Settled:** purchase/application post once
+- **Repeatable:** no runtime season
+
+## Fix / next step
+
+Run an authorized fixed-seed 365-day probe and report marginal contribution.

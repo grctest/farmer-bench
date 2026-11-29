@@ -1,29 +1,24 @@
-# Stage 9 — When to sell and price by grade; unsellable fish
+# Stage 9 — When to sell and price by grade (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding FP-03 (symbol-name/residue drift).
+Verified current: `sellFish` uses persisted grade/weight/health at 500¢/lb × multiplier, with a hard stop for unsellable fish; no 180¢/lb path. Verdict: mostly functional (FP-03 doc note).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Fish sell at 500¢/lb × 1.1/1.0/0.85 at ~1.5 lb/fingerling | `animal-enterprises.ts:57/:101`, `sellFish` `:1047` | source-verified |
-| `sellFish` consumes persisted grade/weight/health; no buyer override | `animal-enterprises.ts:1047`, `markets.ts:1284-1287` | source-verified |
-| Grade-C fallback via 0.85 multiplier / rejection; hard stop no cash mint | `animal-enterprises.ts:838` | source-verified |
-| Every outlet enforces grade gate; invariant prevents double sale | `livestock-sale-gate.ts:274`, `state/invariants.ts:104` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| 500¢/lb authoritative | `FISH_CENTS_PER_LB=500`, `fishProvisionalPrice`, `provisional.ts` | source-verified | pass |
+| Grade multiplier at sale | `sellFish` reads lot grade/multiplier | source-verified | pass |
+| No buyer override | no price/grade input accepted | source-verified | pass |
+| Unsellable hard stop | rejected sale posts nothing | source-verified | pass |
+| Invariants | `assertStateInvariants` prevents double sale | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `sell_fish` (lot id); spot/processor/contract outlets.
-- **Registration/availability:** requires fish lot + sale gate.
-- **Handler:** `sellFish` (`:1047`) reads persisted grade/weight/health; `FISH_CENTS_PER_LB=500` (`:57`) authoritative.
-- **Engine mutation:** lot debited, cash/receivable credited once.
-- **Scheduler/Night:** Night settlement (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** lot state; `state/invariants.ts:104`.
-- **Observation/alert:** grade/price disclosures in `buildObservation`.
-- **Ledger/NAV:** 500¢/lb × multiplier at settlement; no 180¢ path (FP-03 context: catalog-authoritative 500 exists).
-- **Exact symbols:** `sellFish` `animal-enterprises.ts:1047`; `FISH_CENTS_PER_LB` `:57`; `FISH_GRADE_MULTIPLIER` `:101`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `sell_fish`.
+- **Handler:** consumes persisted lot grade/weight/health; low-grade uses the 0.85 multiplier; unsellable stops.
+- **Ledger:** one posting; no cash mint.
 
-## §3 checks
+## Findings / now-fixed
 
-Price by persisted grade (pass). Grade-C/unsellable fallback real (pass). No buyer override; no cash mint on hard stop (pass). Symbol names drift (FP-03, low).
+- FP-03 (Low): legacy 180¢/lb doc claim is stale; current source is 500¢/lb catalog-authoritative (no High finding triggered).
+- Now-fixed: grade gate uniform across outlets.

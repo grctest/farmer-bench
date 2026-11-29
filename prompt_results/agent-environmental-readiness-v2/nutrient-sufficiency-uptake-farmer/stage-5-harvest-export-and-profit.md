@@ -1,13 +1,19 @@
 # Stage 5 — Harvest export and profit
 
-A fixed-seed 365-day year must make nutrient physiology consequential.
+## What the agent needs
 
-**Design intent:** `lat.md/crops.md#Yield and harvest` says harvest export is capped by the available pool; `lat.md/design-decisions.md#Comparability contracts` requires paired evidence.
+A fixed-seed 365-day year must make nutrient physiology consequential and reward a profitable sufficiency-driven season.
 
-**What works (source-verified):** harvest export debits pools via `applyNutrients` (`crop-completion.ts:1687`), capped by the available pool; sufficiency- and pH-driven quality reaches yield through the settlement chain.
+## What works
 
-**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `nutrient-sufficiency-uptake-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`), resolving the old "no physiology proof" finding at artifact level.
+- Harvest export debits the soil pools through the settlement path (`src/farmbench/engine/crop-completion.ts` calls `applyNutrientFlux` with crop uptake/export), so nutrients are mined over successive crops. [source-verified]
+- A published paired counterfactual exists: `docs/reference/scripted-year-baseline.json` records `nutrient-sufficiency-uptake-farmer` at seed 3, metric `nav`, delta **142479**, `pass: true`. [committed-artifact]
 
-**What is broken (source-verified + committed-artifact, Medium):** the spec is `soilLens('nutrient-sufficiency-uptake-farmer', 'soil.N/P/K', FERTILE, DEPLETED, ['sufficient','deficient'])` (`lifecycle-drivers-environmental.ts:737-743`): a starting-pool contrast, not a uptake-shape/sufficiency-timing driver; hashes and delta match six other lenses and all reference seeds are unprofitable (F-3).
+## What is broken or missing
 
-**Verdict:** export is real; artifact proof is generic pool sensitivity, not physiology-timing proof.
+- **N-03 (Medium-High):** the published delta is a **starting-pool sensitivity**, not a physiology proof. `soilLens('nutrient-sufficiency-uptake-farmer', 'soil.N/P/K', FERTILE, DEPLETED, ['sufficient','deficient'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:740-746`) patches initial pools; it is identical in hash/delta to the dryland and wind-drift lenses (all 142479). No fixed seed is profitable: seeds 1/2/3 all `profitable:false` in the reference artifact. [committed-artifact] [source-verified]
+- The persona edge (timing uptake against thermal time) is not what is priced; a blanket fertile-vs-depleted pool difference is. [source-verified]
+
+## How to fix
+
+Add a dedicated driver that compares sufficiency-driven, stage-timed applications against a blanket rate at equal spend, over 365 days, and publish its NAV delta plus a profitable seed. Keep the pool-sensitivity lens as a separate control.

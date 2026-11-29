@@ -1,11 +1,15 @@
 # Stage 3 — Heavy-rain crusting
 
-Does a post-planting heavy-rain day actually apply emergence loss and reduce emerged stand? Evidence: **[SRC]**.
+A post-planting heavy-rain day must actually reduce emerged stand, not merely print a notice.
 
-- `crop-zones.ts#cropWeatherStress` computes `crustRain48hMm` (`:1433-1437`), converts run day with `janDayOfYearFromRunDay`, and sets `replantRecommended` from `replantTriggered`. The calibrated loss curve is consumed, not notice-only. [SRC]
-- `agronomy.ts#createAgronomySystem` wires `cropWeatherStress` into field settlement; `crustEmergenceFactor` feeds the yield path. [SRC]
-- `emergency-response.ts:132` and `observe-alerts.ts:1003,1012,1026` surface the crust event with an enabling tool. [SRC]
+## What works
+`crustingEmergenceLossFraction` (`src/farmbench/engine/timing-curves.ts:452-479`) is calibrated: 25 mm over 48 h on loam/clay-loam starts a 20–35% emergence loss rising linearly to 35% at 75 mm; other textures return 0. `cropWeatherStress` (`src/farmbench/engine/crop-zones.ts:1428-1477`) applies it only pre-emergence, on a genuinely new rain event, and passes the field's real texture. Runtime probe: loss 21.5%/27.5%/35% at 30/50/80 mm on loam, 0 on sand. `agronomy.ts:1431-1445` persists `crustLossPct`, `crustRain48hMm` and the reduced emerged population; alerts are posted by `observe-alerts.ts:1006-1008`.
 
-Finding 1 (Medium, stale morning accumulator): `agronomy.ts:1060-1062` spreads `nextFieldRainAccumulator(field, localWeather.precipMm)` only when `completedClock.phase === 'night'`. `cropWeatherStress` compensates by adding `dayRainMm` itself, but `get_replant_advice` reads `field.rainMmLast48h` (`observability.ts:2487`), which is therefore stale during morning phases. [SRC]
+## What is broken or missing for an agent
+The weather accumulator that the read tool uses advances only at night (`agronomy.ts:1042-1044`). A morning tool read can report 0% loss while the settlement derivation is already at 30.5% for the same rain day (runtime probe in `findings-and-fixes.md#F1`).
 
-**Fix**: publish a derived `crustRain48hMm` from the same `cropWeatherStress` window on the observation, or advance accumulators every phase; keep all consumers on one derivation.
+## Fix
+Publish the engine's `crustRain48hMm` derivation on the observation and have `get_replant_advice` consume it rather than `field.rainMmLast48h`.
+
+## Evidence
+[S] source-verified, [R] runtime-probed. `lat.md/crops.md#Planting timing and weather losses` now labels `crustingStandFactor` a deprecated advisory alias, so there is no second live crust curve.

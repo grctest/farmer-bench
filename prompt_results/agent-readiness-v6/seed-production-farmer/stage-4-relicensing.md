@@ -1,27 +1,16 @@
-# Stage 4 — Relicensing — seed-production farmer
+# Stage 4 — Relicensing (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+`relicense_seed` restores a legitimate purchase at a state-derived quote, ignoring caller prices.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `relicense_seed` | `tools/registry/inputs.ts:496-498` | single registration, action `relicense_seed` | source-verified |
-| Reachable | enabling tool | `tools/registry-work-order-planting.ts:883` | returned with `LICENSE_REQUIRED` refusal | source-verified |
-| Effective | state-derived quote | `engine/specialty-contracts.ts#seedSkuGateMet`, `#isApprovedSeedSku` | quote/approval from state | source-verified |
-| Reachable | gate bypass | `seedSkuGateMet:592-594` | returns true with no programme id (SP-03) | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| action exposed | `relicense_seed` in `tools/registry/inputs.ts#inputsToolEntries` (`:496-498`) | source-verified | supported |
+| state-derived quote | `relicenseSeedLot` (imported `:17`, used `:560`) | source-verified | supported |
+| caller price ignored | ignored-args reporting in `inputs.ts` handler | source-verified | supported |
+| ledger / inventory | `postLedgerEntry`, seed lot restoration | source-verified | supported |
 
-## Trace
+**Trace:** `relicense_seed` → state-derived quote → seed lot restored → ledger cash posting → observation. No caller-supplied price is applied.
 
-- **Exposed / reachable:** relicensing is a registered, reachable action offered as the recovery path from a licence refusal.
-- **Executed / effective:** approval derives from signed programme state; caller prices are not trusted.
-- **Observable:** `LICENSE_REQUIRED` refusal names `relicense_seed`.
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- SP-03 (Low): no-programme SKU-gate bypass; make gate activation explicit.
-
-## Verdict rationale
-
-Relicensing is live and reachable; the SKU-gate default keeps it partial.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

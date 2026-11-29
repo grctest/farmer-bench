@@ -1,13 +1,27 @@
-# Stage 1 — Identity and line profile
+# Stage 01 — Identity and line profile — postharvest lines
 
-Verifies the four postharvest ids, their per-line capital/capacity and the published bounds.
+**Stage verdict:** Fully functional (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Four ids loaded | `engine/postharvest.ts#POSTHARVEST_LINES:36-92` (`wash_pack` 1.2M¢/4000kg, `hydro_cooler` 900k¢/6000kg, `forced_air_cooler` 700k¢/5000kg, `grader_sizer` 500k¢/8000kg) | source-verified |
-| Record bound is 8 | `#MAX_POSTHARVEST_LINES:129`; value-added cap `#MAX_PROCESSING_LINES` is `value-added-processing.ts:277` | source-verified |
-| 7-day window is processing-age, not shelf life | `#POSTHARVEST_PROCESSING_WINDOW_DAYS:136` vs `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS:154`, `#POSTHARVEST_MAX_RETAINED_DAY_KEYS:146` | source-verified |
-| Line state exposed | `tools/registry/crop-animal-expansion.ts#get_postharvest_status:129-181` (lines, profiles, capacity, age) | source-verified |
+Four priced, bounded line profiles load from state; `get_postharvest_status` publishes the profiles and line records.
 
-**Trace:** `POSTHARVEST_LINES` → `build_postharvest_line` → `buildPostharvestLine` → `extendedSystems.postharvest.lines` → `get_postharvest_status` → `structures`/`computeNav`.
-**Verdict:** PASS — identity, capital, capacity and both 7-day constants are distinct and live.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Four line profiles | `engine/postharvest.ts#POSTHARVEST_LINES:37-93` | source-verified | PASS — wash_pack/hydro_cooler/forced_air_cooler/grader_sizer present. |
+| Eight-line cap | `engine/postharvest.ts#MAX_POSTHARVEST_LINES:129` | source-verified | PASS — distinct from MAX_PROCESSING_LINES=6. |
+| Window vs shelf life | `engine/postharvest.ts:137,155` | source-verified | PASS — 7-day age window vs 7-day graded life. |
+| Status profile | `tools/registry/crop-animal-expansion.ts:129-186` | source-verified | PASS — profiles + capacity + graded age. |
+
+## Complete trace
+
+1. Public tool: `get_postharvest_status` (phase `*`, read-only) and `build_postharvest_line`.
+2. Registration: one entry each in `cropAnimalExpansionToolEntries` (orders 141/143).
+3. Availability: no domain prerequisite; reachable once a line is installed.
+4. Engine: profiles are the authority for capacity, cost and grade; status derives remaining capacity from `processedKg`.
+5. Persistence: line records on `extendedSystems.postharvest.lines` plus NAV-bearing structures.
+6. Observation: graded lots list id, age, shelf life, spoiled flag and `enablingTool: 'sell_direct'`.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

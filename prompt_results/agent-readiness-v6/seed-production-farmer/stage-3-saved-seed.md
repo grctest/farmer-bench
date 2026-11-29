@@ -1,27 +1,16 @@
-# Stage 3 — Saved seed — seed-production farmer
+# Stage 3 — Saved seed (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+A saved trait seed is fined and replant-blocked, but the fine lacks per-lot idempotency and the block relies on caller flags at one seam.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Effective | saved-seed refusal | `engine/specialty-contracts.ts#plantingBlocked` (348), `SAVED_TRAIT_SEED_FINE_CENTS` (345, 50,000c) | refusal + fine live | source-verified |
-| Executed | caller flags | `tools/registry-work-order-activation.ts:640` | `input['usedSavedTraitSeed']`/`savedTraitSeed` — caller-controlled | source-verified |
-| Executed | state-derived fallback | `activation:676`, `tools/registry-work-order-planting.ts:875-885` | `lot.seedLot.traitLicensed === false` fails closed with fine + `relicense_seed` | source-verified |
-| Settled | fine idempotency | `engine/specialty-contracts.ts#postStewardshipFine` (604-630) | no per-lot key; can post twice if both seams reached | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| fine constant / one-shot intent | `SAVED_TRAIT_SEED_FINE_CENTS` (`specialty-contracts.ts:345`), `stewardshipAudit` (`:363`) | source-verified | supported |
+| replant block | `plantingBlocked` (`:348`), two seams (`activation.ts:653`, `planting.ts:875`) | source-verified | **SP-01 (open)** |
+| fine posting | `postStewardshipFine` (`:604-631`) | source-verified | **SP-01 (open)** |
+| state-derived fail-closed | `lot.seedLot.traitLicensed === false` (`activation.ts:676`) | source-verified | supported |
 
-## Trace
+**Trace:** activation/planting → saved-seed check → `postStewardshipFine` ledger debit `fines`/credit `cash` → observation. Caller flags can be omitted, and the fine can post at both seams for one lot (SP-01).
 
-- **Exposed / reachable:** saved trait seed is refused and fined at planting creation and activation.
-- **Executed / effective:** state-derived branch fails closed independently of caller flags.
-- **Settled:** fine posts once per call but lacks a per-seed-lot idempotency key (SP-01).
-- **Repeatable:** no runtime replay.
-
-## Gaps
-
-- SP-01 (Medium): replace caller flags with state-derived lookup; add a per-lot fine key.
-
-## Verdict rationale
-
-Saved-seed protection exists but trust boundaries are incomplete.
+**Verdict: partial — SP-01 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`.

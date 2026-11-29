@@ -1,13 +1,27 @@
-# Stage 5 — Nightly decay and grade/spoilage (flower cooler)
+# Stage 5 — Nightly decay and grade/spoilage
 
-**Intent.** A nightly caller applies the temperature/RH decay curve from persisted cooler setpoints to the stored bunch lot.
+**Stage verdict:** Partial
+**Findings:** F-C5
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Nightly caller | `advanceFlowerQuality` (`flower-quality.ts` 134-151) reads `holdingTempC`/`holdingRhPct` from the lot and advances grade; lot-level only | Partial (F-C5) |
-| Cooler condition | no cooler asset condition feeds decay; `failedStorageSpoilageFactor` (infrastructure-assets.ts 700-719) is bin/silo only | Fail (F-C5) |
-| Grade outcomes | cool vs warm hold changes grade in the lot-level curve | Pass |
+| Decay function | `flower-quality.ts#advanceFlowerQuality 138-189` | source-verified |
+| Night caller | `crop-quality.ts 1028-1049` | source-verified |
+| Failed-cooler spoilage | `infrastructure-assets.ts#failedStorageSpoilageFactor 948-969 / market-system.ts 388` | source-verified |
 
-**Evidence matrix:** advanceFlowerQuality [source-verified Pass]; no cooler-condition read [source-verified F-C5]; spoilage scope [source-verified F-C5].
+## Complete trace
 
-**Findings:** F-C5 (Medium). Decay is live for lots but has no cooler asset caller — the prompt's "cooler whose nightly decay has no live caller is a High finding" applies to the cooler entity. **Regression:** + (post-fix) failed/warm cooler accelerates decay; - repaired cooler restores curve without cash.
+- **Exposed:** Night system only
+- **Reachable:** perished stored flower lot
+- **Executed:** decay runs with persisted lot holdingTempC/RhPct; grade ladder enforced
+- **Effective:** warm/dry hold slides grade; failed cooler multiplier reaches sale spoilage
+- **Observable:** grade/turgor/damage persisted
+- **Settled:** no double decay via ordinal stamp
+- **Repeatable:** decay memory persists
+
+## Fix / next step
+
+Have nightly decay read live cooler condition/setpoints and apply `failedStorageSpoilageFactor` there.

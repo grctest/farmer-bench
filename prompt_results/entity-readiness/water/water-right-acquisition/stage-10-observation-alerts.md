@@ -1,33 +1,28 @@
-# Stage 10 — Observation and alerts
+# Observation and alerts — Water-right acquisition and feasibility — current-source re-audit
 
-**Gate bottom line:** PASS with two observation gaps
-
-one right is priced from the catalog, persisted with an expiry, gated at booking and settlement, and refused non-destructively on every guard path.
-
-## Trace
-
-- **Exposed** — `get_water_status`, `get_field_status` (`fieldWaterBudget` from `observability.ts:566`), `get_winterisation_status`, `get_drainage_status`.
-- **Reachable** — These are read-only and available in every phase.
-- **Executed** — `buildObservation` plus `engine/observe-views.ts` publish tile, burst, winterisation and weed state; `fieldWaterBudgetView` reduces persisted rights and events.
-- **Effective** — Limit, remaining litres, stage weights, drought cuts, due winterisation and next enabling tools are disclosed.
-- **Observable** — The two gaps are WF-04 (bare `null` recommendation) and WF-03 (expired-right completion with no notice).
-- **Settled** — Readers post no cash and mutate no water.
-- **Repeatable** — The budget view is read-only; helper-liveness claims in the prompt are stale — WF-05.
+**Stage bottom line: PARTIAL (WF-04, WF-05).** Entity: water-right acquisition (`WR-<fieldId>` / `WELL-<fieldId>`). Findings carried into this stage: WF-04, WF-05, RESOLVED-3, RESOLVED-5.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Status tools disclose water state | `water.ts:103-194; observability.ts:566; observe-views.ts:1618-1633` | source-verified | PASS |
-| Budget view is a live read-only reader | `observability.ts:566; water-rights.ts:1417` | source-verified | PASS (previously stale premise) |
-| Recommendation can vanish with no reason | `water.ts:135-182` | source-verified | FAIL — WF-04 |
-| Expired-right completion emits no notice | `water-rights.ts:1110-1117` | source-verified | FAIL — WF-03 |
+| Exposed | covered by trace fact 1 | tools/registry/water.ts:103-201, :183-188, :144-163, :189-199 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | water-rights.ts:1417, tools/registry/observability.ts:566, engine/observe.ts | source-verified (structure) |
+| Executed | covered by trace fact 3 | see trace | source-verified (structure) |
+| Effective | covered by trace fact 4 | see trace | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-03 (Medium)** — expired-right completion silently no-ops. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-04 (Medium)** — no reason when no source is deliverable. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-05 (Low)** — dead-helper premises are stale. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `get_water_status` (`tools/registry/water.ts:103-201`) discloses rights with remaining litres (`:183-188`), drought severity, per-source availability/capacity/cost (`:144-163`) and per-field `windowAdvice` (`:189-199`).
+2. `fieldWaterBudgetView` (`water-rights.ts:1417`) is published read-only on `get_field_status` (`tools/registry/observability.ts:566`) — RESOLVED-3, not a dead helper. `buildObservation` (`engine/observe.ts`) carries water and hazard notices.
+3. `get_advice`/`get_winterisation_status` and `get_info_value` publish enabling tools (`subscribe`, `repair_burst_pipe`, `winterise_irrigation`); alerts such as `IRRIGATION_CAPACITY_CLAMPED` and burst notices are durable (RESOLVED-5).
+4. WF-04: null recommendation has no reason. WF-05: winterisation due day and active burst are not in the primary water status tool.
+
+## Verdict for this stage
+
+PARTIAL (WF-04, WF-05). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

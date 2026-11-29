@@ -1,14 +1,27 @@
-# Stage 6 — Response (thermal early warning)
+# Stage 6 — Response
 
-## Intent
+Purpose: check warning-driven actions mutate state. **Verdict: working**
 
-The prompt asks whether warning-driven actions mutate herd state before damage occurs.
+## Design intent
 
-## Verified implementation
+`lat.md/livestock-systems.md#Welfare and husbandry`:37.
 
-- Mitigation seams are persisted and consumed by the tick: `herd.shelterKind`, `ventilationAirflowHours`, and heated troughs change the next-tick cold/heat load (`livestock-tick.ts:207-249`). `source-verified`.
-- Hot-weather alerts point to `manage_livestock action:shelter` (`observe-alerts.ts:1183,1213`). `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock-tick.ts:207-268` applies shelter/cold mitigation `[source-verified]`.
 
-**Works.** Responses mutate real persisted state and change next-tick loss; the gap is delivery (F1), not the mutation itself.
+## What works
+
+Responses change the next-tick loss, not just notices.
+
+## What is broken or missing for an AI agent
+
+The warning itself does not point to the action (F1).
+
+## How to fix
+
+See F1.
+
+## Evidence
+
+All `[source-verified]`.

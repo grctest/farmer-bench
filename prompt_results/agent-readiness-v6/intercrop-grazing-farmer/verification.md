@@ -1,33 +1,30 @@
-# Verification — intercrop-grazing-farmer
+# Verification — Intercrop-grazing farmer
 
-Current-source snapshot produced without executing the benchmark. All citations were re-checked against the current tree after the prior deliverable; findings were re-derived source-first before consulting prior reports.
+## Re-derivation performed
 
-## Design / implementation-map documents read
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `navigation.md`, `crops.md`, `livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`, `environmental-systems.md`, `finance.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `scheduler.md`, root `README.md`, `CHANGELOG.md`. Test/`plans/`/`deferred/` docs excluded.
+Prompt: `prompts/scenario-prompts/60-intercrop-grazing-farmer.md`. Only the eight assigned `prompt_results/agent-readiness-v6/` folders were written; no source, test, config, `lat.md/`, prompt, or reference artifact was modified.
 
-## Source modules read or symbol-verified
+## Symbol-by-symbol re-check (current source, source-verified)
 
-`tools/registry/intercropping.ts`, `tools/registry-work-orders.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/intercropping.ts`, `engine/grazing.ts`, `engine/housing-grazing.ts`, `engine/livestock-reserves.ts`, `engine/livestock-tick.ts`, `engine/agronomy.ts`, `engine/soil.ts`, `engine/nutrient-recommendations.ts`, `engine/crop-nutrients.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/opening-scenarios.ts`, `core/calendar.ts`, `core/rng.ts`.
+| Symbol / path | Re-check result |
+|---|---|
+| `tools/registry/intercropping.ts#intercroppingToolEntries` | plant/graze/terminate/status single-registered with aliases; terminate still work-order gated (C-60-1). |
+| `engine/intercropping.ts#INTERCROP_PROFILES#intercropFactor#intercropAlerts#plantIntercrop#grazeCoverCrop#terminateIntercrop#coverTerminationReady` | Competition ends at implemented age; no caller can supply custom credit/forage; term credit mismatch (L-60-4). |
+| `engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED#RESIDUAL_MIN_CM#checkRotation#grazePaddock#restPaddockGrowth#PARASITE_DECAY_PER_REST_DAY; engine/housing-grazing.ts#pastureGrowthKgHa` | 21-day rest/residual math live; regrowth ignores rain/N (M-60-2); handling economics unwired (L-60-3). |
+| `engine/livestock-reserves.ts#reserveCoverageDays#allocateSequentialShares; engine/livestock-tick.ts#advanceHerdForTick` | Grazed feed/manure use persisted quantities. |
+| `engine/soil.ts#coverCropNitrogenCredit; engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc; engine/crop-nutrients.ts#applyCropNutrientUptake` | Standard cover/rye paths distinct from companion termination (L-60-4). |
+| `engine/observe-alerts.ts#fieldDecisionProjection#salesAlertEnablingTool; engine/observe-views.ts` | cover_ready alert with terminate_intercrop enabling tool live (M-60-1 resolved, residual L-60-1r). |
 
-## Evidence classes used
+## Findings removed or marked resolved
 
-**source-verified** for registry, schema, dispatcher, handler, engine, Night/settlement and invariant rows; **committed-artifact** for the reference lens baseline; **historical** for prior v6 leads. No claim is **runtime-probed**.
+- **M-60-1** (Medium): observe-alerts.ts#fieldDecisionProjection emits field:*:cover_ready with requires terminate_intercrop (:1408/:1412), salesAlertEnablingTool maps that id (:2346), and intercropAlerts is published via observe-views.ts. Core disclosure gap closed; residual is count-only status readout. **source-verified**
 
-## No runtime work performed
+## Not re-probed
 
-No `bun test`, full check chain, CLI command, script, fixed-seed dispatcher probe, or live model provider was run. Dispatcher success is never inferred from source reading; stage verdicts describe wiring and state effects only.
+No fixed-seed public-dispatcher probe was executed (no operator authorization), so no dispatcher-success claim is made. No bun test or full check chain was run. Economic viability is not inferred from seed 1 or the generic reference year; the committed reference marks all three published seeds unprofitable (committed-artifact).
 
-## Re-verification results
+## Source drift since the prior deliverable
 
-- **C-60-1 open:** `terminate_intercrop` still gates on a bound `terminate_cover` work order; `COVER_TERMINATION_CROP_IDS = ['cover_mix','alfalfa']`; companion fields have no eligible `cropStand`.
-- **M-60-2 open:** `intercropping.ts` lines 233-237 still pass `rainMm: 0, nitrogenKgHa: 0` to `restPaddockGrowth`.
-- **L-60-3 open:** `manureHandlingEconomics` has no caller outside its definition.
-- **L-60-4 open:** companion termination banks `profile.nitrogenCreditKgHa` directly; `cerealRyeImmobilizationPenaltyLbAc` is not called from `intercropping.ts`.
-- **M-60-1 resolved at observation layer, residual L-60-1r:** `observe-alerts.ts#fieldDecisionProjection` now emits a cover-ready alert naming `terminate_intercrop`; `get_intercrop_status` still count-only.
-
-## Unresolved checks
-
-- No fixed-seed 365-day persona run; economic viability unmeasured.
-- Whether a `terminate_cover` order can be bound for a companion field through any registration other than `createTerminateWorkOrder` was not exhaustively enumerated.
-- Zoned-field termination and spray interactions were read, not exercised.
+Re-read 2026-11-29. Changed since prior deliverable: engine/observe-alerts.ts (17:09) and engine/observe-views.ts (17:58) resolved M-60-1. engine/intercropping.ts, engine/grazing.ts, tools/registry/intercropping.ts and tools/registry-work-orders.ts were unchanged, so C-60-1, M-60-2, L-60-3 and L-60-4 still reproduce. The reference lens baseline is a committed-artifact, not this persona's measured margin.

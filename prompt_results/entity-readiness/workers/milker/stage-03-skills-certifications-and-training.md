@@ -1,34 +1,29 @@
-# Stage 3 — Skills Certifications And Training
+# Stage 3: Skills, certifications and training — Milker
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | cert/training tools once |
-| Reachable | PASS | train to 0.5 |
-| Executed | PASS | certs earnable |
-| Effective | PARTIAL | no milker band |
-| Observable/recoverable | PASS | skill observable |
-| Settled/durable | PASS | gain persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `WORKER_SPECIALTIES.milker` label 'Milking and parlor care', minSkill 0.5 | `src/farmbench/engine/workforce.ts:30` | source-verified |
-| Specialty assigned via `manage_workforce`, persisted on `workerSeams[].specialty` | `src/farmbench/engine/workforce.ts:930-950` | source-verified |
-| No separate milker wage band — pay from hired role band | `src/farmbench/engine/labour-management.ts:139-146; src/farmbench/catalog/data/labour/labour.json` | source-verified |
-| Performance/coaching/autonomy tools once | `src/farmbench/tools/registry/labor-performance.ts:23,51,69,111` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Certifications & training | `src/farmbench/engine/workforce.ts:48-51,957-1111` 6000¢ exam, 0.7×skill/0.6, cap 12, 7-day cooldown, +0.1 skill; `CERT_EXAM_IDS` covers sprayer_applicator, wps_handler, cdl, equipment_training, livestock_safety, vet_assistant. | source-verified | pass |
+| Skill factor on milking | `src/farmbench/engine/workforce.ts:1114-1132` `workerSkillFactor` blends seam performance, skill bonus and fatigue debit; consumed by skill-sensitive settlement and care paths. | source-verified | pass |
+| No separate wage band | `src/farmbench/engine/labor.ts#settleWorkerPay` and `src/farmbench/engine/labour-management.ts#hireWorker` price by the hired role band; `WORKER_SPECIALTIES.milker` only carries label/minSkill, never pay. | source-verified | pass |
+| Health certs | `CERT_EXAM_IDS` includes `vet_assistant` and `livestock_safety`; health-sensitive care qualifications live in `SPECIALTY_FOR_CARE_TASK` (`workforce.ts:110-119`). | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `trainWorker` (src/farmbench/engine/labour-management.ts:514), `attemptCertification` (src/farmbench/engine/workforce.ts:976+). _[source-verified]_
-- **Payroll.** Underlying role band only (src/farmbench/engine/labour-management.ts:139); no `milker` wage band exists. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Training/certs live; no separate milker band — do not fabricate one.
+Specialty assignment is distinct from training; pay comes from the hired role band. The exam pass probability normalizes by the 0.6 machine-operator floor, not the 0.5 milker floor — documented, not a defect.

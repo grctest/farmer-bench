@@ -1,15 +1,29 @@
-# Stage 7 — Frost, winterisation and burst pipe
+# Frost, winterisation and burst pipe — River surface right (`river_surface_right`) — current-source re-audit
 
-Verifies hazards are dated, gated and recoverable on the surface supply.
+**Stage bottom line: PASS.** Entity: `river_surface_right` (surface, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11¢/kWh). Findings carried into this stage: WF-05, RESOLVED-2, RESOLVED-4.
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Winterisation | `WINTERISATION_DEADLINE_DAY=280` (`water-rights.ts:645`), `winterisationStatus:677`, `applyWinteriseCompletion:841` with live callers | source-verified |
-| Frost planting | `frostPlantingGate:902` (severe ≤0°C → 0.65, else 0.3 stand-failure risk) | source-verified |
-| Frost protection | `frostProtectionOutcome:1007`, 18,000¢ (`:962`), lift 0.35/0.2; live via `water-operations.ts:350` | source-verified |
-| Burst | `burstPipeOutcome:709`, 65,000¢ (`:659`), 21-day window (`:662`), `applyBurstToField`/`clearBurstFromField` | source-verified |
-| Guard | `pipeBurstIrrigationGate:795-806` → `PIPE_BURST_ACTIVE` + `repair_burst_pipe` | source-verified |
-| Repair tool | `tools/registry/infrastructure.ts:529` exposes repair | source-verified |
+## Evidence matrix
 
-**Trace:** weather → hazard state → Night `advanceWaterOpsNight` → notices/cash → repair clears stamp. Prompt's doc-drift note about `applyWinteriseCompletion` is resolved.
-**Verdict:** PASS.
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
+|---|---|---|---|
+| Exposed | covered by trace fact 1 | engine/water-rights.ts, :645, :656, :659, :662 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | #winterisationStatus:677-693, #frostPlantingGate:902, #frostProtectionOutcome:1007, #burstPipeOutcome:709-728, #applyBurstToField:741, #burstActive:753, #clearBurstFromField:769, #applyWinteriseCompletion:841 | source-verified (structure) |
+| Executed | covered by trace fact 3 | #pipeBurstIrrigationGate:795-809, enablingTool:'repair_burst_pipe', field-work-irrigation-gates.ts:70-84, water-rights.ts:1094-1109 | source-verified (structure) |
+| Effective | covered by trace fact 4 | tools/registry/infrastructure.ts:482, :542, engine/water-operations.ts#armFrostProtection, #advanceWaterOpsNight | source-verified (structure) |
+| Observable / recoverable | covered by trace fact 5 | see trace | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
+
+## Complete trace
+
+1. `engine/water-rights.ts` pins `WINTERISATION_DEADLINE_DAY = 280` (`:645`), `WINTERISATION_COST_CENTS = 6,000` (`:656`), `BURST_PIPE_REPAIR_COST_CENTS = 65,000` (`:659`) and `BURST_REPAIR_WINDOW_DAYS = 21` (`:662`).
+2. `#winterisationStatus:677-693`, `#frostPlantingGate:902`, `#frostProtectionOutcome:1007`, `#burstPipeOutcome:709-728`, `#applyBurstToField:741`, `#burstActive:753`, `#clearBurstFromField:769` and `#applyWinteriseCompletion:841` are all live, dated helpers; `frostGuardActiveOn:1388` is the shared previous-night guard (RESOLVED-2).
+3. `#pipeBurstIrrigationGate:795-809` returns code `PIPE_BURST_ACTIVE` with `enablingTool:'repair_burst_pipe'`; it gates both order (`field-work-irrigation-gates.ts:70-84`) and completion (`water-rights.ts:1094-1109`). `clearBurstFromField` removes stamp and posted-cost marker so a second repair cannot charge twice.
+4. Tools `get_winterisation_status` and `repair_burst_pipe` live in `tools/registry/infrastructure.ts:482` and `:542`; `manage_water_ops` books the priced arm through `engine/water-operations.ts#armFrostProtection` and `#advanceWaterOpsNight`.
+5. RESOLVED-4: `applyWinteriseCompletion` has live completion callers. WF-05: these states are absent from `get_water_status`.
+
+## Verdict for this stage
+
+PASS. Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

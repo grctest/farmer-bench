@@ -1,16 +1,19 @@
 # Stage 4 — Drying
 
-**Verdict: works, with one fuel-accounting seam.** The agent can burn fuel to hit a target moisture; drying mutates moisture/quantity/grade and posts cost, with a real fuel gate when a dryer exists. **[source-verified]**
+Question: does the agent burn fuel to hit target moisture?
 
-**Design intent.** `lat.md/crops.md` expects drying to be a priced decision, not free.
+## Design intent
 
-**Current source trace.**
-- `drying.ts#estimateDrying` (132+) uses provisional capacity/cost constants and `#dryerBatchFuelGallons` (538); `#dryGrainLot` (~436-493) applies the estimate to a lot.
-- `tools/registry/storage.ts#dryBatch` (~790-935) caps throughput, debits `storage` and credits `cash` for drying cost, posts separate fuel ledger lines, and refuses `NO_DRYER_FUEL` with `enablingTool:'refuel_generator'` when persisted `fuelGallonsAvailable` is short (~843-856).
-- Forged dryer args are ignored; results report `dryingTempSource:'persisted_dryer_state'` and `ignoredArgs` (~817-825). `heatDamageShare` is read at ~92/731/818/929/965.
+`lat.md/crops.md` and `lat.md/machinery-labor.md` define dryer fuel, throughput and cost posting.
 
-**Runtime probe.** Not run for stateful drying (needs a `FarmState` fixture and `bun`); constants read from source. **[source-verified]**
+## What works (source-verified)
 
-**What works / gaps.** Real fuel and cash settlement, capacity and fuel gates, anti-forgery. Gap: at `tools/registry/storage.ts` (~756, ~859) `fuelCostCents = persistedDryer === undefined ? 0 : dryerFuelCostCents(fuelGallons)`, so a farm with no persisted dryer dries at zero fuel cost and has no effective air temperature for heat damage. **[source-verified]**
+- `drying.ts#estimateDrying` (`:132`) and `#dryerBatchFuelGallons` (`:538`) quantify fuel; `storage.ts#dryBatch` (`:611-825`) gates on capacity/fuel, posts a metered fuel ledger line (`:788-793`) and mutates moisture. `dryerIsServiced` (`:291`) blocks an out-of-service dryer.
 
-**Fix (Low).** Return `NO_DRYER` with an enabling tool (`build_dryer`/equivalent) or supply an engine-owned default dryer profile in `dryBatch`.
+## What is broken / missing for an AI agent
+
+- **Low finding:** when `persistedDryer === undefined`, `storage.ts:760-761` sets `fuelCostCents = 0` and there is no effective drying air temperature (`drying.ts:659`). A farm with no dryer state dries for free — an unearned edge.
+
+## How to fix
+
+Return `NO_DRYER` with an enabling tool, or supply an engine-owned default dryer profile in `dryBatch`.

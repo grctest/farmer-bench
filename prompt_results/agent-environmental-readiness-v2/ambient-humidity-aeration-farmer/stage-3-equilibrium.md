@@ -1,16 +1,19 @@
 # Stage 3 — Equilibrium
 
-**Verdict: works.** Air temperature and humidity really move grain moisture toward a bounded equilibrium, with real quantity/value mutation. **[source-verified]**
+Question: does weather move grain moisture toward equilibrium?
 
-**Design intent.** `lat.md/crops.md` and `lat.md/season-workflows.md` expect moisture to respond to ambient air rather than a caller label.
+## Design intent
 
-**Current source trace.**
-- `drying.ts#aerationEquilibriumMoisturePct` (642-657): `4 + RH×0.18 + (20−temp)×0.02`, clamped [4,35], with input validation.
-- `#aeratedMoisturePct` (660-679): `equilibrium + (current−equilibrium)×exp(−exchangeRate×airflowHours)` — exponential approach.
-- `aerateGrainLot` (1263-1280) caps airflow at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` (270), rounds moisture to 0.1%, then updates `quantity` by dry-matter conservation (1301-1306), `grade` via `crop-quality.ts#grainGradeAfterDrying` (1294-1300) and `valueCents` by grade retention (1307-1311). Wet-hour clocks clear when moisture reaches safe levels (`clearWetClockIfDry`, 1327).
+`lat.md/crops.md` / `lat.md/season-workflows.md` define equilibrium moisture as the aeration endpoint.
 
-**Runtime probe.** EMC at 20 °C/70% RH = 16.6%, at 10 °C/50% = 13.2%; a lot at 18% aerated 24 h toward 12% at 0.1/h ≈ 12.5%. `wetBinSpoilageBu(1000,24,0.001)=24` bu avoided when crossing 14%. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Physics are live, bounded and state-mutating. A single call is capped at 24 h, so very wet grain needs repeated calls and fan cost with no estimate exposed. **[source-verified]**
+- `drying.ts#aerationEquilibriumMoisturePct` (`:642`) computes the equilibrium from air temperature/RH; `#aeratedMoisturePct` (`:660`) moves lot moisture toward it; `#aerateGrainLot` (`:1228-1280`) mutates moisture/quantity/grade and posts fan cost. Aeration only dries when ambient equilibrium is below bin moisture (prompt hint at `providers/prompt.ts:456`).
 
-**Fix (Low).** Publish `hoursToTarget` in `aerateStorage` data using inverted `aeratedMoisturePct`, so the agent can budget calls/fuel.
+## What is broken / missing for an AI agent
+
+- The equilibrium engine takes caller air (`:1221`, `:1225`). The `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` cap (`:270`) means wet lots need repeated calls with no published `hoursToTarget` (finding 4).
+
+## How to fix
+
+Attest air source in the helper and expose `hoursToTarget` in `aerateStorage` result data.

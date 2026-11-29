@@ -1,49 +1,22 @@
-# Stage 10 — Sale economics by florist grade and bunch price
+# Stage 10 — Sale economics by florist grade — Fully functional
 
-## Claim under audit
-
-Verify every outlet prices persisted bunch truth and refuses bushel reinterpretation.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `sell_spot`, `sell_direct`, `sell_product`, florist contract |
-| Registration + availability predicate | market registry + flower guards |
-| Handler | market-sale-paths.ts#settledLotPriceCents:205 / #flowerLotBlocked:38-71; elevator.ts#buildSettlementTicket:871; specialty-contracts.ts:935-953 |
-| Engine mutation | Cash/receivable/inventory mutate |
-| Scheduler / Night caller | Night settlement |
-| Persisted state + invariants | Ledger postings; lot removed |
-| Observation / alert | Sale result reports grade/price |
-| Ledger / NAV settlement | postLedgerEntry once |
-| Exact source symbols | market-sale-paths.ts:38-71,205-290; grade-discounts.ts:61-64; specialty-contracts.ts:539-541 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Grade a > b > c > cull | grade-discounts.ts:61-64 | source-verified | PASS |
-| 2 | Bushel-only outlets refuse bunch lots | market-sale-paths.ts:38-71 | source-verified | PASS |
-| 3 | Caller grade/price cannot lift cull | settledLotPriceCents uses persisted lot grade/value | source-verified | PASS |
-| 4 | Florist contract settles per bunch | specialty-contracts.ts:939-953 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Per-bunch quote and grade haircuts | cut_flowers.json#base_price=650¢/bunch; grade-discounts.ts#GRADE_DISCOUNTS | source-verified | Effective | florist_a 0, cull 0.65. |
+| Unit-aware channels | markets.json:91-122 (florist_direct +18%, flower_cull -60%); market-channels.ts#marketChannelsToolEntries | source-verified | Effective | Capacity unit=`bunch`. |
+| No caller price/grade override | market-sale-paths.ts#settledLotPriceCents:205-290; storage.ts:1091-1098 (ignoredArgs) | source-verified | Effective | Source-verified. |
+| Decay flows into price | flower-quality.ts#advanceFlowerQuality; market-sale-paths.ts#settledLotPriceCents | source-verified | Effective | Warm-held lot earns less. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 10 verdict: florist sale integrity is live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Grade a earns strictly more than b/c/cull — source-derived; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

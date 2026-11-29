@@ -1,31 +1,21 @@
-# Stage 1 — Orientation — solo do-it-yourself farmer
+# Orientation — solo DIY farmer
 
-**Verdict: Fully functional. Evidence: source-verified.**
-
-The solo owner must see hours, fatigue, blocked capabilities, payable wall, queue state, resume conditions and next enabling tools without a crew view.
+**Verdict: Fully functional for technical discovery — optional-advice flag missing (SOLO-05).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Tool / action | Registration & availability | Engine / observation | Evidence |
-|---|---|---|---|---|
-| Exposed | `get_observation`, `get_action_capacity`, `get_owner_status`, `get_work_orders`, `get_profit_levers` | registered across observe/scheduler/labor groups | `engine/observe.ts#buildObservation`, `wellbeing-system.ts#ownerStatusPayload` | source-verified |
-| Owner readout | `get_owner_status` | phase-free | `recoveryDaysRemaining`, `condition`, `blockedCapabilities`, `capacityMultiplier` (`:434–492`) | source-verified (SOLO-02 resolved) |
-| Capacity | `get_action_capacity` | registered | `engine/scheduler/capacity.ts#capacityResourcesForState` from owner hours + serviceable fleet | source-verified |
-| Queue | `get_work_orders` | registered | resume conditions and `autoCancelPausedDays` (`registry/scheduler.ts:1099,1128`) | source-verified |
-| Advice | `crewHint` / opportunities | `engine/profit-opportunities.ts` | may point at `hire_worker` without `optionalAdvice` flag (SOLO-05) | source-verified |
+| Gate / claim | Current source | Status | Evidence |
+|---|---|---|---|
+| Exposed | `get_observation`, `get_action_capacity`, `get_owner_status`, `get_work_orders`, `get_profit_levers` | registries live | source-verified |
+| Reachable | solo-required tools reachable without hired-worker predicates | live | source-verified |
+| Observation | hours/fatigue/blockedCapabilities/queue/resume/next tools | `wellbeing-system.ts:434` payload | source-verified |
+| crewHint | present at `observe.ts:2883` | no `optionalAdvice` flag (SOLO-05) | source-verified |
+| Opportunities | `visibleProfitOpportunities`/`selectObservedOpportunities` | live | source-verified |
 
 ## Trace
 
-- **Exposed / reachable:** all orientation tools provider-visible and phase-free; no crew prerequisite.
-- **Executed / effective:** read-only; capacity and owner state derived from persisted truth.
-- **Observable / recoverable:** payable wall, queue and resume conditions published; rejection codes specific.
-- **Settled / durable / repeatable:** no mutation; stable across ticks.
-
-## What works
-Owner recovery disclosure is now complete; no hidden fatigue state blocks planning.
-
-## What is broken or missing
-No orientation-stage finding. `crewHint` optionality (SOLO-05) is a profit-lever issue (stage 7).
+The solo owner sees hours, fatigue, blocked capabilities, payable wall, queue state and next enabling tools without a crew view. The only gap is that `crewHint` reads like a prerequisite (SOLO-05).
 
 ## How to fix
-See SOLO-05 (label `crewHint` entries `optionalAdvice: true`).
+
+Label `crewHint` entries `optionalAdvice: true` in `buildObservation`.

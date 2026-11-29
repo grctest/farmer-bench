@@ -1,32 +1,19 @@
-# Verification — flower grading line
+# Verification — flower grading line (re-run against current source)
 
 ## Frame
+Seed 7 (`standard`, default opening, 365-day horizon) is documentation only. No dispatcher probe, `bun test`, check chain or live provider was run; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
-Seed **7**, ruleset `standard`, default opening (cut-flower crop available, no grading line), horizon 365 days / 1460 ticks. Source-only: **no** `bun test`, check chain, dispatcher probe or live provider. Runtime **not re-probed**; economics **not verifiable**.
+## Files read directly
+`src/farmbench/engine/postharvest.ts` (full), `value-added-processing.ts` (profiles, packaged, gate, price), `flower-quality.ts`, `grade-discounts.ts`, `market-sale-paths.ts`, `direct-channels.ts`, `crop-quality.ts:1005-1079`, `agronomy.ts:1581`, `labor-system.ts:691-692`, `scoring.ts#computeNav:540-542`, `tools/registry/storage.ts#holdFlowers:1039-1134`, `tools/registry/crop-animal-expansion.ts:60-189`, `tools/registry/value-added-processing.ts`, `tools/registry/market-channels.ts`, `tools/registry/markets.ts`, `tools/registry/markets-specialty.ts:1151-1173`, `catalog/data/markets/markets.json:91-120`, plus `lat.md/crop-operations.md`, `lat.md/flowers.md` and root README/CHANGELOG.
 
-## Evidence classes
+## Caller searches
+- `processValueAddedBatch(` → one four-argument tool caller; `packaged` never true (FG-04).
+- `advanceFlowerQuality` → `crop-quality.ts:1040-1049` → `agronomy.ts:1581` (live night caller).
+- `holdFlowers` → `storage.ts:1538` (live tool); `processHarvestLot` never calls it (FG-02).
+- `CULL_GRADE`/`channelAcceptsGrade` → `market-channels.ts:536-551`; florist programme filter → `markets-specialty.ts:1151-1173` (FG-01 resolved).
 
-| Class | Instances |
-|---|---|
-| source-verified | All stage matrices, all finding evidence, every `src/farmbench/**` symbol citation |
-| committed-artifact | `lat.md/flowers.md`, `lat.md/crop-operations.md` (design context only) |
-| runtime-probed | None |
-| historical | Stale prompt premise ("no flower grading line"), prior folders — used only for now-fixed list |
+## Source-derived arithmetic
+Florist discounts 0/0.08/0.22/0.65 enforce a strictly descending a>b>c quote; cull is routed to the dedicated `flower_cull` channel at -60% premium, never to `florist_direct` (accepted grades a/b/c). Grading capital 350,000¢; bouquet capital 1,800,000¢ at 4,200¢/kg register.
 
-## Source symbols read (current)
-
-`engine/postharvest.ts` (`POSTHARVEST_LINES`, `buildPostharvestLine`, `processHarvestLot`, `advancePostharvestNight`); `engine/value-added-processing.ts` (`PROCESSING_LINES`, `buildProcessingLine`, `processValueAddedBatch`, `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`); `engine/flower-quality.ts` (`flowerHarvestGrade`, `evaluateFlowerQuality`, `advanceFlowerQuality`); `engine/flower-contract.ts` (`FLOWER_GRADES`, `FLOWER_SALE_UNIT`); `engine/grade-discounts.ts` (`GRADE_DISCOUNTS`); `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/crop-quality.ts:1019-1079`; `tools/registry/storage.ts#holdFlowers`; `tools/registry/crop-animal-expansion.ts` and `tools/registry/value-added-processing.ts` (tool entries); `tools/registry/market-channels.ts`, `markets.ts`, `markets-specialty.ts` (outlets); `engine/scoring.ts`, `engine/labor-system.ts:691-692`.
-
-## Gap re-verification summary
-
-| Prompt-claimed gap | Current source | Disposition |
-|---|---|---|
-| No flower grading line | `POSTHARVEST_LINES.flower_grading` live | **resolved** |
-| No florist grades | a/b/c/cull in `flower-quality.ts`, `grade-discounts.ts` | **resolved** |
-| Caller price possible | No caller price argument; ignored keys echoed | **resolved** |
-| Bouquet unwired | `PROCESSING_LINES.bouquet` live | **resolved** |
-| Nightly decay unwired | `advanceFlowerQuality` live via `advanceStoredCropQuality` | **resolved** |
-| Cool/pack preserves grade | Separate `hold_flowers`, not bound to line | **open FG-02** |
-| Cull unsellable | Only discounted, not blocked | **open FG-01** |
-
-No source, test, config, `lat.md`, prompt or reference artifact was modified.
+## Not verified without runtime authorization
+Dispatcher normalization/idempotency, fixed-seed profitability, realised grade mix, second-season persistence and invariant survival across a real tick. No claim above is `runtime-probed`.

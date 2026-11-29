@@ -1,25 +1,16 @@
-# Stage 2 — Purity gates — seed-production farmer
+# Stage 2 — Purity gates (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Isolation and refuge requirements gate a seed lot and downgrade/block a breach.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Effective | isolation metres | `engine/specialty-contracts.ts#IP_ISOLATION_REQUIRED_M` (50), `tools/registry/markets-specialty.ts:775` | breach returns `met = false` | source-verified |
-| Effective | refuge share | `engine/specialty-contracts.ts#REFUGE_REQUIRED_PCT` (0.2), `engine/input-market.ts#refugeOrderGate` (1178) | `REFUGE_REQUIRED` / `REFUGE_SHORTFALL` with enabling tool `order_input` | source-verified |
-| Reachable | input purchase | `tools/registry/inputs.ts:309` | `refugeOrderGate` enforced at order time; caller acreage ignored | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| isolation / refuge constants | `engine/specialty-contracts.ts#IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT` | source-verified | supported |
+| purity gate wiring | specialty contract settlement path (`markets-specialty.ts`) | source-verified | supported |
+| failed-lot pricing | identity-preserved settlement (`specialty-contracts.ts:323`, wired `markets-specialty.ts:1380`) | source-verified | supported |
+| invariant | `invariants-extra.ts#assertHistoryAndGradedLots` | source-verified | supported |
 
-## Trace
+**Trace:** sign/sample/settle → isolation/refuge evidence gates → state-derived premium/failed-lot price → ledger → observation of obligations. Breaches downgrade or block the lot through the same specialty path.
 
-- **Exposed / reachable:** isolation and refuge gates are attached to live specialty and input tools.
-- **Executed / effective:** a breach downgrades/blocks the lot; rejection codes are specific with enabling tools.
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- None specific to purity gates; both constants have live callers.
-
-## Verdict rationale
-
-Purity gates are implemented and wired; "functional" is qualified as source-only.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

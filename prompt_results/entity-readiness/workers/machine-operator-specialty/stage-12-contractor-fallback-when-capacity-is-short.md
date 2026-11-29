@@ -1,32 +1,28 @@
-# Stage 12 — Contractor Fallback When Capacity Is Short
+# Stage 12: Contractor fallback when capacity is short — Machine operator specialty
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | contractor tools once |
-| Reachable | PASS | market reachable |
-| Executed | PASS | cost/capacity posted |
-| Effective | PARTIAL | crop gates partly rechecked |
-| Observable/recoverable | PASS | capacity observable |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Contractor fallback via `get_contractor_market`/custom-job market with posted cost/capacity | `src/farmbench/tools/registry/machinery.ts; src/farmbench/engine/custom-job-market.ts:493` | source-verified |
-| Machine hours/condition/operator state survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Fallback signal | `scheduler/index.ts:1211-1214` notices `hire_contractor` can cover the operation from the contractor market. | source-verified | pass |
+| Capacity & cost | `contractor-capacity.ts#bookContractor` enforces ceiling/availability with `CONTRACTOR_UNAVAILABLE` and next-week guidance; `tools/registry/markets.ts` exposes contractor booking. | source-verified | pass |
+| Same gates | Contractor orders flow through the same crop/setting gates (`coop-system.ts:615-620` creates `WO-CONTRACTOR` work orders with `machineId/operatorId='CONTRACTOR'`). | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `get_contractor_market`, custom-job market (src/farmbench/engine/machinery.ts registry; custom-job-market.ts:493). _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Contractor fallback reaches posted cost/capacity; full gate parity with owned machines is partial.
+Fallback reaches ledger cost; capacity and next availability are visible.

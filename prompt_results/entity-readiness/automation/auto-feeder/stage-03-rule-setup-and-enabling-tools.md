@@ -1,29 +1,22 @@
-# Stage 3 — Rule setup and enabling tools
+# Stage 3 — Rule setup and enabling tools (auto feeder, rerun3)
 
-**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
+Verified current: `set_automation` accepts `auto_feeder` via `AUTOMATION_RULE_KINDS`; `assetForRule` binds the matching asset; an unbound rule is reported as `no_execution_seam` with the enabling tool. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `AUTOMATION_RULE_KINDS` includes `auto_feeder` | `engine/state/advanced-systems-state.ts:370-379` (`:373`) | source-verified |
-| `set_automation` validates against this list | `tools/registry/operations.ts:365` | source-verified |
-| `assetForRule` binds `auto_feeder` to matching asset | `automation-assets.ts`, `automation.ts:525-530` | source-verified |
-| Unbound rule reported as advisory with enabling tool | `automation.ts:531-545` (`no_execution_seam` + `AUTOMATION_RULE_ADVISORY`) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Rule kinds | `state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` includes `'auto_feeder'` | source-verified | pass |
+| Validation | `tools/registry/operations.ts` checks membership | source-verified | pass |
+| Binding | `automation-assets.ts#assetForRule/#boundAssetIdsForRules` | source-verified | pass |
+| Unbound advisory | `automation.ts#runNightAutomations` `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `set_automation` (kind, herdId, assetId?) with `kind='auto_feeder'`.
-- **Registration/availability:** rule tools require an owned asset for execution; unbound is advisory only.
-- **Handler:** `set_automation` validates kind against `AUTOMATION_RULE_KINDS` (`operations.ts:365`); `assetForRule` selects the asset (`automation.ts:525`).
-- **Engine mutation:** rule record with binding; no state change when advisory.
-- **Scheduler/Night:** Night pass reads bound rules (`automation.ts`).
-- **Persisted state/invariants:** rule records; `state/invariants.ts:104`.
-- **Observation/alert:** enabling tool named in advisory notice (`buy_automation`/`service_automation`).
-- **Ledger/NAV:** no cash post at rule setup.
-- **Exact symbols:** `AUTOMATION_RULE_KINDS` `advanced-systems-state.ts:370/:373`; `assetForRule` `automation.ts:525`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `set_automation(ruleType/rule_type:'auto_feeder', ...)`.
+- **Handler:** writes enabled rule; status names `buy_automation`/`service_automation` as enabling tools.
+- **Night:** rule-bound asset executes only when serviced and powered.
 
-## §3 checks
+## Findings / now-fixed
 
-`auto_feeder` reachable through `set_automation` (pass). Unbound rule honestly advisory (pass). Enabling tool disclosed (pass).
+- No current finding; the prior "unreachable rule" premise does not apply to the feeder.

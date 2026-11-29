@@ -1,28 +1,28 @@
-# Stage 2 — Best and worst relations and sale assignment
+# Stage 2: Best and worst relations and sale assignment — Elevator buyer
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Buyer standing priced into every outlet | `src/farmbench/engine/buyer-standing.ts:81-126` | source-verified |
-| Price/terms multipliers from score | `src/farmbench/engine/reputation.ts:106-114` | source-verified |
-| `recordBuyerSale` on settlement | `src/farmbench/engine/buyer-standing.ts:139-145`; `advanced-systems.ts:637-641` | source-verified |
-| `neg-buyer-standard` profile | `src/farmbench/catalog/data/negotiation/profiles.json:20-32` | source-verified |
-| Sale tools route to buyer profile | `src/farmbench/tools/registry/advanced-systems.ts:372-377` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Standing moves price/terms | `buyer-standing.ts#getBuyerStanding` blends reputation, delivery standing, compliance factor and blacklist into price/terms multipliers consumed by every priced outlet. | source-verified | pass |
+| Profile selected | `neg-buyer-standard` in `profiles.json`: 4 rounds, 1.5%/1% concession, 20% weight, 10% spread, 5-day expiry — matches prompt; `open_negotiation` forces `elevator-staff`. | source-verified | pass |
+| Worst relations | Blacklist gives `BUYER_SUSPENDED` with `appeal_contract_default` enabling tool (`buyer-standing.ts#buyerStandingBlock`). | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Good conduct (conforming delivery) raises buyer score via `recordBuyerSale`; low standing lowers price/terms via `reputationPriceMultiplier`; blacklist suspends (`buyerStandingBlock`).
-- `open_negotiation` with buyer profile always addresses `elevator-staff`, whose standing folds into `elevator` — a poor relationship does worsen negotiation terms.
-- Wet/docked grain reduces settled amount through ticket math rather than standing alone.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Standing changes price/terms — yes. Poor relationship produces worse terms/refusal — yes (blacklist). Profile selected — yes.
-
-## Findings raised here
-
-- EL-01 (Medium) (staff identity), EL-03 (Low) (admission hours).
+A poor relationship produces worse terms or refusal rather than the same deal.

@@ -1,48 +1,21 @@
-# Stage 4 — Weather and climate: good and bad
+# Stage 4 — Weather and climate — Fully functional
 
-## Claim under audit
-
-Confirm Celsius GDD, rain-to-moisture gate and flowering heat are real gates.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_forecast` / `get_field_status` |
-| Registration + availability predicate | info registry, phase * |
-| Handler | phenology.ts#gddForDay; timing-curves.ts#floweringHeatYieldFactor:656; harvest-moisture.ts |
-| Engine mutation | Stand and cut quality mutate |
-| Scheduler / Night caller | Night tick + harvest work order |
-| Persisted state + invariants | Weather/stand state |
-| Observation / alert | Forecast alerts publish rain windows |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | weather.ts; timing-curves.ts:656; harvest-moisture.ts; yield.ts:88-94 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Celsius GDD basis | alfalfa.json:4-9 | source-verified | PASS |
-| 2 | Flowering heat helper exists and is crop-aware | timing-curves.ts:656-664 | source-verified | PASS |
-| 3 | Rain/humidity reach cut quality overlay | crop-quality.ts:857-879 rainDamagePct | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| 5/30 °C per-cut GDD and 5 °C gate | alfalfa.json#gdd; timing-curves.ts#PLANTING_SLOPES.alfalfa | source-verified | Executed | No calibrated group; legacy slope live. |
+| Rain on curing hay | crop-quality.ts#alfalfaForageQuality (rainDamagePct) | source-verified | Effective | 25% quality haircut at full rain damage. |
+| Flowering forecast | phenology.ts#predictedFloweringDayFor; observability.ts:635 | source-verified | Observable | Planning aid. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 4 verdict: weather effects reach cut grade; no seed-level outcome probed.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Cure windows and rain visible before cutting — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

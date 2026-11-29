@@ -1,23 +1,27 @@
-# Stage 3: Nutrition: good and bad — winter wheat
+# Stage 3: Nutrition: good and bad — Winter wheat
 
-**Stage verdict: Fully functional.** 90 lb/ac small-grain N with split timing, uptake curve and capped export.
+**Stage verdict: Fully functional**
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| N reference | `src/farmbench/catalog/data/crops/winter_wheat.json:103 / crop-nutrients.ts#nitrogenFruitSetFactor` | source-verified | 90 lb/ac, split autumn/spring; no generic small-grain default |
-| Uptake/export | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake/#settleCropNutrientsAtHarvest / nutrient-demand.ts#cumulativeBetaUptake` | source-verified | N/P/K move; export capped by soil pool at 80 bu/ac |
-| Loss paths | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa/#nutrientMassBalance` | source-verified | fall N on wet ground denitrifies; late top-dress misses the uptake curve |
+| Rotation memory | crop-quality.ts#rotationPathogenPressure/#refinedRotationQualityFactor | source-verified | interval + quality penalty/credit applied |
 
 ## Complete end-to-end trace
 
-- Nutrition: `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` → `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`/`#settleCropNutrientsAtHarvest`, uptake curve `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`/`#betaUptakePeak`; denitrification via `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` and `nutrientMassBalance`.
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Rate conversion is validated before any pool is touched; beta uptake limits a single early pass; harvest export debits the pool (`crop-completion-harvest.ts#settleCropNutrientsAtHarvest`).
 
 ## Findings at this stage
 
-No defect.
+No defect reproduced at this stage against current source.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

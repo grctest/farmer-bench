@@ -1,48 +1,52 @@
 # Stage 6 — Sales
 
-Stage verdict: **Partially functional** (F19-02, Medium). Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Partially functional** (F19-02, Medium).
 
 ## Scope
 
-Settle both outputs through `sell_spot`, `sell_forage`, `sell_product` or apiary harvest/sale paths without cross-contaminating lots or bypassing withdrawal, lien or quality gates; forage head-day budget enforcement.
+Settle both outputs through proper tools (`sell_spot`, `sell_forage`, `sell_product`, apiary harvest/sale) without cross-contaminating lots or bypassing withdrawal, lien or quality gates. The forage head-day budget should constrain feed draw (F19-02).
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | sale tools registered once for each output. | source-verified |
-| Reachable | Lot/withdrawal/lien/quality prerequisites. | source-verified |
-| Executed | `sellSpotLot`/`sellLivestockProduct`/`harvestApiaryHoney` settle real lots. | source-verified |
-| Effective | `setForageBudget` head-day budget is read only by alerts/observation, not the feed action (F19-02). | source-verified |
-| Observable/recoverable | Forage cover alerts disclose budget; specific sale gate rejections. | source-verified |
-| Settled/durable | Each output lot consumed once; `consumeInventoryQuantity`. | source-verified |
-| Repeatable/economical | Caller-controlled prices rejected; combined NAV via `scoreFarmRun`. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All sale tools registered once with lot args. | `tools/registry/markets.ts#marketsToolEntries`; `markets-tool-sell-spot.ts`; `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | source-verified | Pass |
+| Reachable | Lot identity, withdrawal, lien and quality gates precede settlement. | `engine/livestock-sale-gate.ts#livestockSaleGate`; `apiary-gates.ts`; `lender.ts#lienSaleGuard` | source-verified | Pass |
+| Executed | `sellSpotLot` and product sale handlers consume lots and post cash. | `engine/markets.ts#sellSpotLot`; `storage-logistics.ts#consumeInventoryQuantity` | source-verified | Pass |
+| Effective | Engine-derived price and grade; no caller-forged price. But the forage budget is advisory — feed consumption is not gated by `setForageBudget` (F19-02). | `market-sale-paths.ts#settledLotPriceCents`; `forage.ts#forageAlerts:1170-1182` | source-verified | Partial |
+| Observable / recoverable | Specific rejection codes and enabling tools. | `tool-codes.ts#TOOL_RESULT_CODES`; `observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Separate lot settlement; combined NAV in `computeDetailedNav`. | `scoring.ts#computeDetailedNav`; `state/nav.ts#detailedNavSync` | source-verified | Pass |
+| Repeatable / economical | Second sale cycle structurally available; combined margin not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `sell_spot`, `sell_forage`, `sell_product`, apiary harvest/sale tools.
-- **Registration and availability predicate:** `marketsToolEntries`, `registry-livestock-sales.ts#sellLivestockProduct`, apiary-harvest registry.
-- **Handler:** `sellSpotLot`, `sellLivestockProduct`, `harvestApiaryHoney` consume lots and post cash.
-- **Engine mutation:** `setForageBudget:1086` writes budget; `forageAlerts:1189-1201` reads `forageCoverDays`; feed action (registry-livestock.ts) never enforces it (F19-02).
-- **Scheduler / Night caller:** None at sale; synchronous.
-- **Persisted state and invariants:** Lot identity; `assertStateInvariants`.
-- **Observation / alert:** Forage cover and sale gate readouts with enabling tools.
-- **Ledger / NAV / settlement:** Separate lot settlement; combined NAV; caller prices ignored.
+- **Public tool / action and schema:** `sell_spot`, `sell_forage`, `sell_product`, apiary harvest/sale.
+- **Registration / availability predicate:** lots present; gates clear.
+- **Handler:** lot consumption and cash posting.
+- **Engine mutation:** inventory/cash/ledger persisted.
+- **Scheduler / Night caller:** none (synchronous sales).
+- **Persisted state / invariants:** unique lot ids; no cross-contamination.
+- **Observation / alert:** typed codes and enabling tools.
+- **Ledger / NAV / settlement:** one posting per lot; combined NAV.
 
-Exact source symbols: src/farmbench/tools/registry/markets.ts#marketsToolEntries; src/farmbench/engine/markets.ts#sellSpotLot; src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity; src/farmbench/engine/forage.ts#setForageBudget:1086 / #forageCoverDays:1133 / #forageAlerts:1189-1201; src/farmbench/engine/scoring.ts#scoreFarmRun.
+## F19-02 (Medium) — forage budget advisory
+
+`setForageBudget` writes a head-day budget read by `forageAlerts` and observations, but `manage_livestock action=feed` never checks it. An agent can feed beyond budget with no rejection/warning. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Positive path
 
-Set a forage budget covering planned head-days and feed within it; assert no warning and correct inventory draw, then settle both outputs.
+Settle crop and livestock/honey lots through their proper tools; assert separate cash postings and correct NAV.
 
 ## Negative / guard path
 
-Feed beyond the budget; assert a specific non-destructive rejection/warning (currently advisory only — F19-02) with unchanged excess inventory.
+Feed beyond the budget; currently no specific rejection or warning is raised (F19-02).
 
 ## Findings raised in this stage
 
-F19-02. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
+- **F19-02 (Medium)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; `forage.ts` unchanged). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

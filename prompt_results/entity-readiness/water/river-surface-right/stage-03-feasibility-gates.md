@@ -1,14 +1,28 @@
-# Stage 3 — Feasibility gates
+# Feasibility gates — River surface right (`river_surface_right`) — current-source re-audit
 
-Verifies rejection codes and the deferred burst path.
+**Stage bottom line: PARTIAL (WF-02, WF-03).** Entity: `river_surface_right` (surface, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11¢/kWh). Findings carried into this stage: WF-02, WF-03, RESOLVED-1.
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Parcel support | `engine/water-rights.ts#parcelSupportsIrrigation:95-120` (pivot/home_yard) | source-verified |
-| Upfront codes | `checkIrrigationFeasibility:360-490`: `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `SOIL_SATURATED`, `BELOW_WILTING_POINT` | source-verified |
-| Burst deferred | `PIPE_BURST_ACTIVE` only at `applyIrrigateCompletion:1094-1109` — RS-01 | source-verified |
-| Rejections non-destructive | no ledger/right usage on failure | source-verified |
-| Enabling tools | `repair_burst_pipe`, `buy_water_right`, drainage disclosed on notices | source-verified |
+## Evidence matrix
 
-**Trace:** work order → `assertIrrigationOrderGates` → feasibility → Night completion. RS-01 leaves a deferred failure path.
-**Verdict:** PARTIAL — RS-01.
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
+|---|---|---|---|
+| Exposed | covered by trace fact 1 | engine/water-rights.ts#checkIrrigationFeasibility:360-489, :348-355 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | :373-388, :404-436, :437-463, :464-479 | source-verified (structure) |
+| Executed | covered by trace fact 3 | tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates:70-84, :85-141 | source-verified (structure) |
+| Effective | covered by trace fact 4 | :1110-1117 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | :1110-1117 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | :1110-1117 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | :1110-1117 | source-verified (structure) |
+
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
+
+## Complete trace
+
+1. `engine/water-rights.ts#checkIrrigationFeasibility:360-489` returns the exact codes `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`, `BELOW_WILTING_POINT` (union `:348-355`); each branch is non-destructive and carries data for the next enabling tool.
+2. The burst gate runs first (`:373-388`); soil bounds run before accounting (`:404-436`); acreage and volume gates follow (`:437-463`), then available well capacity under drought (`:464-479`).
+3. Order-time gate `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates:70-84` reuses feasibility and adds failed-infrastructure and setback checks (`:85-141`).
+4. RESOLVED-1: burst is now an upfront rejection, not just a completion notice. WF-02: setback distances have no producer. WF-03: at completion an expired/missing right returns state unchanged with no notice (`:1110-1117`).
+
+## Verdict for this stage
+
+PARTIAL (WF-02, WF-03). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

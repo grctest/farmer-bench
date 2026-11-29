@@ -1,13 +1,15 @@
 # Stage 5 — Settlement and profit
 
-A fixed-seed 365-day year must reward spatial diversification, not treat correlation as cosmetic.
+A fixed-seed 365-day year must reward spatial diversification rather than treating correlation as cosmetic.
 
-**Design intent:** `lat.md/design-decisions.md#Comparability contracts` requires a published counterfactual; `README.md` comparability notes constrain cross-run comparisons.
+## What works
+A lens counterfactual is published (`docs/reference/scripted-year-baseline.json:853-860`, seed 3, delta 142,479 cents, pass true), and the calibrated decay is genuinely wired into standard field-level weather. No live provider was invoked.
 
-**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `spatial-convective-rain-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`), resolving the old "no diversification counterfactual" finding at artifact level.
+## What is broken or missing for an agent
+The counterfactual is `soilLens(..., FERTILE, DEPLETED, ['even-rain','convective-patch'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1011+`), identical in hash/delta to five other lenses; all three reference seeds are unprofitable (`scripted-year-baseline.json:21,31,41`). Because the grid path ignores decay and the geometry is unobservable, the published delta cannot prove diversification paid.
 
-**What is broken (source-verified + committed-artifact, Medium):** the spec is `soilLens('spatial-convective-rain-farmer', 'soil.waterMm + N', FERTILE, DEPLETED, ['even-rain','convective-patch'])` (`lifecycle-drivers-environmental.ts:1007-1013`): a generic soil-state change, not a footprint/correlation comparison. Hashes and delta match six other lenses; all reference seeds are unprofitable; field positions are hash-derived and no foot-print tool exists (F-4).
+## Fix
+Run a concentrated-versus-dispersed driver with soil held constant, wire grid decay, and publish a profitable seed.
 
-**Fix:** publish a concentrated-vs-dispersed driver on fixed seed that holds soil constant and reports pairwise correlation plus NAV; use a profitable seed.
-
-**Verdict:** artifact proof exists but is not spatial; profit consequence unproven.
+## Evidence
+[A] committed-artifact, [S] source-verified. No artifact modified.

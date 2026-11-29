@@ -1,40 +1,41 @@
-# Stage 6 — Mail and documents
+# Stage 6 — Mail and documents (records farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`manage_mail action=receive|list|open|flag|route`, `close_program_documents`, program status tools; arrival/expiry, required-action matching, dispatched engine effects, document closure, rejection recovery.
+`manage_mail action=receive|list|open|flag|route`, `close_program_documents`, program status tools: arrival/expiry, required-action matching, dispatched engine effects, document closure, rejection recovery.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | mail/programs tools registered once. | source-verified |
-| Reachable | requires received letters/program state. | source-verified |
-| Executed | `routeLetter` applies engine effects. | source-verified |
-| Effective | routing changes program/document state. | source-verified |
-| Observable/recoverable | required actions/deadlines in observation. | source-verified |
-| Settled/durable | documents persist and close. | source-verified |
-| Repeatable/economical | duplicate routing guarded. | source-verified |
+| Exposed | `lettersToolEntries:75`; `close_program_documents` at `programs.ts:1019`. | source-verified |
+| Reachable | Letters route through a dispatcher-aware tool (`letters.ts:30`). | source-verified |
+| Executed | `routeLetter:371` invoked at `letters.ts:183`; effects land in engine state. | source-verified |
+| Effective | Routed letters invoke real engine effects, not just a status flag. | source-verified |
+| Observable/recoverable | `get_observation` surfaces pending letters/documents and enabling tools (`observe.ts:2702`). | source-verified |
+| Settled/durable | Closure markers persist; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Duplicate route/open handled by engine state; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `manage_mail` actions, `close_program_documents`, program status tools.
-- **Handler:** `tools/registry/letters.ts#lettersToolEntries`; `tools/registry/programs.ts#programsToolEntries`.
-- **Engine mutation:** `engine/letters.ts#routeLetter`.
-- **Scheduler/Night caller:** letter arrival/dispatch Night passes.
-- **Persisted state/invariants:** `assertStateInvariants` bounds letters.
-- **Observation/alert:** `buildObservation` exposes required actions.
-- **Ledger/NAV:** no direct cash for routing.
-- Exact symbols: src/farmbench/tools/registry/letters.ts#lettersToolEntries; src/farmbench/engine/letters.ts#routeLetter; src/farmbench/tools/registry/programs.ts#programsToolEntries; src/farmbench/engine/observe.ts#buildObservation.
+- **Tool/action/schema:** `manage_mail` (receive/list/open/flag/route), `close_program_documents`, program status reads.
+- **Registration/availability:** `letters.ts#lettersToolEntries:75`; `programs.ts:1019`; `TOOL_REGISTRY:579`.
+- **Handler:** `registry/letters.ts` dispatch at `:183`; `programs.ts` closure handler.
+- **Engine mutation:** `engine/letters.ts#routeLetter:371` applies routed effects; program documents closed in state.
+- **Scheduler/Night caller:** letter arrival/expiry driven by season/letter system; no dead helper relied on.
+- **Persisted state/invariants:** letters/program documents; `assertStateInvariants:115`.
+- **Observation/alert:** `buildObservation:2702`.
+- **Ledger/NAV:** no direct posting; effects may unlock program/credit paths.
+- **Exact symbols:** `src/farmbench/tools/registry/letters.ts:30,75,183`; `src/farmbench/engine/letters.ts:371`; `src/farmbench/tools/registry/programs.ts:1019`.
 
 ## Positive path
-Receive and route a letter to its program; assert required action cleared.
+Receive, open and route a letter; assert the engine effect lands and the required action clears.
 
 ## Negative / guard path
-Route an unknown letter id; assert rejection with no state change.
+Route an unknown letter id; assert a specific rejection with no state mutation.
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

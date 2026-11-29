@@ -1,25 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (water, rain, ET, outlook)
 
-**Verdict: Exposed and reachable, but incomplete for a moisture-aware plan.**
+## What the agent needs
 
-## Design intent
+`get_field_status` and `get_climate` must show soil water, recent rainfall, ET demand and a forecast dry spell before the deficit is locked in.
 
-`lat.md/weather.md#Field weather` expects rainfall and ET demand legible before a dry spell lands.
+## What works
 
-## Traced caller chain
+- `FieldObservation` publishes `soilWaterMm`, `waterFilledPoreSpace`, `rainMmLast24h/48h`, `seasonPrecipMm`, `etDeficitFactor` and `waterStressKyStage` (`observe.ts:713-824`, `observe-views.ts`). [source-verified]
+- `dailyWeather` carries `et0Mm`, `precipMm`, `solarMj`; forecasts carry `et0Mm` intervals (`weather.ts:61,150,599`). [source-verified]
+- `droughtActiveForState` (`events.ts:304-309`) now detects drought from a declared event OR the climate regime and is used in observation (`observe-views.ts:1991,2017`). [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/weather.md#Weather and climate#Daily weather`, `lat.md/land-water.md#Land, leases, and water#Drainage`. [source-verified]
 
-`get_field_status`/`get_climate` → `buildObservation` → `projectFieldBlocks` (`observe-views.ts:1645+`) and `projectWeatherView` (`:1435-1510`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Observation carries `soilWaterMm`, rain accumulators, `etDeficitFactor`, `waterStressKyStage` (`observe.ts:713-824`).
-- [source-verified] `get_climate` is registered (`advanced-systems.ts:1794`) but absent from fallback JSON.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] No ETa/ETm/demand fields or multi-day dry-spell outlook in `FieldObservation`.
-- [source-verified] No `waterStressAlerts()` source with `enablingTool: plant_field`; observation uses `dailyWeather`, not `weatherForRunDay`.
+- **W-07 (Medium):** no ETa/ETm flux, demand or multi-day dry-spell outlook in `FieldObservation`; `get_climate` is registered (`advanced-systems.ts:1950`) but absent from `input-schema-fallbacks.json`. [source-verified]
+- **W-01 (partial):** the crop ET branch reads `isEventActive` (`agronomy.ts:769`), not `droughtActiveForState`, so a regime-only drought is invisible to crops. [source-verified]
 
 ## How to fix
 
-- Add flux/outlook fields and a `waterStressAlerts()` source; add `get_climate` to fallback JSON; use regime-aware weather in observation.
+Publish `etActualMm`, `etPotentialMm`, `etDemandMm` and a 7-day `drySpellOutlook`; route the crop ET branch through `droughtActiveForState`; add `get_climate` to fallback JSON.

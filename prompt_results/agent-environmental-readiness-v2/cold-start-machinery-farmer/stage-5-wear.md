@@ -1,20 +1,20 @@
-# Stage 5 — Wear
+# Stage 5 — Wear (cold-start farmer)
 
-Question: is cold-season wear genuinely doubled rather than flat?
+Verdict: **Live but miscalibrated** (`F-04`).
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` states cold-season wear is doubled.
-
-## What works (source-verified + runtime-probed)
-
-- `machinery.ts#COLD_WEAR_MULTIPLIER = 2` (`:140`); `weatherWearMultiplier` (`:152-175`) applies 2.5 muddy / 1.6 frozen and ×1.5 when forced.
-- **Runtime-probed:** frozen 1.6, muddy 2.5; fuel uplift muddy 0.15, frozen 0.05.
+- **[S]** `machinery.ts#applyMachineWear:232` mutates condition from hours and multiplier; weather context is folded in via `#weatherWearMultiplier:152-175` (mud 2.5, frozen 1.6, forced work ×1.5) and fuel via `#terrainFuelUplift:178`.
+- **[R]** `weatherWearMultiplier({waterFraction:0.9,temperatureC:12}) === 2.5`, frozen `=== 1.6`, forced-muddy `=== 3.75`; `terrainFuelUplift` returns 0.15 muddy / 0.05 frozen.
 
 ## What is broken / missing for an AI agent
 
-- **F-04:** the live `createMachinerySystem` sets `wearFactor = freezing ? 2 : 0.5` (`machinery-system.ts:387`), so a frozen day wears machines **4×** a mild day, not 2×. No per-machine readout of the applied multiplier exists.
+- **[S]** `F-04`: `COLD_WEAR_MULTIPLIER = 2` (`machinery.ts:140`) is applied as `wearFactor = freezing ? 2 : 0.5` (`machinery-system.ts:387`) — 4× the mild-day wear, not "doubled". The agent sees `coldStartRiskPct` but not the applied wear multiplier.
 
-## How to fix
+## Fix
 
-Publish `appliedWearMultiplier` and reconcile the mild-day baseline (0.5) with the advertised `COLD_WEAR_MULTIPLIER = 2` under one authority in `applyMachineWear`.
+Publish `appliedWearMultiplier` per machine and make the freezing decision inside `applyMachineWear` so one authority defines the factor.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:140,152-175,232,178`, `src/farmbench/engine/machinery-system.ts:387-421`. [R] Node TS-strip probes of `weatherWearMultiplier`/`terrainFuelUplift`.

@@ -1,32 +1,41 @@
-# Stage — Profit, invariants and repeatability (seed-* / variety ids)
+# Stage 8 — Profit, invariants and repeatability (`seed-* / variety ids`)
 
-Lot identity, inventory and seed expense persist across ticks; population/variety effects reach yield. Entity-attributable profit is not verifiable from source alone.
+Purchase, planting and stand persistence are source-live across ticks; entity-attributable profitability is not verifiable from source alone.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Persistence | runTick + `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484). | source-verified | present |
-| Invariants | `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484). | source-verified | present |
-| Entity profit | no isolated fixed-seed counterfactual | source-verified | not verifiable |
+| Tick settlement | `runTick` (tick.ts:80) | source-verified | present |
+| Ledger/cash | `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:208) | source-verified | present |
+| Invariants | `assertStateInvariants` (state/invariants.ts:115) | source-verified | present |
+| NAV/scoring | `computeNav` (scoring.ts:757), `scoreFarmRun` (:968) | source-verified | present |
+| Stand persistence | `populationFactor` persisted (crop-completion.ts:965) | source-verified | present |
+| Profit attribution | no source-only counterfactual | source-verified | gap |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_seed_population`, status/observation tools.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Engine-derived economics.
-- **Engine mutation:** Stand/inventory persist.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Observation slice.
-- **Ledger/NAV:** Seed expense posted once; `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Public tool/action:** `order_input`, planting, population/variety reads.
+- **Registration/availability:** shared registry chain.
+- **Handler:** one posting per order/planting; at-most-once lot consumption.
+- **Engine mutation:** stand persists into crop completion.
+- **Scheduler/Night caller:** crop-completion settlement.
+- **Persisted state/invariants:** `assertStateInvariants` at commit.
+- **Observation/alert:** guide and stand reads.
+- **Ledger/NAV:** persisted assets/liabilities consumed by NAV/scoring.
+
+## Economic result
+
+**Not verifiable.** Seed/variety cost is catalog-derived but no source-only counterfactual isolates its margin; no fixed-seed run was probed.
 
 ## Related findings
 
-- None: all applicable gates pass source-verified.
+F-01 (stale counts), F-02 (partial persistence), F-03 (realism stub), F-04 (coverage).
+
+## Resolved / now-fixed
+
+Purchase → planting → stand persistence confirmed. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; economics **not verifiable** at source-only depth.

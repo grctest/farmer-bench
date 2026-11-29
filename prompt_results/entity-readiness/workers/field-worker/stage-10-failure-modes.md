@@ -1,34 +1,36 @@
-# Stage 10 — Failure Modes
+# Stage 10 — Failure modes
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | guard tools once |
-| Reachable | PASS | guards reachable |
-| Executed | PASS | specific rejection codes |
-| Effective | PARTIAL | no cash mint in source |
-| Observable/recoverable | PASS | codes specific |
-| Settled/durable | PASS | state intact |
-| Repeatable/economical | PARTIAL | guard paths unprobed |
+Scope: verify sub-skill, vague overrun, ramp shortfall, fatigue, no-show/injury/quit and lost soil test fail safely. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `workerAvailable` gates employed/injury/fatigue<90/hours<=shift*1.5 | `src/farmbench/engine/labor.ts:270-277` | source-verified |
-| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
-| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Skill/no-show gates | `TASK_KIND_SPECS` (`task-assignments.ts:55`), `noShowProbFor`, `FIELD_WORK_MIN_SKILL` | source-verified | specific rejection codes |
+| Injury/quit | `rollInjury` (`labor-system.ts:184`), `resignationRisk` (`crew-morale.ts`), `resignedDay` | source-verified | availability removed |
+| Wage guard | `tools/registry/labor.ts:431-469` | source-verified | out-of-band refused only with catalog (FW-01) |
+| Soil test persistence | `field.soilTests`, `soilTestResultAvailable` | source-verified | record survives worker quit |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `noShowProbFor` (src/farmbench/engine/task-assignments.ts:422), `rollInjury`, wage band validation. _[source-verified]_
-- **Engine mutation.** Sub-skill binding rejected; out-of-band wage rejected only with catalog (src/farmbench/tools/registry/labor.ts:459-469). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | chore/work-order/soil-test tools |
+| Registration / availability | public args + persisted state |
+| Handler | guards precede mutation; rejection leaves cash/state unchanged |
+| Engine mutation | queued work recoverable; no phantom completion |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | specific codes; alerts name enabling tools |
+| Ledger/NAV settlement | no cash mint on rejection |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Guard paths are coded to fail specifically; runtime non-destructiveness is not probed (FW-07).
+FW-01 (Low); runtime non-destructiveness unprobed (FW-07). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: an injured field hand's work stays queued and is reassigned.
+- Negative: sub-skill binding and out-of-band wage reject without consuming hours or cash.
+- Probe status: **not run**.

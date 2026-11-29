@@ -1,25 +1,18 @@
-# Stage 8 — Interaction with the enterprise (`irrigation_controller`)
+# Stage 8 — Interaction with the enterprise it serves (`irrigation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: partial (work-order path live; tuning seam dead).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| control Night is a strict no-op | automation.ts#runNightAutomations guards; automation-effects.ts early returns | source-verified | pass |
-| downstream seam: `field.pivotUniformityPct` is the tuning delta; `irrigate_run` + `irri | automation-effects.ts#autoIrrigationTuning (lines 325-373) and automation.ts#runNightAutomations (lines 397-521) | source-verified | pass |
-| second field/farm control available | state-scoped effect predicates | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Water rights / pivot seam scope | `automation-assets.ts#scaleForAsset` (125–130), `automation-effects.ts#autoIrrigationTuning` (329–333) | source-verified |
+| Control Night no-op | `automation.ts#runNightAutomations` (384–391, 627–641) | source-verified |
+| Named downstream reads (feeder/milker) | `automation-effects.ts#autoFeed` (106–118), `#autoMilking` (229–237) | source-verified |
 
 ## Complete trace
 
-- **Control:** A control Night with no asset, no power and no rule leaves field water and uniformity unchanged. The timer work order can deliver water after activation; the controller tuning seam cannot be reached at Night (see finding I-F1). [source-verified]
-- **Downstream read:** `field.pivotUniformityPct` is the tuning delta; `irrigate_run` + `irrigate_field` effectData is consumed by crop-completion.ts / crop-zone-commit.ts / machinery-system.ts to apply field water. Tuning is NOT field water. [source-verified]
-- **Scoping:** linked assets act only on the linked herd/field; a second herd/field with no release/asset is the control and keeps its state. [source-verified]
-- **Failure transparency:** a failed or unpowered asset records a specific execution reason and notice rather than silently claiming service. [source-verified]
-
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- **Control case:** no asset, no power, no rule → no state change (maintenance, labour and power helpers return state untouched).
+- **Named downstream reads:** the feeder writes `inventory −kg` against `feedReserveKg +kg` (106–118); the milker stamps `missedMilkings:0` / `lastMilkDay` (229–237). These confirm the pattern of real persisted deltas that the irrigation tuning seam is required to match — it does not, because I-F1 prevents execution.
+- **Failed/unpowered controller:** emits `no_execution_seam` / `power_unavailable` with an enabling tool, so the enterprise is not silently declared served; but the timer work order can still be proposed without the controller, which is the documented separate path (518).
+- **Evidence:** source-verified; runtime not probed.

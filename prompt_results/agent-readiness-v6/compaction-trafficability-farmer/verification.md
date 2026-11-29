@@ -1,49 +1,30 @@
 # Verification — Compaction and trafficability farmer
 
-## Evidence labels
+## Re-derivation performed
 
-- **source-verified**: read directly from current `src/` during this audit. All material claims below use this label.
-- **committed-artifact**: dated committed evidence (`CHANGELOG.md`, `lat.md/*`) consulted as context only, not proof of runtime behavior.
-- **historical**: a prior report's claim, re-checked; status never inherited from it.
-- **runtime-probed**: none. No fixed-seed dispatcher probe, `bun test`, check chain, CLI dispatch or live model provider was run (no operator authorization).
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-## Source files read (source-verified)
+Prompt: `prompts/scenario-prompts/59-compaction-trafficability-farmer.md`. Only the eight assigned `prompt_results/agent-readiness-v6/` folders were written; no source, test, config, `lat.md/`, prompt, or reference artifact was modified.
 
-- `src/farmbench/engine/soil.ts`
-- `src/farmbench/engine/tile-drainage.ts`
-- `src/farmbench/engine/tillage-policy.ts`
-- `src/farmbench/engine/crop-operations.ts`
-- `src/farmbench/engine/soil-grading.ts`
-- `src/farmbench/engine/crop-completion.ts`
-- `src/farmbench/engine/work-windows.ts`
-- `src/farmbench/engine/labor-system.ts`
-- `src/farmbench/engine/scheduler/index.ts`
-- `src/farmbench/engine/agronomy-field-weather.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/observe-alerts.ts`
-- `src/farmbench/tools/registry/field-work.ts`
-- `src/farmbench/tools/registry/scheduler.ts`
-- `src/farmbench/tools/registry/infrastructure.ts`
-- `src/farmbench/tools/registry/water-operations.ts`
-- `src/farmbench/tools/registry/work-windows.ts`
-- `src/farmbench/tools/registry-work-orders.ts`
+## Symbol-by-symbol re-check (current source, source-verified)
 
-## Committed artifacts consulted (dated evidence, not proof of today's behavior)
+| Symbol / path | Re-check result |
+|---|---|
+| `tools/registry/field-work.ts#fieldWorkToolEntries; tools/registry/scheduler.ts#schedulerToolEntries; tools/registry/infrastructure.ts; tools/registry/water-operations.ts#waterOpsToolEntries; tools/registry/work-windows.ts#workWindowToolEntries` | Exact phases/aliases and Night-blocked mutations live; enable-only window tool (CT-04). |
+| `engine/soil.ts#isTrafficable#soilTrafficabilityReason#fieldCapacityMmForTexture#wiltingPointMmForTexture#infiltrationCapacityMm#hydraulicConductivityMmPerHour` | Dynamic WFPS and frozen-ground thresholds live. |
+| `engine/tile-drainage.ts#installTile#dailyTileDrainageMm#drainageTrafficabilityGain#tileBlowoutProbability#applyTileBlowout#repairTileBlowout#effectiveDrainageCoefficientMmPerDay` | Live Night/field callers; blowout notice live (CT-03 resolved). |
+| `engine/tillage-policy.ts#TILLAGE_POLICIES#tillagePolicyFor; engine/crop-operations.ts#applyFieldOperationCompletion; engine/scheduler/index.ts#runScheduler` | Fuel/wear and residue/compaction effects settle once. |
+| `engine/soil-grading.ts#compactionUplift#compactionYieldFactor#soilGradingQualityFactor; engine/crop-completion.ts` | Compaction is a state increment and yield drag, not a price. |
+| `engine/work-windows.ts#workWindowForDay#advanceWorkWindowNight#assessWorkWindow#workWindowAlerts#workWindowGate; engine/labor-system.ts#createLaborSystem` | Owner-only Night caller live; no public disable (CT-04). |
 
-- `CHANGELOG.md` (Unreleased remediation entries)
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
-- Focused domain docs named by the prompt; `README.md`
+## Findings removed or marked resolved
 
-## What was explicitly NOT re-probed
+- **CT-03** (Low): agronomy-field-weather.ts:154 calls applyTileBlowout and emits NOTICE-TILE-BLOWOUT with field/year/day at :156; repairTileBlowout lives in tile-drainage.ts. **source-verified**
 
-No runtime success is claimed. Dispatcher validation/normalization/idempotency, work-order activation, scheduler/Night execution and cash/NAV posting were verified by reading handlers and their callers only; a second-cycle or full-365-day fixed-seed run was not executed. Economic viability is therefore not established for this persona by any seed.
+## Not re-probed
 
-## Source-derived limits and arithmetic
+No fixed-seed public-dispatcher probe was executed (no operator authorization), so no dispatcher-success claim is made. No bun test or full check chain was run. Economic viability is not inferred from seed 1 or the generic reference year; the committed reference marks all three published seeds unprofitable (committed-artifact).
 
-Where a bound exceeds the horizon or a helper has no caller, that is established from source (e.g. a staleness window or a dead helper) and labeled source-verified; no dispatcher outcome is inferred from it. The published reference year is a committed artifact and is unprofitable on its published seeds; it does not prove this persona.
+## Source drift since the prior deliverable
 
-## Files rewritten in this audit
-
-- `README.md`, `findings-and-fixes.md`, `verification.md`, and 7 stage documents in `prompt_results/agent-readiness-v6/compaction-trafficability-farmer/`.
-
-No source, test, catalog, config, `lat.md/`, prompt, golden or reference artifact was modified.
+Re-read 2026-11-29. Changed since prior deliverable: engine/soil.ts (18:51), engine/tile-drainage.ts (18:51), engine/work-windows.ts (18:50), engine/labor-system.ts (15:41), engine/scheduler/index.ts (17:44), tools/registry/field-work.ts (19:05). Uniform-gate and override-bound gaps remain; blowout notice stays resolved.

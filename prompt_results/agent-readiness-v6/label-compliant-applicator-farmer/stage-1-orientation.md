@@ -1,25 +1,36 @@
-# Stage 1: orientation
+# Stage 1: Orientation — label-compliant applicator farmer
 
-**Verdict:** Partially functional.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
+
+## Verdict
+Technical support: **Partially functional**.
 
 ## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| get_crop_protection_label / get_drift_risk | `tools/registry/w3-read-tools.ts, field-work.ts` | source-verified | pass |
+| get_field_status / get_observation / scout_field | `tools/registry/observability.ts, field-work.ts` | source-verified | pass |
+| rate units, wind, buffer, bloom, PHI/REI/plant-back, resistance | `engine/application-constraints.ts` | source-verified | pass |
+| state-authoritative legal context | `work-order-planning.ts:461-482` | source-verified | fail — L-02 |
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Label table and REI modes are readable before booking | `get_crop_protection_label`, `get_field_status`, `get_observation`, `get_drift_risk`, `scout_field` | Published read-only via w3/info-advice registries | n/a (read-only) | n/a | `field.rei`, label catalog | `reiModes` published (`w3-read-tools.ts:252`); remaining REI ticks in `observe.ts:342-344` | n/a | application-constraints.ts#CROP_PROTECTION_LABELS, foundation-seams.ts#REI_OVERRIDE_MODES | source-verified |
-| Derived legal context exists but caller values win | n/a (helper) | `sprayLegalContextWithBuffer` builds legal context from state + callers | Feeds both block checkers | n/a | Active stamp on field (`plantBackAppliedDay`, `rei.untilTick`) | No dedicated legal-context observation | n/a | work-order-planning.ts:389-483 | source-verified |
-| Scouting / resistance visible before booking | `scout_field`, `get_field_status` | Registered; auto-resistance gate at booking | Booking refuses extreme same-mode resistance | Night inspection consumes violations | `sprayRateByProduct`, scout records | Warnings in tool result | priced spray standing multiplier | field-work-resistance.ts#sprayThresholdBlock | source-verified |
+## Complete trace
+- **Public tools**: label read, field status, observation, drift risk, scouting.
+- **Engine**: label table and crop-stage ladder carry coherent data; catalog notes cannot override engine rules.
+- **Gap**: the booking legal context prefers caller timing values (L-02).
+- **Evidence**: source-verified; no runtime probe.
 
-## Complete source trace
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-Orientation reads are live: the label table (`CROP_PROTECTION_LABELS`) and `REI_OVERRIDE_MODES` are exported to read tools, and `buildObservation` publishes remaining REI ticks from `field.rei.untilTick`. `sprayLegalContextWithBuffer` derives harvest day, REI hours, plant-back elapsed days and nearest-sensitive distance from state, then overlays any numeric caller values; the derived values are therefore not state-authoritative (L-02). Scouting status and per-zone spray history are readable and feed the resistance gate at booking, but no single observation exposes the complete legal booking context before a call.
+- **Gate result for this stage**: Observable partially fails because creation-time legality is caller-overridable (L-02).
 
-## Stage findings
-
-- L-02: legal context is derived from state but caller-overridable; no dedicated authoritative read.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+## Findings
+L-02 (High).

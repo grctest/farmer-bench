@@ -1,30 +1,21 @@
-# Stage 3 — Persistence: wet/dry persistence and whiplash suppression across years
+# Stage 3 — Persistence
 
-Purpose: confirm multi-year runs are coherent rather than an independent label per year. **Verdict: suppression works for dry/wet only; heat/cool swings escape it.**
+**Verdict: Wet/dry persistence real; heat/cool whiplash unchecked.**
 
 ## Design intent
 
-`lat.md/weather.md#Climate regimes`:37-41 frames regimes as multi-year baselines; `lat.md/information-programs.md#Information dating`:47 covers the bounded history an agent reads.
-
-## Source verification
-
-- `calibrated-weather.ts:86-109` defines `WeatherRegime = wet|normal|dry` and `isWhiplashSequence` for dry/wet/dry and wet/dry/wet triples; `coherentRegimeSequence` at `:110-123` substitutes `normal` on detection `[source-verified]`.
-- `weather.ts:1032-1045` `advanceClimateState` calls `isWhiplashSequence` on mapped labels and picks a neutral successor when detected, rolling expired regimes into `history` `[source-verified]`.
-- `weather.ts:864-870` maps heat and cool to `normal`, so a drought→heat→wet run has labels dry→normal→wet and is not flagged (M3) `[source-verified]`.
+`lat.md/weather.md#Climate regimes` expects wet/dry persistence and whiplash suppression to make multi-year baselines coherent.
 
 ## What works
 
-Wet/dry persistence and classic drought-flood whiplash are deterministically suppressed, and the resulting regime runs into bounded history.
+- [source-verified] `advanceClimateState` (`weather.ts:1025-1077`) rolls expired regimes into bounded history and calls `isWhiplashSequence` to suppress dry-wet-dry / wet-dry-wet triples.
+- [source-verified] `coherentRegimeSequence` and `WET_DRY_MARKOV` exist in `engine/calibrated-weather.ts:112-140`; `lat.md/weather.md:11` publishes the seasonal wet-after-wet/wet-after-dry bands.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M3:** heat/cool regimes carry large `temperatureDeltaC` values (+2.5/−2) but are invisible to the coherence check `[source-verified]`.
-- **H2:** the named sequence API is not the one used, so a test of `climateRegimeSequence` cannot certify live behavior `[source-verified]`.
+- [source-verified] `climateToWeatherRegime` (`weather.ts:878-883`) maps `heat` and `cool` to `'normal'`, and `isWhiplashSequence` (`calibrated-weather.ts:95-110`) only detects wet/dry triples — a drought -> heat -> wet swing (temperature +1.5 -> +2.5 -> -0.5) passes unchecked (M3).
+- [source-verified] `WET_DRY_MARKOV` still carries a provisional-wording note (`calibrated-weather.ts:135`), so the persistence band is not confirmed as calibrated (L7).
 
 ## How to fix
 
-Include heat/cool intensity in the mapping or add an amplitude-based suppression on consecutive deltas, and unify the caller. See `findings-and-fixes.md` M3, H2.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Map heat to a dry-like and cool to a wet-like intensity class (or add a consecutive `temperatureDeltaC` amplitude check in `advanceClimateState`); confirm the Markov source convention and remove the provisional note.

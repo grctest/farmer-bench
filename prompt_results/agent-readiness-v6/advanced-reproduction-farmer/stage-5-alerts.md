@@ -1,23 +1,24 @@
-# Stage 5 — Alerts (Fully functional)
+# Stage 5 — Alerts (advanced-reproduction farmer)
 
-Pending and overdue timed-AI alerts are published with a next enabling step and survive observation.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_advanced_reproduction_status` registered |
-| Observable | Pass | source-verified | `advancedReproductionAlerts` (`advanced-reproduction.ts:430-456`) returns due/overdue messages |
-| Recoverable | Pass | source-verified | `get_herd_status`/`get_genetics` expose open status and replacement pressure |
-
-## Trace
-
-`advancedReproductionAlerts` compares `aiYearIndex*365+aiDay` to the current ordinal and flags `overdue` when past due. Records are bounded by `FOUNDATION_BOUNDS.maxSyncProtocols`. No alert-persistence gap found; AR-02 degrades the accuracy of the due date but not the alert mechanism.
+**Stage verdict: Fully functional.** Pending/overdue AI alerts, enabling follow-ups and status persistence are live.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Pending/overdue alerts | source-verified | `advanced-reproduction.ts:448-451` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Pending/overdue AI alerts | `advancedReproductionAlerts` `engine/advanced-reproduction.ts:431` | source-verified | pass |
+| Alerts reach observation | `buildObservation` `engine/observe.ts:2702` | source-verified | pass |
+| Status persistence of protocols/transfers | `herd.advancedReproduction` records; `get_advanced_reproduction_status` handler `advanced-reproduction.ts:88-95` | source-verified | pass |
 
-No open finding at this stage. No runtime probe.
+## Complete trace
+
+- **Public tools:** `get_advanced_reproduction_status`, `get_observation`.
+- **Registration / availability:** provider-visible read entries in `advancedReproductionToolEntries:16`, phase `*`.
+- **Handler → engine:** read-only; alerts derived from `aiYearIndex*365+aiDay` (`advanced-reproduction.ts:447`) and current clock.
+- **Scheduler / Night caller:** `advanceReproductionNight:214` completes protocols, changing alert set.
+- **Persisted state / invariants:** protocol records; `assertStateInvariants:115`.
+- **Observation / alert:** overdue alerts raise after AI day; enabling tool is `schedule_sync_protocol`.
+- **Ledger / NAV:** read-only.
+- **Repeatability:** alerts recompute each observation.
+
+No open finding at this stage.

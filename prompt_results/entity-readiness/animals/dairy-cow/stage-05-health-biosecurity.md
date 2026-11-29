@@ -1,30 +1,26 @@
-# Stage 5 — Health and biosecurity
+# Stage 5 — Health and biosecurity (dairy cow, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding DC-02 (two SCC tables).
+Verified current: mastitis probability, treatment/withdrawal clocks, antibiotic screen rejection and HPAI 14-day milk hold persist; two SCC discount tables remain (DC-02). Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Mastitis 0.004/day (2x) / 0.008/day (3x) from persisted milking schedule | `engine/livestock-disease.ts:151`, `engine/calibrated-livestock.ts` | source-verified |
-| `recordTreatment` / withdrawal 18–28 d injectable, 5–7 d feed, 72–96 h milk discard | `engine/livestock-health.ts:35/:66`, `calibrated-livestock.ts:413-444` | source-verified |
-| Positive antibiotic screen rejects milk; `blockReason` OK/WITHDRAWAL/TEMPERATURE/SCC | `dairy-operations.ts:46/:487` (`milkAndBlock`) | source-verified |
-| HPAI isolation + 14-day milk hold persists and blocks sales | `livestock-disease.ts:27`, `livestock-reportable.ts` | source-verified |
-| Two SCC tables (settlement vs readout) | `calibrated-livestock.ts:204-238` vs `dairy-operations.ts:568-574` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mastitis from milking schedule | `livestock-disease.ts#advanceHerdDisease`, `dairy-operations.ts` mastitis roll | source-verified | pass |
+| Injectable/feed/milk withdrawals | `livestock-health.ts#recordTreatment/#withdrawalTicksRemaining`, `calibrated-livestock.ts#ANTIBIOTIC_WITHDRAWAL_DAYS` | source-verified | pass |
+| Positive screen rejects milk | `dairy-operations.ts#milkAndBlock` / `milkSettlementMultiplier` | source-verified | pass |
+| HPAI 14-day hold | `livestock-reportable.ts#orderStandstill`, `calibrated-livestock.ts#dairyHpai` (`milkHoldDays:14`) | source-verified | pass |
+| `saleBlocked` reasons | `milkAndBlock#blockReason` (OK/WITHDRAWAL/TEMPERATURE/SCC) | source-verified | pass |
+| SCC table parity | settlement bands vs `milkSccDiscountFactor` bands | source-verified | DC-02 |
 
 ## Full trace
 
-- **Public tool/schema:** `record_treatment`, `call_vet`, `milk_and_block`, `get_livestock_guide`.
-- **Registration/availability:** treatment/reportable tools require owned herd.
-- **Handler:** `advanceHerdDisease` rolls mastitis/HPAI; `milkAndBlock` computes `blockReason` from persisted cow/tank state.
-- **Engine mutation:** mastitis cases, SCC, withdrawal ticks, milk hold; sale gate blocks.
-- **Scheduler/Night:** disease/milk advanced nightly (`runTick`).
-- **Persisted state/invariants:** health, SCC, withdrawals, hold; `state/invariants.ts:104`.
-- **Observation/alert:** mastitis/SCC/hold alerts in `observe-alerts.ts`.
-- **Ledger/NAV:** rejected milk posts no receivable; treatment/vet fee posts once.
-- **Exact symbols:** `advanceHerdDisease` `livestock-disease.ts:151`; `recordTreatment` `livestock-health.ts:35`; `milkAndBlock` `dairy-operations.ts:461`; `sccPriceAdjustmentCentsPerCwt` `calibrated-livestock.ts:204`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:treat`, `action:report_disease` (HPAI requires seeded outbreak/evidence), milk collect.
+- **Handler:** block reason computed from persisted cow/tank state, before grading.
+- **Night:** `advanceHerdDisease` and milk hold advance via tick.
+- **Ledger:** blocked milk posts no receivable; withdrawal gates sales.
 
-## §3 checks
+## Findings / now-fixed
 
-Mastitis hazard and withdrawals live (pass). Antibiotic screen and HPAI hold gate sales (pass). `saleBlockedReason` correctly owned by `milkAndBlock` (verified, no finding). SCC band inconsistency across readout vs settlement (DC-02).
+- DC-02 (Medium): two SCC discount tables publish divergent economics.
+- Now-fixed: HPAI hold and block reasons are live and state-derived; `saleBlockedReason` is not a helper (doc corrected).

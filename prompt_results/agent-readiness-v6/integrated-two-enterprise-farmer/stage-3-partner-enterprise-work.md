@@ -1,48 +1,48 @@
 # Stage 3 — Partner enterprise work
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity`, qualification and whether one enterprise can starve the other.
+Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; verify `get_action_capacity`, qualification and whether one enterprise can starve the other.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | partner-domain work tools registered once. | source-verified |
-| Reachable | Capacity and qualification prerequisites. | source-verified |
-| Executed | `get_action_capacity` and scheduler bind qualified resources. | source-verified |
-| Effective | Work and care mutate the partner domain; shared capacity contended. | source-verified |
-| Observable/recoverable | Capacity/due-work readouts with enabling tools. | source-verified |
-| Settled/durable | Work-order and care postings once. | source-verified |
-| Repeatable/economical | Scheduler priority and carry-over across both domains. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All care/work tools registered once with real action sets. | `tools/livestock/registry-livestock.ts#manageLivestock`; `tools/registry/field-work.ts#fieldWorkToolEntries`; `registry/scheduler.ts#schedulerToolEntries` | source-verified | Pass |
+| Reachable | Qualified resources and capacity gates; work orders bind fields/herds. | `engine/scheduler/capacity.ts#capacityResourcesForState`; `engine/scheduler/index.ts#runScheduler` | source-verified | Pass |
+| Executed | Handlers mutate both domains; work orders queued/activated through scheduler. | `runner/dispatcher.ts#invokeTool`; `scheduler/work-orders.ts#createWorkOrder` | source-verified | Pass |
+| Effective | Shared capacity contends; starvation risk visible in capacity reads. | `scheduler/capacity.ts#capacityResourcesForState`; `engine/agronomy.ts` | source-verified | Pass |
+| Observable / recoverable | Capacity and enabling-tool notices disclosed. | `engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Work-order state and domain state persist; invariants hold. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second work cycle structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** livestock care/feed and crop plant/spray/harvest tools, scheduler tools.
-- **Registration and availability predicate:** Domain and capacity prerequisites.
-- **Handler:** Handlers mutate partner domain state and queue work orders.
-- **Engine mutation:** `runScheduler` binds qualified resources; `capacityResourcesForState` shares capacity.
-- **Scheduler / Night caller:** Canonical scheduler and Night systems.
-- **Persisted state and invariants:** `assertStateInvariants` across both domains.
-- **Observation / alert:** Capacity and due-work readouts.
-- **Ledger / NAV / settlement:** Work cost posts once; both domains in NAV.
-
-Exact source symbols: src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/tick.ts#runTick.
+- **Public tool / action and schema:** care/work/scheduler tools named in scope.
+- **Registration / availability predicate:** capacity and qualification.
+- **Handler:** domain mutations and work-order binding.
+- **Engine mutation:** herd/crop/work-order state persisted.
+- **Scheduler / Night caller:** `runScheduler` with shared resources.
+- **Persisted state / invariants:** mixed-domain validity checked.
+- **Observation / alert:** capacity notices.
+- **Ledger / NAV / settlement:** work costs posted once.
 
 ## Positive path
 
-Run partner-domain work with available capacity; assert qualification and no starvation of the other domain.
+Run both domains' care with adequate capacity; assert both advance in one tick.
 
 ## Negative / guard path
 
-Schedule work with insufficient capacity; assert queue/activation path with no silent loss.
+Over-subscribe shared capacity; assert queueing/activation rather than silent starvation.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

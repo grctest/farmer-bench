@@ -1,25 +1,21 @@
 # Stage 9 — Observation and alerts (`ventilation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| get_automation_status discloses full asset state | operations.ts#get_automation_status | source-verified | pass |
-| buildObservation publishes condition alerts and reserve alert | observe-views.ts (lines 2915, 2954) | source-verified | pass |
-| test-only helper claim refuted | operations.ts / observe-views.ts call sites | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Status tool exposes condition/load/rule | `operations.ts#get_automation_status` (927–969) | source-verified |
+| Condition/service alerts live callers | `observe-views.ts` (2695), `operations.ts` (960) | source-verified |
+| Power reserve alert live caller | `observe-views.ts` (2656), `operations.ts` (1039) | source-verified |
+| Generic observation sees automation | `observe.ts` (185–210), `observe-views.ts` (1085–1087) | source-verified |
 
 ## Complete trace
 
-- **Status tool:** `get_automation_status` returns assets (with `wornOut`, `serviceDue`, `enablingTool`), profiles, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour`, `service`, `conditionAlerts` and `security` (camerasPowered, theftDeterrenceFactor). [source-verified]
-- **Observation tail:** `observe-views.ts` calls `lowGeneratorReserveAlert` (line 2915) and `automationAssetConditionAlerts` (line 2954) so alerts reach the agent without a dedicated tool call. [source-verified]
-- **Last execution:** each Night emits `AUTOMATION_EXECUTED` notices with the rule id, kind and reason; condition/service alerts name the next enabling tool. [source-verified]
-- **Refutation:** the prompt's "test-only callers" suspicion is refuted for all three helpers. [source-verified]
+- **Exposed/observable:** `get_automation_status` emits per-asset `conditionPct`, `serviceDue`, `wornOut`, `enablingTool`, plus `profiles`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour`, `service` and `conditionAlerts`. `buildObservation`/`observe-views.ts` fold automation load and condition alerts into the agent observation.
+- **Effective:** the last execution and rule binding appear in the Night execution log surfaced through the scheduler (`scheduler/index.ts#createSchedulerSystem` 1877–1884) and in `runNightAutomations` notices.
+- **Refutation of stale claim:** `automation-assets.ts#automationServiceObservation`/`#automationAssetConditionAlerts` and `power-system.ts#lowGeneratorReserveAlert` are **not test-only** — direct production callers are `operations.ts#get_automation_status` and `observe-views.ts` (confirmed by grep of current `src/`).
+- **Evidence:** source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage (the "test-only caller" claim is resolved).

@@ -5,11 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: 180-day sprayer interval | `engine/calibration.ts#CALIBRATION_KINDS:45`, `#CALIBRATION_INTERVAL_DAYS:82` |
-| source-verified: overapply/overlap helpers | `engine/calibration.ts#sprayerOverapplyPct:338`, `#overlapWastePct:357` |
-| source-verified: Night consequences post to crop_protection with `SPRAYER_UNCALIBRATED` | `engine/machinery-system.ts#applyCalibrationConsequences:972,1011-1062` |
+| --- | --- |
+| source-verified: `CALIBRATION_INTERVAL_DAYS` sprayer = 180 | `calibration.ts#CALIBRATION_INTERVAL_DAYS:82,86` |
+| source-verified: overdue sprayer → `sprayerOverapplyPct` + `overlapWastePct` | `calibration.ts#sprayerOverapplyPct:338`, `#overlapWastePct:357` |
+| source-verified: `applyCalibrationConsequences` runs at Night into `crop_protection` | `machinery-system.ts#applyCalibrationConsequences:972` |
+| source-verified: `SPRAYER_UNCALIBRATED` notice has a live caller, not a dead string | `machinery-system.ts:1058` |
+| source-verified: `calibrate_equipment` resets the clock | `machinery-logistics.ts#calibrateToolEntry:107`; `calibration.ts:166` |
 
-## Trace
+## Full implementation trace
 
-`calibrate_equipment` resets the 180-day sprayer clock. At Night, `applyCalibrationConsequences` checks `overdue('sprayer')` for progressed spray orders, computes `sprayerOverapplyPct(true)` and `overlapWastePct(true)`, posts the extra chemical cost to `crop_protection`, writes efficacy stamps, and emits the `SPRAYER_UNCALIBRATED` notice with the error share. The notice is posted to state from persisted calibration state, not a dead string; `calibrate_equipment` is the recovery. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `calibrate_equipment` (`machinery-logistics.ts:107`).
+
+**Registration/availability.** Calibration requires a catalog-applicable `kind`.
+
+**Handler → engine mutation.** Calibration resets the sprayer's last-calibrated day; `calibrationOverdue` (`calibration.ts:302`) detects the 180-day lapse.
+
+**Scheduler/Night.** `applyCalibrationConsequences` (`machinery-system.ts:972`) posts over-application and overlap waste to `crop_protection` and emits the `SPRAYER_UNCALIBRATED` drift notice (`:1058`).
+
+**Persisted state/invariants.** Calibration day, waste postings, notice persist.
+
+**Observation/alert.** Status/observation disclose calibration due/overdue and drift notice.
+
+**Ledger/NAV/settlement.** Waste changes chemical/crop state at Night, not a dead notice.
+
+## Conclusion
+
+Sprayer calibration is live and consequential; the prior "dead notice" claim is resolved. Evidence class: **source-verified**; no dispatcher probe.

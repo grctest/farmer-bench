@@ -1,16 +1,9 @@
-# Stage 05 — Build, repair and condition restoration (gate)
+# Stage 5 — Build, repair and condition restoration (`gate`)
 
-**Intent.** Direct repair restores condition to 100 and clears failure; a construct work order restores +10 idempotently.
+**Verdict: Partially functional.** Evidence **source-verified**; runtime not re-probed.
 
-| Gate | Current source | Result |
-|---|---|---|
-| Tool | `repair_infrastructure_asset` (infrastructure.ts 59.93), aliases `work_order_id`/`order_id` | Pass |
-| Guards | `UNKNOWN_ID`, `NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`; all non-destructive | Pass |
-| Direct repair | `repairInfrastructureAsset` (498-555): condition 100, `failed:false`, one `repairs`/`cash` pair | Pass |
-| Work-order helper | `applyInfrastructureConstruction` (565-651) + `CONSTRUCT_CONDITION_GAIN_PCT=10`, stamped once | Pass |
-| Reachability | `createOperationWorkOrder` requires `structureId` (registry-work-orders.ts 335-341); completion dispatches only `construct_structure` (crop-operations.ts 1216-1225); order-to-asset binding unchecked | F-01 |
-| Linked storage | `clearLinkedStorageFailure` applies to bins/silos, N/A to gate | Pass (N/A) |
+**Evidence matrix**: direct repair `repairInfrastructureAsset` (`infrastructure-assets.ts:745-803`): Pass. Construction helper `applyInfrastructureConstruction` (813-899), gain 10 (92): Partial (GAT-02). Work-order creation requires `structureId` (`registry-work-orders.ts:300-341`): Fail. Completion dispatches only `construct_structure` (`crop-operations.ts:1216-1225`): Fail. Idempotency `lastConstructWorkOrderId`/`NO_REPAIR_NEEDED`: Pass.
 
-**Evidence matrix:** direct restore + cash [source-verified Pass]; gain=10 [source-verified Pass]; idempotency stamp [source-verified Pass]; order creation needs structure [source-verified F-01]; completion dispatch [source-verified F-01].
+**Complete trace**: `repair_infrastructure_asset` (`infrastructure.ts:227-331`, `assetId` + optional `work_order_id`) → with an order, requires `complete`/`construct` then calls the helper (+10, no second cash charge); otherwise checks health/cash and posts `repairs`/`cash` for 15,000c → state condition 100, `failed:false`, inspection stamps → no Night/work-order effect arm for non-structure assets (GAT-02) → invariants bound condition/failure dates → status tool offers repair → NAV and theft exposure restored. The repair tool never checks the order's bound asset, so an unrelated completed structure order grants free condition.
 
-**Findings:** F-01 (High). **Regression:** + direct repair -> 100 + one ledger; (post-fix) work-order repair -> +10, no cash, one stamp; - replayed/other-structure order -> no mutation.
+**Finding**: GAT-02 (High).

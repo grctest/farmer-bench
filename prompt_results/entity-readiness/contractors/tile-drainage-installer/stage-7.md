@@ -1,35 +1,25 @@
 # Stage 7: Cancellation, penalties and failure modes
 
-This document audits the **cancellation, penalties and failure modes** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify 25% forfeiture, −3 standing and specific non-destructive guard failures.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Penalty | `CONTRACTOR_CANCELLATION_PCT=0.25` `contractor-capacity.ts:102`; `cancellationPenaltyCents:440-451` | source-verified |
-| Cancellation | `cancel_contractor_booking` `machinery.ts:3098-3149` → `settleBookingForfeiture` `coop-system.ts:501-559` posts 25% and −3 once | source-verified |
-| Expired / missed | `coop-system.ts:910-962` forfeits with specific notices after 7 days or past `endDay` | source-verified |
-| Guard codes | `UNKNOWN_FIELD`, `CAPACITY_EXCEEDED`, `CONTRACTOR_UNAVAILABLE`, `WINDOW_OVERLAP`, `INSUFFICIENT_FUNDS`, `ENABLING_TOOL_REQUIRED` in `machinery.ts` | source-verified |
-| Unused field | `ContractorBooking.cancellationPenaltyCents` (PENALTY) | source-verified |
-
-## Gate assessment
-
-Gate failure(s): TD-PENALTY — see findings-and-fixes.md.
-
-**Stage verdict:** Partially functional
+`CONTRACTOR_CANCELLATION_PCT=0.25` (`contractor-capacity.ts:102`); `cancellationPenaltyFromCostCents:456-460`; `machinery.ts#cancel_contractor_booking:1924-1975` refuses unknown bookings, charges once, and returns specific codes. `coop-system.ts#settleBookingForfeiture:501-559` posts the 25% debit/cash credit, removes the booking, applies −3 standing with a deterministic notice id, and never posts negative cash. Night expiry/window-miss/willow paths use the same seam (`:908-1057`).
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Penalty | `CONTRACTOR_CANCELLATION_PCT=0.25` | source-verified |
-| Cancellation | `cancel_contractor_booking` | source-verified |
-| Expired / missed | `coop-system.ts:910-962` | source-verified |
-| Guard codes | `UNKNOWN_FIELD` | source-verified |
-| Unused field | `ContractorBooking.cancellationPenaltyCents` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `CONTRACTOR_CANCELLATION_PCT:102` | 25% published | source-verified |
+| Reachable | `cancel_contractor_booking` at `machinery.ts:1924-1975` | Cancel tool in M/A/E | source-verified |
+| Executed | `settleBookingForfeiture:501-559` | Forfeiture applied once | source-verified |
+| Effective | −3 reputation at `:528-557` | −3 standing applied | source-verified |
+| Observable and recoverable | `CONTRACTOR_BOOKING_FORFEITED` notice | Notice with penalty and reason | source-verified |
+| Settled and durable | booking removed, cash clamped | Booking removed, cash non-negative | source-verified |
+| Repeatable and economical | `hire_contractor` rebook path | Rebooking path available | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-TD-PENALTY
+**Fully functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

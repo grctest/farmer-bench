@@ -1,23 +1,23 @@
-# Stage 2 — Capital (credit, collateral, liens)
+# Stage 2 — Capital
 
-**Verdict:** Fully functional. Underwriting, caps, processing lag, Night disbursement, interest, debt sync and collateral/lien sale guards are live with state-derived ratings.
+**Verdict:** Fully functional. Credit decision/rate, term-loan service, operating line, collateral/liens and lender packages are all live with state-derived underwriting, caps and Night disbursement.
 
 ## Evidence matrix
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
-| Credit decision/rate | `src/farmbench/engine/credit.ts#creditDecision:215`, `#creditRateBps:677` | source-verified | pass |
-| Term/operating/micro products | `src/farmbench/engine/finance.ts#issueTermLoan:370`, `#borrowOperatingLine:232`; registry `finance-credit.ts` | source-verified | pass |
-| Debt service | `finance.ts#serviceDueTermLoans:543`; `finance/lending-night.ts#interestAccrualNight:64` | source-verified | pass |
-| Collateral/liens/covenants | `src/farmbench/engine/lender.ts#borrowingBaseFromState:169`, `#lienSaleGuard:661`, `#checkLenderCovenants:795` | source-verified | pass |
+| Underwriting/caps | `src/farmbench/engine/credit.ts#creditDecision:1`, `#creditRateBps` | source-verified | pass |
+| Term loans / operating line | `src/farmbench/engine/finance.ts#issueTermLoan`, `#borrowOperatingLine`, `#serviceDueTermLoans` | source-verified | pass |
+| Covenants / borrowing base / lien guard | `src/farmbench/engine/lender.ts#checkLenderCovenants`, `#borrowingBaseFromState`, `#lienSaleGuard` | source-verified | pass |
+| Night interest/sweeps/covenants | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `#settlementSweepsNight`, `#covenantsNight` | source-verified | pass |
 
 ## Complete trace
 
-- **Exposed:** request/borrow/pledge/release/file-package tools registered once; schemas admit term products and collateral ids, not caller ratings or prices.
-- **Reachable:** requires eligibility, borrowing base, no active default; denial fallback published.
-- **Executed:** request → scheduled disbursement in Night → debt/interest sync; `creditDecision` ignores caller rating.
-- **Effective:** caps, lag and covenants are engine-owned; lien sale guard blocks collateral sale until release; recovery path named.
-- **Observable/recoverable:** `get_credit_status`/`get_lender_status` disclose headroom/covenants; denial codes specific.
-- **Settled/durable:** debt/cash post once; invariants hold across ticks/year.
-- **Repeatable/economical:** a second loan cycle works; bankruptcy/recovery is not runtime-probed.
+- **Exposed:** credit tools registered once; required args for `request_credit`, `borrow_operating_line`, `file_lender_package`.
+- **Reachable:** caller rating/price are ignored; denial has a documented micro-credit fallback.
+- **Executed:** request → scheduled disbursement → debt/interest → covenant/remedy through the fixed Night order.
+- **Effective:** collateral valuation and lien sale guards are state-derived; sale-block recovery path exists.
+- **Observable/recoverable:** `get_credit_status`/`get_lender_status` disclose headroom and covenant windows.
+- **Settled/durable:** debt sync and interest post once per Night.
+- **Repeatable/economical:** a second draw works; payback not re-probed.
 - No open finding in this stage.

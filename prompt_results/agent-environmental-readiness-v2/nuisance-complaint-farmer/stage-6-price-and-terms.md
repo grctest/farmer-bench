@@ -1,16 +1,19 @@
 # Stage 6 — Price and terms
 
-**Verdict: works.** Standing changes spot prices, custom-work quotes, published terms and NAV — not just a number. **[source-verified]**
+Question: do complaints change prices, contracts or access beyond a standing number?
 
-**Design intent.** `lat.md/compliance-trade.md` expects complaint consequences in market terms.
+## Design intent
 
-**Current source trace.**
-- `tools/registry/community.ts:854-860` computes `saleUnitPriceCents = max(1, round(quote.priceCentsPerUnit × communityStandingMultiplier(neighbour.standing)))` for bushel spot sales; `:322` publishes per-neighbour `termsMultiplier`.
-- `tools/work-order-planning.ts:491-493` uses `communityStandingMultiplier` for custom-work quotes; `tools/registry/finance.ts:1800` and `community.ts#postCustomWorkStanding` (~872) write standing on reputation and neighbour stores in one transition.
-- `observe.ts:2634-2637` publishes the aggregate terms multiplier; `scoring.ts`'s `standingCents` books standing into NAV at 400 cents/point. **[source-verified]**
+`lat.md/compliance-trade.md` and `lat.md/community-welfare.md` define complaint consequences in market terms.
 
-**Runtime probe.** Multiplier range 0.96–1.04 (10→90 standing), terms multiplier 1.04→0.96 (stage 4). **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Real price and NAV consequences with a single multiplier authority. Gap: the spot-price effect applies only where a neighbour is selected; commodity sales through other outlets ignore standing. **[source-verified]**
+- Standing feeds a real spot-price multiplier for neighbour sales (`tools/registry/community.ts:854-860`) and a NAV book adjustment (`community.ts:1223`, `scoring.ts`). There is a genuine price consequence, not just a label.
 
-**Fix (Medium if standing is a farm-wide reputation, else Low).** Apply `communityTermsMultiplier(averageCommunityStanding(state))` at the generic spot/elevator outlet (`engine/markets.ts`, reusing `community.ts#communityStandingNavHint`).
+## What is broken / missing for an AI agent
+
+- **Low finding:** the price lever is confined to neighbour-gated spot sales; `engine/markets.ts` has no community-standing term, so elevator and generic outlets pay full price regardless of a ruined reputation. Contracts and access are not affected.
+
+## How to fix
+
+Apply the standing multiplier farm-wide in the generic outlet and, if intended, gate contract offers on standing bands.

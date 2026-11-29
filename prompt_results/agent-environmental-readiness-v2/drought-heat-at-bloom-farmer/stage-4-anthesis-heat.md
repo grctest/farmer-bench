@@ -1,11 +1,18 @@
-# Stage 4 — Anthesis heat (drought-heat at bloom)
+# Stage 4 — Anthesis heat (drought-heat-at-bloom farmer)
 
-**Intent.** Extreme heat during flowering should blast pollination and kill the stand (`lat.md/crops.md#Planting timing and weather losses`, `lat.md/events-markets.md#Events`).
+**Purpose.** Does extreme heat during bloom destroy pollination and yield?
 
-**Source-verified chain [S].** `agronomy.ts#createAgronomySystem:775` resolves field-local weather, and for a flowering stand with a heat group increments `floweringHotDays` on nights above `heatDomeTriggerC = max(35, crop threshold)` (`agronomy.ts:1299-1318`), calls `floweringHeatYieldFactor` (`:1319`) and folds it into thermal quality (`:1511-1515`). Stand failure needs `stage === 'flowering'`, `tMax > heatDomeTriggerC` **and** `floweringHotDays >= HEAT_DOME_REQUIRED_HOT_DAYS` (5) (`:1404-1415`; `events.ts:170`). `FLOWERING_HEAT_RULES` (`timing-curves.ts:595`) sets corn/soy 35 °C, small grain 32 °C, sorghum 38 °C; `CALIBRATED_EXTREMES#heat_dome` (`calibrated-weather.ts:283`) is the 1-in-6 band consumed by `events.ts#heatDomeArmedForYear:196`.
+## What works
 
-**Runtime probe [R].** `floweringHeatYieldFactor('corn','VT_R1',37,3)=0.775` (live yield loss); 34 °C → 1. Max consecutive ≥35 °C days on seed 1 year 1 = 2 for neutral, drought and heat regimes — **below the 5-day kill gate** (stale audit's "3 heat" corrected).
+`createAgronomySystem` (`agronomy.ts:752-1641`) computes `floweringHeatYieldFactor(heatGroup.crop, stage, tMaxC, hotDays)` for a flowering stand above its crop threshold (`:1292-1307`), accumulates `floweringHotDays`, and fails the stand with `deathCause='heat'` after `HEAT_DOME_REQUIRED_HOT_DAYS` consecutive hot nights (`:1386-1397`). The factor multiplies `thermalQuality` (`:1493-1497`) and telemetry publishes `floweringHotDays` (`:1446`). `timing-curves.ts#floweringHeatYieldFactor` (`:656`) holds the calibrated stage rules (corn 35 °C at R1–R2, sorghum 38 °C, small grains 32 °C at anthesis). Runtime probe: `floweringHeatYieldFactor('corn','VT_R1',37,3) = 0.775`; `floweringHeatFactor(37,3) = 0.8`. `CALIBRATED_EXTREMES#heat_dome` (35 °C ≥5 July days) gates event probability via `extremeAnnualProbability`/`extremeEnabled` (`events.ts:386-391,500-526`). A failed (heat-killed) stand cannot deliver pollination because `ApiaryPollinationContract` settlement requires a flowering stand (`bees.ts:1468-1491`). `source-verified` + `runtime-probed`; `lat.md/crops.md#Planting timing and weather losses`.
 
-**Findings.**
-- **High (F34-01) [S]/[R]** — yield-level heat loss is live, but the headline anthesis *kill* never fires on seed 1. **Fix:** lower `HEAT_DOME_REQUIRED_HOT_DAYS` or arm the kill from `heatDomeArmedForYear` rather than an independent streak.
-- **Low (F34-08) [S]** — `timing-curves.ts#floweringHeatFactor:269` is a dead legacy curve (no production callers); `agronomy.ts.new` is a stale duplicate. **Fix:** remove both.
+## What is broken / missing
+
+**OPEN F34-01 (HIGH) — anthesis heat-kill gate unreachable on the audit seed.** `HEAT_DOME_REQUIRED_HOT_DAYS = 5` (`events.ts:357`) and the agronomy kill requires five consecutive nights above the crop threshold (`agronomy.ts:1389-1391`). `hotDayStreak` (`events.ts:362`) also needs five consecutive hot days for the rolled event. On the persona's seed-1 year-1 weather the maximum streak falls short of five, so the kill never fires even though yield-level heat loss is live. The heat response exists but the catastrophic arm is unreachable in the audited year. `source-verified`.
+
+**OPEN F34-08 (LOW) — dead legacy curve and stale duplicate file.** `timing-curves.ts#floweringHeatFactor` (`:269`) has no production callers (live path is `floweringHeatYieldFactor`), and `src/farmbench/engine/agronomy.ts.new` is a stale copy still present in `src/`. `source-verified`.
+
+## How to fix
+
+- Lower `HEAT_DOME_REQUIRED_HOT_DAYS` to a reachable streak, or arm the agronomy kill from `heatDomeArmedForYear` (`events.ts:388`) so the calibrated event and the field kill share one trigger.
+- Remove the unused `floweringHeatFactor` export and delete `agronomy.ts.new`.

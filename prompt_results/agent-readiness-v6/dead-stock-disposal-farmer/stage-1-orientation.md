@@ -1,25 +1,25 @@
-# Stage 1 — Orientation (Fully functional)
+# Stage 1 — Orientation (dead-stock farmer)
 
-`get_herd_status`, `get_observation`, `get_waste_status` and `manage_predation action=status` disclose deaths, disposal deadlines and enabling tools.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_herd_status`, `get_observation`, `get_waste_status` registered once; `manage_predation` registered |
-| Reachable | Pass | source-verified | livestock/animal-care domains; `availableToolsForState` `registry.ts:714` |
-| Observable | Pass | source-verified | `observe.ts:1524-1532` disposal slice; `observe-views.ts:885-916` builder |
-| Recoverable | Pass | source-verified | disposal slice carries `enablingTool:'manage_livestock'` |
-
-## Trace
-
-A herd's `movements` with `kind:'death'` are paired to later `dispose` care tasks. `deadStockConditionSeverity` derives severity from health/disease, and `deadStockDeadlineHours(severity)` yields the 24–72 h clock. The slice reports `daysSinceDeath` and whether a disposal is on file. The enabling tool is generic (`manage_livestock`) rather than the specific dispose action, but a next step is disclosed.
+**Stage verdict: Fully functional.** Deaths, undisposed stock, severity, deadline clocks and enabling tools are all visible through provider-visible read tools.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Deadlines observable | source-verified | `observe.ts:1524-1532`, `observe-views.ts:885-916` |
-| Severity-scaled hours | source-verified | `engine/waste-system.ts#deadStockDeadlineHours` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Herd deaths and severity readable | `get_herd_status`, `foundationToolEntries` (`tools/registry/foundation.ts:1021`) | source-verified | pass |
+| Deadline hours, days-since-death, disposed flag, enabling tool published | `buildObservation` disposal slice `engine/observe.ts:1574-1584`; built `engine/observe-views.ts:609-640` | source-verified | pass (resolves prior gap) |
+| Waste/notice state readable | `waste-system.ts#deadStockCompliance:252`, `#noticeFineCents:291` | source-verified | pass |
+| Predation/deadstock status readable | `predationToolEntries` `tools/registry/predation.ts:23` (`manage_predation action=status`) | source-verified | pass |
 
-Finding DS-02 resolved. No runtime probe.
+## Complete trace
+
+- **Public tools / schema:** `get_herd_status`, `get_observation`, `get_waste_status`, `manage_predation action=status`. Provider-facing closed schemas come from `tools/registry.ts#exportToolSchemas:807` using `toolViewFor:760` and `fallbackInputSchema:256`.
+- **Registration / availability:** entries assembled in `TOOL_REGISTRY:579`; filtered by `availableToolsForState:715` and `providerVisibleTools:741`.
+- **Handler → engine:** read handlers call `buildObservation:2702` and `deadStockCompliance:252`; no mutation.
+- **Scheduler / Night:** `advancePredationNight:595` records kills as death movements; `advanceDisposalCompounding:1490` runs Night (see stage 4).
+- **Persisted state / invariants:** `HerdState` seams; `assertStateInvariants` `engine/state/invariants.ts:115`, `assertPredationState` and `assertWasteState`.
+- **Observation / alert:** disposal slice carries `deadlineHours`, `daysSinceDeath`, `disposed`, `enablingTool`.
+- **Ledger / NAV:** no settlement at orientation; read-only.
+- **Repeatability:** read-only; safe to repeat.
+
+No open finding at this stage. The prior "no deadline readout" gap is resolved.

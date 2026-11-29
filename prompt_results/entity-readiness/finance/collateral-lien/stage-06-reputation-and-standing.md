@@ -1,25 +1,30 @@
-# Stage 06 — Reputation and standing
+# Stage 6 — Reputation and standing — collateral and lien
 
-Verify standing multipliers and remembered defaults change terms from persisted state. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Standing and rating are state-derived, but the `whatIf` lender readout publishes a top-level `rateBps` computed from the caller-supplied rating. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Multipliers | reputation.ts:106-126 | source-verified | state-derived |
-| Defaults | reputation.ts:255-267 `recordDefaultReputation` | source-verified | remembered |
-| Lender band | finance.ts `lenderStandingBand` from breaches/package/rating | source-verified | state-derived |
+| Persisted rating used by default | source-verified | `creditRatingFromApplications(applications)` | present |
+| `whatIf` accepts caller rating | source-verified | `tools/registry/finance.ts:1096-1102` | reproduces LIEN-02 |
+| Top-level `rateBps` from that rating | source-verified | `tools/registry/finance.ts:1219` | reproduces LIEN-02 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: reputation + lender tools
-- **Reachable**: persisted score
-- **Executed**: terms recomputed from standing
-- **Effective**: poor standing tightens terms
-- **Observable**: standingBand published
-- **Settled / durable**: score persists
-- **Repeatable**: second season reflects defaults
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_lender_status` {whatIf, rating, guaranteePct, baseRateBps, ...} |
+| Exact schema | `whatIf` and rating admitted by fallback JSON |
+| Registration / availability | finance domain, phase '*' |
+| Handler | overrides rating under `whatIf`, computes `extras` and top-level rate |
+| Engine mutation | none (read-only) |
+| Scheduler/Night caller | n/a |
+| Persisted state / invariants | persisted fields also published (`persistedLineLimitCents`, `persistedSpreadPts`) |
+| Observation / alert | `whatIf:true` flag distinguishes hypothetical |
+| Ledger / NAV settlement | read-only |
+| Exact source symbols | `creditRateBps`, `lenderReadoutExtras` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+LIEN-02 (Low, source-verified, open): compute top-level `rateBps` from persisted rating; move caller values under `data.hypothetical`.

@@ -1,31 +1,37 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1: Identity, catalog and acquisition — Corn header (8-row) (re-audit)
 
-**Entity:** `corn_header_8row` · **Verdict: Mostly functional** (CH-04)
+Stage gate assessment for `corn_header_8row` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified** unless noted.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool + schema | `buy_machine`/`configure_machine`/`get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts`) | source-verified |
-| Exposed / registration | `registry.ts#TOOL_REGISTRY:578`, `#providerVisibleTools:736`, `#exportToolSchemas:802` | source-verified |
-| Reachable | `registry.ts#availableToolsForState:714`; `scenario.ts#buildStartingState` | source-verified |
-| Handler → mutation | `machinery-configure.ts#invoke`; buy debits cash once, unique machine ID | source-verified |
-| Scheduler / invariant | `tick.ts#runTick:80`, `#assertStateInvariants` at `:103` | source-verified |
-| Persisted state | `equipment.json:802-827`; condition 60 / 700000¢ persisted anchor | source-verified + committed-artifact |
-| Observation / ledger | `observe.ts#buildObservation:2377`; `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968` | source-verified |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
-| Claim | Symbol / line | Class | Gate | Result |
+
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| One unambiguous 6.1 m header | `equipment.ts:177,183-189`; `equipment.json:802-827` | source-verified | Exposed | PASS |
-| Three distinct prices (2200000/1155000/49500) | `equipment.json:816-818` | committed-artifact | Effective | PASS |
-| 7-day lead dated queue | `equipment.json:825`; `machinery.ts#leadTimeDaysFor` | source-verified | Executed | PASS |
-| `corn_early` is a scope entry, not alias expansion | `equipment.json:820`; `machinery.ts:797` | source-verified | Effective | PASS |
-| Condition 60 / 700000¢ persisted | `scenario.ts` starting fleet | source-verified | Settled | PASS (CH-04) |
+| Distinct catalog/structure identity | `catalog/data/equipment.json; engine/scenario.ts#STRUCTURES:85` | source-verified | pass | — |
+| Price/lead distinct labels | `catalog/data/equipment.json` | source-verified | pass | — |
+| Single cash/hours debit and unique id | `tools/registry/machinery.ts#buy_machine; engine/infrastructure-assets.ts` | source-verified | gap/pass | COMMON-01 (machinery only) |
+| Provider-visible registration | `tools/registry/machinery.ts#machineryToolEntries:605; tools/registry/storage.ts#storageToolEntries:1514` | source-verified | pass | — |
 
-**Gates:** Exposed/Reachable/Executed/Effective/Observable/Settled PASS · Repeatable PARTIAL (CH-04).
+## Complete trace
 
-**Findings:** CH-04 (Medium).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `catalog/data/equipment.json; engine/scenario.ts#STRUCTURES:85`; `catalog/data/equipment.json`; `tools/registry/machinery.ts#buy_machine; engine/infrastructure-assets.ts`; `tools/registry/machinery.ts#machineryToolEntries:605; tools/registry/storage.ts#storageToolEntries:1514`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

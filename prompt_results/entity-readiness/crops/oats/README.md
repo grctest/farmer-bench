@@ -1,52 +1,51 @@
-# Audit: Oats (`oats`) entity readiness
+# oats — Oats
 
-**Overall verdict: Partially functional.** Technical support: Partially functional — live catalog, stand, harvest, storage and settlement paths, but a 3 C shared spring-grain soil gate, a corn-centric grade ladder and straw other-income timing remain.  Economic result: Not verifiable — no fixed-seed 365-day dispatcher probe; catalog 400¢/bu x 90 bu/ac is a reference, not realised profit.
+Individual-entity agentic-readiness audit, fully re-run against current `src/` and `lat.md/`.
 
-## Auditor persona and evidence boundary
+| Field | Value |
+|---|---|
+| Overall verdict | **Partially functional** |
+| Technical support | **Partially functional** |
+| Economic viability | **Not verifiable** |
+| Evidence | source-verified (direct reads); runtime not re-probed |
+| Current finding count | 4 |
+| Prompt | `prompts/plan-prompt/` (persona record below) |
 
-- Fixed seed `farmbench-crop-audit-oats`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
-- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
-- Labels used: **source-verified**, **committed-artifact**, **historical**; **runtime-probed** appears only as `NOT RUN` rows.
+## Stage documents
 
-## Entity facts verified at source
+- [Stage 1 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 2 — Site and soil: best and worst ground](stage-02-site-and-soil.md)
+- [Stage 3 — Nutrition: good and bad](stage-03-nutrition.md)
+- [Stage 4 — Weather and climate: good and bad](stage-04-weather-and-climate.md)
+- [Stage 5 — Management practices: best and worst](stage-05-management-practices.md)
+- [Stage 6 — Planting calendar: right, too early, too late](stage-06-planting-calendar.md)
+- [Stage 7 — Growth and monitoring](stage-07-growth-and-monitoring.md)
+- [Stage 8 — Harvest timing: right, too early, too late](stage-08-harvest-timing.md)
+- [Stage 9 — Harvest execution and quality grading](stage-09-harvest-execution-grading.md)
+- [Stage 10 — Sale economics by quality grade](stage-10-sale-economics.md)
+- [Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price](stage-11-storage-spoilage-price.md)
+- [Stage 12 — Unsellable and failed output](stage-12-unsellable-failed-output.md)
+- [Stage 13 — Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md)
 
-- Catalog `oats`/`Oats`; `CROP_IDS` includes `oats` (`catalog/schemas.ts#CROP_IDS`); `catalog/data/crops/oats.json`.
-- Seed 2.5 bu/ac; `seed-populations.ts#seedPopulationForCrop` bridges bu/ac via `core/units.ts#BUSHEL_WEIGHT_POUNDS` (oats 32 lb/bu) and 15,500 seeds/lb -> 1,240,000 planted / 1,054,000 final at stand 0.85.
-- GDD 4.4/29 C, 1,100 C-days, no vernalization; planting Mar 20-Apr 25 (opt Apr 1-15); `FINAL_PLANTING_DAYS.oats`=120; harvest Jul 5-25.
-- Grain profile: test weight 32 lb/bu; ideal 12.5-13%; safe 12-13%; severe/gate 13% (`catalog/data/grain-handling.json`).
-- N 60 lb/ac; spot 400¢/bu; ceiling 90 bu/ac; flags stubble_crop/storage_sensitive/straw_yielding; programme `food_grade_oats`.
-- Water stress: `WATER_STRESS_KY.small_grain`={overall 1.0, boot_anthesis 1.3}; `waterStressCropIdFor('oats')`->small_grain.
+## Consolidated results
 
-## Stage index
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
+- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
 
-| Stage | Subject | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | Fully functional | stage-01-identity-catalog-discovery.md |
-| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
-| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
-| 4 | Weather and climate - good and bad | Partially functional | stage-04-weather-and-climate.md |
-| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
-| 6 | Planting calendar - right, too early, too late | Partially functional | stage-06-planting-calendar.md |
-| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
-| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
-| 9 | Harvest execution and quality grading | Partially functional | stage-09-harvest-execution-grading.md |
-| 10 | Sale economics by quality grade | Partially functional | stage-10-sale-economics.md |
-| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
-| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
-| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
+## Top findings (current, source-verified)
 
-## Current findings (4)
+- F-OAT-01 (High): straw lot books other_income at creation, before any straw sale
+- F-OAT-02 (Medium): spring_grain calibrated gate 3 C vs 4.4 C base / 4 C slope
+- F-OAT-03 (Medium): top oat lot at 32 lb/bu can only grade US No.2
 
-- **F-OAT-01 (High)**: Straw byproduct recognises other_income at harvest with no buyer
-- **F-OAT-02 (Medium)**: Calibrated spring-grain soil gate is 3 C, not the 4.4 C catalog base
-- **F-OAT-03 (Medium)**: US No.1 grade unreachable for the 32 lb/bu oat band
-- **F-OAT-04 (Low)**: Advertised stress helpers are advisory without production callers
+## Now-fixed items (previously reported, still resolved)
 
-## Now-fixed items (not counted as current findings)
+- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
+- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
+- The prompt's `MULCH_BONUS_CROPS` caution is resolved: the set is in `timing-curves.ts:1066-1075` and consumed at `crop-completion.ts:834`.
+- The 2.5 bu/ac seed rate is converted at 32 lb/bu (`seed-populations.ts#SEED_BUSHEL_CROP.oats` + `core/units.ts#BUSHEL_WEIGHT_POUNDS`), not a per-seed default.
+- The oat grain-handling profile (32 lb/bu, 12.5-13% ideal, 12-13% safe, 16% severe) is present in `grain-handling.json`.
+- `small_grain` Ky is explicit and consumed (`yield.ts#WATER_STRESS_KY.small_grain` overall 1.0 / boot_anthesis 1.3).
+- `food_grade_oats` resolves to an approved SKU (`specialty-contracts.ts:733`); `oats` is in `CONTRACT_DISCOUNTED_CROPS` (`timing-curves.ts:1001`).
 
-- The 2.5 bu/ac seed rate is converted at 32 lb/bu rather than a per-seed default (catalog/seed-populations.ts#SEED_BUSHEL_CROP.oats + core/units.ts#BUSHEL_WEIGHT_POUNDS).
-- Oat grain-handling profile (32 lb/bu, 12.5-13% ideal, 12-13% safe) is present instead of a generic 56/60 lb/bu default.
-- small_grain water-stress Ky is explicit and consumed (yield.ts#WATER_STRESS_KY.small_grain boot_anthesis 1.3).
-- `food_grade_oats` resolves to an approved SKU in specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS.
-
-See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

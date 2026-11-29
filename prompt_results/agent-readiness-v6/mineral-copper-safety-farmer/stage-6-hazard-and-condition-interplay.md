@@ -1,23 +1,24 @@
-# Stage 6 — Hazard and condition interplay (Fully functional)
+# Stage 6 — Hazard and condition interplay (mineral farmer)
 
-Feed hazards, condition drift, mortality and observations are live in the tick; prior "uncalled hazard helpers" is refuted.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock action=feed` hazard inputs; `bodyConditionScore`/`bcsTrend`/`feedHazardTrigger` (`livestock-depth.ts:91`) |
-| Executed | Pass | source-verified | `feedHazardTrigger` caller `livestock-depth.ts:129`; `assessFeedHazard` (`livestock-ration.ts`), `feedHazardHealthFactor` (`livestock-health.ts`), Night active-feed-lot path in `advanceHerdForTick` (`livestock-tick.ts`) |
-| Effective | Pass | source-verified | `conditionDrift` (`livestock-reserves.ts`), `dailyMortality` (`livestock-reserves.ts`) feed condition/mortality |
-
-## Trace
-
-Mycotoxin, abrupt-switch, species-cross-use and copper-mismatch hazards reach condition, mortality and observations through the live tick path. Mineral safeguards are not bypassed; the copper mismatch is booked through the toxicity path (stage 4). No open finding.
+**Stage verdict: Fully functional.** `manage_livestock action=feed` hazard inputs and the Night active-feed-lot path reach condition, mortality and observations; prior "uncalled hazard helper" concern refuted.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Hazard helpers live | source-verified | `livestock-depth.ts:129`, `livestock-ration.ts#assessFeedHazard`, `livestock-health.ts#feedHazardHealthFactor` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Feed hazard trigger with live caller | `feedHazardTrigger:91` (caller `:129`, `livestock-depth.ts`) | source-verified | pass (refutes prior) |
+| Hazard health factor / ration hazard / condition & mortality | `feedHazardHealthFactor:149`, `assessFeedHazard:313`, `conditionDrift:136`, `dailyMortality:194` | source-verified | pass |
+| Night active-feed-lot path | `advanceHerdForTick` (`livestock-tick.ts`) | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `manage_livestock action=feed` with hazard inputs (`mycotoxin`, `abrupt_switch`, `species_cross_use`, `copper_mismatch`).
+- **Registration / availability predicate:** `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** hazard flags persisted on feed lot.
+- **Scheduler / Night caller:** `advanceHerdForTick` consumes hazard via `feedHazardHealthFactor`, `assessFeedHazard`.
+- **Persisted state / invariants:** condition/mortality state; `assertLivestock`.
+- **Observation / alert:** hazard readouts.
+- **Ledger / NAV:** health/survival changes valuation.
+- **Repeatability:** repeated feeding cycles.
+
+No open finding at this stage.

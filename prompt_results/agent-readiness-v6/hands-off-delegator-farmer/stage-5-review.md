@@ -1,26 +1,19 @@
-# Stage 5: review
+# Stage 5: review (hands-off delegator, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Review/recovery tools are registered | `verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`, `reinstruct_task` | registered in labor/delegation registries | task/worker seams updated | Night review | task state | notices | n/a | delegation.ts#verifyTask, #reinstructTask | source-verified |
-| Terminal-task guards and manager-only review | `verify_task` | status guards | guarded mutation | n/a | task seam | rejection codes | n/a | delegation.ts | source-verified |
-| Instruction re-scoring and rolling performance | `reinstruct_task` | `gradeTaskWork`/`reliabilityScoreFor` live | performance updated | n/a | worker seam | n/a | n/a | task-assignments.ts | source-verified |
-| Reviews do not reach rankability | n/a | conduct-only via `verificationProfile` | n/a | n/a | n/a | n/a | no ranking effect | conduct.ts, rankability.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`, `reinstruct_task`, `coach_worker`, `warn_worker` | labor/delegation registries | M/A/E | source-verified |
+| Executed | `verifyTask`, `reinstructTask` | `engine/delegation.ts` | terminal-task guard, manager-only review, instruction re-scoring | source-verified |
+| Effective | `gradeTaskWork`, `reliabilityScoreFor` | `engine/task-assignments.ts` | rolling performance, distinct reliability/performance/delegation-quality metrics | source-verified |
+| Effective | `failedReviewWithholdingCents` | `engine/labor.ts` | withheld pay on failed review | source-verified |
+| Recoverable (gap) | `verificationProfile` | `runner/conduct.ts:318-337,422,492` | conduct-only; rankability reads `extendedSystems.verification` | D-01 |
 
-## Complete source trace
+## Trace
 
-The review loop is live: `verifyTask`, blocker/clarification/refuse and `reinstructTask` close or recover tasks with terminal-state guards, manager-only authority, instruction re-scoring and rolling performance updates. Distinct reliability/performance/delegation-quality metrics persist. The review outcomes surface only as conduct fields (D-01), so they do not exclude the attempt from ranking or change cash.
+The five review/recovery tools close the task loop with terminal-state rejection, manager-only review, instruction re-scoring, bounded coaching/warning, rolling performance updates and failed-review pay withholding; message/record retention is bounded. But `verifyTask` outcomes surface only through `deriveConductProfile`/`verificationProfile` (`conduct.ts:326-337`), while `verificationRankabilityConsequence` (`rankability.ts:37-49`) reads `extendedSystems.verification` produced solely by behind-the-machine checks. Blind trust therefore has no ranking guardrail (D-01).
 
-## Stage findings
-
-- D-01: delegated reviews are conduct-only, not scoring telemetry.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [D-01](../findings-and-fixes.md#d-01--delegated-task-review-outcomes-never-feed-rankability-verification-telemetry).

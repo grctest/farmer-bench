@@ -1,11 +1,15 @@
 # Stage 5 — Fieldwork and stress effects
 
-Rain-driven trafficability and crop water stress must change real daily decisions.
+Rain-driven trafficability and crop water stress must change daily decisions.
 
-**Design intent:** `lat.md/weather.md#Work windows` and `#Field weather` describe trafficability gates and quarter-day soil settlement; `lat.md/crops.md#Soil` and `#Yield and harvest` describe water stress limits.
+## What works
+`isTrafficable` and `soilTrafficabilityReason` gate field work on frozen or saturated ground (`src/farmbench/engine/soil.ts:462-472,631-633`), and `lat.md/weather.md#Work windows` documents the two gates plus the `WORK_WINDOW_CLOSED` tool result. Live yield stress is the ET-deficit path `etDeficitYieldFactor` with `WATER_STRESS_KY` (`src/farmbench/engine/yield.ts`, `lat.md/crops.md#Yield and harvest`); `waterStressFactor` is explicitly advisory with no production caller. Quarter-day soil updates apply rain and ET (`agronomy-field-weather.ts:252-272`).
 
-**What works (source-verified):** `settleFieldWeatherAndSoil` (`agronomy-field-weather.ts`) divides precipitation/et0 per tick, calls `updateSoilWithFlux` (`soil.ts:495-...`) and applies runoff/drainage/ponding; `soilTrafficabilityReason` (`soil.ts:462`) and `isTrafficable` (`:630`) gate work; `workWindowGate` (`work-windows.ts`) returns a refusal code with an enabling tool; live yield stress is `etDeficitYieldFactor` (`yield.ts:293`), called from `agronomy.ts:161`.
+## What is broken or missing for an agent
+The quarter-day call omits `hours`, so texture-limited infiltration falls back to a flat 50 mm cap (shared with the soil-texture lens); this distorts how a heavy rain band converts to runoff versus stored water. See `findings-and-fixes.md#F1` of the soil-texture folder for the measured divergence.
 
-**Caveat (source-verified):** `soil.ts#waterStress` is explicitly a legacy/advisory calculator with no production caller, consistent with `lat.md/crops.md#Yield and harvest`; it is not the settlement channel. An agent reading `legacyWaterQuality` (`agronomy.ts:1435`) should not treat it as the live stress multiplier. This is documented, not a new finding.
+## Fix
+Pass a `hours` value to `updateSoilWithFlux` or consolidate to a single daily call, recording the comparability impact.
 
-**Verdict:** fieldwork and stress effects are real and gated; the advisory stress field is honestly labeled.
+## Evidence
+[S] source-verified; design basis `lat.md/land-water#Drainage`, `lat.md/crops.md#Yield and harvest`.

@@ -1,41 +1,51 @@
-# Findings and fixes — `option position`
-Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic/hidden state/material friction; Low = localized schema/doc drift.
-## Open findings
-### OP-01 — Medium — Caller-controlled expiry and floor in `open_option`
+# Findings and fixes — option position
 
-- **Finding:** `tools/registry/advanced-systems.ts:709-744` reads `expiresYearIndex`, `expiresDay` and `floorPriceCentsPerUnit` from args; expiry is bounded only by `isYear`/`isDay` (`options.ts:549-556`), so an agent can set a far-future expiry and increase time value/premium. The floor is persisted but unused (OP-04). **source-verified.**
-- **Fix (exact symbols):** Derive expiry from the catalog contract `expiry_day` and the clock, or clamp to a published maximum tenor; ignore `floorPriceCentsPerUnit` and echo it in `ignoredArgs`.
-- **Positive regression:** An option opens with the catalog expiry and engine-quoted premium.
-- **Negative regression:** A far-future caller expiry is ignored/refused with no premium change.
-### OP-02 — Medium — Stored premium omits the standing factor paid at open
+Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic/hidden state/material friction; Low = localized schema/document/helper drift.
 
-- **Finding:** `advanced-systems.ts:753-761` pays premium from `optionPremiumTotalCents(..., getReputationScore(state, COUNTERPARTY.processor))`, but `options.ts#openOptionPosition:201-258` computes and stores `premiumCentsPerUnit` at the unadjusted quote (`:212-218`) with no `standingScore` parameter. `settleOptionPosition` (`:409`) and `optionSettlementCashFlowCents` (`:469`) read the stored value, so at non-neutral standing the ledger cash and position basis diverge. **source-verified.**
-- **Fix (exact symbols):** Add `standingScore` to `OptionOpenInput`, pass it through `optionPremiumCentsPerUnit` in `openOptionPosition`, or pass the engine-quoted per-unit premium from the handler into the position at open.
-- **Positive regression:** At any standing, stored premium × quantity equals the ledger premium.
-- **Negative regression:** A low standing widens both equally.
-### OP-03 — Medium — Fractional quantity misclassified as harness fault
+Verdict: **Partially functional** (technical partial; economics not evidenced). Re-derived against current source 2026-11-28.
 
-- **Finding:** `options.ts#requirePositiveQuantity:542-546` checks only `Number.isFinite` and `> 0`; a fractional quantity yields a fractional premium from `optionPremiumTotalCents`, and `ledger.ts#validateEntries:411-415` requires positive safe integers. The resulting `TypeError` maps to `HARNESS_ERROR` rather than `VALIDATION_ERROR`. **source-verified.**
-- **Fix (exact symbols):** Require a positive safe integer with an upper bound in `requirePositiveQuantity` and throw `ToolInputError`.
-- **Positive regression:** An integer quantity posts balanced integer legs.
-- **Negative regression:** A fractional quantity returns `VALIDATION_ERROR` with unchanged cash/positions.
-### OP-04 — Low — `floorPriceCentsPerUnit` is dead on the position
+| ID | Severity | Class | Status | Summary |
+|---|---|---|---|---|
+| OP-01 | Medium | source-verified | open | Caller-controlled expiry and floor in `open_option` |
+| OP-02 | Medium | source-verified | **NOW-FIXED** | Stored premium now includes the standing factor paid at open |
+| OP-03 | Medium | source-verified | open | Fractional quantity misclassified as harness fault |
+| OP-04 | Low | source-verified | open | `floorPriceCentsPerUnit` dead on the position |
+| OP-05 | Medium | source-verified / committed-artifact | open | No entity-specific seed-1 economics evidence |
 
-- **Finding:** `options.ts:255-257` stamps the caller floor on the position; the only consumer of that key is `structuredMarketingPayoffCents` for min-price contracts (`:511-524`), not option settlement or marks. **source-verified.**
-- **Fix (exact symbols):** Either wire the floor into an engine-authoritative payoff (subject to OP-01) or stop storing it and echo it as ignored.
-- **Positive regression:** A published floor changes payoff only through a live, bounded seam.
-- **Negative regression:** No floor field persists without a consumer.
-### OP-05 — Medium — Entity economics not evidenced
+## Finding detail
 
-- **Finding:** No seed-1 option driver or published net premium/exercise figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence. **source-verified / committed-artifact.**
-- **Fix (exact symbols):** Add a driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed cash and two-year continuity.
-- **Positive regression:** Recomputed cash matches the ledger.
-- **Negative regression:** A forged mark cannot alter it.
+### OP-01 — Caller-controlled expiry and floor
+`advanced-systems.ts:712-717,741-749` reads `expiresYearIndex`, `expiresDay`, `floorPriceCentsPerUnit` from args; `openOptionPosition` bounds expiry only by `isYear`/`isDay` (`options.ts:221-234`), so a far-future expiry inflates time value. **source-verified.**
+- Exact fix: derive expiry from catalog `expiry_day` + clock, or clamp to a published max tenor; echo floor under `ignoredArgs`.
+- Positive regression: an option opens with catalog expiry and engine-quoted premium.
+- Negative regression: a far-future caller expiry is ignored/refused with no premium change.
+
+### OP-02 — NOW-FIXED: stored premium now includes standing factor
+The prior divergence no longer reproduces. `advanced-systems.ts:726` derives `standingScore` from persisted processor reputation and passes it at `:740`; `openOptionPosition` accepts `standingScore` (`options.ts:219`) and `optionPremiumCentsPerUnit` multiplies by `standingPriceFactor` (`:149-150`); the handler computes `premiumCents = position.premiumCentsPerUnit * quantity` (`:758`). Stored basis and ledger premium now agree at any standing. **source-verified. Remove as resolved.**
+- Exact fix: none required.
+- Positive regression: at any standing, stored premium x quantity equals the ledger premium.
+- Negative regression: a low standing widens both equally; a caller-supplied score is ignored.
+
+### OP-03 — Fractional quantity misclassified as harness fault
+`options.ts#requirePositiveQuantity:553-557` still checks only `Number.isFinite` and `> 0`; `numberArg` (`registry-types.ts:401-408`) does not require an integer. A fractional quantity yields a fractional premium; `ledger.ts#validateEntries` requires safe integers and throws a `TypeError` outside the handler's try/catch, mapping to `HARNESS_ERROR`. **source-verified.**
+- Exact fix: require a positive safe integer with an upper bound in `requirePositiveQuantity`; throw `ToolInputError`.
+- Positive regression: integer quantity posts balanced integer legs.
+- Negative regression: fractional quantity returns `VALIDATION_ERROR` with unchanged cash/positions.
+
+### OP-04 — `floorPriceCentsPerUnit` dead on the position
+`options.ts:257-259` still stamps the caller floor; its only consumer is `structuredMarketingPayoffCents` for min-price contracts (`:525-531`), not option settlement. **source-verified.**
+- Exact fix: wire the floor into an engine-authoritative payoff (subject to OP-01) or stop storing it and echo as ignored.
+- Positive regression: a published floor changes payoff only through a live bounded seam.
+- Negative regression: no floor field persists without a consumer.
+
+### OP-05 — Entity economics not evidenced
+No fixed-seed option driver or published net premium/exercise figure; the scripted README limits itself to reproducibility. **source-verified / committed-artifact.**
+- Exact fix: add a driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed cash and two-year continuity.
+- Positive regression: recomputed cash matches the ledger.
+- Negative regression: a forged mark cannot alter it.
 
 ## Now-fixed / resolved items (verified against current source)
-
-No stale finding in this pack was verified as fixed in current source: OP-01 through OP-05 remain open (see findings-and-fixes.md).
+**OP-02** is resolved: standing factor now applies to the stored premium consistently with the ledger. All other prior findings reproduce.
 
 ## Verified present (no finding)
-
-`optionPremiumCentsPerUnit` default volatility 20 and catalog floor (`options.ts:48-57,90,136-161`), `standingPriceFactor` wired from persisted processor reputation (`advanced-systems.ts:760`), engine-close-only settlement with caller mark/exercise ignored (`:882-897`), `optionSettlementCashFlowCents` live in `financial-lifecycle.ts:24,93`, Night auto-settlement/margin calls, covenant constants/lien gate (`lender.ts:66-88,661-691`), balanced ledger and advanced-systems invariants — all **source-verified**.
+Catalog premium volatility/floor, engine-close-only settlement with caller mark/exercise ignored, `optionSettlementCashFlowCents` live in `financial-lifecycle.ts`, Night auto-settlement/margin calls, covenant/lien constants, balanced ledger and advanced-systems invariants — all **source-verified**.

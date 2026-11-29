@@ -1,26 +1,23 @@
-# Stage 1 — Identity and profile (`auto_scraper`)
+# Stage 1 — Identity and profile (auto scraper, rerun3)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+Verified current: `auto_scraper` is a profile-derived capital asset (4,000,000¢, 240,000¢/yr, 2 kW, 1 h saved, 0.25 h required, 60-head min, `ruleKind:'overnight_work_continuation'`). Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| id=auto_scraper, capital 4,000,000c, maint 240,000c, 2 kW, saved 1h, still 0.25h | automation-profiles.ts#AUTOMATION_ASSET_PROFILES | source-verified | pass |
-| MAX_AUTOMATION_ASSETS = 20 | automation-assets.ts#MAX_AUTOMATION_ASSETS | source-verified | pass |
-| scaleFor counts persisted head/acres with filters | automation-assets.ts#scaleFor / #scaleForAsset | source-verified | pass |
-| get_automation_status exposes condition, service, load | operations.ts#get_automation_status (lines 922-964) | source-verified | pass |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Profile values | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES.auto_scraper` (`:91-101`) | source-verified | pass |
+| Kind membership | `automation-profiles.ts#AUTOMATION_ASSET_KINDS` includes `'auto_scraper'` | source-verified | pass |
+| Max assets | `automation-assets.ts#MAX_AUTOMATION_ASSETS=20` | source-verified | pass |
+| Scale from state | `automation-assets.ts#scaleFor` | source-verified | pass |
+| Status exposes condition/service/load | `get_automation_status`, `automationLoadKw` | source-verified | pass |
 
-## Complete trace
+## Full trace
 
-- **Profile:** `auto_scraper` loads with capital 4,000,000c, annual maintenance 240,000c, power 2 kW, hoursSavedPerDay 1, labourHoursStillRequiredPerDay 0.25, minScale 60 head (head), ruleKind `overnight_work_continuation`. [source-verified]
-- **Scale authority:** `scaleFor` reduces `state.livestock[].head` or `state.fields[].acres` with non-negative floors and optional species/pivot/linked-id filters; `scaleForAsset` supplies those filters from the profile. No caller value reaches the gate. [source-verified]
-- **Availability:** `get_automation_status` has phase `*` and no `available` predicate; `availableToolsForState` admits it in every phase. [source-verified]
-- **Observation/persistence:** assets live at `extendedSystems.automationAssets.assets`; condition and `lastMaintenanceYearIndex` persist across ticks. `assertStateInvariants` runs at the end of every `runTick`. [source-verified]
+- **Tool/action:** `get_automation_status`, `buy_automation`.
+- **Handler:** profile-derived values only; no caller-supplied economics.
+- **Observation/NAV:** condition/due-service alerts; capital in equipment NAV.
 
-## Evidence accounting
+## Findings / now-fixed
 
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- No current finding at this stage.

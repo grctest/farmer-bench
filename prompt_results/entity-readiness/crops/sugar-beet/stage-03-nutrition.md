@@ -1,49 +1,21 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3 — Nutrition — Fully functional
 
-## Claim under audit
-
-Verify fertilizer application, beta uptake, crop uptake and harvest debit actually move nutrients and nitrogenStressFactor responds.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `apply_fertilizer`, `get_field_status` |
-| Registration + availability predicate | field-work registry, phase M/A/E |
-| Handler | crop-nutrients.ts#applyCropNutrientUptake:187 |
-| Engine mutation | Stand soilNutrientUptakeKgHa and field soil pool mutate |
-| Scheduler / Night caller | Fertilizer work orders bind spreader/operator |
-| Persisted state + invariants | Field soil N/P/K; nutrientMassBalance and denitrification helpers |
-| Observation / alert | get_field_status publishes nitrogen stress |
-| Ledger / NAV settlement | Fertilizer purchase posts to ledger |
-| Exact source symbols | engine/crop-nutrients.ts#applyCropNutrientUptake:187 / #settleCropNutrientsAtHarvest:336; nutrient-demand.ts#cumulativeBetaUptake:617; yield.ts#nitrogenStressFactor |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Uptake and harvest debit are live | crop-nutrients.ts:187,336; crop-completion.ts:1349,1667 | source-verified | PASS |
-| 2 | N above 150 suppresses sucrose percentage | crop-quality.ts#sugarBeetQuality:318-325 | source-verified | PASS — Math.max(0, nitrogen-150)*0.008 |
-| 3 | Denitrification/leaching helpers exist and are called in wet-ground paths | nutrientMassBalance / dailyDenitrificationLossKgHa | source-verified | PASS at helper level |
-| 4 | Manure setbacks/stewardship survive audit | verification/food-safety seams | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| 150 lb N/reference and uptake | sugar_beet.json; crop-nutrients.ts#applyCropNutrientUptake; nutrient-demand.ts#cumulativeBetaUptake | source-verified | Effective | Liebig min. |
+| Excess N lowers sucrose | crop-quality.ts#sugarBeetQuality:307-339 | source-verified | Effective | Sugar falls above 150 kg/ha N. |
+| Wet-ground N loss | soil.ts#dailyDenitrificationLossKgHa,#nutrientMassBalance | source-verified | Effective | Source-derived. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | PARTIAL | no second-season run. |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 3 verdict: nutrition mechanics are live and sugar-specific quality response is source-verified.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Nitrogen, water and delay reach sugar/tare/grade at harvest — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

@@ -1,19 +1,20 @@
-# Stage 2 — Freezing detection
+# Stage 2 — Freezing detection (cold-start farmer)
 
-Question: is the cold season actually detected and signalled in time?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/season-workflows.md` defines freezing-season work windows and their deadlines.
-
-## What works (source-verified)
-
-- `machinery.ts#isFreezingSeason` (`:1248-1253`) is temperature-driven with a calendar fallback; used by `createMachinerySystem` (`:317`) and the lay-up/exposure Night passes (`:1412`, `:1585`, `:1706`).
+- **[S]** `machinery.ts#isFreezingSeason:1248` derives freezing from temperature with a calendar fallback, so a genuinely cold night flips the risk; the same predicate is used by the Night pass (`machinery-system.ts:317`), the capability gate (`scheduler/machine-capability.ts:235-237`) and lay-up enforcement (`machinery-system.ts:1585`).
+- **[S]** `lat.md/season-workflows.md` fixes the horizon at 365 days, so the freeze window is reachable within the run.
 
 ## What is broken / missing for an AI agent
 
-- No forward-looking signal: detection is same-day, and `daysUntilFreezingSeason` is not exposed (F-05). An agent cannot refuel or lay up *before* the freeze from status alone.
+- **[S]** No forward-looking signal (`F-05`): the agent sees `freezing` once it is true but not how many days remain before onset.
 
-## How to fix
+## Fix
 
-Publish a `daysUntilFreezingSeason` forecast derived from the weather stream and the calendar fallback.
+Expose `daysUntilFreezingSeason` alongside the boolean in `get_machinery_status` and observation alerts.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:1248`, `src/farmbench/engine/machinery-system.ts:317,1585`, `src/farmbench/engine/scheduler/machine-capability.ts:233-239`, `lat.md/season-workflows.md`.

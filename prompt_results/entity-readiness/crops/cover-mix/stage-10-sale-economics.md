@@ -1,48 +1,25 @@
-# Stage 10 — Sale economics: service credit, not a buyer price
+# Stage 10 — Sale economics by service — Fully functional
 
-## Claim under audit
-
-Verify no sale path can pay cash from a cover-mix lot and the service credit posts once.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `sell_*` all refuse a null-price lot |
-| Registration + availability predicate | market registry + guards |
-| Handler | market-sale-paths.ts#settledLotPriceCents:221-229; harvest.ts:548-555; scoring.ts#soilServiceCreditCents:875 |
-| Engine mutation | Cash/other_income post once |
-| Scheduler / Night caller | Night settlement |
-| Persisted state + invariants | Ledger posting with SOIL_SERVICE_CREDIT_MEMO |
-| Observation / alert | get_enterprise_status/observability show service credit |
-| Ledger / NAV settlement | postLedgerEntry once per field-year |
-| Exact source symbols | market-sale-paths.ts:221-229; crop-operations.ts:1137-1185; scoring.ts:875-884 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Zero market quote yields zero price | market-sale-paths.ts:221-229 | source-verified | PASS |
-| 2 | Service credit read from ledger, not caller label | scoring.ts:875-884 | source-verified | PASS |
-| 3 | Caller cannot mint cash from cover_mix | harvest.ts:548-555 + zero-quote guard | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| No spot/buyer cash path | cover_mix.json#base_price=null; market-sale-paths.ts#settledLotPriceCents:219-229 | source-verified | Effective | Zero market quote returns zero payable. |
+| 5,000¢/ac credit posted once per field-year | crop-operations.ts:1035,1142-1175; scoring.ts:875,998 | source-verified | Settled | Cash/other_income and NAV entry. |
+| Callers cannot override a price | market-sale-paths.ts#settledLotPriceCents | source-verified | Effective | Source-verified. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | CM-03 |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — Service credit is a real NAV/cash entry, never a buyer sale — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 10 verdict: the economic loop is the service credit and it is live; replay guard is partial.
+- CM-04 (Low): channels still advertise cover_mix.

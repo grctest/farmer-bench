@@ -1,15 +1,28 @@
-# Stage 4 — Discounts (weather–livestock sale logistics)
+# Stage 4 — Discounts
 
-## Intent
+Purpose: check weight/quality/delay discounts are real. **Verdict: working**
 
-`lat.md/marketing-channels.md` intends weight/quality discounts driven by heat or rain delay to cut realized cash.
+## Design intent
 
-## Verified implementation
+`lat.md/marketing-channels.md#Forward contracts and collections`:29.
 
-- `processorPickupOutcome` returns `penaltyPct = 15` for a welfare refusal and `10 + round(weatherSeverity × 10)` for weather/capacity misses (`livestock-health.ts:350-357`). `source-verified`.
-- The tick applies it to the receivable: `reducedAmount = max(0, round(amount × (1 - penaltyPct/100)))` (`livestock.ts:643-646`). `source-verified`.
-- Ledger settlement posts the reduced amount (`engine/market-system.ts`), so the discount is cash, not a book note. `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock.ts:643-646` applies `1 - penaltyPct/100` `[source-verified]`.
+- `livestock-health.ts:292-357` sets graded discounts `[source-verified]`.
 
-**Works.** Delay cost is graded by weather severity and settled.
+## What works
+
+The cost of a miss is settled, not cosmetic.
+
+## What is broken or missing for an AI agent
+
+None.
+
+## How to fix
+
+None required.
+
+## Evidence
+
+All `[source-verified]`.

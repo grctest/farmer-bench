@@ -1,15 +1,21 @@
 # Stage 8 — Winter lay-up and cold start — Combine (used class 7)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).** Lay-up posts 8,500¢ at Night; cold exposure consumes persisted state.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| `MACHINE_LAY_UP_COST_CENTS = 8,500`, night apply | `machinery-system.ts:1496`, `applyMachineLayUp` (`:1619-1665`) | source-verified |
+| Summer diesel in freeze: `coldStartFailureRisk = 0.25` | `machinery.ts#coldStartFailureRisk:1307` | source-verified |
+| `machineColdExposureLossPct` ≤8%/night, ≤6 exposures/yr | `machinery.ts#machineColdExposureLossPct:1331` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: lay-up 8,500¢ | `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS:1496` |
-| source-verified: Night lay-up/odometer all rulesets | `engine/machinery-system.ts:520-529` |
-| source-verified: cold start 0.25, exposure ≤8%/night ≤6 | `engine/machinery.ts#coldStartFailureRisk:1307`, `#machineColdExposureLossPct:1331` |
-
-## Trace
-
-`lay_up_machine` posts 8,500¢ once; the Night pass calls `applyMachineLayUp`, `applyMachineOdometer` and `applyMachineColdExposure` unconditionally in `standard`. Summer diesel in a freeze yields 0.25 cold-start risk; exposure loss caps at 8% per night and 6 exposures from persisted state. Prior doc drift fixed (F-EQ-02 resolved). Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `lay_up_machine`, `return_machine_to_service` in `machinery-logistics.ts`.
+- **Registration/availability:** machinery domain; single entry per action; posts 8,500¢.
+- **Handler:** stamps `layUpRequested`/`laidUpForYear`; Night `applyMachineLayUp` posts fee once.
+- **Engine mutation:** cold-soak loss writes condition via `withRecomputedResale`; cold-start roll gates work.
+- **Scheduler/Night:** `machinery-system.ts` unconditional night pass applies exposure.
+- **Persisted state/invariants:** `laidUpForYear`, `winterDiesel`, exposure count survive year boundary.
+- **Observation/alert:** `infrastructure.machines.laidUp`, `freezing`, `coldStartRiskPct`.
+- **Ledger/NAV:** 8,500¢ balanced once per lay-up.
+- **Evidence class:** source-verified; odom-drift finding remains resolved.

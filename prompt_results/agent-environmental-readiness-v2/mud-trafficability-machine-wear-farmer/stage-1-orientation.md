@@ -1,20 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (trafficability farmer)
 
-Question: does the agent see soil moisture, frozen state and trafficability?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/crops.md` and `lat.md/machinery-labor.md` make soil condition and wear state observable.
-
-## What works (source-verified)
-
-- `get_field_status` publishes soil moisture, `trafficable` and `soilTrafficabilityReason`-derived state; `get_machinery_status` publishes condition and fuel.
-- `observe.ts:1947` publishes `mudWorkHours` with an enabling alert (`observe-alerts.ts:1120-1126`).
+- **[S]** `get_field_status` exposes field soil state, and `get_machinery_status` exposes wear/fuel; `lat.md/crops.md` documents soil moisture/trafficability, `lat.md/machinery-labor.md#Machinery wear` documents wear and breakdown.
+- **[S]** The observation layer publishes `mudWorkHours` plus an enabling alert, so the agent can see that muddy work occurred.
 
 ## What is broken / missing for an AI agent
 
-- The published boolean can be stale relative to live soil (`scheduler/index.ts:827`, F-02), and the wet threshold in docs (~95%) disagrees with the two source constants (0.85/0.75, F-05).
+- **[S]** The live reason (`frozen`/`saturated`/`trafficable`) from `soil.ts#soilTrafficabilityReason:462` is not published on the field status row; the agent sees a cached `trafficable` boolean (`F-02`).
+- **[S]** No applied fuel/wear uplift is published on completed work orders (`F-04`).
 
-## How to fix
+## Fix
 
-Publish the live `soilTrafficabilityReason` alongside the cached boolean and align the documented thresholds.
+Publish `trafficabilityReason`, `appliedWearMultiplier` and `appliedFuelUplift` in field/machinery status.
+
+## Evidence
+
+[S] `src/farmbench/engine/soil.ts:462-472`, `src/farmbench/engine/machinery.ts:136-175`, `lat.md/crops.md`, `lat.md/machinery-labor.md#Machinery wear`.

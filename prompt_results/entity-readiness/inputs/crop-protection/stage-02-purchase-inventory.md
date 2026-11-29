@@ -1,32 +1,36 @@
-# Stage — Purchase and inventory (crop protection SKUs)
+# Stage 2 — Purchase and inventory (`crop protection SKUs`)
 
-Quote/deposit/order/delivery and inventory lot are source-live; input quotes are catalog/state-derived (v4 wave-1 fix) not caller-supplied.
+Spray SKUs are ordered into inventory through `order_input`; a spray work order requires the SKU in inventory and debits it at settlement, with a rejected booking posting nothing.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Quote derivation | tools/registry/markets.ts (catalog/state-derived) | source-verified | present |
-| Deposit/lead | input-market.ts#SEED_ORDER_DEPOSIT_PCT (293), #inputDeliveryEtaTick | source-verified | present |
-| Delivery | #deliverDueInputOrders (976) | source-verified | present |
+| Purchase tool | `placeInputOrder` (input-market.ts:534), `deliverDueInputOrders` (:985) | source-verified | present |
+| Inventory prerequisite | `spray_field` requires product in inventory (registry/field-work.ts:218) | source-verified | present |
+| Inventory debit at settlement | `applySprayWorkOrder` core consumes chemical | source-verified | present |
+| Duplicate guard | `duplicateSprayForField` (:251-268) | source-verified | present |
+| Rejected booking | specific code, unchanged state (:227-269) | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Deposit once; lot on delivery.
-- **Engine mutation:** Inventory lot.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** On-order/inventory disclosed.
-- **Ledger/NAV:** Deposit once.
+- **Public tool/action:** `order_input`, `spray_field`.
+- **Registration/availability:** shared registry/availability/dispatcher chain; work order may be `QUEUED` with `activate_work_order` path.
+- **Handler:** booking checks stock, label rate, threshold, duplicate; settlement debits inventory and writes residue.
+- **Engine mutation:** inventory lot quantity reduced once; work order completed.
+- **Scheduler/Night caller:** scheduler activates queued orders; `applySprayWorkOrder` runs at completion (crop-completion.ts:1449).
+- **Persisted state/invariants:** `runTick` (tick.ts:80), `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** work-order status and scouting disclose pending/applied passes.
+- **Ledger/NAV:** input purchase posts its own expense; spray consumes stored value once.
 
 ## Related findings
 
-- None: all applicable gates pass source-verified.
+None. This stage passes in current source.
+
+## Resolved / now-fixed
+
+Label-rate, duplicate and stock gates re-verified live.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

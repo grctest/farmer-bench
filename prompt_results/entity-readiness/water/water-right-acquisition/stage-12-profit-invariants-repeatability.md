@@ -1,28 +1,28 @@
-# Stage 12 — Profit, invariants and repeatability
+# Profit, invariants and repeatability — Water-right acquisition and feasibility — current-source re-audit
 
-**Gate bottom line:** NOT VERIFIABLE (technical support partly proven)
-
-one right is priced from the catalog, persisted with an expiry, gated at booking and settlement, and refused non-destructively on every guard path.
-
-## Trace
-
-- **Exposed** — All tools above have single registrations and refreshed provider schemas (per root `CHANGELOG.md`, `committed-artifact`).
-- **Reachable** — Phase, domain, cash, inventory and enabling-tool prerequisites were enumerated by source reads.
-- **Executed** — Source arithmetic proves prices, capacities, stage weights and guard behavior; it does not prove a dispatcher path succeeds.
-- **Effective** — State mutations were traced to persisted field/water/finance state.
-- **Observable** — Rejection codes, notices and enabling tools were enumerated.
-- **Settled** — Single-posting structure and `assertStateInvariants` wiring (`tick.ts#runTick`, `invariants-sensing-marketing-water.ts`) were confirmed by source.
-- **Repeatable** — No authorized fixed-seed 365-day run exists, so terminal state, second-season persistence and the entity margin are unverifiable — WF-08.
+**Stage bottom line: NOT VERIFIABLE (economics).** Entity: water-right acquisition (`WR-<fieldId>` / `WELL-<fieldId>`). Findings carried into this stage: WF-01, WF-03, WF-10.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Invariants wired at tick and year boundary | `tick.ts#runTick; state/invariants.ts; invariants-sensing-marketing-water.ts` | source-verified | PASS (structure) |
-| Entity-level profit and repeatability | `no authorized dispatcher probe` | committed-artifact | NOT VERIFIABLE — WF-08 |
+| Exposed | covered by trace fact 1 | water-rights.ts:236, :665-666, :769, :294-303, scoring.ts:242,590 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | see trace | source-verified (structure) |
+| Executed | covered by trace fact 3 | see trace | source-verified (structure) |
+| Effective | covered by trace fact 4 | see trace | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. Technical repeatability is supported by source structure: rights carry `expiresYearIndex` (`water-rights.ts:236`), burst stamps are absolute days (`:665-666`) and clear on repair (`:769`), drought severity is derived from events (`:294-303`), and NAV counts the right once (`scoring.ts:242,590`).
+2. Guard paths fail safely from source: no right, acreage/volume/capacity exceedance, saturated soil, an active burst and a drought-unavailable source all return typed codes without mutating state.
+3. WF-01 and WF-03 can distort any per-entity margin (discounted entitlement, silent no-op); WF-10: no authorized fixed-seed 365-day dispatcher run exists, so no second-season persistence or per-entity profitability is claimed.
+4. Root `README.md` / `CHANGELOG.md` whole-farm numbers are `committed-artifact`, not this entity's result.
+
+## Verdict for this stage
+
+NOT VERIFIABLE (economics). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

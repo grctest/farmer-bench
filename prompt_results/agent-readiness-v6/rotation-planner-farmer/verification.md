@@ -1,28 +1,32 @@
-# Verification — the rotation-planner farmer
+# Verification — rotation-planner farmer audit (v6 re-run, 2026-11-29)
 
-## Audit parameters
+Audit control: seed **1** (recorded, not executed); ruleset `standard` (`realism_v1` zones opt-in); opening scenario `standard`; horizon 365 days / 1460 ticks.
 
-- **Seed:** 1 (recorded example seed; no probe executed). Committed reference covers seeds 1–3.
-- **Ruleset:** standard (default); `realism_v1` where a stage names it.
-- **Opening scenario:** canonical `survivalist-year` opening state; 365 days / 1,460 ticks, phases M/A/E/N.
-- **Horizon:** 365 days / one crop year, terminal phase N.
-- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. Behavioral claims are **source-verified**; reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
+## What was done
 
-## Method
+- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `land-water.md`, `crops.md`, `crop-operations.md`, `spatial-realism.md`, `spatial-internals.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
+- Source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `fieldWorkToolEntries`, `farmPlanToolEntries`, `recordCropPlan`, `cropPlanBudget`, `latestCropPlan`, `recordFarmPlan`, `farmPlanVariance`, `withFieldHistory`, `yearsSinceHistoryCrop`, `rotationAcceptance`, `rotationDiversityIndex`, `plantingRotationQuality`, `withPlantingHistoryQuality`, `historyForFieldZone`, `mergeFieldZoneHistoriesToField`, `rotationPenaltyForFieldZone`, `zonedRotationPenaltyFactor`, `rotationPenaltyForZone`, `plantZone`, `harvestZone`, `rotationPenaltyForZone`, `ROTATION_INTERVAL_YEARS`, `refinedRotationQualityFactor`, `rotationPathogenPressure`, `rotationWeedPressure`, `continuousCornFactorForHistory`, `continuousCornYieldFactor`, `soilMemoryYieldFactor`, `createAgronomySystem`, `createPlantingWorkOrder`, `runScheduler`, `applyCropWorkOrderCompletion`, `harvestToInventory`, `settledLotPriceCents`, `buildObservation`, `buildZoneAlerts`, `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun`, `assertStateInvariants`, `assertFarmPlanState`, `assertTillageState` — **source-verified**. Confirmed the harvest split into `crop-completion-harvest.ts` and its 3-argument `harvestedYield` call at `:539`.
+- Counterfactual lane `v6-rotation-diversity-farmer` (`runner/lifecycle-drivers-environmental.ts:1659-1666`) and `CHANGELOG.md:16` — **committed-artifact**. Prior v6 folder used only as **historical** lead.
 
-Read the full prompt and the current non-test `lat.md/` design map (including `land-water.md`, `crops.md`, `crop-operations.md`, `spatial-realism.md`, `spatial-internals.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`) plus root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/farmbench`. Every cited symbol was checked for a definition and callers outside its defining file.
+## What was NOT done
 
-Current-source checks performed: acceptance/diversity callers; harvest fourth-argument wiring; per-field plan amendment forwarding; zone-history helper callers (R-05 now mostly live); invariant groups for plans/tillage.
+- No `bun test`, full check chain, CLI command or scripted driver run.
+- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
+- No live model provider invoked.
+- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
 
-## Evidence classification
+## Evidence-class legend
 
-- **source-verified** — read directly in current `src/farmbench` during this audit.
-- **committed-artifact** — a dated repository artifact; dated evidence, not proof of today's runtime.
-- **historical** — a prior audit report used only as a lead.
-- **runtime-probed** — none in this audit.
+- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
+- **committed-artifact** — checked-in CHANGELOG/reference artifact (dated evidence).
+- **runtime-probed** — reserved; not used.
+- **historical** — prior report, used only as a lead.
 
-## Limitations
+## Finding-status changes versus the prior audit
 
-- Source-only analysis establishes defects, not runtime success or persona profitability.
-- No diverse-versus-tight persona A/B exists; seed-1 reference profitability does not establish this persona.
-- R-05 is partially closed in source; R-01 through R-04 remain open.
+| Prior finding | Status now | Evidence |
+|---|---|---|
+| R-01–R-04 | still open | source-verified |
+| R-05 dormant helpers | still partially closed; `zonedRotationPenaltyFactor` live | source-verified |
+
+No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.

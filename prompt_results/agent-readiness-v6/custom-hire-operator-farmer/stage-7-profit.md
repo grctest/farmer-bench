@@ -1,25 +1,34 @@
 # Stage 7 — Profit
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | All capital, booking, revenue and standing tools resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | A second service cycle is reachable through public tools. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | Night booking settlement and revenue postings run from live callers. | src/farmbench/engine/coop-system.ts#settleDueContractorBookings | source-verified | Pass |
-| Effective | Ledger/NAV reconcile, but the wrong delivered operation (F26-01) means the service's advertised field effect is absent; economics unverified. | src/farmbench/engine/scoring.ts#scoreFarmRun | source-verified | Partial |
-| Observable / recoverable | Standing/cash/NAV readouts published. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Invariants validated at commit; year boundary not runtime-probed. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | No fixed-seed run executed; committed baseline unprofitable on seeds 1–3; persona economics unproven. | docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Terminal ledger/NAV/invariants verified structurally; no fixed-seed persona run executed. | src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — All service, capital and revenue tools resolve once.
+- **Registration and availability predicate** — A second job cycle reachable through public tools.
+- **Handler** — Night booking/standing sweeps run each tick.
+- **Engine mutation / Night caller** — Night lifecycle sweeps run.
+- **Persisted state and invariants** — Terminal ledger/NAV/invariants validated at commit.
+- **Observation/alert** — Standing/deadlines published.
+- **Ledger/NAV settlement** — Ledger/NAV posted once.
+- **Exact source symbol / evidence class** — engine/scoring.ts#scoreFarmRun, engine/state/invariants.ts#assertStateInvariants — source-verified
 
 ## Stage verdict
 
-Partially functional: revenue/standing wiring is sound, but F26-01 means sold services do not deliver their effect, and no runtime economics were probed.
+Partially functional: loops wired, but economics unverified and F26-02 (Low) remains.
 
 ## Findings touching this stage
 
-- **F26-01 (High)** and **F26-02 (Low)**.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- **F26-02 (Low)** is the only open finding.

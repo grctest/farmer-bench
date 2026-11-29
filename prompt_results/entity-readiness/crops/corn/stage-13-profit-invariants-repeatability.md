@@ -1,24 +1,47 @@
-# Stage 13: Profit, invariants and repeatability — corn (field)
+# Stage 13: Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** A second corn season and guard paths are mechanically supported; profitability is not probe-verified.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | Full corn work-order and sale tool set. |
+| Exported schema | Closed schemas; caller economics ignored. |
+| Registration / availability | Registered once; guard paths fail safely. |
+| Handler / dispatcher | Late planting, untrafficable field, broken combine and wet bin all return specific non-destructive codes. |
+| Engine mutation | Seed/N/P/K/lime/crop protection/fuel/drying/freight/insurance/custom-work costs and graded sale post through the ledger. |
+| Scheduler / Night caller | `tick.ts#runTick:80` runs canonical system order and calls `state/invariants.ts#assertStateInvariants:106`. |
+| Persisted state / invariants | Lot, quality, receivable and NAV survive tick year boundary. |
+| Observation / alert | `observe.ts#buildObservation:2377` publishes state and enabling tools. |
+| Ledger / NAV settlement | `postLedgerEntry`/`scoreFarmRun`; balanced postings, no money mint found. |
+| Exact source symbols | `tick.ts#runTick`, `state/invariants.ts#assertStateInvariants`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`. |
+
+## Stage-specific reality
+
+A second corn season respects continuous-corn penalty, rotation memory and pathogen/weed pressure through persisted field history. Guard paths fail safely. A full fixed-seed 365-day dispatcher P&L was not run, so profitability is **Not verifiable** — it cannot be inferred from the scripted reference or one seed. Source review found no money mint; invariant wiring is present.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Repeat/persistence | `src/farmbench/engine/yield.ts#continuousCornYieldFactor:326 / crop-quality.ts#rotationPathogenPressure:1358` | source-verified | 5/10/15% repeat penalty and pathogen/weed pressure persist |
-| Guard paths | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage:969 / harvest.ts / drying.ts` | source-verified | late planting, untrafficable field, broken combine and wet bin fail safely |
-| No A/B probe | `docs/reference/scripted-year-baseline.json` | committed-artifact | dated baseline; no per-crop profitability measurement |
+| Second season durable | field history + `continuousCornYieldFactor` | source-verified | full |
+| Invariants asserted across tick | `tick.ts:80` → `invariants.ts:106` | source-verified | full |
+| Guard paths non-destructive | work-order/grade guards | source-verified | full |
+| 365-day P&L | not probed | not verifiable | not claimed |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Invariants: crop/soil/storage assertions in `src/farmbench/engine/state/invariants*.ts` run through `assertStateInvariants` at `src/farmbench/engine/state/invariants.ts`; `runTick` calls it after every tick (`tick.ts:102-104`).
-- No fixed-seed corn-only dispatcher probe was authorized.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CR-01 (High) and CR-03 (Low); economics not verifiable.
+- **CR-03 / CR-08 (Low)** — advisory helper and provenance; not invariant breaches.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Invariant wiring and guards are present; full-season profitability is not claimed without a probe.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

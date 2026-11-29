@@ -1,29 +1,29 @@
-# Stage 3 — Water quality and reserves: do thirst tiers and freezing drive losses?
+# Stage 3 — Water quality and reserves
 
-Purpose: verify frozen water reduces usable reserves and mortality settles. **Verdict: working.**
+Purpose: check reserve quality, thirst tiers and freeze-driven mortality settle. **Verdict: working**
 
 ## Design intent
 
-`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/nutrient-herd-detail.md#Body condition and hazards`:47.
 
 ## Source verification
 
-- `reserveQualityReport` (`livestock-reserves.ts:344-345`) discounts usable water by frozen fraction; `dailyMortality` settles losses `[source-verified]`.
-- `livestock-tick.ts:886` applies effective heating before the reserve draw `[source-verified]`.
-- `checkStockWater` records trough checks (`water-operations.ts:441+`) `[source-verified]`.
+- `livestock-reserves.ts:295` `reserveQualityReport` and `usableReserve` (`:113`) `[source-verified]`.
+- `livestock-reserves.ts:319` folds frozen fraction into cover `[source-verified]`.
+- `livestock-tick-helpers.ts:212` applies `(1 - waterFreezeFraction(tMinC, heated))` to intake `[source-verified]`.
 
 ## What works
 
-Unheated frozen water genuinely shrinks usable reserves and can drive mortality; heaters preserve the reserve.
+Thirst tiers and mortality are real state mutations driven by usable water.
 
 ## What is broken or missing for an AI agent
 
-- **M4:** the check that reports water status uses neutral weather, so the reported frozen share can understate the settlement value `[source-verified]`.
+No realized drought/freeze loss attribution field in observation (sibling lens F4 pattern).
 
 ## How to fix
 
-Make `checkStockWater` regime-aware. See `findings-and-fixes.md` M4.
+Optional: add a realized freeze-loss readout; primary gaps are H2/M4.
 
 ## Evidence
 
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+All `[source-verified]`.

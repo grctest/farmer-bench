@@ -1,29 +1,23 @@
-# Stage 5 — Health, mortality and biosecurity
+# Stage 5 — Health, mortality and biosecurity (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding FP-04 (no named disease model).
+Verified current: 0.005 daily mortality is applied at Night, count never goes negative, and poor water/overstocking compound stress; no named pond disease/treatment model. Verdict: mostly functional (FP-04).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| 0.005 daily mortality applied to persisted count | `animal-enterprises.ts:524-529` (`FISH_DAILY_MORTALITY_RATE`) | source-verified |
-| Count never negative (survival floor 40%) | `animal-enterprises.ts:526-529` | source-verified |
-| Mortality observable before harvest | `buildObservation`, `advanceAquacultureNight` notices | source-verified |
-| No named pond disease/treatment model | `animal-enterprises.ts` (health/survival only) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| 0.005 daily mortality | `FISH_DAILY_MORTALITY_RATE=0.005`, `advanceAquacultureNight` | source-verified | pass |
+| Count non-negative | `Math.max(0, ...)` in mortality/stock updates | source-verified | pass |
+| Stress compounding | `mortality = 0.005 * (1 + stress)` from water/ration | source-verified | pass |
+| Named disease/treatment | absent | source-verified | FP-04 |
 
 ## Full trace
 
-- **Public tool/schema:** `get_fish_pond_status`; no treatment tool for ponds.
-- **Registration/availability:** status reachable; no caller health label accepted.
-- **Handler:** `advanceAquacultureNight` computes `mortality = 0.005 * (1 + stress)` (`:524`) and `survivalPct` (`:526-529`); disposal cost posted (`:558`).
-- **Engine mutation:** survival/health persist; mortality removes sellable stock.
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** survival/health; `state/invariants.ts:104`.
-- **Observation/alert:** mortality notices in `buildObservation`.
-- **Ledger/NAV:** mortality disposal cost posts once; dead fish excluded from value.
-- **Exact symbols:** `FISH_DAILY_MORTALITY_RATE` `animal-enterprises.ts`; `advanceAquacultureNight` `:453`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `care_for_fish_pond`, water structures; no treatment tool.
+- **Handler/Night:** mortality applied to persisted fingerling/fish count; observable in pond status.
+- **Persisted state:** health/mortality; no caller health label.
 
-## §3 checks
+## Findings / now-fixed
 
-0.005/day applied and count bounded (pass). No caller health reset (pass). Disease failure has no durable named state beyond health/survival (FP-04, low).
+- FP-04 (Low): no named pond disease state or treatment tool.
+- Now-fixed: FP-01's water-driven mortality is live (stage 2).

@@ -1,38 +1,27 @@
 # Findings and fixes — The flower-zone specialist farmer
 
-Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (zones are an opt-in `realism_v1` capability — `README.md:14`; zone findings below are evaluated against `realism_v1` and labelled); opening scenario **`standard`**; horizon **365 days / 1460 ticks**. No probe or live provider (no authorization) — runtime **not runtime-probed**. Labels: **source-verified**, **committed-artifact**, **historical**. Economics separate and **not verifiable**. No fix applied during this audit.
+Re-run against current source on 2026-11-29. Control: seed **1** (recorded, not executed), ruleset **`standard`** with zone claims qualified as **`realism_v1`**-gated (`README.md:14`), scenario **`standard`**, canonical `buildStartingState`, horizon **365 days / 1460 ticks**; runtime **not runtime-probed**. Labels: source-verified / committed-artifact / historical. Economics reported separately and not verifiable from source. No fix applied during this audit.
 
 ## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-- **AUD-03 — FIXED.** `sell_direct` calls `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359-370`). Do not re-report.
-- Prompt premise (no flower crop id / stem unit) is false in current source — see AUD-01. (Flowers are also valid zone crops.)
+- **ZO-05 — FIXED.** `engine/zone-observability.ts` now exposes `cutCount`, `flowerGrade`, `vaseLifeDaysRemaining` (`:488-490`) and `buildZoneAlerts` emits a flower-specific alert line with per-zone lot counts and quality (`:619-641`). The prior "no flower cut-count/grade/vase-line" gap is closed. A per-zone `cutsThisYear` counter also exists (`engine/crop-zones.ts:1071`).
+- **ZO-06 — FIXED.** `flower_cull` channel (`markets.json:108-122`) accepts cull zone-cut bunches.
+- **AUD-03 — FIXED.** `buyerStandingBlock(state, channelId)` before pricing (`market-channels.ts:359`).
 
-## AUD-01 — High — stale premise, not a source defect
+## ZO-04 — Medium — zone path is opt-in, not the recorded `standard` route (still reproduces)
 
-**source-verified.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), `flower-contract.ts` unit/grade/cut gates and `markets.json` `florist_direct` confirm the implemented enterprise; `CHANGELOG.md:7` records it (**committed-artifact**). Prior reports are **historical**.
+**source-verified.** `README.md:14` gates sub-field zones behind `--ruleset realism_v1` (with `--cellM 1|5|10`). The zone tool entries are registered (`get_management_zones` in `tools/registry/advanced-systems.ts:1835`, `get_zone_detail` in `tools/registry/observability.ts:1080`, domain `management_zones`), but under the recorded `standard` control the zone surface is not canonical; the whole-field flower cycle (`applyFlowerHarvestCompletion`) is. Zone-cut claims are therefore reachability-qualified: they require `realism_v1`, and a persona graded on `standard` cannot use zone scope as its primary route.
 
-**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` (out of scope here). **Positive:** source scan resolves every cited flower symbol. **Negative:** pre-flower commit resolves none.
+**Fix (exact symbol):** record `realism_v1` explicitly in this persona's scenario config, or expose zone-scope tools under `standard` in `src/farmbench/tools/registry.ts#availableToolsForState`. **Positive regression:** with `realism_v1` and `--cellM 5`, per-zone flower cuts return distinct lots/counts and alerts. **Negative:** under `standard`, a zone-scoped flower cut is unavailable or ignored.
 
-## AUD-02 — Medium — flowering heat rule has no flower branch
+## AUD-02 — Medium — flowering heat rule has no flower branch (still reproduces)
 
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) has no flower key. Flower heat reaches quality only via generic weights.
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1343-1377`) has no flower branch; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595-653`) has no flower key. Per-zone flower quality is only generically heat-weighted.
 
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive:** hot bloom lowers flower grade/price. **Negative:** unchanged.
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive regression:** a hot zone lowers flower grade/price vs a cool control. **Negative:** both grade identically.
 
-## ZO-04 — High — zone path is opt-in, not the `standard` canonical route
+## AUD-01 — Low — stale prompt premise (not a source defect)
 
-**source-verified.** `README.md:14` gates sub-field zones behind `--ruleset realism_v1`. Under the recorded `standard` ruleset the zone tool surface is not canonical; the whole-field flower cycle (`engine/crop-completion.ts#applyFlowerHarvestCompletion`) is. Zone-cut claims are reachability-qualified: they require `realism_v1` (and `--cellM`), and a persona graded on `standard` cannot use zone scope as its primary route.
+**source-verified / committed-artifact.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), `flower-contract.ts` unit/grade/cut gates, and `CHANGELOG.md:7` confirm the enterprise, and flowers are valid zone crops (`crop-zones.ts` flowerCycle). Prior reports are **historical** leads only.
 
-**Fix (exact symbol):** record `realism_v1` explicitly in this persona's scenario config, or expose zone-scope tools under `standard` in `src/farmbench/tools/registry.ts#availableToolsForState`. **Positive:** with `realism_v1` and `--cellM 5`, per-zone flower cuts return distinct lots/counts. **Negative:** under `standard`, a zone-scoped flower cut is unavailable or ignored.
-
-## ZO-05 — Medium — no flower cut-count / grade / vase-life zone alert line
-
-**source-verified.** `buildZoneAlerts` (`engine/zone-observability.ts`) has no flower cut-count, grade or vase-life field; `domainObservationAlerts` (`engine/observe-alerts.ts`) has no flower-specific alert; `get_zone_detail` (`tools/registry/observability.ts`) exposes only generic stand state. Per-zone cut parity must be reconstructed from lots, not read directly.
-
-**Fix (exact symbol):** add flower cut-count/grade/vase-life fields to `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` and the zone detail view in `tools/registry/observability.ts`. **Positive:** a second cut in zone B raises its reported cut count to 2 while zone A stays 1. **Negative:** zone detail does not change after a cut.
-
-## ZO-06 — High — no cull outlet for zone-cut rejects
-
-**source-verified.** No channel in `markets.json` accepts `cull`; `lat.md/flowers.md:43,47` advertises a nonexistent `flower_cull` channel. Zone cuts that grade cull have no live outlet.
-
-**Fix (exact symbol):** add a `flower_cull` bunch channel in `catalog/data/markets/markets.json`. **Positive:** cull zone-cut bunch sells once. **Negative:** rejected (current behavior).
+**Fix (exact symbol):** regenerate the premise of the scenario prompt (out of scope here); keep `lat.md/flowers.md` as the map. **Positive:** source scan resolves every cited flower/zone symbol. **Negative:** pre-flower commit resolves none.

@@ -1,25 +1,29 @@
-# Stage 07 — Observation and alerts
+# Stage 7 — Observation and alerts — futures position
 
-Verify read tools disclose position, terms, next deadline, collateral status and enabling tool. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Expiry deadlines now include next-year positions; the maintenance floor readout is the remaining disclosure defect.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Read tool | quotes.ts:589-636 publishes marks, P&L, margins, expiry, `enablingTool:'close_position'` | source-verified | partial |
-| Deadline wall | finance.ts:215-218 `futures_expiry:<id>` only for same-year expiry | source-verified | FUT-02 |
-| Maintenance readout | quotes.ts:622-624 uses base rate only | source-verified | FUT-01 |
+| futures_expiry with enabling tool | source-verified | `observe-alerts.ts#namedDeadlines` | present (FUT-02 fixed) |
+| maintenanceFloorCents readout | source-verified | `quotes.ts:645` | reproduces FUT-01 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: read-only tools
-- **Reachable**: phase '*'
-- **Executed**: state reads
-- **Effective**: agent can locate positions
-- **Observable**: two gaps: floor and next-year expiry
-- **Settled / durable**: n/a
-- **Repeatable**: stable
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_futures_positions` |
+| Exact schema | read-only |
+| Registration / availability | markets domain |
+| Handler | projects positions with mark, P&L, floors |
+| Engine mutation | none |
+| Scheduler/Night caller | observation refresh |
+| Persisted state / invariants | positions |
+| Observation / alert | expiry deadlines, floor readout |
+| Ledger / NAV settlement | read-only |
+| Exact source symbols | `namedDeadlines`, `get_futures_positions` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: FUT-01, FUT-02 (open).
+## Findings raised here
+FUT-01; FUT-02 resolved.

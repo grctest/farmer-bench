@@ -1,48 +1,21 @@
-# Stage 4 — Nutrient hand-off
+# Stage 4 — Nutrient hand-off — Fully functional
 
-## Claim under audit
-
-Verify debit, credit and soil-N suppression.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `apply_fertilizer` / harvest completion |
-| Registration + availability predicate | field-work + market registry |
-| Handler | crop-nutrients.ts#settleCropNutrientsAtHarvest:336; nutrient-demand.ts#cropNitrogenFixationFraction:522; crop-completion.ts:1667-1690 |
-| Engine mutation | Field soil N/P/K mutate |
-| Scheduler / Night caller | Harvest/planting work orders |
-| Persisted state + invariants | Soil pool + stand uptake |
-| Observation / alert | get_field_status publishes soil N |
-| Ledger / NAV settlement | Fertilizer costs post |
-| Exact source symbols | crop-nutrients.ts:336; nutrient-demand.ts:522-551; crop-completion.ts:1349,1667-1690 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Harvest debit is live | crop-completion.ts:1349,1667 | source-verified | PASS |
-| 2 | Soybean legume credit banks to field soil | crop-completion.ts:1674+ | source-verified | PASS |
-| 3 | Fixation suppressed by soil N | nutrient-demand.ts:536-549 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Corn N/P/K debit at harvest | crop-nutrients.ts#settleCropNutrientsAtHarvest; crop-completion-harvest.ts:544 | source-verified | Settled | Export capped by soil pool. |
+| Soybean N credit banked once per year | crop-completion-harvest.ts:551-565 | source-verified | Effective | Catalog credit authority wins. |
+| Fixation fraction state-suppressed | nutrient-demand.ts#cropNitrogenFixationFraction:522 | source-verified | Effective | No minted credit above soil needs. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 4 verdict: nutrient hand-off is fully live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — Both directions use persisted soil pools — source-verified; runtime-probed NOT RUN.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

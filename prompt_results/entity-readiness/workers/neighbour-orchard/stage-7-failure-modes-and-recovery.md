@@ -1,27 +1,35 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Are a missing counterparty key, out-of-range standing, blocked sale on low standing, missed lease notice and caller-forged band all specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Failure | Evidence class | Observation |
 |---|---|---|
-| Missing neighbour id rejected | `src/farmbench/tools/registry/community.ts:731-733` | source-verified |
-| Out-of-range standing clamped | `src/farmbench/engine/community.ts:635-642` | source-verified |
-| Low-standing trade still priced | `src/farmbench/tools/registry/community.ts:750-756` | source-verified |
-| Caller band cannot be injected | `ignoredArgs` patterns, `community.ts:423-428` | source-verified |
-| Generic kind gate missing | `community.ts:726-756` | source-verified |
+| Missing key | source-verified | `UNKNOWN_NEIGHBOUR` at `community.ts:731-733`; neutral fallback in reputation readers |
+| Out-of-range standing | source-verified | clamped in `adjustReputation:199-242` and `bounded()` in scoring |
+| Blocked sale on low standing | source-verified | `neighbourSaleBlock` returns specific block code (`:822-829`) |
+| Caller-forged band | source-verified | band/multiplier derived from state in `getBuyerStanding`; caller args ignored |
+| Non-commercial trade | source-verified | no kind gate — gap (NB-01) |
 
-## Complete trace
+## End-to-end trace
 
-- Unknown neighbour → `UNKNOWN_NEIGHBOUR`; standing clamped; rejection codes non-destructive in donation/complaint paths.
-- `trade_with_neighbour` has no kind gate, so a caller can still trade with non-commercial neighbours (NB-01); recovery is via public tools only where a gate exists.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Guard | unknown neighbour | id lookup | clean reject | n/a | no mutation | `UNKNOWN_NEIGHBOUR` | none | `community.ts:730-733` | source-verified |
+| Guard | bad quantity/product | validation | clean reject | n/a | no mutation | `VALIDATION_ERROR` | none | `community.ts:734-749` | source-verified |
+| Gap | non-commercial kind | no gate | sale proceeds | n/a | — | — | cash to wrong role | `community.ts:730-756` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Named failures specific/non-destructive/recoverable — mostly; kind gate missing — NB-01.
+**Partially functional.** Validation/rejection paths are specific and recoverable; the role-boundary gap remains (**NB-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-01 (Medium), NB-02 (Low).
+Positive: a bad id or quantity returns a specific code with no state change. Negative: after NB-01, a town/water-body trade is rejected without mutating cash or inventory.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

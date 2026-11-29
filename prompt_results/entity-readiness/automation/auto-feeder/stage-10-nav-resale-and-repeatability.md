@@ -1,28 +1,23 @@
-# Stage 10 — NAV, resale and repeatability
+# Stage 10 — NAV, resale and repeatability (auto feeder, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No code finding (AF-01 doc only).
+Verified current: capital and service post once to equipment/cash and appear in the automation/equipment NAV bucket; condition and rule binding persist across seasons. No resale tool exists (tracked for auto-scraper as A-F3; applies here too as a Low note). Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Capital and maintenance appear once in equipment NAV/cash | `automation-assets.ts`, `engine/scoring.ts` | source-verified |
-| Not double-counted with structure/power buckets | `scoring.ts` | source-verified |
-| Second season shows persisted condition, service due, rule binding | `automation-assets.ts`, `automation.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Capital in NAV | `scoring.ts#automationCapitalCents`, equipment bucket | source-verified | pass |
+| Service posts once | `serviceAutomationAsset` single posting | source-verified | pass |
+| No double count | separate automation bucket from structures/power | source-verified | pass |
+| Persistence | asset record stores condition/year/installed day, rules in state | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `get_automation_status`, `get_farm_status`, `get_ledger`.
-- **Registration/availability:** status tools require owned asset.
-- **Handler:** NAV reads equipment bucket once; condition/rule persisted on asset record.
-- **Engine mutation:** service restores condition; rule binding persists.
-- **Scheduler/Night:** condition/rule advanced nightly.
-- **Persisted state/invariants:** asset/rule records; `state/invariants.ts:104`.
-- **Observation/alert:** due-service alert across year boundary.
-- **Ledger/NAV:** equipment capital + service once; no double count.
-- **Exact symbols:** `AUTOMATION_ASSET_PROFILES` `automation-profiles.ts:65`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `get_automation_status` across year boundary.
+- **Handler:** annual maintenance and nightly labour posted by `automation.ts` (`chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight`).
+- **Ledger/NAV:** one posting per event; condition scaled in NAV.
 
-## §3 checks
+## Findings / now-fixed
 
-Capital/maintenance once (pass). No double count (pass). Persistence across boundary at source (pass; no runtime probe).
+- No new finding; no resale/liquidation tool (shared automation gap, see auto-scraper A-F3).
+- Now-fixed: no double counting with structures/power buckets.

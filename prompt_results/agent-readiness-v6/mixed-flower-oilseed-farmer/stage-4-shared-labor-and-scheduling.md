@@ -1,27 +1,17 @@
-# Stage 4 — Shared labor and scheduling — mixed flower + oilseed farmer
+# Stage 4 — Shared labor and scheduling (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Both blocks draw from one labor pool; work orders bind by operation and cannot silently cross enterprises.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | work orders | `tools/registry-work-orders.ts`, `engine/scheduler/index.ts#runScheduler` | shared capacity/queueing | source-verified |
-| Reachable | labor | `engine/labor-system.ts#createLaborSystem`, `#dailyLaborCycle` | shared crew capacity | source-verified |
-| Executed | completion | `engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyFlowerHarvestCompletion` | crop-specific branches route by crop id | source-verified |
-| Effective | worker skill | `engine/workforce.ts#performanceScore`, `workerSkillFactor` | affects flower lot value (no per-cut charge, see seasonal folder) | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| labor system / capacity | `engine/labor-system.ts#createLaborSystem`/`dailyLaborCycle` | source-verified | supported |
+| scheduler + carry-over | `engine/scheduler/index.ts#runScheduler` | source-verified | supported |
+| completion mutation | `engine/crop-completion.ts#applyCropWorkOrderCompletion`, `crop-completion-harvest.ts` | source-verified | supported |
+| qualified binding | `tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `workerSkillFactor` | source-verified | supported |
+| performance | `engine/worker-performance.ts#performanceScore` | source-verified | supported |
 
-## Trace
+**Trace:** work orders for both blocks queue against shared capacity; scheduler binds qualified resources and completes through the matching handler; flower cuts post inline labour via `crop-completion.ts:1359-1399`, oilseed harvest uses the grain path. Operation/kind checks prevent a flower cut being bound as a grain harvest.
 
-- **Exposed / reachable:** both enterprises draw from one labor pool with queueing.
-- **Executed / effective:** a flower cut routes to `applyFlowerHarvestCompletion` by crop id, not to a grain harvest; the branches are distinct.
-- **Observable:** generic scheduler alerts; no runtime replay.
-- **Settled / repeatable:** no per-cut labour charge (shared with MI-04/SL-04).
-
-## Gaps
-
-- Cross-binding guarded by crop id in source; no runtime probe to confirm at dispatcher level.
-
-## Verdict rationale
-
-Shared labor and correct work-order routing are present; "partially" reflects the unprobed runtime and absent per-cut charge.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

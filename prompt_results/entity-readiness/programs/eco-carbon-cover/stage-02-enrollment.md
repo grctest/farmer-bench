@@ -1,15 +1,15 @@
-# Stage 2 — Enrollment
+# Stage 2 — Enrollment (`eco-carbon-cover`)
 
-Verifies one record per field/season, published fee, safe duplicates.
+**Bottom line: PARTIAL (EC-01, EC-03).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| Live tool | `tools/registry/programs.ts#enroll_ecosystem_market_season:774-903` domain `programs`, phase M/A/E | source-verified |
-| Field/acres/evidence gate | `ecosystemFieldPracticeEligible` (`ecosystem-markets.ts:211-244`) checks field existence, acres ≤ field acres, filed actions | source-verified |
-| Record persisted | `ecosystemEnrollmentRecordForSeason` → `state.ecosystemMarkets.records` (`:823-893`) | source-verified |
-| Fee posted once | `registryFeeCents` from catalog → `postLedgerEntry(professional_fees/cash)` (`:849-879`) | source-verified |
-| Duplicate/expiry | `cancel_ecosystem_enrollment` returns `ALREADY_SETTLED`; `ecosystemRecordExpired`/`expireEcosystemRecords` (`:433-469`) | source-verified |
-| Specific practice code absent | no `ecosystemPracticeEligible` call in live handler — EC-01 | source-verified |
+| Exposed | PASS | `enroll_ecosystem_market_season` schema includes `recordId` and `measurementUncertaintyPct` (`programs.ts:782-789`); full-term tool validates field/acres/practice (`advanced-systems.ts:1547-1571`). |
+| Reachable | PASS | Requires an existing field and a catalog row; `ecosystemFieldPracticeEligible` checks field existence, `acres <= field.acres` and filed `plant`/`spray`/`harvest` actions (`ecosystem-markets.ts:211-244`). |
+| Executed | PARTIAL | Record persisted into `state.ecosystemMarkets.records` and fee posted to `professional_fees`/`cash` (`programs.ts:860-893`; `advanced-systems.ts:1622-1655`). No dedupe (EC-01). |
+| Effective | PARTIAL | One record per call with `contractYears = 1` for the season tool (`ecosystem-markets.ts:287-294`), but `permanenceYears` stays 10 (EC-03). |
+| Observable | PASS | Response carries `record`, `feeCents`, `contractYears` (`programs.ts:894-901`); `pendingEvidence` reasons disclosed by the full-term tool (`advanced-systems.ts:1657-1661`). |
+| Settled | PASS | Fee debits cash once per enrollment; duplicate enrollment would debit twice (EC-01). |
+| Repeatable | FAIL for dedupe | `ALREADY_ENROLLED` does not exist for ecosystem records; a second call with the same field/year succeeds. |
 
-**Trace:** tool → eligibility → record → fee ledger → NAV. Rejections return unchanged state.
-**Verdict:** PARTIAL — EC-01.
+**Fix and regressions** for EC-01 and EC-03 are in `findings-and-fixes.md`. Runtime **not re-probed**; cash and record effects are source-derived.

@@ -1,14 +1,26 @@
-# Stage 9 — Operating cost and labour (flower cooler)
+# Stage 9 — Operating cost and labour
 
-**Intent.** Energy/handling labour post through `postLedgerEntry` from persisted state, recur on live ticks, and enter net margin.
+**Stage verdict:** Not wired
+**Findings:** F-C4
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Ledger | `holdFlowers` posts no ledger entry; no cooler energy/labour posting exists | Fail (F-C4) |
-| Recurrence | no nightly cooler operating charge | Fail (F-C4) |
-| Scoring | `scoreFarmRun` has no cooler operating-cost line | Fail (F-C4) |
-| Anti-forgery | no free-cooling label accepted (no cooler action at all) | Fail (F-C4) |
+| Cost aggregator | `flower-enterprise.ts#coolerCostCents 50-54` | source-verified |
+| No posting caller | `grep: no `Flower cooler` ledger posting outside builder` | source-verified |
 
-**Evidence matrix:** holdFlowers no ledger [source-verified F-C4]; no nightly charge [source-verified F-C4]; scoring absence [source-verified F-C4].
+## Complete trace
 
-**Findings:** F-C4 (High). **Regression:** + (post-fix) Night holding posts published energy cost once; - repeated Night/no hold posts nothing.
+- **Exposed:** budget view only
+- **Reachable:** n/a
+- **Executed:** no energy/labour ledger caller
+- **Effective:** no recurring cost
+- **Observable:** budget reports posted costs only
+- **Settled:** n/a
+- **Repeatable:** n/a
+
+## Fix / next step
+
+Post energy/handling cost from persisted setpoints on live ticks with a unique memo.

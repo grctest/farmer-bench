@@ -1,16 +1,20 @@
 # Stage 2 — Cut window
 
-**Verdict: works.** Cut-start moisture derives from seeded weather, not a caller-declared quality label. **[source-verified]**
+Question: does the cut start derive moisture from seeded weather rather than a caller-declared quality label?
 
-**Design intent.** `lat.md/weather.md#Daily weather` expects rain/humidity/heat to drive moisture; `lat.md/crops.md#Yield and harvest` expects field loss/quality to reach the lot.
+## Design intent
 
-**Current source trace.**
-- `forage.ts#cutForage` (~340-393): `weather = dailyWeather(seed, clock.day)`; `moisturePct = round(min(88, max(55, 68 + (weather.relativeHumidityPct − 70) × 0.25)))`; `qualityPct = profile.baseQuality`; `rainHits:0`, `status:'curing'`. No caller moisture/quality is read.
-- `tools/registry-work-order-forage.ts:54-72` passes only `cropId`, `storageId` and operation into `createOperationWorkOrder`; the cut is dispatched through `applyForageWorkOrderCompletion` (`crop-operations.ts:1257`, `tools/registry/machinery.ts:2819`).
-- `forageCutWindow(forecast)` gives the agent a seeded 3-day go/no-go before scheduling. **[source-verified]**
+`lat.md/weather.md#Daily weather` and `#Forecasts` define the seeded rain/humidity/heat that drive moisture.
 
-**Runtime probe.** At RH 77.4% (seed 1 day 3) cut moisture ≈ 70%; at RH 55% ≈ 56%, both within the 55–88 clamp. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Forged moisture labels are structurally impossible on the cut path. Gap: the 68% / 0.25 sensitivity is a provisional `estimate`/`low` figure (`forage.ts:41-50`), not catalog-calibrated for `cover_mix`. **[source-verified]**
+- `forage.ts#cutForage` (~`:319-360`) calls `dailyWeather(seed, clock.day)` (`weather.ts:322`) and derives windrow moisture from seeded RH (`68 + (RH−70)×0.25` at `:354-356`). A caller-declared quality/moisture label cannot enter: the tool validates `cropId` and the engine owns the bands (`FORAGE_CROPS:51-74`).
 
-**Fix (Low).** Source the baseline/sensitivity from `catalog/data/grain-handling.json` where a handling profile exists.
+## What is broken / missing for an AI agent
+
+- **Low finding:** the `cover_mix` band and the RH sensitivity are provisional `estimate`/`low` figures (`:354-356`, comment at `:43-49`), not catalog-derived, so the moisture the agent is told to expect is approximate.
+- **Medium finding:** stands like `clover`/`vetch`/`cereal_rye` are engine-cuttable (`FORAGE_COMPATIBLE_STANDS:91-96`) but cannot be scheduled because the tool gates on `isForageCropId` (`:56`).
+
+## How to fix
+
+Source bands/sensitivity from `catalog/data/grain-handling.json`; widen tool validation to the compatible-stand set (or add crops to `FORAGE_CROPS`).

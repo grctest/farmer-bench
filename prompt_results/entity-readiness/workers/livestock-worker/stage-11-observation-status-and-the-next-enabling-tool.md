@@ -1,32 +1,37 @@
-# Stage 11 — Observation Observation Status And The Next Enabling Tool
+# Stage 11 — Observation, status and the next enabling tool
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | read tools once |
-| Reachable | PASS | reachable |
-| Executed | PASS | buildObservation runs |
-| Effective | PARTIAL | some care notices not consolidated |
-| Observable/recoverable | PASS | crew ramp surfaced |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify observation discloses role, specialties, skill, duty status, standing duties, bedding age, fatigue, night exposure and blocked chores. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Bedding staleness/neglect welfare via `daysSinceBedding`, `careStatus`, `herdIsNeglected`, `beddingStalenessPenaltyPerDay` | `src/farmbench/engine/care.ts:219,274,326,337` | source-verified |
-| Hire/payroll/performance/workforce/delegation tools each once | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33; src/farmbench/tools/registry/delegation.ts:25` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Duty/bedding disclosure | `careStatus` (`care.ts:274`), `daysSinceBedding` (`:219`) | source-verified | welfare state readable |
+| Crew disclosure | `buildObservation` / readiness view (`observe.ts`), `crewPayRampProjection` (`observe-alerts.ts:2201-2212`) | source-verified | skill/ramp/fatigue/specialty |
+| Night exposure | `nightWorkExposure` on `WorkerState` | source-verified | published in readiness view |
+| Next enabling tool | `noticeEnablingTool` (`observe-alerts.ts`) | source-verified | reassign duty/refresh bedding/rest/train |
+| Consolidated view | no single parlour/crew missed-duty view | source-verified | observation caveat |
 
-## Full trace
+## Complete trace
 
-- **Observation / alert.** `careStatus` (src/farmbench/engine/care.ts:274), crew ramp projection (src/farmbench/engine/observe-alerts.ts:2201). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `get_observation`, `get_worker_exposure` |
+| Registration / availability | read-only observability tools |
+| Handler | handlers project persisted state |
+| Engine mutation | none |
+| Scheduler/Night caller | `runTick` refresh |
+| Persisted state / invariants | no mutation |
+| Observation / alert | welfare/gate issues named with enabling tool |
+| Ledger/NAV settlement | n/a for read-only tools |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Duty/bedding/crew state mostly observable; a consolidated parlour/crew view for missed chores is not present.
+None open (observation caveat noted). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: observation shows bedding age >7 days and names the refresh-duty tool.
+- Negative: healthy crew with fresh bedding shows no welfare alert.
+- Probe status: **not run**.

@@ -1,12 +1,15 @@
-# Stage 6 — Spring build (winter colony survival)
+# Stage 6 — Spring build (winter-colony-survival farmer)
 
-**Intent.** Surviving colonies should drive honey flow and pollination contracts in spring (`lat.md/livestock.md#Apiary`).
+**Purpose.** Do surviving colonies drive honey flow and pollination contracts in spring?
 
-**Source-verified [S].** Survivors are written back with `springSurvivors` and `winterLossAppliedYearIndex` at `bees.ts:1413-1417`. Honey gain scales with `colony.population`/`healthPct` in `updateColony` (`bees.ts:325`) and the forage path (`:1090-1115`). Pollination settlement counts only live delivered colonies (`bees.ts:1460-1480`).
+## What works
 
-**Runtime probe [R].** Under the calibrated 30 % loss midpoint, 10 hives → 7 survivors by expectation, propagating into ~7 hive-equivalents of spring honey/pollination capacity.
+Survivors remain in `state.apiary` with `springSurvivors` set (`bees.ts:1418-1422`); their `colony.population`/`healthPct` feed `nectarFlow` (`:1105-1118`) and `effectiveHives`/contract colony selection (`registry-apiary-contracts.ts:169-175,406-414`; `registry-apiary-harvest.ts:75-82`). Requeened/recovering colonies rebuild population toward a cap (`bees.ts:1192-1206`), and splits are gated by `splitGate` (`apiary-gates.ts:87-124`). Winter feed deficits are cleared at the nectar-season start Night (`bees-winter-storage.ts:57-70`), so spring flow can restart. `source-verified`; `lat.md/livestock.md#Shared apiary gates`.
 
-**Findings.**
-- **Medium (F37-02) [S]** — because survivors come from per-colony rolls rather than the calibrated expectation, realized spring build can diverge from the published loss band. **Fix:** align settlement with the calibrated curve.
+## What is broken / missing
 
-**Resolved:** spring survivor propagation into honey flow and contracts is live.
+No open finding. Spring build follows survivor strength.
+
+## How to fix
+
+No fix required.

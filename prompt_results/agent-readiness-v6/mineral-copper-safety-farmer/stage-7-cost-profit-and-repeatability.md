@@ -1,24 +1,22 @@
-# Stage 7 — Cost, profit, and repeatability (Not verifiable)
+# Stage 7 — Cost, profit and repeatability (mineral farmer)
 
-Mineral purchase/consumption, vet bills and herd NAV are real in source, but persona profitability needs an authorized counterfactual.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Settled | Pass | source-verified | mineral purchases via inventory, vet bills posted, `postLedgerEntry`, `scoreFarmRun`, `livestockNavValueCents` |
-| Durable | Pass | source-verified | `assertStateInvariants` bounds treatment/notice ids and cash/ledger; second dosing cycle available |
-| Economical | Not verifiable | committed-artifact | no mineral lens in `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; seeds 1–3 unprofitable (`README.md:3`) |
-
-## Trace
-
-A second dosing cycle works after inventory debit and withdrawal elapse. MN-01/MN-02 are correctness/drift issues, not blockers. No fixed-seed balanced-vs-deficiency-vs-copper counterfactual exists, so economic viability is not established at runtime.
+**Stage verdict: Not verifiable.** Source confirms purchases, inventory consumption, vet bills, condition/survival and terminal NAV settle; persona profitability is not established.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Cash/NAV settle | source-verified | `engine/ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `zone-observability.ts#livestockNavValueCents` |
-| No counterfactual | committed-artifact | baseline lens set; `README.md:3` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Mineral/vet costs, herd NAV settle | `postLedgerEntry:141`, `scoreFarmRun:968`, `livestockNavValueCents` (`zone-observability.ts`) | source-verified | pass (mechanics) |
+| Duplicated treatment/notice ids, integer quantities, rollback | `assertStateInvariants:115` | source-verified | pass |
+| Counterfactual lens | no mineral/copper lens among 120 lenses (`docs/reference/scripted-year-baseline.json`) | committed-artifact | MN-03 (Low) |
 
-Finding MN-03 (low). No runtime probe.
+## Complete trace
+
+- **Public tools / registration / handlers:** mineral, copper and sale tools above.
+- **Engine → Night → settlement:** `applyMineralTick:109`, `advanceHerdForTick`, `postLedgerEntry:141`.
+- **Persisted state / invariants:** bounded records, `assertLivestock`, `assertStateInvariants:115`.
+- **Observation / alerts:** deficiency/copper/withdrawal readouts.
+- **Ledger / NAV:** `scoreFarmRun:968`.
+- **Repeatability:** not runtime-probed.
+
+**MN-03 (Low):** publish a fixed-seed mineral-lens counterfactual with a reviewed floor. Positive: balanced dosing shows a positive health/NAV delta. Negative: copper overdose shows vet bills, head loss and withdrawal losses. Economic viability remains **Not verifiable**.

@@ -1,23 +1,19 @@
 # Stage 5 — Compounding
 
-**Verdict: Not causal for crops.**
+## What the agent needs
 
-## Design intent
+The dome must interact with other events through a compound factor rather than being ignored.
 
-`lat.md/events-markets#Markets and risks#Events` expects compound interaction with overlapping events.
+## What works
 
-## Traced caller chain
+- `compoundEventFactor(activeCount)` (`events.ts:1032`) is stamped onto triggered events (`events.ts:606-615`) and now published by `get_disaster_campaign` (`tools/registry/events.ts:195`). [source-verified]
+- `compoundFactor` feeds `eventLossCents` for fire repairs (`events.ts:621-641`) and appears in notices/observation (`events.ts:729-737`, `observe-views.ts:1112-1120`). [source-verified]
+- Docs: `lat.md/events-markets.md#Markets and risks#Event magnitude and breadth`. [source-verified]
 
-`compoundEventFactor` (`events.ts:825`) stamped at `:423-427`; consumers `eventSeverityMagnitude`/`eventLossCents` (`events-breadth.ts:126-135`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Compound stamping and a bounded factor exist.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Agronomy reads `isEventActive`/`activeEventSeverity` without the factor; ceilings `EVENT_MAGNITUDE_CEILING=1.5` vs compound cap 2 inconsistent.
+- **D-04 (High):** compounding is not causal for crops — agronomy does not read `compoundFactor`; overlapping hazards do not compound crop stress. [source-verified]
 
 ## How to fix
 
-- Pass `compoundFactor` into the crop stress path; align the two ceilings in one published band.
+Pass `compoundFactor` into the crop stress path and align `EVENT_MAGNITUDE_CEILING = 1.5` with the compound cap 2.

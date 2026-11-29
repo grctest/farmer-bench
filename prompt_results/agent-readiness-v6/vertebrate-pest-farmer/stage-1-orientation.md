@@ -2,37 +2,42 @@
 
 ## Stage verdict
 
-Fully functional (source-verified); prior stale-status finding closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-`get_wildlife_status`, `get_field_status`, `get_observation`: noisy observed pressure, staleness, controls and enabling tools without hidden draws.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `get_wildlife_status` entry, order 91.3, phase `*`, read-only | source-verified |
-| Reachable | No phase prerequisite; returns nulls before scouting | source-verified |
-| Executed | `observedWildlifePressureStatus` + `freshWildlifeObservation` | source-verified |
-| Effective | Publishes `observedPressure`, `observationAgeDays`, `staleObservation`, controls with efficacy and payback | source-verified |
-| Observable | Freshness and enabling tools disclosed | source-verified |
-| Settled | Read-only | source-verified |
-| Repeatable | Stable across ticks | source-verified |
+| Exposed | One status registration; provider-visible | source-verified |
+| Reachable | Field/livestock prerequisites, active domains | source-verified |
+| Executed | `get_wildlife_status`/`get_field_status`/`get_observation` reach real handlers | source-verified |
+| Effective | Fresh noisy pressure, staleness, controls, enabling tools published | source-verified |
+| Observable | `freshWildlifeObservation` + alerts + enabling tools | source-verified |
+| Settled | Read-only stage | source-verified |
+| Repeatable | Freshness math year-aware | source-verified |
+
+## Trace (source-verified)
+
+The agent reads observed (noisy, fresh) pressure, staleness, installed controls and enabling tools from public status/observation reads backed by `freshWildlifeObservation`; no hidden draw is needed to discover the seam.
 
 ## Positive path
 
-An agent sees observed pressure, staleness, installed controls and a decision threshold before installing.
+A scouted field shows a fresh observation and named enabling tool.
 
 ## Negative / guard path
 
-An unscouted field returns nulls, not stale values; an unknown field returns `UNKNOWN_FIELD`.
+An unscouted field shows no wildlife seam and factor 1.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries (order 91.3)
-- src/farmbench/engine/wildlife.ts#observedWildlifePressureStatus#freshWildlifeObservation#controlEfficacy
+- `engine/wildlife.ts#freshWildlifeObservation#wildlifeAlerts#observedWildlifePressure`
+- `engine/observe.ts#buildObservation`
+- `tools/registry/wildlife.ts`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

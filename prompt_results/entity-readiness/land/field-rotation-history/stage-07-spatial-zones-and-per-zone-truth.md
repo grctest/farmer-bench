@@ -1,44 +1,17 @@
-# Stage 07 — Spatial zones and per-zone truth (field history and rotation memory)
+# Stage 07 — Spatial zones and per-zone truth
 
-**Stage verdict:** Partially functional
+**Stage verdict:** Zoned state, yield factor and NAV are live; per-zone history consistency partial (**source-verified**).
 
-## Scope
-Verify zone histories are committed and observable and absent zone keys stay bit-identical.
+| Claim | Source | Evidence |
+| --- | --- | --- |
+| `FIELD_ZONES_MIN/MAX`, `assertFieldZones`, `fieldZonesYieldFactor` | `engine/field-zones.ts` | source-verified |
+| Zone build from samples / plan | `field-zones.ts#buildFieldZonesFromSamples`/`#buildFieldZonesFromPlan` | source-verified |
+| `rollupZoneScalars`, `describeFieldZones` | `field-zones.ts` | source-verified |
+| `zoneHistories` committed at zone creation | `field-zones.ts:513-523` | source-verified |
+| `zoneCropValues` in NAV under `realism_v1`; null on zone-less standard | `scoring.ts:1103`; `realism/zone-nav.ts:21` | source-verified |
+| `zoneBriefingAlerts` live | `observe-views.ts:2655`; `realism/zone-observation.ts:36` | source-verified |
+| Per-zone store not refreshed at harvest | `crop-zone-commit.ts:375-388` | **F-04** — source-verified |
 
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+**Trace:** zone commit → `assertFieldZones` → `describeFieldZones` reader cross-check → `field.zones/zoneHistories/zoneSoils` → `agronomy.ts` per-zone stand update → `zoneCropValues` → `computeNav`; alerts via `zoneBriefingAlerts`. Standard ruleset keeps zone-less fields bit-identical.
 
-## Claim verification (current source)
-- Zones/bounds/builders are live (`field-zones.ts:27-36,310-510`) and `zoneBriefingAlerts` is live (`observe-views.ts:2914`) (source-verified).
-- Zone→NAV is live via `zoneCropValues` (`scoring.ts:1103`) but rollup scalars are read-only (F-05) and the per-zone history mirror is unwired (F-06) (source-verified).
-
-## Now-fixed vs dated audits
-- **FIXED (source-verified):** Zoned fields now reach NAV through per-zone stands.
-
-## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Zone NAV settlement | engine/scoring.ts#cropAssetValues:1103 | source-verified | yes — FIXED |
-| Zone history mirror | engine/field-history.ts#withFieldZoneHistories:515 (no caller) | source-verified | no — F-06 |
-
-## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-Stage-specific path: Verify zone histories are committed and observable and absent zone keys stay bit-identical.
-
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PARTIAL | F-05/F-06 |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
-
-## Linked findings
-- F-05: Zone roll-up factor remains a read-side summary (zone-to-NAV settlement is now live)
-- F-06: Per-zone history helpers are unwired and no invariant rejects duplicate/out-of-order history
-
-## Conclusion
-field history and rotation memory: Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+**Findings:** [F-04](../findings-and-fixes.md), [F-06](../findings-and-fixes.md).

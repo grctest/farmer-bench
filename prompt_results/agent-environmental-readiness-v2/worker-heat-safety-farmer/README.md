@@ -1,18 +1,44 @@
-# Worker heat-safety farmer — re-audit (current source)
+# Audit: worker-heat-safety farmer — audit index (re-run against current source)
 
-Verdict: **MOSTLY WORKS — 5 findings** (2 medium, 3 low). The safety loop is live end-to-end: heat, strain, PPE and certification all reach worker injury rolls and settled cash; the suspected "notice-only" seam is resolved. Residual gaps are around which weather clock feeds the hazard, PPE status parity, and owner-capability coupling.
+**Lens:** Live temperature, fatigue, PPE and certifications reach real injury rates, incident records and cash rather than advisory readouts.
 
-Evidence labels: `[source-verified]` = direct current-source read with live-caller chain; `[runtime-probed]` = fixed-seed inline probe of current `src/`; `[committed-artifact]` = published design/result artifact.
+**Verdict:** Hazard maths and the Night injury/comp-claim path are live and the gate rejects uncertified work. 4 open findings (1 medium, 3 low); three prior findings (night weather source, status PPE factor, incident under-booking) are now fixed.
 
-| Stage | Document | Result |
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. Every file in this folder was fully rewritten; stale prior content was replaced. Every claimed gap was re-checked and only gaps that still reproduce are listed as open; items that no longer reproduce are in the resolved table of `findings-and-fixes.md`.
+
+## Evidence legend
+
+- `[source-verified]` — direct read of the cited symbol in current `src/` at working tree `b170effb`.
+- `[runtime-probed]` — pure-function probe with `node --experimental-strip-types` against current `src/` (no live model provider, no state writes).
+- `[committed-artifact]` — design intent read from `lat.md/*.md` (non-test) and root `README.md`, both read only.
+
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified.
+
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1 Orientation | [01-orientation.md](01-orientation.md) | Works |
-| 2 Heat response | [02-heat-response.md](02-heat-response.md) | Works with seam |
-| 3 Strain & mitigation | [03-strain-and-mitigation.md](03-strain-and-mitigation.md) | Works, telemetry mismatch |
-| 4 Assignment gate | [04-assignment-gate.md](04-assignment-gate.md) | Works |
-| 5 Outcome | [05-outcome.md](05-outcome.md) | Partial (owner capability) |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 5 ranked findings |
+| Stage 1 — Orientation | Partial | Certifications, coverage, incidents and enabling tools are readable; heat source can mislead. |
+| Stage 2 — Heat response | Works | A live maximum above 32 C raises the heat factor and multiplies the Night injury rate. |
+| Stage 3 — Strain and mitigation | Partial | 6h threshold, PPE clamp and fatigue uplift are live; certified strain mitigation is 25%, not 50%. |
+| Stage 4 — Assignment gate | Works | evaluateWorkSafety blocks uncertified spray/equipment/haul assignments with specific codes. |
+| Stage 5 — Outcome | Partial | Incidents post real cash with payable deferral; owner capability is a separate seam. |
 
-Docs grounding this audit: `lat.md/environmental-systems.md#Worker safety`, `lat.md/weather.md#Daily weather`, `lat.md/weather.md#Work windows`, `lat.md/compliance-trade.md#Employment compliance and PPE`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/tool-catalog.md#Machinery and labor`, root `README.md`. [committed-artifact]
+## Design docs consulted
 
-Harness: no live model provider invoked. Pure functions probed with `node --experimental-strip-types` on fixed seed `'1'`; full dispatcher probes not run because `bun` is absent in this environment (root `README.md` requires Bun; no live provider authorized). [source-verified]
+`lat.md/environmental-systems.md#Worker safety`, `lat.md/weather.md#Daily weather`/`#Work windows`, `lat.md/compliance-trade.md#Employment compliance and PPE`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/tool-catalog.md#Machinery and labor`, plus root `README.md`. [committed-artifact]
+
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-heat-response.md` — Stage 2 — Heat response.
+- `stage-3-strain-and-mitigation.md` — Stage 3 — Strain and mitigation.
+- `stage-4-assignment-gate.md` — Stage 4 — Assignment gate.
+- `stage-5-outcome.md` — Stage 5 — Outcome.
+- `findings-and-fixes.md` — severity-ranked open findings, exact file/symbol fixes, and re-verified resolved items.
+
+## Bottom line
+
+- **Works:** heat factor >32 C, 6h strain threshold, PPE clamp, certified halving of incident rate, assignment gate, and real 5,000-cent incident loss with payable deferral.
+- **Broken/missing:** status heat is raw generator weather, owner capability is decoupled from worker heat, certified strain mitigation is 0.75 not 0.5, and status names only `buy_ppe`.
+- **Resolved since prior run:** night roll now uses `weatherForRunDay`; status uses `ppeStatus(state).factor`; incident cost defers unpaid balance to `accounts_payable`.

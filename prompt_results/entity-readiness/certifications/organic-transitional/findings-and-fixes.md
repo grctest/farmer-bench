@@ -1,45 +1,57 @@
 # Findings and fixes — `organic_transitional` (re-run, source-verified)
 
-Severity definitions as in the prompt. Re-derived from current `src/`.
+Severity definitions as in the prompt. All findings re-derived from current `src/`; prior reports used only for finding-ID continuity. Reachability: REACHABLE: transition_years 0 → `createCertificationApplication:718-722` sets status certified immediately; only organic id reachable in one run.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
 | ID | Severity | Finding |
 |---|---|---|
-| CER-01 | High | Observation bare-counter `recordsComplete` contradicts the 2-record sale gate |
-| CER-02 | Medium | Advertised flat 9% premium prorated by enrolled acres / sale units |
+| CER-01 | High | Observation bare-counter `recordsComplete` contradicts the sale gate |
+| CER-02 | Medium | Advertised flat premium is prorated by enrolled acres / sale units |
 | CER-05 | Medium | Evidence-free record call increments a counter and returns OK |
-| CER-03 | Low | Engine header comment says certifications never block a sale |
-| CER-04 | Low (resolved) | `get_programs` omits certifications, but `get_certifications` exposes them |
-| CER-06 | Low (resolved) | Transitional definition shadowing — deduped by helper |
+| CER-03 | Low | Engine header comment still says certifications never block a sale |
 
-### CER-01 / CER-08 — Observation `recordsComplete` contradicts sale gate (High)
-- **Evidence:** `observe-views.ts:922-925` uses `recordCount >= annual_record_requirement` (2 for this program); sale gate `certifications.ts#certificationRecordsComplete:443-474` requires 2 dated records per certified year. View surfaces in `buildObservation().sales.credentials` (`observe-views.ts:1008`, `observe.ts:2538`). Stale CER-08 was the same defect specialized to the two-record count; folded here. **Class:** source-verified.
-- **Fix:** call `certificationRecordsComplete` in the sales-view mapping using the catalog definition and clock already in scope.
-- **Positive:** observation shows false until two dated, corroborated records exist. **Negative:** two bare counter increments never produce `recordsComplete:true`.
+---
 
-### CER-02 — Premium prorated (Medium)
-- **Evidence:** `certifications.ts#certificationPremiumPct:258-263`; all six sale handlers pass `saleUnits`; only `markets.ts:645` publishes `prorationBasis`. **Class:** source-verified.
-- **Fix:** surface `enrolledAcres`/`saleUnits`/`prorationBasis` in every sale result.
-- **Positive:** result discloses effective 9%-or-prorated rate. **Negative:** caller-supplied premium cannot override engine rate.
+### CER-01 — High
+- **Evidence:** `observe-views.ts#salesView:642-666` computes `recordsComplete = application.recordCount >= (definition?.annual_record_requirement ?? 0)` at 650-651 and derives `enablingTool` from it at 662-664; the authoritative gate `certifications.ts#certificationRecordsComplete:443-474` requires dated, corroborated records for every certified year. Emitted by `buildSalesObservationSlices` (`observe-views.ts:320,732`) into `buildObservation` (`observe.ts:2888,3293`).
+- **Class:** source-verified.
+- **Fix:** In `observe-views.ts#salesView`, call `certificationRecordsComplete(application, definition, clock)` (definition and clock are already in scope) and use it for `recordsComplete` and `enablingTool`.
+- **Positive:** Observation and `get_certifications` agree: a bare-count application reports `recordsComplete:false`.
+- **Negative:** A certified application with no dated evidence never reports complete and earns 0% premium at sale.
 
-### CER-05 — Evidence-free record posts OK (Medium)
-- **Evidence:** `certification.ts:254-263,294-326`; `certifications.ts#recordCertificationPractice:737-772`. **Class:** source-verified.
-- **Fix:** require evidence or stop incrementing `recordCount` without a filed record.
-- **Positive:** dated record persisted. **Negative:** evidence-free call returns `VALIDATION_ERROR`, no counter change.
 
-### CER-03 — Header comment (Low)
-- **Evidence:** `certifications.ts:5` vs premium withholding at `:1006-1013`. **Class:** source-verified.
-- **Fix:** reword header. **Positive:** comment matches behavior. **Negative:** n/a.
+### CER-02 — Medium
+- **Evidence:** `certifications.ts#certificationPremiumPct:258-263` scales by `min(1, application.acres / saleUnits)`; every sale caller supplies `saleUnits` (`markets.ts:637`, `market-channels.ts:922`, `markets-tool-sell-spot.ts:336`, `markets-specialty.ts:1710`, `logistics.ts:1708`, `livestock/registry-livestock-sales.ts:717`); only `markets.ts:665` publishes `prorationBasis`.
+- **Class:** source-verified.
+- **Fix:** Publish `enrolledAcres`, `saleUnits` and `prorationBasis` from `CertificationSaleOutcome` in every sale result, or pay the published flat rate when no saleUnits are supplied.
+- **Positive:** The sale result states the effective rate and its basis.
+- **Negative:** A caller-supplied premium argument never overrides the engine-derived rate.
 
-### CER-04 — `get_programs` exposure (Low, resolved)
-- **Evidence:** `get_certifications:340-439` exposes the program; `get_programs` (observe) covers FSA/CRP only. **Class:** source-verified.
-- **Fix:** optional cross-link in description. **Positive:** agent finds the program. **Negative:** n/a.
 
-### CER-06 — Transitional definition shadowing (Low, resolved)
-- **Evidence:** `certificationsWithTransitional:164-173` appends only when absent; catalog carries the row (`certifications.json:34-61`). **Class:** source-verified + committed-artifact.
-- **Fix:** none. **Positive:** exactly one definition. **Negative:** n/a.
+### CER-05 — Medium
+- **Evidence:** `log_certification_record` accepts input with no fieldId/herdId/kind (`certification.ts:254-263`) and still calls `recordCertificationPractice` (`certifications.ts:737-772`), which increments `recordCount` at 758-760 while filing no dated record; success data still reports the authoritative `recordsComplete` (`certification.ts:306-313`).
+- **Class:** source-verified.
+- **Fix:** Return `VALIDATION_ERROR` when evidence is absent, or stop incrementing `recordCount` when no dated record is filed.
+- **Positive:** A record with field/herd, kind, day and yearIndex persists and can satisfy the gate.
+- **Negative:** An evidence-free call returns `VALIDATION_ERROR` with no counter/record change.
 
-## Now-resolved / reclassified
-- **Stale CER-08 folded into CER-01** (same root cause, not a second defect).
-- **CER-04/CER-06 resolved:** current source exposes and dedupes correctly; no commit in the audited window touched these files.
-- **Reachability premise verified true** for this entity (0 transition years → day-1 certified), source-verified; no unreachability finding.
-- No source/test/config/catalog/`lat.md/`/golden artifact modified.
+
+### CER-03 — Low
+- **Evidence:** `certifications.ts:5-9` says "Nothing here blocks a sale"; `resolveCertificationSale:1006-1029` withholds the premium and posts `CERTIFICATION_PREMIUM_WITHHELD`, and `auditCertificationsNight:592-694` suspends and fines.
+- **Class:** source-verified.
+- **Fix:** Reword the header to "no sale is blocked; the premium is withheld and fraud is priced".
+- **Positive:** Comment matches behavior.
+- **Negative:** n/a — documentation-only.
+
+
+## Now-resolved / reclassified (do not report as current findings)
+
+- **CER-04 — resolved.** `get_programs` (`tools/registry/observe.ts:1270-1295`) returns FSA/CRP data only; `get_certifications` (`tools/registry/certification.ts:340-439`) exposes all six programs with terms, status, record duty and enabling tool, so no capability is lost. **source-verified**.
+- **CER-06 — resolved.** `certificationsWithTransitional:163-173` appends `ORGANIC_TRANSITIONAL_DEFINITION` only when the catalog id is absent; the catalog already carries the row (`certifications.json:33-61`), so there is exactly one definition and no shadow registration. **source-verified + committed-artifact**.
+- **`recordCertificationPractice`, `certificationAuditFires`, `suspendCertification` and `certificationRecordsComplete` are live, not advisory.** Callers: `certification.ts:294-313`, `certifications.ts:630-635,985-990,660,252-257`; nightly audit at `finance/lending-night.ts:130-142`. **source-verified**.
+- **FSA/CRP boundary out of scope but live.** `fsaEligibility:168`, `arcPaymentCents:241`, `crpEnrollmentEffects:513`, `allocateExtendedPrograms:463` and `postFsaArcPlc:1219` (called at `lending-night.ts:127`) are program-prompt concerns; no certification finding is based on them. **source-verified**.
+- **Stale CER-08 (two-record count hidden) — folded into CER-01**, not a second defect; `get_certifications` publishes `annualRecordRequirement` and `expectedRecords` (`certification.ts:356-405`). **source-verified**.
+- **Reachability premise verified true.** Catalog row is authoritative over the `*` fallback because `certificationsWithTransitional:163-173` only appends when absent. **source-verified + committed-artifact**.
+
+No source, test, configuration, catalog, `lat.md/`, prompt or golden/reference artifact was modified.

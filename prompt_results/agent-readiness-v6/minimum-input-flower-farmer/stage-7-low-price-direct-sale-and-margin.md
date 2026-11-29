@@ -1,29 +1,18 @@
-# Stage 7 — Low-price direct sale and margin — minimum-input flower farmer
+# Stage 7 — Low-price direct sale and margin (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Caller-price rejection, standing, capacity, and a cull outlet are all live at the direct outlets.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `sell_direct`, `sell_product` | `tools/registry/market-channels.ts#marketChannelsToolEntries` | `florist_direct` channel with 18% premium, `bunch` capacity | committed-artifact |
-| Reachable | standing gate | `market-channels.ts:359` `buyerStandingBlock` | blacklisted buyer blocked — **now fixed (AUD-03)** | source-verified |
-| Effective | caller-price rejection | `engine/market-sale-paths.ts#settledLotPriceCents`, `market-channels.ts:728` | state-derived price | source-verified |
-| Effective | margin lever | `engine/direct-channels.ts#directPremiumPct`, `#directCapacityRemaining` | premium/capacity are catalog-driven | source-verified |
-| Settled | one-time cash | `engine/ledger.ts#postLedgerEntry` | single posting | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| direct sale + caller-price rejection | `engine/market-sale-paths.ts#settledLotPriceCents`, `tools/registry/markets.ts#marketsToolEntries`, `market-channels.ts` | source-verified | supported |
+| standing / capacity gates | `engine/direct-channels.ts#directPremiumPct`, `directCapacityRemaining`; `buyerStandingBlock` (`market-channels.ts:359`) | source-verified | **AUD-03 fixed** |
+| low-grade / cull outlet | `flower_cull` channel (`markets.json:108-122`), `isCullChannel` (`direct-channels.ts:76`), grade gate (`market-channels.ts:542`) | source-verified | **MI-06 fixed** |
+| one-time cash posting | `engine/ledger.ts#postLedgerEntry`, inventory consumption via `storage-logistics.ts#consumeInventoryQuantity` | source-verified | supported |
+| observation of outlets | `engine/observe.ts#buildObservation`, `flowerEnterpriseObservation` | source-verified | supported |
+| high-input margin baseline | same seed, priced inputs vs saved spend — source-only, not executed | source-verified | economics not verifiable |
 
-## Trace
+**Trace:** `sell_direct` → standing + capacity + grade gates → `settledLotPriceCents` ignores caller price → `consumeInventoryQuantity` once → ledger cash/receivable → NAV. Negative paths (wrong unit, bad standing, cull into florist_direct) reject non-destructively with specific codes.
 
-- **Exposed / reachable:** a lower-grade lot can be offered to `florist_direct` at the catalog price.
-- **Executed / effective:** caller prices ignored; standing/capacity enforced.
-- **Settled:** one cash post.
-- **Margin comparison:** a low-input vs high-input margin cannot be computed from source alone (no run, provisional price data).
-
-## Gaps / now-fixed
-
-- **Now-fixed AUD-03:** standing block is live in `sell_direct`.
-- MI-06 (High): cull bunches have no outlet, truncating low-grade revenue.
-
-## Verdict rationale
-
-Sale mechanics are sound; the claimed margin advantage is not verifiable and the cull tail is unsellable.
+**Verdict: supported (AUD-03 and MI-06 resolved; no open finding).** Margin comparison not verifiable from source.

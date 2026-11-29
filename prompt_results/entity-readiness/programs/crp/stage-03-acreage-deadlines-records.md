@@ -1,13 +1,19 @@
-# Stage 3 — Acreage, deadlines and records
+# Stage 3 — Acreage, deadlines and records (CRP)
 
-Verifies the prompt's FSA-style day-30/137 gates and 5% tolerance.
+**Bottom line: PARTIAL (CR-02).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| FSA constants exist | `engine/programs.ts:119-123,674` (30, 137, 215, 5%) | source-verified |
-| Not applied to CRP | `enroll_crp` has no acreage-report/deadline check (`leases.ts:1614-1727`) — CR-02 | source-verified |
-| CRP uses calibrated timing instead | `crpPaymentDay()`/`CRP_PAYMENT_DAY=200` (`transfers-night.ts:276-297`) | source-verified |
-| Non-destructive miss | ineligible enrollment returns `VALIDATION_ERROR` with reason, no state change | source-verified |
+| Exposed | FAIL for prompt expectation | `enroll_crp` exposes no `filedAcres`, report day or deadline argument (`leases.ts:1640-1646`); `apply_grant` redirect discloses eligible parcels only (`programs.ts:278-289`). |
+| Reachable | N/A | No CRP acreage-report tool exists; the general `file_acreage_report` tool writes ARC/PLC keys consumed by `filedAcreageFor` (`programs.ts:814-831`). |
+| Executed | FAIL | `enroll_crp` does not call `fsaEligibility`, `acreageReportTimely` or `acreageSpotCheck` (`leases.ts:1640-1747`). |
+| Effective | PARTIAL | `crpRentalNight` checks planted-cover breach (`transfers-night.ts:317-320`) and enforces the calibrated cap (`:303,380-385`) — this is a cover-use gate, not an acreage-timeliness gate. |
+| Observable | PARTIAL | `get_programs` publishes `paymentDay` for enrolled parcels (`observe.ts:1362-1369`) but no day-30/137 CRP deadline. |
+| Settled | PASS | Once-guard at `transfers-night.ts:294-295`. |
+| Repeatable | NOT PROBED | — |
 
-**Trace:** parcel enrollment → `crp:<parcel>` → Night payment-day sweep → breach check. Acreage is parcel acres, not caller-supplied.
-**Verdict:** PARTIAL — CR-02: expected gates absent; calibrated gates present instead.
+**Constants are live but on a different entity** (source-verified): `FSA_ENROLMENT_DEADLINE_DAY=30`, `FSA_ACREAGE_REPORT_DEADLINE_DAY=137`, `FSA_PAYMENT_DAY=215` (`engine/programs.ts:118-123`), `FSA_ACREAGE_SPOT_TOLERANCE_PCT=5` (`:674`), `fsaEligibility` (`:168-200`), `acreageReportTimely` (`:802-811`), `acreageSpotCheck` (`:1399-1447`). Their live callers are `tools/registry/programs.ts:663` (ARC/PLC election), `engine/programs.ts:1241-1266` (ARC/PLC Night) and `observe.ts:1292` (read-out). None is reachable from CRP enrollment or `crpRentalNight`.
+
+**Finding CR-02** records the exact fix and both regression scenarios. Do not claim a missed-deadline rejection path exists for CRP in current source.
+
+Runtime **not re-probed**.

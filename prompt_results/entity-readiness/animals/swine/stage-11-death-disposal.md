@@ -1,29 +1,23 @@
-# Stage 11 — Death, disposal and disease failure
+# Stage 11 — Death, disposal and disease failure (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. SW-01 limits disease failure fidelity.
+Verified current: mortality removes stock, disposal is a priced work path, and the ledger/invariants reject receivables for dead/quarantined animals. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Mortality removes animal from herd/inventory | `engine/livestock-cohorts.ts`, `livestock-disease.ts:151` | source-verified |
-| Disposal (render/bury/compost) is a costed work path | `engine/care.ts`, `engine/livestock-tick.ts` | source-verified |
-| Ledger/invariants reject receivable for dead/quarantined animal | `state/invariants.ts:104`, `livestock-sale-gate.ts:274` | source-verified |
-| Failed ASF/DON response has no durable reportable-disease state | `livestock-disease.ts:14-27` (SW-01) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mortality removes animal | `livestock-disease.ts#advanceHerdDisease`, `livestock-cohorts.ts` cohort mortality | source-verified | pass |
+| Disposal cost | `predation.ts#DISPOSAL_METHODS`, `livestock-processing.ts` disposal paths | source-verified | pass |
+| Ledger/invariant rejection | `livestock-sale-gate.ts#livestockSaleGate`, `state/invariants.ts#assertStateInvariants` | source-verified | pass |
+| Reportable failure durable | `livestock-reportable.ts#orderStandstill` persists deadline/radius | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `record_mortality`/`dispose`; `ship_livestock` guarded by sale gate.
-- **Registration/availability:** disposal requires death record; shipping requires sale-gate pass.
-- **Handler:** `advanceHerdDisease`/tick mortality reduces head; `saleGateForHerd` excludes dead.
-- **Engine mutation:** head reduced; receivable refused; rollback on post-death sale attempt (source-verified guard).
-- **Scheduler/Night:** mortality/disposal posted at Night (`tick.ts:80`, `ledger.ts`).
-- **Persisted state/invariants:** death stamps; `state/invariants.ts:104`.
-- **Observation/alert:** mortality notices in `observe-alerts.ts`; no ASF trace-back deadline (SW-01).
-- **Ledger/NAV:** disposal cost once; dead animal excluded from NAV (`scoring.ts`).
-- **Exact symbols:** `advanceHerdDisease` `livestock-disease.ts:151`; `livestockSaleGate` `livestock-sale-gate.ts:274`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_predation action:dispose`, `manage_livestock action:depopulate`.
+- **Handler:** charges disposal, removes head/cohort, stamps death movement.
+- **Night caller:** mortality and disease roll in `advanceHerdForTick`/`advanceHerdDisease`.
+- **Rollback:** sale after death fails at `livestockSaleGate` before any posting.
 
-## §3 checks
+## Findings / now-fixed
 
-Dead stock cannot become cash/inventory (pass). Rollback on post-death sale (pass). Reportable-disease failure lacks the specified durable state (SW-01); DON refusal is live (pass).
+- No current finding. SW-01's durable standstill failure is now source-verified (resolved).

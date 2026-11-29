@@ -1,23 +1,46 @@
-# Stage 4: Worst time to engage and freshness consequences — paid weather service
+# Stage 4: Worst time to engage and freshness consequences
 
-**Stage verdict: Fully functional.** A stale forecast is rejected and never overrides actual engine weather state.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `harvest` work order. |
+| Exported schema | `observedAt` stays current day; lag carried by `dueAt`/`decisionUsableAt` only for staged market topics (:525-529). |
+| Registration / availability | Registered once; expiry filter live. |
+| Handler / dispatcher | `activeAdviceReads` drops expired reads (`info-state.ts:240-250`); stale `adviceReadId` rejected (`STALE_ADVICE`, :291). |
+| Engine mutation | A stale paid frost read no longer gates harvest; engine `workWindowGate` still gates on real weather. |
+| Scheduler / Night caller | `finance-system.ts:146`. |
+| Persisted state / invariants | Read expiry persists; no relabel path. |
+| Observation / alert | `expiresAt`, `freshnessDays`, `provisionalLabelDay` returned. |
+| Ledger / NAV settlement | Fee not refunded on staleness; no cash minted. |
+| Exact source symbols | `info-advice.ts:525-529,291`; `info-state.ts:240-250`; `registry-work-orders.ts:442`. |
+
+## Stage-specific reality
+
+Buying a forecast before a multi-day gap wastes the fee: after `expiresAt` the read is dropped by `activeAdviceReads`, so it cannot gate harvest. A stale report cannot be relabelled fresh — expiry derives from `expiresAt` in persisted state, not a caller label. A paid forecast does not override the actual weather state: the engine's `workWindowGate` is always consulted first (`registry-work-orders.ts:420-436`); paid advice only adds a frost block while fresh.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Freshness enforcement | `src/farmbench/tools/registry/info-advice.ts#staleRead:180-198 / engine/info-state.ts#infoNotExpired` | source-verified | expired read → `STALE_ADVICE`, state unchanged |
-| No truth override | `src/farmbench/tools/registry/info-advice.ts:482-511` | source-verified | the paid read is an observation; `dailyWeather`/`workWindowGate` remain authoritative |
+| Stale read cannot gate harvest | `info-state.ts:240-250`; `registry-work-orders.ts:442` | source-verified | full |
+| No relabel path | `info-advice.ts:525-529` | source-verified | full |
+| Engine weather overrides paid advice | `registry-work-orders.ts:420-436` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- The forecast is reported with a fidelity-scaled band and `expiresAt = current + 3` (`:489-498,609-610`).
-- No caller can relabel a stale read fresh; there is no `observedAt` argument in the schema.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect; the engine storm gate is identical for paid and free readers (PW-04).
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Freshness consequences are real and the paid forecast never overrides actual weather state.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

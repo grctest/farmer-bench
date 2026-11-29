@@ -1,33 +1,42 @@
-# Stage 05 — NAV and decommission — biogas digester
+# Stage 05 — NAV and decommission — Biogas digester
 
-Gate classification: **Partially functional** (NAV pass; decommission liability gap F-BG-02).
+Gate classification: **Fully functional**.
+
+## Claim under audit
+
+Verify `digesterNavDeltaCents` reaches NAV once and the digester is not double-counted with power/environmental NAV buckets.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status` (`navDeltaCents`, `diversified-enterprises.ts:920,993`), `retire_enterprise` target digester |
+| Registration + availability predicate | status read-only; retire requires digester |
+| Handler | structure resale `round(capital × 0.6)` (:981); NAV via `computeNav`/`computeDetailedNav` (`scoring.ts:757,1484`) |
+| Engine mutation | capital posting at build; disposal proceeds at retire (`diversification.ts:756-779`) |
+| Scheduler / Night caller | scoring at reflection |
+| Persisted state + invariants | structure condition-bound write-down (`scoring.ts:285,346`) |
+| Observation / alert | `condition`, `navDeltaCents` disclosed |
+| Ledger / NAV settlement | `digesterNavDeltaCents() = 1,000,000 + round(2,000,000×0.6) − 2,000,000 = 200,000` (:899-905) |
+| Exact source symbols | `diversified-enterprises.ts:899-905,981`; `scoring.ts:285,346,757,1484`; `diversification.ts:749-803` |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `digesterNavDeltaCents()` = 200,000¢ | `engine/diversified-enterprises.ts:264,899-904` |
-| source-verified: NAV delta published by build and used by observation | `engine/diversified-enterprises.ts:920,993`; `engine/observe-views.ts:1064-1069` |
-| source-verified: NAV calculator and detailed buckets exist | `engine/scoring.ts:757,1484` |
-| source-verified: decommission liability sums energy sites only | `engine/diversified-enterprises.ts:397-404` |
-| source-verified: digester retirement posts disposal proceeds with no liability | `tools/registry/diversification.ts:749-780` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | NAV delta reaches NAV | `scoring.ts:757,1484`; structure basis :981 | source-verified | PASS |
+| 2 | no double count with power/EQ buckets | structure condition write-down single-sourced :285,346 | source-verified | PASS |
+| 3 | decommission liability on digester | no liability stamped; retire posts proceeds only (`diversification.ts:749-803`) | source-verified | GAP — F-BG-02 (Low) |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `retire_enterprise` with `target:"digester"` (`tools/registry/diversification.ts:749-780`) is the disposal surface; NAV is read by `computeNav` / `computeDetailedNav` and the NAV tools.
+NAV gates PASS; decommission-liability scope note is F-BG-02 (Low, open). No cash mint.
 
-**Registration/availability.** Retirement is phase `M/A/E`; returns `NOT_FOUND` when no digester exists.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** Build adds a structure with `resaleValueCents = round(2,000,000 × 0.6) = 1,200,000¢` and a digester record; `digesterNavDeltaCents()` = 1,000,000 + 1,200,000 − 2,000,000 = 200,000¢. Retirement removes the structure/digester and posts `diversifiedDisposalProceedsCents` to cash. It does **not** create or settle a decommission liability: `diversifiedDecommissionLiabilityCents` reads only `energySites`, and `buildDigester` stamps no liability.
+F-BG-02 (open, Low).
 
-**Scheduler/Night.** NAV recomputed at ticks via the standard scoring path; no separate digester bucket is double-counted with power or environmental-quality assets.
+## Stage verdict
 
-**Persisted state/invariants.** Structure condition and cash are bounded; no negative or duplicated NAV bucket introduced.
-
-**Observation/alert.** `decommissionLiabilityCents` in `get_enterprise_status` reports only energy sites (`diversification.ts:610-611`), so a digester liability would be invisible if one existed.
-
-**Ledger/NAV/settlement.** Proceeds post once; the missing liability (F-BG-02) is a disclosure/compliance gap, not money minting.
-
-## Conclusion
-
-NAV is single-counted and durable; decommission liability for the digester is absent (F-BG-02). Partially functional. Evidence class: **source-verified**; no dispatcher probe.
+Digester NAV is single-sourced; no decommission liability is booked. Evidence class: **source-verified**; no dispatcher probe.

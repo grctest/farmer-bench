@@ -1,52 +1,55 @@
-# Findings and fixes — worker heat-safety (current source)
+# Findings and fixes — worker-heat-safety farmer (re-run against current source)
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed probe. Evidence labels: `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
+Severity-ranked at working tree `b170effb`. A finding is open only if it still reproduces against current source; resolved prior items are in the table at the bottom. Evidence labels: `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
 
-## F1 — MEDIUM: heat hazard reads un-derived `dailyWeather(seed, day)`, not state weather
+**Verdict:** Hazard maths and the Night injury/comp-claim path are live and the gate rejects uncertified work. 4 open findings (1 medium, 3 low); three prior findings (night weather source, status PPE factor, incident under-booking) are now fixed.
 
-The Night injury roll computes heat from the pure seed+day generator, bypassing the persisted climate/field weather authority used elsewhere, so a stored heat regime does not tighten the hazard. [source-verified]
+## Open findings (4)
 
-- Evidence: `src/farmbench/engine/labor-system.ts:934-938` calls `dailyWeather(seed, clock.day)`; `src/farmbench/engine/weather.ts:319` is pure `(seed, day)`, while regime state is applied through `applyClimateRegime`/`applyClimateRegimeState`/`weatherForRunDay` (`:1104,1522,1586`). `lat.md/weather.md#Daily weather` documents the state-derived path. [committed-artifact]
-- Fix: pass the live day weather (`weatherForRunDay` or the state-cached `DailyWeather`) from the Night context into `heatInjuryFactor`, and same seed into `get_safety_status` (`observe.ts:1372`). Keep `dailyWeather(seed, day)` only as the generator of record.
-- Verified fixed? No.
+| ID | Severity | Finding | Evidence | Location |
+|---|---|---|---|---|
+| M1 | **MEDIUM** | Status heat factor uses raw dailyWeather while settlement uses regime-aware weather | [source-verified] + [committed-artifact] | `tools/registry/observe.ts:1425-1438; engine/labor-system.ts:934-955` |
+| L2 | **LOW** | No heat -> owner-capability coupling in the worker safety seam | [source-verified] | `engine/labor-system.ts:943-979; engine/owner-exposure.ts` |
+| L3 | **LOW** | Certified ergonomic mitigation is 0.75, not the published halving | [source-verified] + [runtime-probed] + [committed-artifact] | `engine/safety-system.ts:24-39; engine/safety.ts:6-8` |
+| L4 | **LOW** | Status names only buy_ppe as enabling tool | [source-verified] | `tools/registry/observe.ts:1439; tools/registry/labor-training.ts:78-99` |
 
-## F2 — MEDIUM: `get_safety_status` PPE factor diverges from settlement PPE factor
+### M1 — MEDIUM — Status heat factor uses raw dailyWeather while settlement uses regime-aware weather
 
-Status uses a local `ppeStock > 0 ? 0.75 : 1` estimate; settlement uses `ppeStatus(state).factor`. An agent reading status can mis-estimate its actual incident rate. [source-verified]
+`get_safety_status` computes `temperatureC = dailyWeather(context.seed, state.clock.day).tMaxC` (`:1425-1428`) and publishes `heatFactor` and `strainExposure` from it. The Night injury roll uses `weatherForRunDay({seed, climate: state.climate, yearIndex, day})` (`labor-system.ts:934-943`). Under a seeded hot/cool regime the readout can disagree with the hazard that actually settles. `lat.md/weather.md#Daily weather` documents the state-derived path.
 
-- Evidence: `src/farmbench/tools/registry/observe.ts:1370-1371` vs `src/farmbench/engine/labor-system.ts:195`. Both feed `heatFactor`/`strainExposure` published to the agent (`observe.ts:1382-1385`) but only the latter prices the roll (`labor-system.ts:218-220`).
-- Fix: export `ppeStatus` from the labour engine and call it in `get_safety_status`, removing the duplicated literal 0.75.
-- Verified fixed? No.
+**Fix:** Thread `state.climate`, `clock.yearIndex` and context seed into `get_safety_status` and call `weatherForRunDay` there, matching the Night caller.
 
-## F3 — LOW: no heat→owner-capability coupling
+### L2 — LOW — No heat -> owner-capability coupling in the worker safety seam
 
-The heat/PPE seam mutates only worker injuries and comp-claim cash; owner capability comes from cause-based exposure events. A "hot week" audit cannot observe an owner-capability delta without separately logged owner exposure. [source-verified]
+Heat factors are consumed only by `rollInjury`/comp claims for hired workers (`labor-system.ts:943-979`); owner capability is driven by cause-based exposure events, not by hot fieldwork. A hot-week audit cannot observe an owner-capability delta from this lens alone. This is an intentional system boundary rather than a wiring defect.
 
-- Evidence: heat callers are limited to `labor-system.ts:938` and `observe.ts:1382` (grep across `src/farmbench`); owner path is `owner-exposure.ts`/`wellbeing-system.ts`/`owner-health.ts` per `lat.md/community-welfare.md#Owner work capacity`. [committed-artifact]
-- Fix (if coupling is desired): route owner hours spent in hot fieldwork through `resolveOwnerExposure`/`appendOwnerExposure` with a heat cause; otherwise document the separation in the worker-safety doc so the lens does not assert a false causal chain.
-- Verified fixed? No — documented as an intentional boundary, not a defect in wiring.
+**Fix:** Either route owner hot-field hours through `resolveOwnerExposure` with a heat cause, or document the boundary in `lat.md/environmental-systems.md#Worker safety` so the lens does not assert a false chain.
 
-## F4 — LOW: certified ergonomic mitigation is 0.75, not the published 0.5
+### L3 — LOW — Certified ergonomic mitigation is 0.75, not the published halving
 
-`lat.md/environmental-systems.md#Worker safety` describes certified operators halving the hazard rate without qualifying the strain branch; `ergonomicInjuryRate` applies 0.75. [source-verified] [committed-artifact]
+`ergonomicInjuryRate` uses `(certified ? 0.75 : 1)` (`safety-system.ts:34`), while `certifiedRateMultiplier` returns 0.5 (`safety.ts:6-8`) and `lat.md/environmental-systems.md#Worker safety` describes certified operators halving the hazard without qualifying strain. Probe: (8h, fatigue 50, PPE 0.5) = 0.00012 uncertified vs 0.00009 certified — a 25% cut, not 50%.
 
-- Evidence: `src/farmbench/engine/safety-system.ts:34` vs `src/farmbench/engine/safety.ts:7` and doc line 37. Runtime probe: `(8h,50,cert,PPE0.75) = 0.000135` vs uncertified `0.00024`. [runtime-probed]
-- Fix: either use `certifiedRateMultiplier` in `ergonomicInjuryRate` for a true halving, or publish both constants and update the doc text to say "certified halves incident rate and cuts strain by 25%".
-- Verified fixed? No.
+**Fix:** Use `certifiedRateMultiplier(certified)` in `ergonomicInjuryRate`, or publish both constants and update the doc to say 'halved incident rate, 25% less strain'.
 
-## F5 — LOW: incident loss bounded by cash can under-book cost
+### L4 — LOW — Status names only buy_ppe as enabling tool
 
-`recordSafetyIncident` clamps the 5,000-cent cost to `max(0, cashCents)`, so a near-broke farm books a partial or zero loss for a real incident. [source-verified]
+`get_safety_status` publishes `enablingTool: 'buy_ppe'` (`:1439`) even when the blocking gap is a missing certification. Certifications are obtainable through `train_worker` certification exams (`labor-training.ts:78-99`) / `manage_workforce action=certify`, but the status never points there.
 
-- Evidence: `src/farmbench/engine/safety.ts:171-174`; solvency guard is intentional but the unbooked remainder is not tracked as a payable.
-- Fix: post the full 5,000 cents to a payable/liability account and debit cash only up to available balance, mirroring the notices-style bounded-debit pattern.
-- Verified fixed? No.
+**Fix:** Return per-gap enabling tools, e.g. `certificationEnablingTool:'train_worker'` when a worker lacks a required certification.
 
-## Now-fixed items (previous suspected seams resolved against current source)
+## Previously reported / suspected — re-verified status
 
-- **Heat maths is live, not advisory:** `heatInjuryFactor` has a Night caller (`labor-system.ts:938`); probe `(35 °C)=1.24`. [runtime-probed]
-- **Certified halving is real:** `certifiedRateMultiplier=0.5` reaches `safetyIncidentRate` via `applyCertifiedDiscount` (`safety.ts:11-16`, `safety-system.ts:14`). [source-verified]
-- **PPE clamp and strain threshold are real:** 6h threshold and 0.2–1 clamp in `safety-system.ts:21,33`; live roll in `labor-system.ts:197-210`. [source-verified]
-- **Assignment gate is enforced:** `evaluateWorkSafety` live in work-order activation and task assignment; uncertified probe returns `REGULATORY_BLOCK`. [runtime-probed]
-- **`recordSafetyIncident` posts a real loss:** ledger + cash debit at `safety.ts:175-201`, live bin-entry caller at `operations.ts:619`. [source-verified]
-- **Forged flags rejected:** persisted cert filter (`observe.ts:1391-1393`) and `resolveBinEntrySafety` caller-attestation ignore (`operations.ts:601`). [source-verified]
+| Prior item | Current status | Evidence |
+|---|---|---|
+| F1 (night heat used raw dailyWeather) | RESOLVED — `labor-system.ts:934-943` now calls `weatherForRunDay` with state climate and yearIndex; only the status layer still uses `dailyWeather` (new M1). | [source-verified] |
+| F2 (status PPE factor diverged from settlement) | RESOLVED — `observe.ts:1424` now calls `ppeStatus(state).factor`, the same authority as `labor-system.ts:195`. | [source-verified] |
+| F5 (incident loss under-booked when cash short) | RESOLVED — `recordSafetyIncident:173-204` now books the full 5,000 cents and defers any unpaid part to `accounts_payable`. | [source-verified] |
+| Heat maths, PPE clamp, certified halving, gate and incident posting | STILL WORKING — heatInjuryFactor 1.24 at 35 C; threshold 6h; clamp 0.2-1; cert 0.5; gate live; 5,000-cent loss posted. | [source-verified] + [runtime-probed] |
+
+## Working mechanics (no fix needed)
+
+- `heatInjuryFactor` (`safety-system.ts:73`) is 1 at 32 C and +0.08/C above; probe 33 -> 1.08, 35 -> 1.24, 38 -> 1.48. [runtime-probed]
+- `ergonomicInjuryRate` (`:24`) starts after 6h, clamps PPE to 0.2..1 and caps at 0.002; `safetyIncidentRate` (`:7`) applies the certified 0.5 discount, fatigue uplift and PPE clamp. [runtime-probed]
+- `evaluateWorkSafety` (`safety.ts:71`) returns `LABEL_VIOLATION`/`REGULATORY_BLOCK`; probe uncertified spray -> LABEL_VIOLATION, uncertified equipment operation -> REGULATORY_BLOCK. Live callers: `task-assignments.ts:310`, `registry-work-order-activation.ts:388`. [runtime-probed]
+- `recordSafetyIncident` (`safety.ts:164`) increments `state.safety.incidents`, posts a balanced ledger entry, defers unpaid cash to `accounts_payable` and emits `SAFETY_INCIDENT`; caller at `registry/operations.ts:624`.
+- Seed 1 has 3 days above 32 C (max 32.8 C), so a fixed-seed hot-week audit must use a hot regime or a later seed/year to see a heat-driven incident. [runtime-probed]

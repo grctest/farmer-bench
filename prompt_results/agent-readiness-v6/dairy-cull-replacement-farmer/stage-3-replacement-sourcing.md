@@ -1,23 +1,26 @@
-# Stage 3 — Replacement sourcing (Partially functional)
+# Stage 3 — Replacement sourcing (dairy-cull farmer)
 
-Buying and rearing respect housing caps and honest age/weight baselines, but caller lactation state is priced at the fixed open-heifer price.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `buy_livestock` registered; `HOUSING_KINDS`/`HOUSING_FULL`/`checkHousingCapacity` (`engine/housing.ts`) |
-| Executed | Pass | source-verified | `buyLivestock` (`registry-livestock-sales.ts`) checks species caps, cash, genetics records |
-| Effective | Fail | source-verified | `lactationDay = purchaseLactationDay({lactating:input['lactating']===true, lactationDay:numberArg(...)})` (`:1562-1565`) but price `purchase_price_cents_per_head ?? 10000` (`:1569-1570`) (DC-01) |
-
-## Trace
-
-`purchaseLactationDay` (`dairy-operations.ts:214`) clamps caller lactation day to 0..305; the purchased herd starts at that day with a fixed catalog price. Productive head can therefore be acquired without a production premium. Housing capacity is enforced, and genetics IDs are unique.
+**Stage verdict: Partially functional.** Housing caps, honest age/weight baselines and unique ids work, but a caller can buy a productive mid-lactation milker at open-heifer price (DC-01).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Caller lactation at fixed price | source-verified | `registry-livestock-sales.ts:1562-1576` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| `buyLivestock` with age/weight baselines, housing/species caps, cash | `tools/livestock/registry-livestock-sales.ts:1404` | source-verified | pass |
+| Housing caps / assigned housing | `HOUSING_KINDS:34`, `HOUSING_FULL:70`, `checkHousingCapacity:500` (`housing.ts`) | source-verified | pass |
+| Caller lactation state at fixed catalog price | `registry-livestock-sales.ts:1563-1576`; `purchaseLactationDay:214` (`dairy-operations.ts`) | source-verified | DC-01 (High) |
+| Unique herd/genetics ids | `core/ids.ts` unique ids | source-verified | pass |
 
-Finding DC-01 (high). No runtime probe.
+## Complete trace
+
+- **Public tools / exact schema:** `buy_livestock` reads `speciesId`, `head`, `lactating`, `lactationDay`.
+- **Registration / availability predicate:** `livestockToolEntries:81`, `sellLivestockProduct:1404`; `availableToolsForState:715`; housing/cash gate.
+- **Handler:** `purchaseLactationDay({lactating: input['lactating']===true, lactationDay: numberArg(...)})` at `:1563-1566`; price from `animal.purchase_price_cents_per_head ?? 10000` at `:1570-1571`.
+- **Engine mutation:** new herd with lactation day, genetics records, housing assignment.
+- **Scheduler / Night caller:** 6-day arrival standstill (`arrivalStandstill:1266`).
+- **Persisted state / invariants:** unique herd/genetics ids; `assertLivestock`.
+- **Observation / alert:** productive head in herd status.
+- **Ledger / NAV:** purchase debit posts; `scoreFarmRun:968` values herd.
+- **Repeatability:** repeat purchases.
+
+**DC-01 (High):** price lactation state from a catalog-derived curve, or refuse caller `lactationDay` and derive from purchase age/breeding. Positive: a day-100 lactating purchase costs more than an open replacement at equal head. Negative: an open purchase starts at lactation day 0 with the catalog price.

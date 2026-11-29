@@ -1,21 +1,19 @@
-# Stage 7 — Profit (grain dry-down and moisture farmer)
+# Stage 7 — Profit
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
+**Verdict:** Not verifiable. **Evidence:** source-verified + committed-artifact. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source / evidence | Evidence class |
-|---|---|---|
-| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
-| Dry-vs-wet economics | `drying.ts#dryGrainLot/#grainNightShrinkLoss/#mycotoxinRiskIndex`; `harvest-moisture.ts#moistureCoupledHarvestLossPct` | source-verified |
-| Scoring / invariants | `scoring.ts#computeNav/#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` | source-verified |
-| Fixed-seed 365-day persona probe | Not executed | not re-probed |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `scoring.ts#computeNav/#scoreFarmRun` | live | source-verified |
+| Reachable | no seeded moisture-season run | not re-probed |
+| Executed | n/a | not re-probed |
+| Effective | fuel/shrink/dockage/spoilage postings source-supported | source-verified |
+| Observable | `buildObservation` | source-verified |
+| Settled | ledger/lot/NAV helpers live | source-verified |
+| Repeatable / economical | **Not verifiable**; reference unprofitable seeds 1–3 | committed-artifact |
 
 ## Complete trace
 
-- **Technical support:** source-supported. Fuel, shrink, dockage and spoilage reach real postings; the three residual findings are Low disclosure/helper seams, not core-loop blockers.
-- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run; committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona profitability.
-- **Repeatability:** a second wet/dry cycle cannot be confirmed without a probe; guard paths source-supported.
-- **Terminal state:** terminal lot quantities, ledger, NAV and invariants source-present but not runtime-probed.
-
-**Conclusion:** Technical support partially functional (Low seams); persona economics not verifiable. No claim of seed-1 or reference profitability.
+Technical support for dry/wet handling is source-supported. Economic result: **Not verifiable from source alone** — no fixed-seed 365-day moisture run was executed, and the committed reference (root README, **committed-artifact**) is unprofitable on seeds 1–3 and does not establish persona profitability.

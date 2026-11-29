@@ -1,32 +1,19 @@
-# Cold-wet-newborn farmer — audit index
+# Agent environmental readiness — cold-wet newborn farmer (v2 re-audit)
 
-**Lens:** cold, wet weather and neonatal losses — rain/cold/dry bedding deciding newborn survival, with brooders and creep zones protecting young stock. **Verdict: assessments and nightly losses are real, but the protection gates are narrow and the read surfaces hide risk detail — 6 findings (2 high, 4 medium), none resolved since the prior audit.**
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is cold/wet weather, dry bedding, brooders and creep zones deciding neonatal survival. No live provider was invoked.
 
-Re-run against current `src/` (working tree `b22a8a34`). Claims re-checked by direct source reads; no prior finding was resolved (see `findings-and-fixes.md`).
+Evidence labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All six stale findings were re-checked and still reproduce; see `findings-and-fixes.md`.
 
-## Evidence legend
+Overall verdict: **Assessments are live and wired into the nightly tick, but the agent-facing surfaces disagree with them.** `assessColdWetNewborn`, `assessBrooder` and `assessCreepZone` are real and change head count and health; `herdDiscipline` enforces them. However, `get_herd_status`'s bedding window (2 days) contradicts the engine's 7, creep zones are inert outside the natural farrowing tick, brooders are poultry-only, cold-wet loss can be charged to the whole herd, neonatal warnings are truncated, and reads publish only a boolean risk flag.
 
-- `[source-verified]` — direct read of the cited current source symbol.
-- `[runtime-probed]` — not used (no `bun` runner).
-- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
+## Stage index
 
-## Stage map
+1. [Orientation](stage-1-orientation.md) — cold/wet forecast, young stock, protection inventory.
+2. [Cold-wet assessment](stage-2-cold-wet-assessment.md) — `assessColdWetNewborn`.
+3. [Bedding and dry zones](stage-3-bedding-and-dry-zones.md) — discipline and upkeep.
+4. [Brooders](stage-4-brooders.md) — coverage and losses.
+5. [Creep zones](stage-5-creep-zones.md) — piglet access and shelter.
+6. [Mortality settlement](stage-6-mortality-settlement.md) — losses vs protection.
+7. [Profit](stage-7-profit.md) — season consequence.
 
-| Stage | Status | One-line current result |
-|---|---|---|
-| 1 Orientation | Broken | `get_herd_status` reports bedding dry 5 days too early (H1) |
-| 2 Cold-wet assessment | Works-with-caveat | Assessments real and wired, but exposure detail is hidden (M6) |
-| 3 Bedding and dry zones | Partial | Bedding enforcement real; read window contradicts it (H1) |
-| 4 Brooders | Partial | Coverage real but poultry-only (M3) |
-| 5 Creep zones | Partial | Effective only for the natural farrowing tick (H2) |
-| 6 Mortality settlement | Partial | Losses settle, but cohort fallback can charge adults and notices truncate (M4, M5) |
-| 7 Profit | Works-with-caveat | Protection is consequential but agent visibility is poor |
-
-## Design docs consulted
-
-`lat.md/livestock.md#Herds` (11), `lat.md/nutrient-herd-detail.md#Body condition and hazards` (47) and `#Reserves and mortality` (57), `lat.md/environmental-systems.md` (1), `lat.md/weather.md#Daily weather` (7), `lat.md/tool-domains.md#Schema fallbacks` (47), plus `README.md`.
-
-## File index
-
-- `stage-1-orientation.md`, `stage-2-cold-wet-assessment.md`, `stage-3-bedding-and-dry-zones.md`, `stage-4-brooders.md`, `stage-5-creep-zones.md`, `stage-6-mortality-settlement.md`, `stage-7-profit.md`.
-- `findings-and-fixes.md` — severity-ranked findings and exact fixes.
+[Findings and fixes](findings-and-fixes.md).

@@ -1,33 +1,31 @@
-# Strictly crops-only farmer — agent-readiness v6
+# Strictly crops-only farmer — agent-readiness re-audit (current source)
 
-**Overall verdict: Partially functional.** The crop loop is strongly wired end-to-end (work-order proposal → activation/queue → scheduler with real qualification/capacity → completion → integer lots → engine quotes → one posting). Gaps are disclosure/observability issues: `scheduleHaulBooking` is a helper presented as a capability, zone behaviour is standard-ruleset-gated without an in-tool signal, and soil-test latency is not a published deadline. **Economic viability is not verifiable** from a source-only audit.
+**Overall verdict: Partially functional. Technical support: strong across work orders, harvest/storage and marketing. Economic viability: not verifiable.** Evidence class: **source-verified** for all findings; **committed-artifact** for the dated reference; **runtime-probed: none**; **historical** only where a prior audit is named.
 
-**Audit date:** 2026-11-28 (re-run; prior folder stale). **Recorded settings:** seed 1, `standard` ruleset (with `realism_v1` opt-in for zones), crop-enabled opening scenario, 365-day horizon. No dispatcher/model run (no operator authorization).
+Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard` (zone slicing needs opt-in `realism_v1`), opening scenario scripted crop-and-layer, horizon 365 days**. No crops-only fixed-seed driver exists, so no persona profitability is claimed.
 
-**Evidence classes:** source-verified, committed-artifact, runtime-probed (none), historical (prior audit only).
+## Stage index (section 3 of the prompt)
 
-## Stage index
-
-| # | Stage | Verdict | Findings |
+| Stage | File | Verdict | Top finding |
 |---|---|---|---|
-| 1 | [Orientation](stage-1-orientation.md) | Fully functional | — |
-| 2 | [Acquisition](stage-2-acquisition.md) | Fully functional | — |
-| 3 | [Work orders](stage-3-work-orders.md) | Fully functional | — |
-| 4 | [Tending](stage-4-tending.md) | Partially functional | CRO-03 |
-| 5 | [Harvest and storage](stage-5-harvest-and-storage.md) | Fully functional | — |
-| 6 | [Marketing](stage-6-marketing.md) | Partially functional | CRO-02 |
-| 7 | [Profit](stage-7-profit.md) | Not verifiable (runtime) | CRO-01, CRO-05 |
+| 1. Orientation | `stage-1-orientation.md` | Partially functional | CRO-03 |
+| 2. Acquisition | `stage-2-acquisition.md` | Fully functional (technical) | CRO-01 |
+| 3. Work orders | `stage-3-work-orders.md` | Fully functional (technical) | CRO-01 |
+| 4. Tending | `stage-4-tending.md` | Partially functional | CRO-03/CRO-05 |
+| 5. Harvest and storage | `stage-5-harvest-and-storage.md` | Fully functional (technical) | CRO-01 |
+| 6. Marketing | `stage-6-marketing.md` | Partially functional | CRO-02 |
+| 7. Profit | `stage-7-profit.md` | Not verifiable | CRO-01 |
 
-## Findings summary (4 active)
+## Finding summary
 
-| ID | Severity | Finding |
-|---|---|---|
-| CRO-01 | High | No fixed-seed crops-only margin; reference unprofitable (committed-artifact) |
-| CRO-02 | Medium | `scheduleHaulBooking` helper has no tool registration |
-| CRO-03 | Medium | Zone behaviour unavailable on standard ruleset without tool-level disclosure |
-| CRO-05 | Low | Soil-test 1–3 day latency not published as a deadline |
+**4 open findings** — CRO-01 High; CRO-02/CRO-03 Medium; CRO-05 Low. Full fixes and regression scenarios in `findings-and-fixes.md`.
 
-## Now-fixed / resolved since prior audit
-**CRO-04 resolved:** the stale "opportunity slice caps at four and never rotates" finding is fixed in current source. `engine/profit-opportunities.ts#visibleProfitOpportunities` (`:771–806`) now sorts all relevant opportunities by relevance and validates advertised tool references, while `engine/observe.ts#selectObservedOpportunities` (`:618–635`) slices to `MAX_OBSERVED_OPPORTUNITIES = 8` with `PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1` reserved for sell-side/persona levers (`:67–87`). Also re-confirmed fixed: a proposed planting order no longer consumes seed before a bound work order (checked against current `registry-work-order-planting.ts#createPlantingWorkOrder`).
+## Now-fixed / no-longer-reproducing items
 
-Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+**CRO-04 resolved (prior wave, re-confirmed):** the opportunity slice no longer caps at four without rotation. `profit-opportunities.ts#visibleProfitOpportunities` sorts all relevant opportunities; `observe.ts#selectObservedOpportunities:633` slices to eight with a slot reserved for persona-critical sell-side levers (`PERSONA_CRITICAL_OPPORTUNITY_IDS:86`). [source-verified]
+
+Also re-confirmed fixed: a proposed work order no longer consumes seed before binding (`maybeActivateCropWorkOrder`). [source-verified]
+
+## Evidence limits
+
+No runtime probe, no `bun test`, no full check chain. Crops-only profitability is not established by the dated mixed-enterprise reference.

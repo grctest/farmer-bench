@@ -1,28 +1,19 @@
-# Verification record — Compost windrow
+# Verification — compost windrow
 
-## Method
+Scope: source-only; no `bun test`, check chain or model provider; no dispatcher probe authorized.
 
-Source-first re-derivation from `TOOL_REGISTRY` (`tools/registry.ts:578`), `providerVisibleTools` (`:736`), `exportToolSchemas` (`:802`), `availableToolsForState` (`:714`), `validateToolArgs` (`runner/tool-validation.ts:39`), `normalizeToolArgKeys` (`tools/registry-types.ts:325`) and `invokeTool` (`runner/dispatcher.ts:835`), then handler → engine → Night → observation → ledger → invariants. Named helpers were checked for live callers by direct source search.
+| Check | Method | Result |
+| --- | --- | --- |
+| `COMPOST_TURNS_REQUIRED = 3`, `CURE_DAYS = 60`, `FINISHED_SHARE = 0.55` | `manure-storage.ts:95-97` | Pass — source-verified |
+| `MAX_COMPOST_WINDROWS = 12`; collection distinct from kinds | `:103,117` | Pass — source-verified |
+| Windrow build/turn/cure live | `:772,839`; Night `:582-598` | Pass — source-verified |
+| `applyFinishedCompost` → `applySoilAmendment` | `:885-900` | Pass — source-verified |
+| Calibrated winter gate + variance (dated fix) | `:885-900`; `manure-application.ts#manureVarianceActive` | Now-fixed — source-verified |
+| Labour hours recorded | `:99-101,592-596,839-870` | Pass — source-verified |
+| Labour charged / capacity-gated by tool | `tools/manure-storage.ts:160-190` no gate | **M-07** — source-verified |
+| Guardrail helpers live | callers above | Now-fixed — source-verified |
+| Field-scout read | none found | **M-04** — source-verified |
+| Named caps in invariant | literals 12/12/24 | **M-05** — source-verified |
+| Fixed-seed 365-day terminal state / profitability | not re-probed | **Not verifiable** |
 
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
-
-## Evidence classes used
-
-| Class | Used for |
-|---|---|
-| source-verified | All constants, schemas, handlers, call sites, invariants and arithmetic in this rewrite |
-| source-verified (arithmetic) | Overflow-fine, fee/fine and mass-balance derivations that prove a mechanic or impossibility |
-| committed-artifact | Prior 2026-11-27 18:45 reports in this folder (IDs only; not status evidence) |
-| Historical | Fixed findings M-01, M-08 — retained with current-source proof of resolution |
-| runtime-probed | **None.** No dispatcher probe was run; no runtime success is asserted |
-
-## Checks deliberately not run
-
-`bun test`, the full check chain, live model providers and fixed-seed dispatcher probes were not run, per the prompt's guardrail (no explicit operator authorization). Therefore no claim of runtime reachability, idempotency at runtime, or 365-day terminal-state success is made.
-
-## Verification summary
-
-- Verdict: **Partially functional**; technical support partial, economic viability not established.
-- Open findings: 6 (M-02, M-03, M-04, M-05, M-06, M-07).
-- Now-fixed findings: 2 (M-01, M-08).
-- Guardrail premise (`manureStorageSafe` / `manureReconciliation` uncalled): resolved as **false** in current source; both have live callers.
+Evidence: **source-verified** throughout; **committed-artifact** for catalog JSON; **runtime-probed = none**.

@@ -1,32 +1,43 @@
-# Stage 04 — Settlement and once-only posting — power export meter
+# Stage 04 — Settlement and once-only posting — Power export meter
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Verify one cash/receivable posting, specific duplicate rejection, lien guard honoured, no second payment.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_power_export` / `settle_power_export` (`diversification.ts:243-358`) |
+| Registration + availability predicate | two names; `powerExportLienBlock` before settlement |
+| Handler | `settlePowerExport(state, clock)` (`power-system.ts:464-...`) |
+| Engine mutation | cash/other_income posting once (:532-544); meter reset (:564); `exportedKwh`, `exportCreditTotalCents`, `lastExportYearIndex` updated (:565-572) |
+| Scheduler / Night caller | tool-driven |
+| Persisted state + invariants | sequence guard `ALREADY_SETTLED` (:503-521) |
+| Observation / alert | `get_power_status` enabling tool, status codes |
+| Ledger / NAV settlement | one balanced posting; cash recomputed (:551-554) |
+| Exact source symbols | `power-system.ts#settlePowerExport:464-580`; `diversification.ts:75-88,259-271` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `GRID_DOWN`, `ALREADY_SETTLED`, `NO_POWER_EXPORT` guards | `engine/power-system.ts:490-531` |
-| source-verified: one cash/other-income ledger posting | `engine/power-system.ts:532-544` |
-| source-verified: meter reset, sequence consumed, accumulated totals | `engine/power-system.ts:545-584` |
-| source-verified: lien guard before both settlement names | `tools/registry/diversification.ts:259-271,323-330` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | posts cash once | `power-system.ts:532-544,564` | source-verified | PASS |
+| 2 | duplicate rejection | :503-521 | source-verified | PASS |
+| 3 | lien guard | `diversification.ts:259-271,323-330` | source-verified | PASS |
+| 4 | no second payment | :503-521,571-572 | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `settlePowerExport(state, clock, prices?)`, reached only through `sell_power_export`/`settle_power_export`. The tool layer applies `powerExportLienBlock` first and maps `GRID_DOWN`/`NO_POWER_EXPORT` to registered codes.
+All seven gates PASS in source.
 
-**Registration/availability.** Settlement requires a live grid, a positive metered balance and no encumbering lien; otherwise specific non-destructive codes are returned.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** After guards, one `postLedgerEntry` debits cash and credits other_income for `quote.creditCents`. The returned state resets `exportMeterKwh` to 0, accumulates `exportedKwh`, records `exportCreditCents`/`exportCreditTotalCents`, stamps `lastExportYearIndex`/`lastExportDay` and sets `lastExportSequence = creditSequence`. A duplicate call in the same year against the same sequence returns `ALREADY_SETTLED`; a fresh credit sequence in the same year can settle.
+F-PE-03 (open, Low, dual names share this engine) — not a settlement defect.
 
-**Scheduler/Night.** No asynchronous payment path bypasses the guard.
+## Stage verdict
 
-**Persisted state/invariants.** Cash recomputed from ledger; integer cents; meter balance and sequence persist.
-
-**Observation/alert.** Result data publishes kWh, tariff, credit, accumulated kWh and last export stamps; lien block publishes its own enabling tool.
-
-**Ledger/NAV/settlement.** Cash posts exactly once per credit sequence; no second outlet pays from the same meter balance.
-
-## Conclusion
-
-Settlement is once-only, lien-aware and outage-aware with a single ledger posting. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Export settlement is once-only, lien-guarded and caller-proof. Evidence class: **source-verified**.

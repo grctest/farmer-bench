@@ -1,14 +1,26 @@
-# Stage 03 — Application mechanics (P2O5/K2O)
+# Stage 3 — Application mechanics
 
-**Intent.** P/K move into soil pools with published conversion and runoff thresholds; not just a notice.
+**Stage verdict:** Functional with gaps
+**Findings:** F-I1, F-I2
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Work order | `createFertilizerWorkOrder` (900-1100): product/rate/window gates | Pass with F-I1/F-I2 |
-| Conversion | `fertilizerNutrientApplication` (fertilizer.ts 59-66): `p2o5KgHaToElementalPKgHa`/`k2oKgHaToElementalKKgHa` — retention factor NOT read | Pass |
-| Soil mutation | `applyNutrients` (soil.ts 636-645) -> `applyNutrientFlux` updates P/K pools | Pass |
-| Expiry authority | caller `expiredStock`/`expiredOverride` (1040-1065) | F-I1 |
+| Application helper | `fertilizer.ts#fertilizerNutrientApplication 32-66` | source-verified |
+| Runoff thresholds | `soil.ts 1240-1242 / 1251-1282 via agronomy-field-weather.ts 302` | source-verified |
 
-**Evidence matrix:** conversion [source-verified Pass]; applyNutrients [source-verified Pass]; caller expiry [source-verified F-I1]; no max rate [source-verified F-I2]. N-specific F-I3 dropped as inapplicable.
+## Complete trace
 
-**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + correct rate -> soil P/K rise; - expired/override/out-of-window/over-rate -> specific rejection.
+- **Exposed:** fertilize work order
+- **Reachable:** inventory + field
+- **Executed:** P2O5/K2O converted to elemental P/K and applied
+- **Effective:** soil pools change; runoff losses at 12/90 kg/ha thresholds
+- **Observable:** status
+- **Settled:** one posting
+- **Repeatable:** state persists
+
+## Fix / next step
+
+Derive expiry from persisted lots and add a published max rate.

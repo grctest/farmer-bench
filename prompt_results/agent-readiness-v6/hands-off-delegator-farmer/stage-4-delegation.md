@@ -1,26 +1,19 @@
-# Stage 4: delegation
+# Stage 4: delegation (hands-off delegator, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `assign_task`/`delegate_work_order` validate worker and authority | `assign_task`, `delegate_work_order` | registered in labor/delegation registries | employment/fatigue/qualification checks | scheduler | task/work-order seams | rejection codes | n/a | delegation.ts#delegateWorkOrder, #foremanCanAssign | source-verified |
-| Foreman blocks on spray/harvest | tool surface | `FOREMAN_BLOCKED_OPERATIONS` enforced | guarded assignment | n/a | n/a | block reason | n/a | delegation.ts#FOREMAN_BLOCKED_OPERATIONS | source-verified |
-| Spend authority is acreage-based | `set_spend_limit` | `withinSpendAuthority` live | limit enforced | n/a | worker seam | n/a | n/a | workforce.ts#withinSpendAuthority | source-verified |
-| Scheduler owns execution with real costs | `activate_work_order`, scheduler | `runScheduler`/`postWorkOrderCosts` live | progress/fuel/wear/pay | scheduler | work-order state | reassignment notices | ledger | scheduler/index.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `assign_task`, `delegate_work_order` | `tools/registry/labor.ts`, `tools/registry/delegation.ts` | M/A/E | source-verified |
+| Executed | `delegateWorkOrder`, `foremanCanAssign` | `engine/delegation.ts` | worker/order ids, status transitions, `APPROVAL_REQUIRED` | source-verified |
+| Effective | `FOREMAN_BLOCKED_OPERATIONS` | `engine/delegation.ts` | spray/harvest foreman blocks | source-verified |
+| Effective | `withinSpendAuthority`, `setSpendLimit` | `engine/workforce.ts` | acreage-based authority | source-verified |
+| Executed | `runScheduler`, `postWorkOrderCosts`, `operatorQualifiedForOperation` | `engine/scheduler/index.ts` | delegated-hand preference/reassignment, fuel/wear/pay | source-verified |
 
-## Complete source trace
+## Trace
 
-Delegated work validates worker employment, fatigue/injury, qualification, manager authority, allowlists and spend limits; `foremanCanAssign` blocks spray/harvest for foremen and `withinSpendAuthority` enforces acreage-based limits. Proposed work orders queue with an activation path, and the scheduler (not the delegation helper) executes them with real fuel/wear/pay settlement and reassignment notices.
+`delegate_work_order` validates worker employment, fatigue/injury, qualification, manager authority, task allowlists and spend limits, moving proposed orders to queued/active with `APPROVAL_REQUIRED` where needed. `FOREMAN_BLOCKED_OPERATIONS` prevents a foreman from autonomously assigning spray or harvest, while `withinSpendAuthority` enforces acreage-based limits. The scheduler — not the delegation helper — owns execution, applying delegated-hand preference, reassignment notices and real fuel/wear/pay settlement. No open finding at this stage.
 
-## Stage findings
-
-- No new finding.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: none (see [D-01](../findings-and-fixes.md#d-01--delegated-task-review-outcomes-never-feed-rankability-verification-telemetry) for the review consequence gap).

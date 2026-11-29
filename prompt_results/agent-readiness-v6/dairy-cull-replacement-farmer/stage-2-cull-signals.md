@@ -1,23 +1,25 @@
-# Stage 2 — Cull signals (Fully functional)
+# Stage 2 — Cull signals (dairy-cull farmer)
 
-Cull class, condition/weight value, dry-off timing, SCC and lateness are state-derived and caller labels can only worsen the quote.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `cullValueCents`, `defaultCullPriceCentsPerHead`, `DEFAULT_CULL_WEIGHT_KG` (`engine/livestock-breeding.ts`); `cullClassForHerd` (`engine/livestock-cohorts.ts`); `cullPriceCurve` (`engine/livestock-ration.ts`) |
-| Executed | Pass | source-verified | `cullQuoteForHerd` (`tools/livestock/registry-livestock.ts`) uses state-derived assessment |
-| Effective | Pass | source-verified | `shouldDryOff` (`dairy-operations.ts:539`) feeds timing; quote-to-settlement parity via shared curve |
-
-## Trace
-
-`cullQuoteForHerd` derives class/value from herd state; caller class/lateness are conservative (can downgrade, not upgrade). No caller-controlled upgrade found in current source.
+**Stage verdict: Fully functional.** Cull class, weight/condition value, dry-off timing, SCC and lateness are state-derived, and caller labels can only worsen, never upgrade, the quote.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Cull value state-derived | source-verified | `livestock-breeding.ts#cullValueCents`, `livestock-cohorts.ts#cullClassForHerd` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| State-derived cull value | `cullValueCents:82` (`livestock-breeding.ts`), `defaultCullPriceCentsPerHead:140`, `DEFAULT_CULL_WEIGHT_KG:108` | source-verified | pass |
+| Cull class and price curve | `cullClassForHerd:1380` (`livestock-cohorts.ts`), `cullPriceCurve:1228` (`livestock-ration.ts`) | source-verified | pass |
+| Dry-off timing | `shouldDryOff:539` (`dairy-operations.ts`) | source-verified | pass |
+| Conservative caller class/lateness; quote-to-settlement parity | `cullQuoteForHerd:2079` (`registry-livestock.ts`) | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `get_herd_status`, cull quote read; `cull_livestock`, `manage_livestock action=sell`.
+- **Registration / availability:** `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** quote from state, caller class/lateness only downgrade.
+- **Scheduler / Night caller:** Night value refresh.
+- **Persisted state / invariants:** cull records; `assertLivestock`.
+- **Observation / alert:** cull candidacy in observation.
+- **Ledger / NAV:** cull receipts via `postLedgerEntry:141`.
+- **Repeatability:** repeat quotes.
+
+No open finding at this stage.

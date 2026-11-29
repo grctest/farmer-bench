@@ -1,30 +1,19 @@
-# Verification — gate
+# Verification — `gate` re-run
 
-**Method / labels.** Rebuilt by direct reads of current `src/farmbench/` and the designated `lat.md/` map on 2026-11-28. No prior report establishes status (prior packs: **historical/committed-artifact**). No dispatcher probe, `bun test`, check chain or live provider was run (no operator authorization): no claim is **runtime-probed**; committed artifacts are dated evidence only. All current findings are **source-verified**.
+Direct reads of current `src/farmbench/**` and permitted `lat.md/**` docs on 2026-11-28. No `bun test`, check chain, provider or dispatcher probe (no operator authorization). Persona: seed from `context.seed`/`automation.ts`, ruleset `standard`, canonical opening with registered gate (due 140, 100,000c), horizon 365 days. All claims **source-verified**; prior packs **historical/committed-artifact**; runtime **not re-probed**.
 
-| Step | Current symbol | Evidence |
+| Check | Result | Source |
 |---|---|---|
-| Registry -> tools | `tools/registry.ts#TOOL_REGISTRY` -> `infrastructureToolEntries` | source-verified |
-| Schema / availability | `input-schema-fallbacks.json` + `availableToolsForState`; phases M/A/E and * | source-verified |
-| Handler | `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`, `protect_flood_assets` | source-verified |
-| Engine mutation | `addInfrastructureAsset`, `inspectInfrastructureAsset`, `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `applyInfrastructureServiceDerates` | source-verified |
-| Night | `automation.ts#runNightAutomations` -> `advanceInfrastructureNight` | source-verified |
-| Observation | `observe-views.ts#projectInfrastructureView`, `observe-alerts.ts#noticeEnablingTool`, status tool | source-verified |
-| Ledger / NAV | `ledger.ts#postLedgerEntry`, `scoring-nav-helpers.ts#infrastructureAssetNavValueCents`, `scoring.ts#computeNav` | source-verified |
-| Invariants | `assertInfrastructureState`, `assertStateInvariants` | source-verified |
+| Kind, due 140, cost, bounds | Pass | `infrastructure-service.ts#infrastructureDueDay/infrastructureRegistrationCostCents`, `infrastructure-assets.ts#assertInfrastructureState` |
+| Inspection + seed stream | Pass | `infrastructure-assets.ts#inspectInfrastructureAsset` |
+| Night risk/15-point loss | Pass | `infrastructure-assets.ts#advanceInfrastructureNight:1644-1746`, `automation.ts:385` |
+| Field/pasture block + structured gate | Pass | `infrastructureBlocksField`, `infrastructureFieldGate`, `scheduler/index.ts:826-862`, `housing.ts:431`, `field-work-irrigation-gates.ts:46` |
+| Theft service consequence | Pass (live) | `farm-security.ts#theftExposureFactor:86-95`, `THEFT_UPLIFT_BY_ASSET.gate = 0.2` |
+| Direct repair + NAV restore | Pass | `repairInfrastructureAsset`, `scoring-nav-helpers.ts` |
+| Construct work order | Fail | GAT-02 |
+| Storm damage to asset | Fail | GAT-01 |
+| Flood protection tool | Fail | GAT-03 |
+| Observation disclosure | Partial | GAT-04/05 |
+| Single NAV pricer | Fail (low) | GAT-07 |
 
-| Stage | Verdict | Finding(s) |
-|---|---|---|
-| 01 Identity | Functional (drift) | F-06, F-07 |
-| 02 Inspection | Functional (direct) | F-01 (work-order path) |
-| 03 Night failure | Functional, notice gap | F-04 |
-| 04 Field blocking | Functional, generic reason | F-03 |
-| 05 Repair | Partial | F-01 |
-| 06 Service (theft) | Functional | — |
-| 07 Storm/flood | Partial | F-02, F-05 |
-| 08 Observation | Partial | F-04 |
-| 09 NAV | Functional + asymmetry | F-06, F-07 |
-| 10 Failure modes | Partial | F-03/F-04/F-05 |
-| 11 Profit/invariants | Not verifiable (economics) | F-07 |
-
-**Guard checks (source-verified):** caller `dueDay`/`conditionPct`/`repairCostCents` ignored and echoed in `ignoredArgs`; duplicate/unknown kinds rejected; rejected repair posts no cash; failed construct job grants no condition. `flower_cooler` is absent from `INFRASTRUCTURE_ASSET_KINDS` — no confusion with this asset. **Limitation:** source can prove defects, not dispatcher success or profitability; no runtime claim is made.
+**Resolved since prior packs**: structured scheduler block names the failed asset (prior F-03); fallback schema no longer over-advertises ignored keys (prior F-06 schema leg); prior "no live service consumer" premise does not reproduce (theft is live). Source arithmetic establishes defects but cannot prove dispatcher success; economics remain not verifiable.

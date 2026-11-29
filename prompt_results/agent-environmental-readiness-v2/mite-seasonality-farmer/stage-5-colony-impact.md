@@ -1,10 +1,15 @@
-# Stage 5 — Colony impact (mite seasonality)
+# Stage 5 — Colony impact (mite-seasonality farmer)
 
-**Intent.** Uncontrolled mites should weaken colonies, reduce honey gain and raise winter loss (`lat.md/livestock.md#Apiary`).
+**Purpose.** Do uncontrolled mites weaken colonies, reduce honey gain and raise winter loss?
 
-**Source-verified [S].** `updateColony` (`bees.ts:325`) applies mite-driven health debits at the `MITE_HEALTH_DEBIT_THRESHOLD` gate; mite alerts flag `miteLevel` above thresholds (`bees.ts:766-775`). `winterLossFraction` takes `miteLevel` at the day-365 loss roll (`bees.ts:1388`), so carryover compounds winter mortality. Honey gain scales with health/population in the forage path (`bees.ts:1090-1115`).
+## What works
 
-**Findings.**
-- **Medium (F39-02) [S]/[R]** — because the summer mite alert is season-driven rather than infestation-driven, the agent receives no reliable early warning of a rising load before the health debit gate. **Fix:** gate alert on observed/predicted mite threshold.
+Above `MITE_HEALTH_DEBIT_THRESHOLD` (0.5), `updateColony` debits `MITE_HEALTH_DEBIT_PER_TICK=0.5` health per tick (`bees.ts:63,352-358`); lower health reduces `nectarFlow` via the health factor (`:338-343`). Mite load raises `winterLossFraction` by `0.25 * miteLevel` (`calibrated-livestock.ts:388-391`; `bees.ts:1391-1397`) and feeds `deriveWinterRisk` (`bees.ts:262-273`). Seasonal peak growth can push an untreated colony past the damage gate (stage 2). `source-verified` + `runtime-probed`.
 
-**Resolved:** uncontrolled mites genuinely damage colonies and compound winter loss — confirmed live.
+## What is broken / missing
+
+No open finding. Colony/honey/winter impact is live. The alert signal-value issue (F39-02) is the perception caveat.
+
+## How to fix
+
+Apply the F39-02 alert fix so the agent is warned by actual mite pressure rather than the season alone.

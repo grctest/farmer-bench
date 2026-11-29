@@ -1,41 +1,47 @@
-# `tiling` custom hire (tile drainage installer) (FarmBench individual-entity audit) — current-source entity audit
+# Audit index — `tiling` (Tile drainage installation)
 
-**Overall verdict: Partially functional.** **Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+Verdict: **Partially functional**. Technical support: Drainage is installed durably, but by a dedicated helper at a flat capital price, not by the advertised till completion or rate curve. Economic result: A flat 95000¢/acre charge is ~3.2× the advertised 30000¢/acre ceiling; reported as an accounting/capitalisation drift, not cash minting. Source-only re-run against current `src/farmbench` and `lat.md`.
 
-- **Technical support:** Exposed, capacity-checked, priced from state and settled once with live reputation; 5 material gap(s) remain.
-- **Economic result:** Not verifiable without runtime: 12000¢/acre (catalog base; dead in handler) reference base and 30000¢/acre (dead in handler) ceiling are source-derived; no fixed-seed season was run and no entity profitability is claimed.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## Stage index
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
-- [Stage 1 — Identity, service ID and discovery](stage-1.md)
-- [Stage 2 — Real effect versus recorded-only](stage-2.md)
-- [Stage 3 — Seasonal capacity windows](stage-3.md)
-- [Stage 4 — Booking, lead time and capacity](stage-4.md)
-- [Stage 5 — Pricing, rate curves and reputation](stage-5.md)
-- [Stage 6 — Quality of service and enabling-tool gates](stage-6.md)
-- [Stage 7 — Cancellation, penalties and failure modes](stage-7.md)
-- [Stage 8 — Interaction with fields, herds, machines and staff](stage-8.md)
-- [Stage 9 — Settlement and ledger/NAV](stage-9.md)
-- [Stage 10 — Standing and reputation consequences](stage-10.md)
-- [Stage 11 — Observation and the next enabling tool](stage-11.md)
-- [Stage 12 — Profit, invariants and repeatability](stage-12.md)
+## Stages
+
+- [Stage 1: Identity, service ID and discovery](stage-1.md)
+- [Stage 2: What it actually does versus what it only records](stage-2.md)
+- [Stage 3: Best and worst time to hire: seasonal capacity windows](stage-3.md)
+- [Stage 4: Booking, lead time and capacity](stage-4.md)
+- [Stage 5: Pricing, rate curves and reputation](stage-5.md)
+- [Stage 6: Quality of service and enabling-tool gates](stage-6.md)
+- [Stage 7: Cancellation, penalties and failure modes](stage-7.md)
+- [Stage 8: Interaction with fields, herds, machines and staff](stage-8.md)
+- [Stage 9: Settlement and ledger/NAV](stage-9.md)
+- [Stage 10: Standing and reputation consequences](stage-10.md)
+- [Stage 11: Observation and the next enabling tool](stage-11.md)
+- [Stage 12: Profit, invariants and repeatability](stage-12.md)
 - [Findings and fixes](findings-and-fixes.md)
 - [Verification](verification.md)
 
-## Current finding count: 9
+## Finding summary
 
-- **High** `TD-01` — advertised rate curve is dead; tiling is charged a flat 95000¢/acre
-- **Medium** `TD-02` — drainage is installed by `contractorTileInstallEffect`, not `applyFieldOperationCompletion`
-- **Medium** `TD-03` — trafficability and no-till gates do not cover `tiling`
-- **Low** `TD-04` — settlement debits `structures`, not `contractor_expense`
-- **Low** `TD-Q9` — published quote surface is nine weeks, not the documented eight
-- **Medium** `TD-BELOW` — below-quote offered rate is rejected only on future bookings
-- **Low** `TD-ROUND` — per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
-- **Low** `TD-PENALTY` — `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
-- **Medium** `TD-OBSSEED` — compact-observation booking capacity uses hardcoded seed `farmbench`
+| ID | Severity | Title |
+| --- | --- | --- |
+| TD-01 | High | Advertised 12000×(1+1.5×share²) curve is dead; flat 95000¢/acre charged |
+| TD-02 | Medium | Drainage installed by `contractorTileInstallEffect`, not `applyFieldOperationCompletion` |
+| TD-03 | Medium | Trafficability and tillage-system gates do not cover `tiling` |
+| TD-04 | Low | Settlement debits `structures`, not `contractor_expense` |
+| TD-Q9 | Low | Published quote surface is nine weeks, not eight |
+| TD-BELOW | Medium | Below-quote offered rate rejected only on future bookings |
+| TD-ROUND | Low | Quote rounds to whole cents, not `ceil(rateCents/10)` |
+| TD-PENALTY | Low | `ContractorBooking.cancellationPenaltyCents` has no live reader |
+| TD-OBSSEED | Medium | Observation booking capacity uses hardcoded seed `farmbench` |
 
-## Now-fixed items (mark resolved, do not carry forward)
+## Now-fixed items (resolved, not current findings)
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+- **Real durable drainage effect** — `contractorTileInstallEffect:643-680` calls `installTile` and returns `tileInstalled` plus waterlogging relief; storm blowouts and outlet maintenance are live in `tile-drainage.ts#stormTileBlowoutProbability`/`#applyTileBlowout`/`#setOutletBlocked` (see `weather.md:31`, `land-water.md:37`). Evidence: `source-verified`.
+- **Scarce pool and capacity gating** — `BASE_POOL_CREW_DAYS.tiling = 12`, `PEAK_WEEK.tiling = 38`, `contractorBookedShare` Gaussian (`contractor-capacity.ts:89-99,150-175`); `bookContractor` caps reputation at physically free crew-days (`:369-380`). Evidence: `source-verified`.
+- **Night settlement and +2/−3** — `coop-system.ts:501-559,783-786,1153-1198`. Evidence: `source-verified`.
+- **Frozen/already-tiled refusal** — `hire-contractor.ts:284-299` and `contractorTileInstallEffect:653-656`. Evidence: `source-verified`.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

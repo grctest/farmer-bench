@@ -1,7 +1,15 @@
-# Stage 5 — Wildfire events (smoke and bees)
+# Stage 5 — Wildfire events (smoke-and-bees farmer)
 
-**Intent.** Smoke/wildfire events should fire and expose a signal the apiary can read (`lat.md/events-markets.md#Events`).
+**Purpose.** Do smoke/wildfire events fire and connect to anything apiary-related?
 
-**Source-verified [S].** `events.ts#createEventSystem:302` rolls events; on `wildfire_smoke` it raises `state.extendedSystems.workWindow.today.smokeIndex` (`:485-514`). `bees.ts:919-921` reads that index (with `isEventActive(state.events,'wildfire_smoke',...)` as fallback) and routes it into forage/honey logic.
+## What works
 
-**Findings.** No open finding at this stage — wildfire events fire and connect to apiary behavior through the smoke index, confirmed live this run.
+Catalog event `wildfire_smoke` (`catalog/data/events/events.json:319-327`) has `annual_probability: 0.12`, `duration_ticks: 6`, `affected_systems` including `apiary`. `createEventSystem` (`events.ts:655-709`) raises `workWindow.today.smokeIndex` to `WILDFIRE_SMOKE_INDEX = 80` (`events.ts:472`) when the event triggers and the seam exists (`:672-687`). `createApiarySystem` also falls back to smoke 80 directly from `isEventActive(state.events, 'wildfire_smoke', ticks)` when no work-window seam exists (`bees.ts:924-928`). From there smoke reaches flight and taint (stages 3–4). `source-verified`; `lat.md/events-markets.md#Events` and `lat.md/weather.md#Work windows`.
+
+## What is broken / missing
+
+No open finding. Wildfire smoke is connected to the apiary through two redundant routes (seam and event fallback).
+
+## How to fix
+
+No fix required.

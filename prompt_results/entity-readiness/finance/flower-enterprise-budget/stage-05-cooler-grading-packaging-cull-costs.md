@@ -1,27 +1,31 @@
-# Stage 05 — Cooler, grading, packaging and cull costs
+# Stage 5 — Cooler, grading, packaging and cull costs — flower budget
 
-Verify cooler nights, grading/packing batches, packaging consumables and cull share are posted from persisted state. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Cooler capacity, build cost and cull grade are live; grading/packaging cost lines are not attributed per cut, and the budget helper counts only labour plus cooler. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Cooling | storage.ts `hold_flowers` | source-verified | live |
-| Quality/cull | flower-quality.ts `advanceFlowerQuality` | source-verified | live |
-| Packing | value-added-processing.ts `processValueAddedBatch` | source-verified | live |
-| Cooler asset | no flower cooler kind in `INFRASTRUCTURE_ASSET_KINDS` (infrastructure-assets.ts:134-145) | source-verified | absent |
-| Cost line | no cut-keyed cooler/packaging/cull cost | source-verified | FBE-04/FBE-05 |
+| Cooler asset and capacity gate live | source-verified | `infrastructure-assets.ts#flowerCoolerCapacityGate:379`, build posting `:440` | present |
+| Cooler cost read from ledger memos | source-verified | `flower-enterprise.ts#coolerCostCents:50-70` | present |
+| Cull grade and decay live | source-verified | `flower-quality.ts`, `flower-contract.ts:37` | present |
+| No grading/packaging cost line | source-verified | `flower-enterprise.ts#costCents:119` | gap |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: holding/processing tools
-- **Reachable**: graded lot can be held/processed
-- **Executed**: quality decay and batch processing mutate state
-- **Effective**: cull/downgrade reduces value in lot pricing, but not a cut budget
-- **Observable**: lot grade/cooler days visible
-- **Settled / durable**: generic ledger posts
-- **Repeatable**: no caller waiver of cost
+| Gate | Trace |
+|---|---|
+| Public tool/action | `hold_flowers`, storage/build tools |
+| Exact schema | no caller cost argument |
+| Registration / availability | storage/infrastructure domain |
+| Handler | capacity gate on bunches; cooler build posts cash once |
+| Engine mutation | held lots, cooler asset, ledger |
+| Scheduler/Night caller | `advanceInfrastructureNight` / quality decay |
+| Persisted state / invariants | lot grade/storageQuality, infrastructure assets |
+| Observation / alert | cooler notices |
+| Ledger / NAV settlement | build cost posted once; cull downgrades reduce realizable grade |
+| Exact source symbols | `flowerCoolerCapacityGate`, `advanceFlowerQuality`, `coolerCostCents` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: FBE-04 (Medium), FBE-05 (Medium).
+## Findings raised here
+Residual of FBE-02/FBE-04; no new ranked finding.

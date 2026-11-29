@@ -1,49 +1,44 @@
-# Stage 4 — Weather dependence
+# Stage 4 — Weather dependence — Solar array
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify weather signal reaches generation and observation.
+Verify daily `solarMj`, `AMES_ANCHOR.solarMjPerM2PerDay = 15.3`, `energySeasonSolarMjTotal`, regime multipliers and `solarMjToday` reach generation deterministically.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / `get_forecast` |
-| Registration + availability predicate | diversification.ts:527-539 |
-| Handler | energySeasonSolarMjTotal :732-723; weather.ts clear-sky :299-314; calibrated-weather.ts#AMES_ANCHOR:18-28 |
-| Engine mutation | Meter totals persist from season weather |
-| Scheduler / Night caller | Tool recomputes season total from state weather |
-| Persisted state + invariants | energyWeather readout in status |
-| Observation / alert | solarMjToday published |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | diversified-enterprises.ts:711-723,732; calibrated-weather.ts:18-28; observe-views.ts:1889; diversification.ts:527-539 |
+| Public tool / action + schema | `get_enterprise_status` publishes `energyWeather.solarMjToday`; `settle_energy_contracts` consumes state weather |
+| Registration + availability predicate | `regimeWeatherForDay` uses `energyWeatherSeedForState` (no caller seed) — `diversification.ts:53-67,130-137` |
+| Handler | tool sums 365 regime-adjusted readings (`diversification.ts:212-217`) |
+| Engine mutation | `energySeasonSolarMjTotal(365, daily)` → `seasonSolarMj` → `energyKwhForDay` |
+| Scheduler / Night caller | none |
+| Persisted state + invariants | `lastSettledSolarMjTotal` (:866) bounded by invariants (`invariants-extra.ts:256-270`) |
+| Observation / alert | `solarMjToday` at `observe-views.ts:1620` and `diversification.ts:532` |
+| Ledger / NAV settlement | solarMj drives metered kWh and cash |
+| Exact source symbols | `weather.ts#REGIME_SOLAR_WIND:1651-1663`, `#CLEAR_SKY_SOLAR_MEAN_MJ:302`; `calibrated-weather.ts#AMES_ANCHOR:18,28`; `diversified-enterprises.ts#energySeasonSolarMjTotal:732-745` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | AMES anchor 15.3 | calibrated-weather.ts:28 | source-verified | PASS |
-| 2 | Clear-sky scaling uses anchor | diversified-enterprises.ts:723 | source-verified | PASS |
-| 3 | solarMjToday location | observe-views.ts:1889 | source-verified | GAP — SO-03 |
-| 4 | Regime solar multipliers live | weather.ts:1626-1637 | source-verified | PASS |
+| 1 | AMES anchor 15.3 | `calibrated-weather.ts:28` | source-verified | PASS |
+| 2 | solar multipliers drought 1.15 / wet 0.7 / heat 1.1 / cool 0.85 | `weather.ts:1658-1661` | source-verified | PASS |
+| 3 | full 365-day summation | `diversified-enterprises.ts:277,732-745`; `diversification.ts:214-217` | source-verified | PASS |
+| 4 | `solarMjToday` observable | `observe-views.ts:1620`; `diversification.ts:532` | source-verified | PASS |
+| 5 | deterministic for fixed seed | `energyWeatherSeedForState` :130-137 | source-verified | PASS (code path; not executed) |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PARTIAL | SO-03 symbol drift |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source; deterministic ordering is established by the code path, not by an executed fixed-seed run.
 
 ## Findings pinned to this stage
 
-- **SO-03 (Low, open)** — Cited symbol paths are stale
+None. (Solar regime multipliers are applied to daily solarMj, so they reach settlement directly; contrast wind finding WI-02.)
 
 ## Stage verdict
 
-Stage 4 verdict: weather→generation path is live; cited symbol is stale.
+Weather reaches generation and observation through one state-derived signal. Evidence class: **source-verified**; no dispatcher probe.

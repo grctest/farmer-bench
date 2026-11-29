@@ -1,20 +1,21 @@
-# Stage 4 — Scheduling
+# Stage 4 — Scheduling (trafficability farmer)
 
-Question: does the scheduler refuse or reschedule blocked work, not just warn?
+Verdict: **Cached-boolean gate** (`F-02`).
 
-## Design intent
+## What works
 
-`lat.md/season-workflows.md` defines work windows that close when fields are unfit.
-
-## What works (source-verified)
-
-- `scheduler/index.ts` emits `WORK_ORDER_PAUSED` (`:749,781,818,846`) with an `advance_one_day` enabling tool and auto-resumes work when the field becomes `trafficable` again.
-- A separate frozen-pause path in `machinery-system.ts:262` uses live `soilTrafficabilityReason`.
+- **[S]** `scheduler/index.ts:832,1085,1445,1503` does refuse or pause an order when `!field.trafficable && !trafficOverrideFor(order)`, with a 'field not trafficable' reason at `:840`; paused orders auto-resume through the scheduler pause path (`:749-849`).
+- **[S]** `trafficOverrideFor:592-593` is an explicit opt-in read from the order, so forced work is a deliberate agent choice.
 
 ## What is broken / missing for an AI agent
 
-- **F-02:** the main activation gates (`:827,1072,1432,1490`) use `field.trafficable`; a `trafficOverrideFor` cast bypasses the gate without a priced tool argument (F-05).
+- **[S]** The predicate uses persisted `field.trafficable`, not `soilTrafficabilityReason(field.soil)`, so the scheduler can run on stale truth. The separate frozen-pause check in `machinery-system.ts:262` does not reach this gate.
+- **[S]** `F-05`: the override is a free boolean (`field-work.ts:153-157`) with no priced consequence at order creation, even though wear/fuel uplifts apply later.
 
-## How to fix
+## Fix
 
-Drive all activation gates from live soil truth and expose a priced, auditable `trafficOverride` argument.
+Recompute trafficability from soil at activation and price the override through one typed accessor.
+
+## Evidence
+
+[S] `src/farmbench/engine/scheduler/index.ts:592-593,749-849,832,1085,1445,1503`, `src/farmbench/engine/machinery-system.ts:262`, `src/farmbench/tools/registry/field-work.ts:153-157`.

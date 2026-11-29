@@ -1,36 +1,29 @@
-# Stage 1 — Identity Role And Reachability
+# Stage 1: Identity, role and reachability — Neighbour farmer
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | community tools once |
-| Reachable | PASS | catalog reachable |
-| Executed | PASS | unique resolve |
-| Effective | PASS | standings initialized |
-| Observable/recoverable | PASS | both entities exposed |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `neighbour-hansen` catalog: kind farm, 160 ac, corn, 0.8 km north, standing 50, sensitive_crop=false | `src/farmbench/catalog/data/community/neighbours.json:3-14` | source-verified |
-| `npc-hansen`: 640 ac, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `src/farmbench/catalog/data/competitors/competitors.json:4-15` | source-verified |
-| `loadCommunityCatalog`/`findNeighbour`/`createNeighbourState` unique resolve | `src/farmbench/catalog/community.ts; src/farmbench/engine/community.ts:189,222` | source-verified |
-| `buildSettlementTicket` uses persisted truth; get_community/get_reputation reflect state | `src/farmbench/engine/elevator.ts:871; src/farmbench/tools/registry/community.ts:294-362` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Neighbour identity | `neighbours.json` `neighbour-hansen` kind farm, 160 acres, corn, 0.8 km north, standing 50; `catalog/community.ts#loadCommunityCatalog` loads it once with unique-id validation (`:39-71`). | source-verified | pass |
+| Resolution & exposure | `community.ts#findNeighbour` resolves uniquely; `tools/registry/community.ts:357` `get_community` exposes neighbours. | source-verified | pass |
+| NPC farm distinct | `competitors.json` `npc-hansen` 640 acres, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative — a separate competitor, never the neighbour relationship. | source-verified | pass |
+| Initial state | `community.ts#createNeighbourState` seeds standing/initial complaints from catalog. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
-- **Engine mutation.** `loadCommunityCatalog` loads Hansen once; `findNeighbour` unique (src/farmbench/engine/community.ts:222). _[source-verified]_
-- **Observation.** `get_community`/`get_reputation` expose both (src/farmbench/tools/registry/community.ts:294-362). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Neighbour relationship and NPC farm are distinct and reachable; no hidden prerequisites.
+The neighbour is a working relationship and the NPC is a competitor; the two are never conflated by `get_community`.

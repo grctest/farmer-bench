@@ -1,34 +1,37 @@
-# Stage 1 — Identity Role String And Hiring
+# Stage 1 — Identity, role string and hiring
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | hire_worker once |
-| Reachable | PASS | externalLaborAllowed |
-| Executed | PASS | WorkerState built |
-| Effective | PARTIAL | Band only with catalog |
-| Observable/recoverable | PASS | Echoes role/wage |
-| Settled/durable | PASS | Hire persists |
-| Repeatable/economical | PARTIAL | Cap depends on catalog |
+Scope: verify `logistics` role, band 1700–3000¢, distinct from CONTRACTOR hauling, no caller-forged CDL exemption. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `logistics` role; band 1700–3000¢; distinct from contractor hauling | `src/farmbench/catalog/data/labour/labour.json:17-19; src/farmbench/engine/labour-management.ts:139-146` | source-verified |
-| Observation exposes CDL/exempt miles/queue/load gate | `src/farmbench/tools/registry/logistics.ts; src/farmbench/engine/observe-views.ts:2597,2643` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Role string `logistics` | `WorkerRole` (`labour-management.ts:123-128`), `hire_worker` validRoles | source-verified | accepted |
+| Band 1700–3000¢ | `labour.json:20-22`, `ROLE_WAGE_BAND.logistics='logistics'` (`labour-management.ts:139-145`) | source-verified | distinct from field/machinery/livestock |
+| Wage validation | `tools/registry/labor.ts:431-469` | source-verified | per-role with catalog; fallback gap (LG-01) |
+| Worker not CONTRACTOR | hire handler creates `WorkerState`; contractor booking is a different registry | source-verified | hired haul separate channel |
+| Exemption radius | `cdlExemptMiles` from `FARM_CDL_EXEMPT_MILES` catalog constant, not caller | source-verified | cannot forge |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
-- **Registration / availability.** Spread once into ordered tools; no placeholder/shadow entry; availability predicate is state-derived, not caller-forged. _[source-verified]_
-- **Handler.** `hire_worker.invoke` — no caller-declared `cdlExemptMiles`; gate reads catalog constant (src/farmbench/tools/registry/labor.ts:549). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `hire_worker` (single entry), logistics registries |
+| Registration / availability | `externalLaborAllowed`, headcount cap |
+| Handler | `tools/registry/labor.ts:318-479` |
+| Engine mutation | `WorkerState` appended; no `cdlExemptMiles` arg |
+| Scheduler/Night caller | `capacityResourcesForState`, `createLaborSystem` |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | role/wage echoed; validation codes |
+| Ledger/NAV settlement | hire cost + payable seams |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Hired `logistics` driver is a worker, not a CONTRACTOR entry; wage fallback remains (LG-01).
+LG-01 (Low), LG-SEAM (Low). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: `logistics` hire at 3000¢ with catalog → OK.
+- Negative: 3001¢ → `WAGE_OUT_OF_BAND`; without catalog 3200¢ currently accepted (LG-01).
+- Probe status: **not run**.

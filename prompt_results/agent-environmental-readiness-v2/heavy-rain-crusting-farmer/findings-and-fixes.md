@@ -1,30 +1,22 @@
-# Findings and fixes — heavy-rain crusting farmer (current source)
+# Findings and fixes — heavy-rain crusting farmer (re-run against current source)
 
-Severity-ranked; every fix is a prose proposal, none applied. **[SRC]** source-verified, **[RT]** runtime-probed, **[ART]** committed-artifact. Scope excludes fertility, irrigation, pest, marketing and succession except where crust/replant changes them.
-
-## Previously reported — now resolved
-### RESOLVED (was F1, High): field-level `plant` blocked the crust-thinned stand
-`src/farmbench/tools/registry-work-order-planting.ts:596-604` now treats `field.cropStand?.replantRecommended === true` as replantable in addition to `stage === 'failed'`, keeps `REPLANT_REQUIRED` economics (`:606+`), and feeds `replant: true` (`:1060`). The zone path no longer carries a separate unguarded precondition. [SRC]. No fix remains.
-
-### RESOLVED (was F2, High): `get_replant_advice` used the wrong calendar basis
-`src/farmbench/tools/registry/observability.ts:2479-2483` now calls `janDayOfYearFromRunDay(plantingDay)` before `replantTriggered`, matching `crop-zones.ts#cropWeatherStress`; `core/calendar.ts#janDayOfYearFromRunDay` owns the conversion. [SRC]. No fix remains.
+Severity-ranked. No fix was applied. Evidence labels: **[S]** source-verified, **[R]** runtime-probed, **[A]** committed-artifact. Scope excludes fertility, irrigation, pest, marketing and succession except where a crust/replant decision changes them.
 
 ## Current findings
 
-### F1 — Medium **[SRC]** Morning rain accumulators lag one phase
-**Location**: `src/farmbench/engine/agronomy.ts:1060-1062` spreads `nextFieldRainAccumulator` only when `completedClock.phase === 'night'`; `tools/registry/observability.ts:2487` reads `field.rainMmLast48h` in `get_replant_advice`. `cropWeatherStress` adds `dayRainMm` itself (`crop-zones.ts:1432-1438`), but the tool's `crustLoss` input is stale in the morning.
-**Fix**: publish a derived `crustRain48hMm` from the same `cropWeatherStress` window on the observation, or advance accumulators every phase; keep all consumers on one derivation. Add a morning-phase test that compares the tool's loss to the engine's persisted `crustLossPct`.
+### F1 — Medium [S][R] Morning crust-loss read is one phase behind settlement
+`get_replant_advice` computes `crustLoss` from `field.rainMmLast48h` (`src/farmbench/tools/registry/observability.ts:2485-2490`), but those accumulators are written only at night (`src/farmbench/engine/agronomy.ts:1042-1044`). The engine computes `crustRain48hMm` from `rainMmLast24h + dayRainMm` with a stand fallback (`src/farmbench/engine/crop-zones.ts:1438-1451`). Runtime probe with a planted corn stand (`crustRain48hMm=10`, stale `rainMmLast48h=10`, 50 mm new rain) returned tool `crustLossPct=0` versus engine `crustRain48hMm=60`, 30.5% loss and 22,240 emerged plants. An agent deciding in the morning sees no crust event. **Fix:** publish the engine's derived `crustRain48hMm` in `FieldObservation` and have the tool read it; keep one derivation for both the alert and settlement.
 
-### F2 — Low **[SRC]** Legacy crust helper hard-codes loam; fallback accumulator is ad-hoc
-**Locations**: `engine/timing-curves.ts#crustingStandFactor:227-230`; `engine/crop-zones.ts:1435-1437`.
-**Fix**: give `crustingStandFactor` an optional `soilTexture` parameter (default `'loam'`) and route the `field.rainMmLast24h`-absent fallback through `weather.ts#nextFieldRainAccumulator`. No common post-night settlement change.
+### F2 — Low [S] Rolling recovery can exceed the prior emerged stand near total loss
+`src/farmbench/engine/crop-operations.ts:1687-1696` divides by `Math.max(0.01, 1 - oldLossPct / 100)` with no upper clamp on `recoveredEmerged`. A 100% old loss can inflate the recovered population above the stand target. **Fix:** cap `recoveredEmerged` at `stand.targetPlantsPerAcre` and add a boundary test; no runtime failure observed.
 
-### F3 — Low **[SRC]** Rolling-recovery ratio can exceed prior emerged plants near 100% loss
-**Location**: `src/farmbench/engine/crop-operations.ts:1688-1696` divides by `Math.max(0.01, 1 - oldLossPct / 100)` without an upper clamp on `recoveredEmerged`.
-**Fix**: cap recovered emerged population at the stand target. Numerical edge case; no runtime failure observed.
+## Now fixed since the previous audit (no longer reproducing)
 
-### F4 — Info **[SRC]** What works (no fix)
-Seeded crusting-intensity rain events, the calibrated loss curve consumed by the engine, alerts with `enablingTool: 'get_replant_advice'`, trafficability blocking field work (`soil.ts#isTrafficable:630`), emergence loss feeding yield via `crustEmergenceFactor`, both replant paths charging a second seed, and the corrected calendar basis in `get_replant_advice`. [SRC]
+- **Former F1 — field-level plant refused a crust-thinned stand:** RESOLVED. `src/farmbench/tools/registry-work-order-planting.ts:592-593` accepts `replantRecommended === true` as well as `stage === 'failed'`, retaining `REPLANT_REQUIRED` economics (`:611`) and `replant: true`. [S]
+- **Former F2 — replant advice used run-day rather than January day-of-year:** RESOLVED. `observability.ts:2479-2483` converts with `janDayOfYearFromRunDay(plantingDay)`, matching `crop-zones.ts:1475`. [S]
+- **Former F2 (texture) — live crust curve hard-coded loam:** RESOLVED for the live path. `crop-zones.ts:1450` passes `field.soil.texture`; `timing-curves.ts#crustingStandFactor:227-239` is now documented as a deprecated advisory alias with no production caller. [S]
+- **Visibility:** crust/replant alerts carry `enablingTool: 'get_replant_advice'` (`src/farmbench/engine/observe-alerts.ts:997-1008`), and `buildObservation` exposes stand crust state (`observe-views.ts:1777-1785`). [S]
 
-### F5 — Info **[RT][ART]** Audit limits
-No live provider, no full profit delta, and no golden/reference regeneration. `reference:check` and golden `catalogHash` drift are committed-artifact drifts; `lat check` and `bench:tick` pass. No file outside this folder was written.
+## Verified working (not findings)
+
+Seeded crusting-intensity rain (seed 1: max 46 mm/day, 4 days ≥25 mm) [R]; calibrated `crustingEmergenceLossFraction` (25 mm threshold, 20–35% on loam/clay-loam, 0 on sand) consumed by `cropWeatherStress` [S][R]; trafficability blocks work (`soil.ts#isTrafficable:631`); crust loss feeds emerged population and yield telemetry (`agronomy.ts:1431-1445`); both replant paths charge a second seed; no live provider, golden or reference artifact was regenerated [A].

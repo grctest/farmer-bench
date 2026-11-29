@@ -1,40 +1,26 @@
-# Verification — Corn to soybean rotation seam (`corn→soybean seam`)
+# Verification — Corn to soybean rotation seam
 
-Verdict: **Partially functional**. Technical support: History write, 4-season bound, rotation acceptance and the soybean N credit are live, but the advertised 5/10/15% continuous-corn penalty has no live caller in the harvest completion, and the once-per-crop-year dedupe helper is unwired.. Economics: No sale-price claim is audited here. The observed gap is biological/quality carry-over: a continuous-corn yield haircut is not applied to realised harvest in the path read, so a paper penalty does not move cash..
+## Evidence boundary
 
-## Method
+- Persona context recorded: seed `farmbench-entity-audit-corn-soybean-rotation-seam`, ruleset `standard`, opening scenario `standard`, horizon 365 days. No dispatcher probe (`runtime-probed: NOT RUN`); no `bun test`, check chain or live model provider.
+- Direct reads of current `src/farmbench/**`, non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `.cache/**`), root `README.md` and `CHANGELOG.md`; `plans/` and `deferred/` excluded.
+- Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: NOT RUN**.
+- Previous committed deliverables in this folder were read to preserve finding IDs and suggest probes; each claim was re-derived from current source.
 
-1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
-2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
-3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
-4. Search for live callers of every named helper before calling any mechanic dead.
-5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
-6. Rewrite every deliverable in this folder; change nothing outside it.
+## Source checks performed
 
-## Persona record and evidence classes
+- History: `src/farmbench/engine/field-history.ts:17-29,37-62,65-89,107-157,567-601`, `engine/crop-completion.ts:1330`, `engine/crop-completion-harvest.ts:157,181`, `engine/crop-operations.ts:1117`.
+- Penalty: `src/farmbench/engine/yield.ts:45-86,326-340`; sole production call site `src/farmbench/engine/crop-completion-harvest.ts:539-543` (three arguments).
+- Quality/acceptance: `src/farmbench/engine/crop-quality.ts:606-611,1395-1409,1358-1385`, `engine/field-history.ts#zonedRotationPenaltyFactor`.
+- Nutrients: `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`, `engine/nutrient-demand.ts#cropNitrogenFixationFraction:522`, `engine/crop-completion-harvest.ts:544-565`, `engine/crop-zones.ts#legumeNCreditForCrop`.
+- Timing/scoring: `engine/timing-curves.ts:906-940,969-979`, `engine/calibrated-finance.ts#RMA_CROP_PROFILES`, `engine/scoring.ts:968`, `engine/state/invariants.ts:115`.
+- Design-map context (committed-artifact): `lat.md/plan-prompts.md#Crop entities`, `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/land-water.md#Crop history and rotation`, `lat.md/nutrient-herd-detail.md#Timing and retention`, `lat.md/entity-readiness-implementation.md#Scope of the changes`, root `README.md`/`CHANGELOG.md`.
 
-- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent runs corn → soybean → corn → soybean on one field and audits the hand-off` / `four field-years; no runtime season executed`.
-- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
-- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
-- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
-- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## What was deliberately not run
+## Reproducibility boundary
 
-- `bun test` and the full check chain (explicitly excluded by the prompt).
-- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
-- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+Source-only reasoning can establish a defect, a missing caller, a stale magnitude or an arithmetic impossibility; it cannot establish dispatcher success, a specific seed's profitability, or that a committed artifact still behaves identically. No such claim is made.
 
-## Verification notes specific to this entity
+## Scope compliance
 
-- The High finding is derived from a caller search, not from a runtime yield observation.
-- RMA deadline structure is verified but the prevented-planting claim itself was not executed.
-
-## Source-derived conclusions that do not require runtime
-
-- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
-- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
-
-## Deliverables rewritten in this pass
-
-- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.
+No source, test, catalog, configuration, prompt, golden/reference artifact or `lat.md/` file was modified. Only `prompt_results/entity-readiness/crops/corn-soybean-rotation-seam/` was rewritten.

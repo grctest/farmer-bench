@@ -1,37 +1,35 @@
-# Stage — Interaction with the enterprise (mycorrhizal_inoculant / seed_treatment (2,600¢ / 1,500¢ per acre))
+# Stage 5 — Interaction with the enterprise (`mycorrhizal_inoculant / seed_treatment`)
 
-The published effect reaches yield/quality/water/N: uptake and water factors are read in Night agronomy and N is integrated through `applyNutrientFlux`. Dependent reads consume persisted field records.
+Both biologicals reach persisted crop state through the live uptake path; their water and N contributions are zero by design, and dependent reads consume the stored record rather than a caller claim.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Yield path | agronomy.ts uses amendmentUptakeFactor (:1271) | source-verified | present |
-| Water path | agronomy.ts uses amendmentWaterFactor (:1506) | source-verified | present |
-| N path | crop-nutrients.ts#amendmentNitrogenCreditPerTick → applyNutrientFlux | source-verified | present |
-| Caller truth | factors read from `field.amendments`, not caller labels | source-verified | present |
+| Quality/uptake path | agronomy.ts:1253 `amendmentUptakeFactor` | source-verified | present |
+| Water/N paths | zero for both profiles (:49-50,:59-60) | source-verified | no-op by design |
+| Persisted truth | `field.amendments` read by factor helpers | source-verified | present |
+| Caller-declared effect | none | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** No direct tool; effect via persisted records consumed at settlement.
-- **Registration/availability:** Night agronomy system registered in `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
-- **Handler:** `applyCropNutrientUptake` (crop-nutrients.ts:187) consumes soil N pool adjusted by amendment credit.
-- **Engine mutation:** Soil nutrient flux and crop quality persist each tick.
-- **Scheduler/Night:** `runNightDomainPasses`/agronomy in `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
-- **Persisted state/invariants:** `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
-- **Observation:** `get_amendment_status` and `get_field_status` disclose the factor state.
-- **Ledger/NAV:** Effect reaches yield/quality at harvest; no separate sale outlet for the amendment.
+- **Public tool/action:** `apply_soil_amendment` and treated-seed planting, neither with a claimed benefit argument.
+- **Registration/availability:** shared registry chain.
+- **Handler:** writes dated record and ledger pair (or no ledger for prepaid).
+- **Engine mutation:** field record with 120/60-day authored span.
+- **Scheduler/Night caller:** `runTick` (tick.ts:80) → agronomy at :1253; soil flux via soil.ts#applyNutrients (:637) where applicable.
+- **Persisted state/invariants:** `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** status tool reads persisted factors.
+- **Ledger/NAV:** `computeNav` (scoring.ts:757), `scoreFarmRun` (:968).
 
 ## Related findings
 
-- F namort (latent N window); F dupn (two N helpers can disagree).
+F-05 (duplicate N helper) is latent because both profiles have zero N credit.
 
-## Resolved / now-fixed since prior audit
+## Resolved / now-fixed
 
-**Confirmed live (source-verified pass):** `recordPrepaidAmendment` (soil-amendments.ts:303-339) lets a treated seed lot carry its biological into planting without a second charge, and shares the same `durationDays` window logic. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+Dependent reads consume `field.amendments`, never a caller label; confirmed.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

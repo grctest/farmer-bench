@@ -1,30 +1,32 @@
-# Verification — ditch
+# Verification — `ditch` re-run
 
 ## Audit posture
 
-- **Date**: 2026-11-28. **Mode**: source-only; no `bun test`, no full check chain, no live model provider, no dispatcher probe (not authorized).
-- **Seed / ruleset / opening scenario / horizon**: seed not fixed (no runtime run); ruleset: current source; opening scenario: one registered `{kind}` on a field; horizon 365 days (day 1-365, four phases).
-- **Evidence labels used**: source-verified for every material claim below; committed-artifact only where noted; **runtime-probed: none**.
-- **Scope**: the single `ditch` infrastructure asset; other assets, machines and crops only where a `ditch` action depends on them.
+- Direct reads of current `src/farmbench/**` and the permitted `lat.md/**` design docs on 2026-11-28. No `bun test`, full check chain, model provider, or dispatcher probe was run (no explicit operator authorization).
+- Persona/evidence basis: seed `context.seed` required by `inspect_infrastructure_asset` and supplied by `automation.ts#runNightAutomations`; ruleset `standard`; canonical opening with an agent-registered `ditch`; horizon 365 days / 1,460 ticks. No runtime evidence is claimed.
+- Evidence classes: every claim below is **source-verified** (current source read); design-doc statements are **committed-artifact** intent; prior audit packs are **historical/committed-artifact** and cannot establish current status; runtime behavior is **not re-probed**.
 
-## What was verified
+## Cross-checks performed
 
-- Registry/export/availability path, handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants, re-derived from direct reads of current `src/farmbench/**` and `lat.md/`.
-- Every named helper/constant was searched for live callers; absent or dead seams are reported as findings, not assumed present.
-- Prior findings were re-checked against current source; none of the prior claims were accepted on date alone.
+| Check | Result | Source |
+|---|---|---|
+| `ditch` in asset kinds, due day 90, cost 100,000c, 1..365/0..100/≤100 bounds | Pass | `infrastructure-service.ts#infrastructureDueDay`, `infrastructureRegistrationCostCents`, `infrastructure-assets.ts#assertInfrastructureState` |
+| Inspection formula and seeded stream | Pass | `infrastructure-assets.ts#inspectInfrastructureAsset` (machinery stream `infrastructure:<id>`) |
+| Night failure risk and 15-point condition loss, notices | Pass | `infrastructure-assets.ts#advanceInfrastructureNight`, `automation.ts:385` |
+| Field block and work gating live | Pass | `infrastructureBlocksField`, `housing.ts#checkPastureCapacity`, `field-work-irrigation-gates.ts`, `scheduler/index.ts:826-862` |
+| Direct repair and NAV restoration | Pass | `infrastructure-assets.ts#repairInfrastructureAsset`, `scoring.ts#computeNav` |
+| Construct-work-order path | Fail | DIT-02 |
+| Storm damage reaches asset | Fail | DIT-01 |
+| Flood protection accepts asset id | Fail | DIT-03 |
+| Observation discloses asset and enabling tools | Partial | DIT-04 |
+| Due notice once per year | Fail | DIT-05 |
+| Single NAV pricer | Fail | DIT-08 (low) |
 
-## Results
+## Resolved since prior packs
 
-- **Overall verdict**: **Partially functional**.
-- **Technical support**: partial — registration/inspection/night failure/repair/NAV live; storm damage, flood ids, drainage service and notice cadence defective.
-- **Economics / repeatability**: not established — no fixed-seed dispatcher run authorized; source-derived gaps only.
-- **Open findings**: INF-01..INF-05 (5 open).
-- **Now-fixed / resolved this re-run**: none — every prior finding re-verified as still present.
+1. Structured scheduler block now names failed asset ids/kinds and `repair_infrastructure_asset` (prior F-03).
+2. Fallback tool schema no longer advertises ignored registration economics keys (prior F-06 schema leg).
 
-## Notes and guardrails
+## Limits
 
-- `ditch` kind and due day 90 confirmed in current source.
-- Service derate for `ditch` is 0.45 (`infrastructure-service.ts:150-153`).
-- Configured evidence labels: source-verified only; committed-artifact and runtime-probed not used.
-- Guardrail: `extendedSystems.power.availabilityFactor` has no producer; not credited.
-- Lat semantic search unavailable (no API key); grounding used direct reads and `lat locate`.
+Source-derived arithmetic can establish the registration NAV asymmetry and the unwired storm path, but cannot prove any dispatcher path succeeds. The 365-day economic reconciliation therefore remains **not verifiable** by this audit.

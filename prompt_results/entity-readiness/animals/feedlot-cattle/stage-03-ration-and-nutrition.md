@@ -1,7 +1,12 @@
 # Stage 3 — Ration and nutrition
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Cattle-grain+hay required, silage substitute, 40 L water, switch penalty and grass-only grade hit are live.
 
-`SPECIES_RATIONS.feedlot:73-77` requires `cattle-grain` + `hay`, substitute `silage`; `evaluateRation:194` scores the pair, `rationSwitchPenalty:380` is charged at `livestock-husbandry.ts:372`, and `heatIntakeFactor` is consumed at `livestock-tick.ts:236-237`. Catalog demand: 10 kg feed and 40 L water per head/day.
+| Claim | Evidence | Source |
+|---|---|---|
+| `SPECIES_RATIONS.feedlot` | source-verified | `livestock-ration.ts:73-77` |
+| `evaluateRation` / switch penalty | source-verified | `livestock-ration.ts:194,380` |
+| Heat/water intake | source-verified | `livestock-ration.ts:783-842`, `livestock-tick.ts:236` |
+| Grass-only → lower grade | source-verified (now-fixed) | `livestock-processing.ts#beefCarcassGrade:229-239` caps incomplete ration at `standard` |
 
-Grass-only finish: `beefCarcassGrade:229-239` calls `evaluateRation('feedlot', components)` and caps an incomplete ration at `standard`, so a grass-only pen visibly grades lower at sale rather than merely receiving a note — the stale "dormant" concern is resolved. Water restriction lowers intake by 0.1 (`livestock-ration.ts:842`) but shares the generic no-hard-gate issue noted for broilers.
+No runtime probe.

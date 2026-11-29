@@ -1,40 +1,24 @@
 # Stage 6 — Condition decay and service (`ventilation_controller`)
 
-**Stage verdict:** partial — see findings. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| useAutomationAsset decrements condition by 1 when work is done | automation-assets.ts#useAutomationAsset (lines 227-250) | source-verified | pass |
-| worn asset returns undefined and is filtered from assetForRule | automation-assets.ts#assetForRule / #useAutomationAsset | source-verified | pass |
-| service restores 100 for profile maintenance fee | automation-assets.ts#serviceAutomationAsset (lines 444-485) | source-verified | pass |
-| SERVICE_DUE threshold = 10 | automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT | source-verified | pass |
-| worn-out alert names buy_automation (finding A-F2) | automation-assets.ts#automationAssetConditionAlerts (lines 574-583) | source-verified | gap |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| −1 condition per working night; worn-out returns undefined | `automation-assets.ts#useAutomationAsset` (227–250) | source-verified |
+| Restore to 100 for 120,000¢ | `#serviceAutomationAsset` (444–485) | source-verified |
+| Due threshold 10% | `#AUTOMATION_SERVICE_DUE_CONDITION_PCT` (488) | source-verified |
+| Worn asset stops executing | `#assetForRule` condition check (304) | source-verified |
+| Alerts name `service_automation` | `#automationAssetConditionAlerts` (566–593) | source-verified |
 
 ## Complete trace
 
-- **Wear:** `executeAutomationAsset` calls `useAutomationAsset` only when `didWork` = state changed OR a non-no-op note was emitted. Condition falls one point per worked night; a <= 0 asset returns undefined and is excluded by `assetForRule`. [source-verified]
-- **Service:** `serviceAutomationAsset` charges 120,000c (the profile annual maintenance) and restores condition to 100; it has no minimum condition, so even a 0% asset can be revived. [source-verified]
-- **Deadline/alert:** `automationServiceObservation` computes `serviceDueDay = day + max(0, condition - 10)`; `automationAssetConditionAlerts` emits `AUTOMATION_SERVICE_DUE` / `AUTOMATION_ASSET_WORN_OUT` with an enabling tool. [source-verified]
-- **Year charge:** `chargeAutomationAnnualMaintenance` posts the annual fee once per crop year using `lastMaintenanceYearIndex`. [source-verified]
+- **Executed:** `executeAutomationAsset` wears the asset only on a night that did work (`effect.state !== state` or a non-NO_OP note). For ventilation the health delta guarantees `didWork`. `useAutomationAsset` decrements `conditionPct` by 1 and returns `undefined` at ≤0.
+- **Effective:** `assetForRule` and `boundAssetIdsForRules` exclude `conditionPct <= 0`, so a worn-out controller stops executing until serviced.
+- **Recoverable:** `service_automation` charges the profile's 120,000¢ (balanced equipment/cash post) and restores condition to 100; insufficient funds → `INSUFFICIENT_FUNDS`, unknown id → `UNKNOWN_ID`, both non-destructive.
+- **Observable:** `automationServiceObservation` (513–553) publishes condition, serviceDue, wornOut, cost and `serviceDueDay`; `automationAssetConditionAlerts` emits `AUTOMATION_ASSET_WORN_OUT` / `AUTOMATION_SERVICE_DUE` both with `enablingTool:'service_automation'` (lines 579, 588). These are consumed live by `operations.ts#get_automation_status` (959–960) and `observe-views.ts` (2695) — **not test-only**.
+- **Settled:** year-boundary maintenance is charged once per asset by `chargeAutomationAnnualMaintenance` (383–441), called at `automation.ts:390`.
+- **Evidence:** source-verified; runtime not probed.
 
-## Findings on this stage
-
-**A-F2 — [Medium] Worn-out alert names the wrong enabling tool**
-
-**Evidence (source-verified).** `automation-assets.ts#automationAssetConditionAlerts` (lines 574-583) emits `AUTOMATION_ASSET_WORN_OUT` with `enablingTool: "buy_automation"` and "buy_automation replaces it". But `serviceAutomationAsset` (lines 444-485) has no condition floor: it restores a 0% asset to 100 for the annual fee. The alert steers the agent to a purchase that is refused by the `ALREADY_INSTALLED` duplicate guard.
-
-**Exact fix.** In `automation-assets.ts#automationAssetConditionAlerts`, set the worn-out branch `enablingTool` to `service_automation` (or return both tools), and reword the message to say servicing restores a worn asset.
-
-**Regression — positive.** A 0%-condition asset produces an alert naming `service_automation`, and calling that tool restores condition to 100.
-
-**Regression — negative.** Calling `buy_automation` for the same kind while the asset is installed returns `PRECONDITION_FAILED` / reason `ALREADY_INSTALLED` with no cash post.
-
-
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage. The previously reported "worn-out alert names `buy_automation`" defect is **resolved** in current source.

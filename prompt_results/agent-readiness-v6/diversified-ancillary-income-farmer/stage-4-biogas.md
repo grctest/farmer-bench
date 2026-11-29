@@ -1,48 +1,52 @@
 # Stage 4 — Biogas
 
-Stage verdict: **Partially functional** (F18-02, Medium). Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Partially functional** (F18-02, Medium).
 
 ## Scope
 
-`build_digester`, `settle_biogas_revenue`, `apply_digestate`; herd-size gate, structure/NAV, annual revenue idempotency, nutrient return and any live Night caller.
+`build_digester`, `settle_biogas_revenue`, `apply_digestate`; herd-size gate, structure/NAV, annual revenue idempotency, nutrient return and live callers.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | digester tools registered once. | source-verified |
-| Reachable | Herd-size prerequisite; structure/capital gates. | source-verified |
-| Executed | `buildDigester`/`settleBiogasRevenue`/`applyDigestate` mutate state. | source-verified |
-| Effective | `settleBiogasRevenue` credits non-cash digestate value to `other_income` at settlement (F18-02). | source-verified |
-| Observable/recoverable | Digester status and digestate lot observable. | source-verified |
-| Settled/durable | Revenue posts once; digestate lot consumed at use. | source-verified |
-| Repeatable/economical | Annual idempotency holds; income timing mismatch persists (F18-02). | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Three tools registered once. | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` | source-verified | Pass |
+| Reachable | `build_digester` gated on herd size; `settle_biogas_revenue` requires a digester. | `diversified-enterprises.ts#buildDigester` / `#settleBiogasRevenue:1004-1014` | source-verified | Pass |
+| Executed | Build posts structure/capital; settlement posts revenue and creates DIGESTATE lot; apply consumes lot via soil nutrients. | `diversified-enterprises.ts#buildDigester` / `#settleBiogasRevenue:1015-1088` / `#applyDigestate:1091-1201`; `soil.ts#applyNutrients` | source-verified | Pass |
+| Effective | Flat annual revenue and nutrient return are real; but digestate value is recognized as `other_income` at settlement without cost-of-production debit (F18-02). | `diversified-enterprises.ts:1035-1051`; `DIGESTATE_VALUE_CENTS_PER_KG:289` | source-verified | Fail (F18-02) |
+| Observable / recoverable | `ALREADY_SETTLED` and `NO_DIGESTATE_INPUT` typed rejections with enabling tools. | `diversified-enterprises.ts:1012-1013,1131-1133` | source-verified | Pass |
+| Settled / durable | Once-per-year stamp; lot consumed once; but income/inventory value can appear without cash or use. | `diversified-enterprises.ts:1052-1088` | source-verified | Partial |
+| Repeatable / economical | Second-year settlement structurally available; revenue/digestate economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
 - **Public tool / action and schema:** `build_digester`, `settle_biogas_revenue`, `apply_digestate`.
-- **Registration and availability predicate:** `diversificationToolEntries`; herd size.
-- **Handler:** `buildDigester` posts structure/capital; `settleBiogasRevenue:999-1078` posts annual revenue and credits digestate inventory value at settlement (1035-1051).
-- **Engine mutation:** Digestate lot created; `applyDigestate:1125-1155` consumes it via `applyNutrients`.
-- **Scheduler / Night caller:** Annual settlement tool; no double caller.
-- **Persisted state and invariants:** `assertDiversifiedState`; structure/NAV buckets.
-- **Observation / alert:** Digester status and digestate lot observable.
-- **Ledger / NAV / settlement:** `other_income` credited for digestate value at settlement without matching production-cost charge (F18-02).
+- **Registration / availability predicate:** herd size, digester presence.
+- **Handler:** `settleBiogasRevenue` posts cash revenue (1023-1033) and a second entry debiting `inventory`/crediting `other_income` for digestate (1035-1051), then appends a `DIGESTATE` lot.
+- **Engine mutation:** digester `lastSettledYearIndex`, inventory lot, ledger/cash persisted.
+- **Scheduler / Night caller:** settlement is a manual tool; no live Night caller for annual biogas revenue.
+- **Persisted state / invariants:** digester records bounded.
+- **Observation / alert:** typed rejection codes.
+- **Ledger / NAV / settlement:** cash from annual revenue; inventory/other_income from digestate at settlement (F18-02).
 
-Exact source symbols: src/farmbench/engine/diversified-enterprises.ts#buildDigester / #settleBiogasRevenue:999-1078 / #applyDigestate:1125-1155; src/farmbench/engine/soil.ts#applyNutrients.
+## F18-02 (Medium) — digestate income at settlement
+
+`diversified-enterprises.ts:1035-1051` credits `other_income` for the digestate coproduct's book value with no matching production-cost debit, raising income and inventory value without cash; the lot is consumed later by `applyDigestate`. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Positive path
 
-Build a digester with sufficient herd, settle revenue and apply digestate; assert nutrient return and cash reconciliation.
+Settle biogas, consume the digestate lot; assert net income ties to cash plus realized coproduct use.
 
 ## Negative / guard path
 
-Settle with no herd/digestate use; assert no `other_income`/inventory value appears from the coproduct alone (currently it does — F18-02).
+Settle with no herd/digestate use; currently inventory/other_income value appears from the coproduct alone (F18-02).
 
 ## Findings raised in this stage
 
-F18-02. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
+- **F18-02 (Medium)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; `diversified-enterprises.ts` unchanged). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

@@ -1,7 +1,12 @@
 # Stage 5 — Health and biosecurity
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Treatment/withdrawal/disease/welfare live; vet fee settled; medicated animal blocked from carcass sale.
 
-`recordTreatment`/`withdrawalTicksRemaining` (`livestock-health.ts:35,66`) block a carcass sale while active via `livestockSaleGate:274-411`; `advanceHerdDisease:151` progresses disease and quarantines; `herdWelfare:88` reflects condition and pen welfare. `callVetLivestock` is reachable and settles its fee through the ledger. `beefCarcassGrade:230-239` caps a diseased or low-health pen at `standard`, so a medicated/sick animal cannot be routed to a premium carcass outlet.
+| Claim | Evidence | Source |
+|---|---|---|
+| Treatment + withdrawal gate | source-verified | `livestock-health.ts:35,66`, sale gate |
+| `advanceHerdDisease` / `herdWelfare` | source-verified | `livestock-disease.ts`, `livestock-welfare.ts:88` |
+| `callVetLivestock` fee settled | source-verified | `registry-livestock-husbandry.ts#callVetLivestock` |
+| No hidden-withdrawal carcass route | source-verified | `livestockSaleGate` all outlets |
 
-No dispatcher probe was run; conclusions are source-derived.
+No runtime probe.

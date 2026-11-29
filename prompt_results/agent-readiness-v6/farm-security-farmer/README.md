@@ -1,47 +1,53 @@
 # farm-security farmer — agent-readiness audit (v6, re-run)
 
-Overall verdict: **Partially functional**. Technical support is **partially functional — five tools, paid patrols/alarms, serviced-and-powered camera check, and a live Night theft pass exist; the 12-alarm cap has no recovery path, patrols are farm-wide despite a `siteId`, and theft losses are capped by current cash**. Economic viability is **Not verifiable without a fixed-seed protected/unprotected comparison**.
+Overall verdict: **Partially functional**. Technical support is **partially functional — five tools, paid patrols/alarms, serviced-and-powered camera checks and a live Night theft pass exist; the 12-alarm cap now frees, but the per-site patrol seam is not wired into `theftNight`, theft losses are still cash-capped with no liability, install ignores power state, and alarm alerts omit the response tool**. Economic viability is **Not verifiable without a fixed-seed protected/unprotected comparison**.
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Persona
-An agent buying controls at vulnerable sites, patrolling on schedule, answering alarms with paid response work, and tracking deterrence against theft losses. It does not expand, trade, or run production enterprises.
+An agent installing lights, alarms, locks and GPS trackers, patrolling to refresh deterrence, and raising/investigating alarms so theft losses collapse. Deterrence is the whole edge.
 
 ## Scope
-Deterrence and theft settlement only. Production depth, insurance claims and community relations are out of scope except where a security decision changes them.
+Deterrence and theft settlement only. Production depth, insurance claims and community relations beyond alarm effects are out of scope except where a security decision directly changes them.
 
 ## Stage documents
 | Stage | File | Technical verdict |
 |---|---|---|
-| 1 Orientation | stage-1-orientation.md | Fully functional |
-| 2 Installation | stage-2-installation.md | Partially functional |
-| 3 Patrols | stage-3-patrols.md | Partially functional |
-| 4 Alarms | stage-4-alarms.md | Partially functional |
-| 5 Deterrence math | stage-5-deterrence-math.md | Partially functional |
-| 6 Losses | stage-6-losses.md | Partially functional |
-| 7 Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
+| Orientation | stage-1-orientation.md | Fully functional |
+| Installation | stage-2-installation.md | Partially functional |
+| Patrols | stage-3-patrols.md | Partially functional |
+| Alarms | stage-4-alarms.md | Partially functional |
+| Deterrence math | stage-5-deterrence-math.md | Partially functional |
+| Losses | stage-6-losses.md | Partially functional |
+| Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
 ## Supporting documents
-- `findings-and-fixes.md` — ranked findings, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
-- `verification.md` — evidence classes, symbol-location audit, gate coverage, and probe limitations.
+- `findings-and-fixes.md` — ranked findings with open/resolved status, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
+- `verification.md` — evidence classes, symbol-location audit, gate coverage and probe limitations.
 
 ## Key symbol index (current owners)
 | Symbol | Current location |
 |---|---|
-| `SECURITY_CONTROLS / installSecurityControl / runSecurityPatrol / raiseSecurityAlarm / investigateSecurityAlarm / securityAlerts` | `src/farmbench/engine/farm-security.ts (:18, :188, :247, :284, :341, :503+)` |
-| `theftDeterrenceFactor` | `src/farmbench/engine/farm-security.ts:425` |
+| `SECURITY_CONTROLS / installSecurityControl` | `src/farmbench/engine/farm-security.ts (:188-250)` |
+| `runSecurityPatrol` | `src/farmbench/engine/farm-security.ts (:269-297)` |
+| `raiseSecurityAlarm / investigateSecurityAlarm` | `src/farmbench/engine/farm-security.ts (:312-412)` |
+| `securityAlerts` | `src/farmbench/engine/farm-security.ts (:563-591)` |
+| `theftDeterrenceFactor` | `src/farmbench/engine/farm-security.ts (:463-511)` |
 | `powerAvailable` | `src/farmbench/engine/power-system.ts` |
 | `installedSecurityCameras` | `src/farmbench/engine/automation-assets.ts` |
-| `theftNight` | `src/farmbench/engine/finance/transfers-night.ts (:163, :175)` |
+| `theftNight` | `src/farmbench/engine/finance/transfers-night.ts (:155-201)` |
 | `createFinanceSystem` | `src/farmbench/engine/finance-system.ts` |
-| `farmSecurityToolEntries` | `src/farmbench/tools/registry/farm-security.ts:18` |
+| `farmSecurityToolEntries` | `src/farmbench/tools/registry/farm-security.ts` |
 | `assertSecurityState` | `src/farmbench/engine/state/invariants-extra.ts` |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts (:115)` |
 
 ## Re-run summary
-Findings carried forward (all re-verified source-verified): 5. Now-fixed/resolved: see `findings-and-fixes.md`. Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).
+Open findings carried forward (source-verified): **4**. Now-fixed/resolved since `b22a8a34`: **1** (F4 (High)). Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).

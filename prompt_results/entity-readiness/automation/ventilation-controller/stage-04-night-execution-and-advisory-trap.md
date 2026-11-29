@@ -1,27 +1,22 @@
-# Stage 4 — Night execution and advisory trap (`ventilation_controller`)
+# Stage 4 — Night execution and the advisory trap (`ventilation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| Night caller is live in standard systems | systems.ts#createStandardSystems, scheduler/index.ts#createSchedulerSystem | source-verified | pass |
-| default seed farmbench; context seed forwarded | automation.ts#runNightAutomations (lines 376-383), scheduler/index.ts (lines 1857-1862) | source-verified | pass |
-| no asset → no_execution_seam, advisory notice | automation.ts#runNightAutomations (lines 531-545) | source-verified | pass |
-| one execution per asset per night | automation.ts#runNightAutomations wornAssets set | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Night caller is the scheduler at night | `scheduler/index.ts#createSchedulerSystem` (1869–1876) | source-verified |
+| Default seed `'farmbench'` | `automation.ts#runNightAutomations` (379) | source-verified |
+| Advisory-only rule changes no state except notice | `automation.ts` (531–545) | source-verified |
+| Rule-bound asset executes once | `automation.ts` (522–581), asset loop (588–626) | source-verified |
 
 ## Complete trace
 
-- **Caller chain:** `runTick` → standard `scheduler` system → `createSchedulerSystem.run` → on `completedClock.phase === "night"`, `runNightAutomations(state, completedClock, context.seed)`. [source-verified]
-- **Seed:** default `'farmbench' (engine default; standard scheduler passes the run seed)`. [source-verified]
-- **Guard:** with no bound serviced asset for `frost_heater`, the rule is advisory only (`no_execution_seam`); with a bound asset but no power, `power_unavailable`; an unbound installed asset records `no_enabled_rule`. [source-verified]
-- **Execution:** `automation-effects.ts#autoVentilation (lines 280-310)` is reached through `executeAutomationAsset` only for a bound, powered, serviced asset; notes are published as `AUTOMATION_EXECUTED` notices. [source-verified]
-- **Advisory is not counted as a working loop:** the execution log records `applied:false` and an explicit reason. [source-verified]
+- **Executed:** at Night the scheduler calls `runNightAutomations(state, clock, seed)`. For a `frost_heater` rule the non-irrigation branch runs: `assetForRule(...)`; if absent → `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` notice, `continue` (no mutation). If present but `!powerAvailable || !automationLoadWithinBackup` → `power_unavailable` + `POWER_UNAVAILABLE` notice. Otherwise `executeAutomationAsset` runs and `wornAssets` prevents a second execution the same Night.
+- **Effective:** the asset loop then skips assets already executed or not in `boundAssetIdsForRules`; an unbound asset records `no_enabled_rule`. So an advisory-only rule is never counted as a working loop — it changes no production state.
+- **Settled:** `advancePowerNight` runs after rule evaluation (line 640), so a reported outage night is seen as down by all consumers.
+- **Repeatable:** the control case (no asset, no power, no rule) leaves state unchanged: `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight` and `advancePowerNight` each return the state untouched when their seams are absent.
+- **Evidence:** source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

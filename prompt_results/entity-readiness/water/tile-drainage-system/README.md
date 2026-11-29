@@ -5,70 +5,64 @@
 | Dimension | Verdict |
 |---|---|
 | **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — the priced right, gates, energy, hazards, tile grid and their Night/settlement callers are wired to live state; remaining gaps are a discounted-entitlement exploit, an inert setback gate, a silent expired-right no-op and stale advisory/helper prose |
-| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized; the published whole-farm scripted-year result is a `committed-artifact`, not a per-entity margin. |
+| Technical support | **Partially functional** — installation, drainage physics, decay, blowout, repair, Night maintenance and settlement all have live state writers; the residual gaps are divergent observation slopes, an inert setback gate, a silent expired-right no-op and stale prompt prose |
+| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized; the whole-farm scripted-year result is a `committed-artifact`, not a per-entity margin |
 
-Method: read-only, source-first. Focused direct reads of non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`, established intent; findings were then formed from current `src/` and catalog data before any prior audit pack was consulted. No `bun test`, full check chain, dispatcher probe or live model provider was run.
+Method: read-only, source-first. Non-test `lat.md/*.md`, root `README.md`/`CHANGELOG.md` and `CHANGELOG.md` established intent; every finding was then re-derived from current `src/` **at HEAD `b170effb`** before consulting any prior report. No `bun test`, full check chain, dispatcher probe or live model provider was run.
 
 ## Entity under audit
 
-one per-field grid: 15 m / 1.1 m / 12 mm/day / 95,000¢ per acre, drainage, waterlogging relief, decay, blowout, blocked outlet and Night maintenance.
-
-a physical, decaying grid drains the same soil water the right irrigates, and its failure penalties compound rather than cancel.
+One per-field grid: 15 m spacing / 1.1 m depth / 12 mm/day coefficient / 95,000¢ per acre. Installation validation, daily soil-water drainage, waterlogging and trafficability relief, condition decay, blowout and blocked-outlet penalties, 8% repair, annual maintenance and Night effects are all in scope.
 
 ## Persona (recorded, not executed)
 
-- **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
-- **Ruleset:** `standard` (root `README.md`). **Opening scenario:** canonical standard farm.
-- **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
-- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no public-dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
+- **Seed:** 3 (published whole-farm `committed-artifact`); **not re-probed**.
+- **Ruleset:** `standard`; **opening scenario:** canonical standard farm; **horizon:** 365 days across the four-phase clock (`engine/tick.ts`, `engine/clock.ts`).
+- **Posture:** source-first, read-only. Runtime behavior is explicitly **not re-probed** — no operator authorization.
 
 ## Evidence labels
 
 | Label | Meaning |
 |---|---|
-| `source-verified` | Direct read of current `src/` or catalog data on 2026-11-28 with exact file/symbol; caller sweeps used to confirm liveness. |
-| `committed-artifact` | Dated prose/JSON in `lat.md/`, root `README.md` or `CHANGELOG.md`; intent/evidence of a past change, not proof of today's runtime. |
-| `runtime-probed` | Fixed-seed public-dispatcher execution. **None in this audit** — no operator authorization was given. |
-| `historical` | Prior-report claim retained only for finding-ID traceability; never used to establish current status. |
-
-Source-derived arithmetic is used to prove mechanics and impossibilities only; it
-never asserts that a 365-day dispatcher run succeeded.
+| `source-verified` | Direct read of current `src/` or catalog at HEAD `b170effb`; caller sweeps used to confirm liveness. |
+| `committed-artifact` | Dated prose/JSON in `lat.md/`, root docs or git history; evidence of a past state, not proof of today's runtime. |
+| `runtime-probed` | Fixed-seed public-dispatcher execution. **None in this audit.** |
+| `historical` | Prior-report claim retained for finding-ID traceability only. |
 
 ## Severity counts
 
 | Critical | High | Medium | Low | Verdict-level |
 |---:|---:|---:|---:|---:|
-| 0 | 1 | 3 | 4 | 1 |
+| 0 | 0 | 3 | 2 | 1 |
 
 ## Top issues
 
 | ID | Sev | One-line finding |
 |---|---|---|
-| WF-01 | High | caller can understate acres and buy a full-field right at a discounted price |
-| WF-02 | Medium | setback gate has no producer for its three distance inputs |
-| WF-03 | Medium | missing/expired right at completion silently no-ops |
+| TD-01 | Medium | `get_drainage_status`/`get_drainage_risk` hardcode slope and omit outlet state, so published blowout probability diverges from the settlement roll |
+| TD-02 | Medium | `fieldWaterSetbackCheck` is live at order and settlement but its three distance inputs have no opening-state producer |
+| TD-03 | Medium | A missing/expired water right at irrigation completion silently no-ops with no notice or enabling tool |
 
 ## Stage documents
 
 | Stage | Focus | Gate bottom line |
 |---|---|---|
-| [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | Identity and acquisition | PASS with an acres-pricing partial |
-| [stage-02-right-acquisition-cost.md](stage-02-right-acquisition-cost.md) | Right acquisition and cost | PASS except for a caller-controlled acres exploit |
-| [stage-03-feasibility-gates.md](stage-03-feasibility-gates.md) | Feasibility gates | PASS with one inert sub-gate |
-| [stage-04-source-selection-drought.md](stage-04-source-selection-drought.md) | Source selection under drought | PASS with an observation gap |
-| [stage-05-volume-energy-stage-weights.md](stage-05-volume-energy-stage-weights.md) | Volume, energy and stage weights | PASS with economic caveat |
-| [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md) | Yield effect and uniformity | PASS with advisory duplicates |
-| [stage-07-frost-winterisation-burst.md](stage-07-frost-winterisation-burst.md) | Frost, winterisation and burst pipe | PASS; no remaining core hazard defect |
-| [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md) | Setbacks and environmental gates | FAIL on the applicable data-producer gate |
-| [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md) | Drainage interaction | PASS with a status/settlement slope divergence |
-| [stage-10-observation-alerts.md](stage-10-observation-alerts.md) | Observation and alerts | PASS with two observation gaps |
-| [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md) | Ledger, NAV and settlement | PASS with one silent no-op |
-| [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Profit, invariants and repeatability | NOT VERIFIABLE (technical support partly proven) |
+| [stage-01-identity-field-state.md](stage-01-identity-field-state.md) | Identity and field state | PASS — catalog-derived, validated, exposed |
+| [stage-02-installation-validation.md](stage-02-installation-validation.md) | Installation and validation | PASS — priced once, duplicate refused |
+| [stage-03-drainage-feasibility-soil-water-gates.md](stage-03-drainage-feasibility-soil-water-gates.md) | Drainage feasibility gates | PASS — coefficient and soil-temp gates live |
+| [stage-04-waterlogging-trafficability.md](stage-04-waterlogging-trafficability.md) | Waterlogging and trafficability | PASS — persisted soil water and trafficability change |
+| [stage-05-condition-maintenance-decay.md](stage-05-condition-maintenance-decay.md) | Condition, maintenance and decay | PASS — Night caller posts maintenance once |
+| [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md) | Yield effect and uniformity | PASS with advisory duplicates confirmed |
+| [stage-07-blowout-repair-waterway.md](stage-07-blowout-repair-waterway.md) | Blowout, repair and waterway | PASS with observation slope drift (TD-01) |
+| [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md) | Setbacks and environmental gates | FAIL on the data-producer gate (TD-02) |
+| [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md) | Drainage interaction | PASS — blowout/blocked outlet compound |
+| [stage-10-observation-alerts.md](stage-10-observation-alerts.md) | Observation and alerts | PASS with two observation gaps (TD-01, TD-03) |
+| [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md) | Ledger, NAV and settlement | PASS with one silent no-op (TD-03) |
+| [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Profit, invariants and repeatability | NOT VERIFIABLE |
 
 ## Supporting documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes, positive/negative regressions and a now-fixed list.
-- [verification.md](verification.md) — documents read, trace chain, caller sweeps, evidence classes and what was not probed.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact fixes, positive/negative regressions and now-fixed items.
+- [verification.md](verification.md) — docs read, source reads, trace chain, caller sweeps, evidence classes and what was not probed.
 
-Pack: `entity-readiness/water/tile-drainage-system`. Re-audited 2026-11-28.
+Pack: `entity-readiness/water/tile-drainage-system`. Re-audited 2026-11-28 against HEAD `b170effb`.

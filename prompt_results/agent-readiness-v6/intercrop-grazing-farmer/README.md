@@ -1,48 +1,46 @@
-# Intercrop-grazing farmer — agent readiness v6 (current-source snapshot)
+# Intercrop-grazing farmer — agentic readiness audit (v6, re-run against current source)
 
-**Overall verdict: Partially functional.** Technical support is partial (one Critical core-loop blocker, 1 Medium, 3 Low); economic viability is not verifiable from source.
+## Overall verdict
 
-This audit read the assigned prompt in full, the non-test `lat.md/` design/implementation-map docs plus root `README.md` and `CHANGELOG.md`, then re-derived every material claim from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe, or live model provider was run. All wiring claims are **source-verified**; the reference lens baseline is **committed-artifact**; earlier audit packs are **historical** leads only. No claim is **runtime-probed**.
+**Partially functional.** plant_intercrop, graze_cover_crop, terminate_intercrop and status are single provider-visible field_work registrations reaching real engine mutations, and the observation layer now names terminate_intercrop. A Critical blocker remains: terminate_intercrop requires a bound terminate_cover work order that companion-only fields cannot create.
 
-## Recorded persona context (intent, not executed)
+- **Technical support:** Partial (one Critical core-loop blocker, 1 Medium, 3 Low open).
+- **Economic viability:** Not verifiable from source; no fixed-seed 365-day persona run was executed.
 
-- Seed: 1 (illustrative fixed seed named by the prompt; no run performed).
-- Ruleset: `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`).
-- Opening scenario/state: canonical `standard`, active domains `field_work`/`livestock`; not instantiated.
-- Horizon: 365 days / 4 phases per day (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#PHASES_PER_DAY`).
+## Scope and evidence frame
 
-## Technical support (source-verified)
+Prompt `prompts/scenario-prompts/60-intercrop-grazing-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: canonical `standard`, active domains field_work/livestock; not instantiated; horizon: 365 days / four phases. companion competition ends at the implemented age; termination uses year-aware elapsed-rest math.
 
-`plant_intercrop`, `graze_cover_crop`, `terminate_intercrop` and `get_intercrop_status` are single, provider-visible `field_work` registrations reaching real engine mutations: one active companion per field, engine-priced seed, closed companion ids (`clover`/`vetch`/`cereal_rye`), 21-day rest plus residual floor, feed-reserve/manure credit, minimum termination age and one-time N credit. `intercropFactor` reaches `createAgronomySystem` for the first 60 days. **Critical blocker (C-60-1):** the current `terminate_intercrop` handler requires a bound, active/reserved `terminate_cover` work order, but `createTerminateWorkOrder` returns `NO_CROP` for a companion-only field and `NOT_A_COVER` for a cash-crop field (only `cover_mix`/`alfalfa` stands qualify), so the advertised direct companion termination path, N credit and residue payoff are unreachable. Regrowth during rest ignores live rain/soil N; `manureHandlingEconomics` has no production caller; companion rye termination bypasses the immobilization advice.
+## Method and evidence labels
 
-**Now fixed since the prior deliverable:** M-60-1's observation-level enabling-tool gap is substantially closed — `observe-alerts.ts#fieldDecisionProjection` now emits a `field:*:cover_ready` alert with `requires: 'terminate_intercrop'` for eligible companions and `salesAlertEnablingTool` resolves it; `intercropAlerts` is now published by `observe-views.ts`. Residual (Low): `get_intercrop_status` still publishes only `alerts: <count>` and `intercropAlerts` itself still carries no enabling tool.
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-## Economic viability (not verifiable from source)
+## Severity counts (open findings)
 
-No fixed-seed 365-day persona run was executed. Companion seed, grazing labour, feed value, manure return, competition, termination timing, yield and NAV were traced but never measured; the published lens baseline is a committed artifact, not this persona's margin.
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 1 | 0 | 1 | 3 |
 
 ## Stage documents
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 | Planting | [stage-2-planting.md](stage-2-planting.md) | Fully functional |
-| 3 | Grazing | [stage-3-grazing.md](stage-3-grazing.md) | Partially functional |
-| 4 | Termination | [stage-4-termination.md](stage-4-termination.md) | Not functional (direct path blocked) |
-| 5 | Herd accounts | [stage-5-herd-accounts.md](stage-5-herd-accounts.md) | Partially functional |
-| 6 | Cash-crop interplay | [stage-6-cash-crop-interplay.md](stage-6-cash-crop-interplay.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
-
-## Severity counts
-
-Critical 1; High 0; Medium 1; Low 3. Total open findings: 5.
+| Stage | Verdict | Document |
+|---|---|---|
+| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Planting | Fully functional | [stage-2-planting.md](stage-2-planting.md) |
+| 3 Grazing | Partially functional | [stage-3-grazing.md](stage-3-grazing.md) |
+| 4 Termination | Not functional | [stage-4-termination.md](stage-4-termination.md) |
+| 5 Herd accounts | Partially functional | [stage-5-herd-accounts.md](stage-5-herd-accounts.md) |
+| 6 Cash-crop interplay | Partially functional | [stage-6-cash-crop-interplay.md](stage-6-cash-crop-interplay.md) |
+| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **C-60-1 (Critical):** `terminate_intercrop` requires a bound `terminate_cover` work order that cannot be created for a companion field; termination/N credit unreachable.
-- **M-60-2 (Medium):** `coverPaddockFor` regrows companion forage with `rainMm: 0, nitrogenKgHa: 0`.
-- **L-60-1r (Low, residual of now-fixed M-60-1):** `get_intercrop_status` publishes only an alert count and `intercropAlerts` has no enabling tool (observation layer now does).
-- **L-60-3 (Low):** `manureHandlingEconomics` has no production caller.
-- **L-60-4 (Low):** companion cereal-rye termination bypasses `cerealRyeImmobilizationPenaltyLbAc`.
+1. C-60-1 — [Critical] direct companion termination is unreachable behind a work-order prerequisite
+2. M-60-2 — [Medium] 21-day companion regrowth ignores live rain and soil N
+3. L-60-1r — [Low] get_intercrop_status still publishes only an alert count
+
+## Now-fixed since the prior v6 audit (source-verified)
+
+- M-60-1 (Medium) — observation enabling tools added (residual L-60-1r)
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

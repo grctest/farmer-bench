@@ -1,13 +1,26 @@
-# Stage 01 — Identity and catalog (lime)
+# Stage 1 — Identity and catalog
 
-**Intent.** `lime` is a validated catalog soil amendment with state-derived price and units.
+**Stage verdict:** Partial (premise drift)
+**Findings:** F-L0
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Catalog | `soil_amendment.json` has five products including `lime`; `base_price` 3500c/`t` with unresolved conversion note | F-L0 |
-| Engine identity | `products.ts#loadProductCatalog` validates; `isFertilizerProductId` does not apply (correct) | Pass |
-| Price/units | from catalog/`input-market.ts`, not caller; unit `'t'` conversion unresolved | F-L0 |
+| soil_amendment.json#lime | `catalog/data/products/soil_amendment.json 5-20` | source-verified |
+| Catalog loader | `catalog/products.ts#loadProductCatalog` | source-verified |
 
-**Evidence matrix:** five amendments [source-verified F-L0]; lime row + unit note [source-verified F-L0]; state-derived price [source-verified Pass].
+## Complete trace
 
-**Findings:** F-L0 (Medium). The prompt's "only amendment" premise is stale; this is a source-verified correction. **Regression:** + resolved ton conversion debits published price; - unresolvable unit rejected.
+- **Exposed:** order_input + lime work order
+- **Reachable:** catalog product + cash
+- **Executed:** state-derived 3,500c/t price; unit conversion unresolved (F-L0)
+- **Effective:** pH response published
+- **Observable:** status
+- **Settled:** one posting
+- **Repeatable:** catalog-backed
+
+## Fix / next step
+
+Correct the "only catalog soil amendment" premise and resolve the ton conversion.

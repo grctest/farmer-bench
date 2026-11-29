@@ -1,23 +1,28 @@
-# Stage 7: Growth and monitoring — winter wheat
+# Stage 7: Growth and monitoring — Winter wheat
 
-**Stage verdict: Fully functional.** Stages advance across the year boundary and vernalization progress is published.
+**Stage verdict: Fully functional**
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Stage advance | `src/farmbench/engine/phenology.ts#createCropStand/#effectiveGddForDay:988 / agronomy.ts#chillingHoursSincePlanting` | source-verified | dormant/vernalizing stage integrated with chilling hours |
-| Observation | `src/farmbench/tools/registry/observability.ts:896-934` | source-verified | population, stage, vernalization progress/satisfaction, predicted flowering, stress, next tool |
+| Stand advance | phenology.ts#advanceStandDayWithClimate:1018-1054 | source-verified | cross-year stand advance via effectiveGddForDay |
+| Observation | observability.ts:899-934 | source-verified | vernalization progress published |
 
 ## Complete end-to-end trace
 
-- Growth: `src/farmbench/engine/agronomy.ts#createAgronomySystem` calls `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate:1018`, `effectiveGddForDay:988`, `dailyQualityProduct` and `predictedFloweringDayFor:23`; stress reaches biological yield via `src/farmbench/engine/yield.ts#WATER_STRESS_KY:190`/`etDeficitYieldFactor`, `continuousCornYieldFactor:326`, `hailDamageFactor:416`, `diseaseSeverityYieldFactor:438` and `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor:656`/`greenSnapFactor:260`/`frostKillFactor:242`.
-- A missing vernalization observation would be a real finding; it is present and actionable.
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Stand creation fixes the GDD requirement and predicted flowering; `get_field_status` publishes population, stage, stress and the next enabling tool.
 
 ## Findings at this stage
 
-WW-03 limits the semantics of the gate, not its observability.
+No defect reproduced at this stage against current source.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

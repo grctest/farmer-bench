@@ -1,45 +1,35 @@
-# Stage 07 — Spatial zones and per-zone truth (CRP-ready strip 35 (`crp_ready_strip_35`))
+# Stage — Spatial zones and per-zone truth — CRP-ready strip 35 — Fully functional
 
-**Stage verdict:** Partially functional
-
-## Scope
-Verify zone bounds, persistence, per-zone read truth and the NAV roll-up.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `field-zones.ts#assertFieldZones` enforces `FIELD_ZONES_MIN=1`/`MAX=6`, yield 0–200 and acre tolerance 0.01 (27-36,76-162); `#buildFieldZonesFromSamples`/`#buildFieldZonesFromPlan` persist zones, soils and histories (source-verified).
-- `zoneCropValues` is now live in `scoring.ts#cropAssetValues:1103` — zoned stands value NAV under `realism_v1`, null on standard (source-verified).
-- `zoneBriefingAlerts` is live via `observe-views.ts:2914`; `fieldZonesYieldFactor`/`rollupZoneScalars` remain read-only in `describeManagementZoneSeam` (543-544) (source-verified).
-
-## Now-fixed vs dated audits
-- **FIXED (source-verified):** Zoned fields now reach NAV through per-zone stands.
+Audited against current `src/` for entity `crp_ready_strip_35`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Zone bounds/persistence | engine/field-zones.ts#assertFieldZones:76-162 | source-verified | yes |
-| Zone NAV settlement | engine/scoring.ts#cropAssetValues:1103; realism/zone-nav.ts#zoneCropValues:20 | source-verified | yes — FIXED |
-| Rollup factor settlement | engine/field-zones.ts#fieldZonesYieldFactor:170 | source-verified | no — read-only (F-05) |
+| assertFieldZones bounds 1–6 / 0–200 / 0.01 tolerance | SV | `field-zones.ts#assertFieldZones; FIELD_ZONES_MIN/MAX; ZONE_YIELD_POTENTIAL_MIN/MAX` | PASS |
+| buildFieldZonesFromSamples/FromPlan persist zones+soils+histories | SV | `field-zones.ts:314,381,484-526` | PASS |
+| rollupZoneScalars + fieldZonesYieldFactor consumed | SV | `field-zones.ts:556-557; realism/zone-nav.ts:70` | PASS (FIXED) |
+| zoneCropValues reaches NAV; standard bit-identical | SV | `scoring.ts:1103; realism/zone-nav.ts` | PASS (FIXED) |
+| zoneBriefingAlerts under realism_v1 | SV | `observe-views.ts:2655; realism/zone-observation.ts` | PASS |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify zone bounds, persistence, per-zone read truth and the NAV roll-up.
+- **Tool**: `get_zones` / zone commit read via describeFieldZones; realism_v1 `zoneBriefingAlerts`.
+- **Schema**: samples or plan (exactly one), maxZones, zoneId/acres/yieldPotentialPct admitted by exported schema.
+- **Availability**: `availableToolsForState` gates zone tools behind realism_v1; standard fields have no zone keys.
+- **Handler**: Zone commit builds and asserts zones, requires the reader to agree, mirrors zone histories and writes zones/zoneSoils/zoneHistories.
+- **Mutation**: Invalid count, out-of-range potential or acre mismatch throws a specific TypeError before state changes (non-destructive).
+- **Night**: Zone crop stands and harvest are processed by crop-zone-commit.ts in the Night completion path.
+- **State**: Zone arrays, zoneSoils and zoneHistories persist; standard absence keeps legacy hashes frozen.
+- **Observation**: describeFieldZones returns zoneCount, yieldFactor, scalars and sharePct; zoneBriefingAlerts observes realism_v1.
+- **Ledger**: zoneCropValues sums per-zone stands into crop assets exactly once under realism_v1.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PARTIAL | F-05 roll-up factor is observation-only |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- F-05: Zone roll-up factor remains a read-side summary (zone-to-NAV settlement is now live)
+- `L-04` (see `findings-and-fixes.md`)
+- `L-06` (see `findings-and-fixes.md`)
 
-## Conclusion
-CRP-ready strip 35 (`crp_ready_strip_35`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

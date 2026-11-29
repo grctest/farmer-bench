@@ -1,25 +1,21 @@
 # Stage 6 — Greenhouse parallel
 
-**Verdict: Functional, coarse.**
+**Verdict: Functional but coarse and regime-blind.**
 
 ## Design intent
 
-`lat.md/crops.md#Greenhouse climate and IPM` expects covered-crop humidity to drive disease.
+`lat.md/crops.md#Greenhouse climate and IPM` expects covered-crop humidity to raise a real disease factor, with `manage_greenhouse` exposing vent/heat/closed and humidity targets.
 
-## Traced caller chain
+## What works
 
-`greenhouseDiseaseFactorForDay` (`greenhouse-climate.ts:215`) → `greenhouseSettlementDiseaseFactor` → agronomy (`agronomy.ts:1174-1178`).
+- [source-verified] `greenhouseDiseaseFactor` (`engine/greenhouse-climate.ts:196-208`) raises pressure above `MOLD_HUMIDITY_THRESHOLD` (78%), reduced by beneficial releases; `greenhouseDiseaseFactorForDay` (`:215-234`) blends stored humidity with outside RH; `greenhouseSettlementDiseaseFactor` (`:257-276`) is called by agronomy (`agronomy.ts:1154-1158`), so the factor is not cosmetic.
+- [source-verified] `manage_greenhouse` (`tools/registry/greenhouse.ts#greenhouseToolEntries`) sets mode and `targetHumidityPct`; observation publishes `diseaseFactor` (`observe-views.ts:1674`).
 
-## What works (evidence)
+## What is broken or missing for the agent
 
-- [source-verified] `targetHumidityPct` is settable (`manage_greenhouse`) and the factor blends outside RH by mode.
-- [source-verified] `greenhouseSettlementDiseaseFactor` is called by agronomy.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Fixed exchange (0.35 vent / 0.12 otherwise), three modes, no greenhouse pressure forecast.
-- [source-verified] `greenhouse-climate.ts:224` uses `dailyWeather`, not `weatherForRunDay`.
+- [source-verified] `greenhouse-climate.ts:224` uses raw `dailyWeather(seed, day)` (not `weatherForRunDay`), so a heat/drought regime changes settlement weather but not the RH blended into the greenhouse (Y-04 residue).
+- [source-verified] Exchange is fixed at 0.35 vent / 0.12 otherwise (`:225`) and there is no greenhouse pressure forecast in observation (Y-07).
 
 ## How to fix
 
-- Add a bounded vent rate and a `greenhouseDiseaseRisk` read; use regime-aware weather.
+- Pass `weatherForRunDay` (with `state.climate`) into `greenhouseDiseaseFactorForDay`, add an optional bounded vent-rate argument, and publish `greenhouseDiseaseRisk` in the field observation.

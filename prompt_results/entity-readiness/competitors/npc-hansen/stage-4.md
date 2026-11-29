@@ -1,33 +1,25 @@
-# Stage 4: Scoring effect
+# Stage 4: Scoring effect and arena pressure
 
-This document audits the **scoring effect** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Determine whether this entity prices into farm scoring or the agent's contractor/basis context.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Constant | `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY:25` | source-verified |
-| Use | `createCompetitorSystem:181-184` converts capacity to NPC custom-work bps; NPC NAV `:195-208` | source-verified |
-| Farm score | `engine/scoring.ts` has no arena/constant reference (NH-01); absent arena is bit-identical by construction | source-verified |
-| Queue cost | `tools/registry/logistics.ts:561-573` reads arena summary for physical slot pressure | source-verified |
-
-## Gate assessment
-
-Effective: NPC NAV changes, but the promised farm-NAV scoring effect does not exist (NH-01); absence of an arena is bit-identical, which is the only part of the stage contract that holds.
-
-**Stage verdict:** Partially functional
+`NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY:25` is read only by `createCompetitorSystem:181-184` for NPC NAV. `engine/scoring.ts` has zero competitor/arena references (direct read). `scoreFarmRun` does count locked contractor bookings as payables (`scoring.ts:1192-1205`), which is a separate mechanic. `runner/competitors.ts#shareArenaCapacity:226-260`, `#clearSharedMarket:165-208` and `#relativeNavRanking:276-310` have no caller outside `validity/competitors.ts` and public re-exports.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Constant | `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY:25` | source-verified |
-| Use | `createCompetitorSystem:181-184` | source-verified |
-| Farm score | `engine/scoring.ts` | source-verified |
-| Queue cost | `tools/registry/logistics.ts:561-573` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `scoring.ts` (0 refs), `public/engine.ts` (re-exports) | No live scoring seam for arena capacity | source-verified |
+| Reachable | `validity/competitors.ts:13-19` | Runner helpers reachable only to validity code | source-verified |
+| Executed | `scoreFarmRun:1185-1205` | Only booked-contractor payables are scored | source-verified |
+| Effective | `competitor-arena.ts:181-184` | Constant affects NPC NAV only | source-verified |
+| Observable | `get_competitors` summary | Shares disclosed but not consumed | source-verified |
+| Settled | `assertStateInvariants` at `facade.ts:185` | No arena-specific invariant | source-verified |
+| Repeatable | source-only | No runtime replay authorised | not re-probed |
 
-## Findings raised by this stage
+## Stage verdict
 
-NH-01
+**Not functional.** Advertised scoring/pressure consequence is absent on the live path.

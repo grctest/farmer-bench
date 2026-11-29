@@ -1,27 +1,33 @@
 # Stage 1 — Identity and catalog
 
-**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is `neighbour-orchard` a real catalog entity (45 acres pumpkin, 1.2 km east, `sensitive_crop:true`) exposed by a persisted neighbour record and reputation key?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| 45 acres pumpkin, 1.2 km east, `sensitive_crop: true` | `src/farmbench/catalog/data/community/neighbours.json:17-27` | source-verified |
-| Unique-id validation | `src/farmbench/catalog/community.ts:39-71` | source-verified |
-| `createNeighbourState` persists standing/flags | `src/farmbench/engine/community.ts:189-219` | source-verified |
-| `neighbour:<id>` reputation seeded | `src/farmbench/engine/scenario.ts:589-593` | source-verified |
-| `COUNTERPARTY`/`recordCommunityReputation` resolve | `src/farmbench/engine/reputation.ts:18-42,341-348` | source-verified |
+| `catalog/data/community/neighbours.json` | source-verified | `neighbour-orchard`: `kind:'farm'`, `acres:45`, `crop_id:'pumpkin'`, `distance_km:1.2`, `bearing:'east'`, `sensitive_crop:true`, `standing:50` |
+| `engine/community.ts#findNeighbour:222-227` | source-verified | resolves by exact id |
+| `engine/reputation.ts#COUNTERPARTY:18-42`, `#recordCommunityReputation:382-389` | source-verified | `neighbour:<id>` keys persisted |
+| `engine/community.ts#communityReport:382-428` | source-verified | publishes distance, bearing, sensitiveCrop, waterBody |
 
-## Complete trace
+## End-to-end trace
 
-- Catalog loads once with unique ids/non-empty names; neighbour persisted into `state.neighbours`; scenario seeds `neighbour:neighbour-orchard` at 50.
-- State is persisted, not a display constant; no missing symbol.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_community` | single registry entry | read-only | n/a | `neighbours[]` | band + geometry | standing priced in NAV | `community.ts#communityToolEntries` | source-verified |
+| Reachable | `trade_with_neighbour {neighbourId}` | resolves any id | priced trade | n/a | reputation key | — | standing mirror | `community.ts:730-760` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Catalog record/key exists with documented attributes — yes. State persisted — yes.
+**Fully functional** for identity and persistence. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- None beyond `findings-and-fixes.md`.
+Positive: `get_community` lists the orchard with 45 acres, 1.2 km east, sensitive flag. Negative: an unknown neighbour id returns `UNKNOWN_NEIGHBOUR`.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

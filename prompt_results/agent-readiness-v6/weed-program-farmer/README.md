@@ -1,22 +1,19 @@
-# Weed-program farmer — agent readiness v6
+# Weed-program farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Re-audited 2026-11-29 from direct reads at HEAD `b170effb` (prior snapshot `b22a8a34`). `agronomy.ts` (+32), `field-work-resistance.ts` (+5) and `soil.ts` were re-opened in current owners. Prior text is **historical** only.
 
 ## Overall verdict: Partially functional
 
-Technical support: seedbank/carryover dynamics, spray mode rotation, mechanical control, tillage/rotation, label gates and quality economics are source-supported. Two Medium defects remain: weed-pass dedupe keys on a ledger-memo substring and unlabelled products fall back to their product id as a resistance mode. The previously dead seedbank projection is now wired to a live status tool.
+Technical support (**source-verified**): seedbank/carryover Night updates, spray-mode recording, mechanical work orders, tillage/rotation effects, label gates and harvest economics are wired through the public surface. Two Medium findings persist: `weedCompletionCharges` suppresses a charge when any ledger memo contains `(<order.id>)` (M-41-1), and `withRecordedSprayMode` falls back to `effect.productId` as the mode when `productMode` is absent (M-41-2), splitting same-mode streaks across unlabelled products.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
+Economic viability: **Not verifiable from source alone**; no fixed-seed persona run (no probe authorization).
 
 ## Persona parameters and evidence policy
-
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
+- Seed `--seed 1` recorded, **not executed**; ruleset `standard`; default opening; 365-day horizon (1,460 ticks).
+- Evidence: **source-verified**, **committed-artifact**, **historical**; **no runtime-probed** claim.
 
 ## Scope
-
-Weed-program manager: seedbank, carryover, mode rotation, mechanical control, tillage/rotation, label gates. No insect/disease thresholds, fertility, irrigation or marketing audit.
+Weed-program manager: seedbank, carryover, same-mode resistance, mechanical control, tillage/rotation within label rules. Insect/disease thresholds, fertility, irrigation and marketing out of scope.
 
 ## Severity counts
 
@@ -24,9 +21,9 @@ Weed-program manager: seedbank, carryover, mode rotation, mechanical control, ti
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
+| Medium | 2 (M-41-1, M-41-2) |
 | Low | 0 |
-| Economic (not verifiable) | 1 |
+| Economic (not verifiable) | 1 (E-41-1) |
 
 ## Stage documents
 
@@ -41,13 +38,11 @@ Weed-program manager: seedbank, carryover, mode rotation, mechanical control, ti
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
+1. **M-41-1 (Medium)** — `weedCompletionCharges` memo-substring dedupe at `agronomy.ts:420-424`.
+2. **M-41-2 (Medium)** — `withRecordedSprayMode` `effect.productId` fallback at `field-work-resistance.ts:42`.
+3. **E-41-1** — persona economics not verifiable.
 
-1. M-41-1 (**Medium**) — `weedCompletionCharges` (`agronomy.ts:420-424`) suppresses a charge when any ledger memo contains `(<order.id>)`; an unrelated posting with that substring blocks a legitimate pass charge.
-2. M-41-2 (**Medium**) — `withRecordedSprayMode` (`field-work-resistance.ts:42`) falls back to `productId` as the mode for products absent from `PRODUCT_MODE`, so distinct unlabelled products cannot share a same-mode streak.
-3. E-41-1 — persona economics not verifiable without a fixed-seed run.
-
-## Now-fixed / re-verified fixed items
-
-- **L-41-3 — FIXED (re-verified).** `projectWeedSeedbank` (`soil.ts:1158`) now has a live production caller at `tools/registry/observability.ts:427`, exposing the multi-season trajectory in a status read. **source-verified.**
+## Now-fixed / resolved item
+- **L-41-3 — FIXED.** `projectWeedSeedbank` has a live caller at `tools/registry/observability.ts:427`. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

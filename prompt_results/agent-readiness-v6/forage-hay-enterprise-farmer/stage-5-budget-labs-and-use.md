@@ -1,18 +1,29 @@
 # Stage 5 — Budget, labs and use
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `manage_forage action=budget|test` resolve once; `mix_tmr` and `manage_livestock action=feed` exist as optional home-use paths. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Budget requires a stored lot; test requires a lot and started turnaround. | src/farmbench/engine/forage.ts#testForageLot | source-verified | Pass |
-| Executed | `setForageBudget` persists head-day budget; `testForageLot` stamps a due day `+FORAGE_TEST_TURNAROUND_DAYS`. | src/farmbench/engine/forage.ts#setForageBudget / #testForageLot | source-verified | Pass |
-| Effective | `forageCoverDays` and `dailyForageAllowanceKgPerHead` derive feed coverage; delayed RFV result revalues the lot; no second feed ledger invented. | src/farmbench/engine/livestock-nutrition.ts#dailyForageAllowanceKgPerHead | source-verified | Pass |
-| Observable / recoverable | `get_amendment_status`-style forage status and lab due dates published in observation. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Inventory consumption posts once; forage state validated at commit. | src/farmbench/engine/state/invariants-extra.ts#assertForageState | source-verified | Pass |
-| Repeatable / economical | Repeatable test/feed cycle; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `setForageBudget` persists head-day budget; `testForageLot` stamps a due day; `forageCoverDays` and `dailyForageAllowanceKgPerHead` derive feed coverage without a second feed ledger. | src/farmbench/engine/forage.ts#setForageBudget / #testForageLot; src/farmbench/engine/livestock-nutrition.ts#dailyForageAllowanceKgPerHead | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `manage_forage action=budget|test`, optional `mix_tmr`/`manage_livestock action=feed`.
+- **Registration and availability predicate** — Budget needs a stored lot; test needs a lot and started turnaround.
+- **Handler** — `setForageBudget`/`testForageLot` persist budget and delayed RFV result.
+- **Engine mutation / Night caller** — Delayed result resolves via `FORAGE_TEST_TURNAROUND_DAYS`.
+- **Persisted state and invariants** — Inventory consumption posts once; forage state validated.
+- **Observation/alert** — Lab due dates published in observation.
+- **Ledger/NAV settlement** — Inventory revaluation posted once.
+- **Exact source symbol / evidence class** — engine/forage.ts#setForageBudget / #testForageLot, engine/forage-constants.ts#FORAGE_TEST_TURNAROUND_DAYS — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

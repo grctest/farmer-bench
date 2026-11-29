@@ -1,49 +1,21 @@
-# Stage 5 — Management practices: best and worst
+# Stage 5 — Management practices — Fully functional
 
-## Claim under audit
-
-Verify interventions persist state, blocked work stays recoverable, and a generic harvester cannot substitute for the scoped lifter.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` / `terminate_crop` |
-| Registration + availability predicate | work-order registry; machine capability gates |
-| Handler | scheduler/machine-capability.ts:729-786 |
-| Engine mutation | Field seedbed/compaction/residue and work-order status mutate |
-| Scheduler / Night caller | Scheduler binds machine/operator or queues with enabling tool |
-| Persisted state + invariants | Work orders, machine inventory, field state |
-| Observation / alert | Rejections return specific codes + enablingTool |
-| Ledger / NAV settlement | Fuel/wear and custom-hire costs post to ledger |
-| Exact source symbols | scheduler/machine-capability.ts#harvestImplementCoversCrop:78; application-constraints.ts#flowerHarvestHeaderAllowed (analogous scope check) |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Scoped lifter requirement is enforced at binding | machine-capability.ts:729-786 | source-verified | PASS |
-| 2 | Rejected work is non-destructive and recoverable | work-order queue/queued status | source-verified | PASS |
-| 3 | Calibration gates exist for planter and sprayer | sprayer-hygiene.ts; machinery-system.ts | source-verified | PASS |
-| 4 | Defoliation schedule is a hard gate rather than a notice | crop-operations.ts#applyCropWorkOrderCompletion | source-verified | PARTIAL — schedule is advisory in the paths read |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Crop-scoped defoliator lifter | equipment.json:883; machine-capability.ts#headerCoversCrop | source-verified | Executed | Generic lifter refused. |
+| Spray calibration and REI | crop-interventions.ts#sprayCoverageEfficacy,#reiEntryOutcome | source-verified | Effective | State-changing. |
+| Defoliation timing and tare | crop-quality.ts#sugarBeetQuality (delay → tare) | source-verified | Effective | Delay raises tare. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 5 verdict: machine scope and recovery are wired; defoliation scheduling is partly advisory.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Scoped machine must be bound or queued — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

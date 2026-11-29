@@ -1,22 +1,28 @@
-# Stage 2 — Fly pressure (weather–fly–lameness)
+# Stage 2 — Fly pressure
 
-## Intent
+Purpose: verify hot-month fly-strike penalties are genuine and coherent. **Verdict: broken**
 
-`lat.md/livestock-systems.md` states fly strike begins in hot months and is not opt-in; `programmePenalties` should apply a strike penalty whenever a fly season is active.
+## Design intent
 
-## Verified implementation
+`lat.md/livestock-systems.md#Welfare and husbandry`:37; fly-strike intent documented there.
 
-- `herdDiscipline` (`engine/livestock-husbandry.ts:156`) computes `flySeason: isFlySeason(weather.tMaxC)` and `currentFlyWindowId: flyWindowId(yearIndex, weather.tMaxC)` from live daily weather (`:395,410`). `source-verified`.
-- `programmePenalties` (`:783-842`) adds a fly-control penalty when `flySeason && flyWindowId !== currentFlyWindowId && !flyControlFresh`, with species-specific strike bands and mortality (`:806-817`), eased for shorn sheep (`:813-820`). `source-verified`.
-- `herdDiscipline` invokes penalties in the nightly tick (`livestock-tick.ts:722`), so the hot gate is live and consequential. `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock-husbandry.ts:384-443` programme vs `sheepFlySeason` branches `[source-verified]`.
+- `livestock-husbandry.ts:806-820` strike bands `[source-verified]`.
 
-**Partial.** Two gaps:
+## What works
 
-- **F1 (HIGH):** a beef/dairy herd with no programme takes *no* strike penalty. The unmanaged worst-case branch is gated on `sheepFlySeason` (`livestock-husbandry.ts:416`), so non-sheep ruminants escape the hot-month penalty entirely — contradicting "never opt-in". `source-verified`.
-- The warning notice for the unmanaged branch is emitted (`livestock-tick.ts` notice `'fly season with no parasite programme: call manage_livestock action=fly_control'`, `livestock-husbandry.ts:441`), so the enabling tool exists; widen the branch, keep the notice.
+Strike penalties are real state mutations when the programme branch runs.
 
-## Fix
+## What is broken or missing for an AI agent
 
-Widen the `else if (sheepFlySeason)` branch (`:416`) to all ruminants, keep species-specific strike/mortality bands, and preserve the `manage_livestock action=fly_control` enabling notice.
+A footbath mitigation can increase penalties; unmanaged non-sheep herds are spared.
+
+## How to fix
+
+See F1 and F2.
+
+## Evidence
+
+All `[source-verified]`.

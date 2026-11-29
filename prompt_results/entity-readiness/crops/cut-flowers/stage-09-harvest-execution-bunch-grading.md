@@ -1,49 +1,26 @@
-# Stage 9 — Harvest execution, bunch units and quality grading
+# Stage 9 — Harvest execution, bunch units and grading — Fully functional
 
-## Claim under audit
-
-Verify bunch lot mint, unique id, grade persistence and rollback.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` → harvest |
-| Registration + availability predicate | work-order registry + capability gate |
-| Handler | crop-completion.ts#applyFlowerHarvestCompletion:1250-1422; harvest.ts#harvestToInventory:547 |
-| Engine mutation | Bunch lot minted; soil debited; stand regrows |
-| Scheduler / Night caller | Scheduler binds cutter/crew |
-| Persisted state + invariants | Inventory lot L-<order>; field soil/residue |
-| Observation / alert | Rejection codes + enablingTool |
-| Ledger / NAV settlement | Inventory posting; no cash until sale |
-| Exact source symbols | crop-completion.ts:1347-1385; flower-contract.ts:25,87; harvest.ts:582-619 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Integer bunch count persisted | harvest.ts:582-588 | source-verified | PASS |
-| 2 | Florist grade persisted on lot | crop-completion.ts:1326-1375; grade-discounts.ts:61-64 | source-verified | PASS |
-| 3 | No bushel conversion at harvest | flower-contract.ts:25-26; harvest.ts unit bunch | source-verified | PASS |
-| 4 | Rejected work rolls back | crop-completion.ts:1272-1282 throws before mutation | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Integer bunch lot per cut | crop-completion.ts:1305-1324; harvest.ts#harvestToInventory | source-verified | Settled | `FL-<order.id>` id, unit `bunch`, bushels 0. |
+| Florist a/b/c/cull persisted | flower-quality.ts#flowerHarvestGrade; grade-discounts.ts#GRADE_DISCOUNTS; isFlowerGrade check crop-completion.ts:1273 | source-verified | Effective | Caller cannot regrade. |
+| Nutrient export debited per cut | crop-completion.ts:1288-1297 | source-verified | Settled | Net-weight conversion. |
+| No bushel logic on bunch lot | market-sale-paths.ts#bushelOnlyLotBlock; grain-handling.json#cut_flowers | source-verified | Executed | Fail-closed. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — Ledger labour posting once per completed cut — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 9 verdict: bunch execution and grading are live.
+- CF-03 (Low): symbol naming drift only.

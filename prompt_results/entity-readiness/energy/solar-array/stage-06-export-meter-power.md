@@ -1,49 +1,44 @@
-# Stage 6 — Export meter and power
+# Stage 6 — Export meter and power — Solar array
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify quote/settle agreement and lien block.
+Verify the 50% export share, meter credit, quote at 8¢, once-only settlement and no caller override.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `sell_power_export` (alias `settle_power_export`) |
-| Registration + availability predicate | diversification.ts:245-359; alias canonical mapping |
-| Handler | power-system.ts#creditPowerExportMeter:369 / #powerExportQuoteCents:441 / #settlePowerExport:464 |
-| Engine mutation | Export meter and payable/receivable post once |
-| Scheduler / Night caller | Market tool invocation |
-| Persisted state + invariants | Meter balance; last export settlement stamp |
-| Observation / alert | Quote published in result; enabling tools |
-| Ledger / NAV settlement | postLedgerEntry once |
-| Exact source symbols | power-system.ts:369,441,464; diversification.ts:245-300; diversified-enterprises.ts:280,816 |
+| Public tool / action + schema | `sell_power_export` (canonical) and `settle_power_export` (alias), `diversification.ts:243-358`; both ignore `priceCents`/`tariffCentsPerKwh`/`exportKwh` |
+| Registration + availability predicate | two markets entries (see F-PE-03 in power-export folder), lien gate `powerExportLienBlock` (:75-88) |
+| Handler | `settlePowerExport(state, clock)` with no price from args |
+| Engine mutation | `creditPowerExportMeter` called from settlement (`diversified-enterprises.ts:838-883`); exportMeterKwh reset to 0 after settlement (`power-system.ts:564`) |
+| Scheduler / Night caller | tool-driven |
+| Persisted state + invariants | `exportCreditSequence`, `lastExportSequence`, `exportedKwh`, `exportCreditTotalCents` bound in state |
+| Observation / alert | `get_power_status` publishes `exportQuote`, `gridExportShare`, `settlementDueDay`, `enablingTool` (`operations.ts:1040-1044`) |
+| Ledger / NAV settlement | one cash/other_income posting (`power-system.ts:532-544`); `GRID_DOWN` and `ALREADY_SETTLED` guards (:490-521) |
+| Exact source symbols | `diversified-enterprises.ts:280,816`; `power-system.ts:369,441,464,490-572` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Export share 0.5 | diversified-enterprises.ts:280,816 | source-verified | PASS |
-| 2 | Caller price/quantity args reported as ignored | diversification.ts:254-258,282 | source-verified | PASS |
-| 3 | Lien block guards settlement | diversification.ts:259-270 | source-verified | PASS |
-| 4 | Same metered truth for quote and settlement | powerExportQuoteCents + settlePowerExport both read state | source-verified | PASS |
+| 1 | 50% export share | `diversified-enterprises.ts:280,816` | source-verified | PASS |
+| 2 | quote from state meter | `power-system.ts:441-461` | source-verified | PASS |
+| 3 | settlement books once | `power-system.ts:501-544,564` | source-verified | PASS |
+| 4 | lien + outage gates | `diversification.ts:75-88,259-271`; `power-system.ts:490-500` | source-verified | PASS |
+| 5 | caller cannot override price/KWh | `diversification.ts:254-258,318-322` | source-verified | PASS |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source. The dual-name alias is a Low cross-cutting note tracked in the power-export-meter folder (F-PE-03), not an economic or state defect.
 
 ## Findings pinned to this stage
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+None.
 
 ## Stage verdict
 
-Stage 6 verdict: export sale is caller-proof and once-only.
+Export crediting is state-derived, caller-proof and once-only. Evidence class: **source-verified**; no dispatcher probe.

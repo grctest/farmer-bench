@@ -1,16 +1,28 @@
-# Stage 05 — Build, repair and condition restoration (pump)
+# Stage 5 — Build, repair and condition restoration
 
-**Intent.** Direct repair restores 100/clears failure; construct work order restores +10 idempotently.
+**Stage verdict:** Partial
+**Findings:** F-01
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool | `repair_infrastructure_asset` (59.93), aliases `work_order_id`/`order_id` | Pass |
-| Guards | `UNKNOWN_ID`/`NO_REPAIR_NEEDED`/`INSUFFICIENT_CASH`/`PRECONDITION_FAILED`, non-destructive | Pass |
-| Direct repair | `repairInfrastructureAsset` (498-555): 100, `failed:false`, one repairs/cash pair | Pass |
-| Work-order helper | `applyInfrastructureConstruction` (565-651), gain 10, one stamp | Pass |
-| Reachability | `registry-work-orders.ts` 335-341 requires structure; `crop-operations.ts` 1216-1225 dispatches only structure effect; binding unchecked | F-01 |
-| Linked storage | `clearLinkedStorageFailure` is bin/silo-only, N/A to pump | Pass (N/A) |
+| Repair sets 100/clears failed | `infrastructure-assets.ts#repairInfrastructureAsset` | source-verified |
+| Linked storage clear | `infrastructure-assets.ts#clearLinkedStorageFailure` | source-verified |
+| Construct gain 10 + idempotency | `infrastructure-assets.ts#applyInfrastructureConstruction` | source-verified |
+| Work-order precondition gap | `tools/registry-work-orders.ts 300-339 / crop-operations.ts 1216-1217` | source-verified |
 
-**Evidence matrix:** direct restore [source-verified Pass]; gain=10 [source-verified Pass]; idempotency [source-verified Pass]; order-needs-structure [source-verified F-01]; dispatch [source-verified F-01].
+## Complete trace
 
-**Findings:** F-01 (High). **Regression:** + direct repair -> 100 + one ledger; work-order repair (post-fix) -> +10 no cash; - replay/other-structure order -> no mutation.
+- **Exposed:** `repair_infrastructure_asset` accepts direct repair or completed `construct` order id
+- **Reachable:** direct repair needs cash; construct path needs a real `structureId` at order creation
+- **Executed:** repair posts one ledger entry; construct path lives in the repair tool but does not verify asset binding
+- **Effective:** condition 100, `failed:false`, one `lastConstructWorkOrderId` stamp
+- **Observable:** rejections `NO_CONSTRUCT_REMAINING` / `PRECONDITION_FAILED` / `INSUFFICIENT_CASH`
+- **Settled:** cash posts once; failed job grants no free condition
+- **Repeatable:** replay refused by `lastConstructWorkOrderId`
+
+## Fix / next step
+
+Add `construct_infrastructure` effect keyed by `assetId`; validate the order-to-asset binding in the repair tool.

@@ -1,42 +1,31 @@
 # Verification — Herd-work-day farmer
 
-## Evidence labels
+## Re-derivation performed
 
-- **source-verified**: read directly from current `src/` during this audit. All material claims below use this label.
-- **committed-artifact**: dated committed evidence (`CHANGELOG.md`, `lat.md/*`) consulted as context only, not proof of runtime behavior.
-- **historical**: a prior report's claim, re-checked; status never inherited from it.
-- **runtime-probed**: none. No fixed-seed dispatcher probe, `bun test`, check chain, CLI dispatch or live model provider was run (no operator authorization).
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-## Source files read (source-verified)
+Prompt: `prompts/scenario-prompts/54-herd-work-day-farmer.md`. Only the eight assigned `prompt_results/agent-readiness-v6/` folders were written; no source, test, config, `lat.md/`, prompt, or reference artifact was modified.
 
-- `src/farmbench/engine/herd-work.ts`
-- `src/farmbench/engine/livestock-breeding.ts`
-- `src/farmbench/engine/livestock-husbandry.ts`
-- `src/farmbench/engine/livestock-health.ts`
-- `src/farmbench/engine/livestock-sale-gate.ts`
-- `src/farmbench/engine/vaccine-efficacy.ts`
-- `src/farmbench/engine/livestock-depth.ts`
-- `src/farmbench/engine/livestock-reserves.ts`
-- `src/farmbench/engine/livestock-tick.ts`
-- `src/farmbench/engine/labor-system.ts`
-- `src/farmbench/tools/registry/herd-work.ts`
+## Symbol-by-symbol re-check (current source, source-verified)
 
-## Committed artifacts consulted (dated evidence, not proof of today's behavior)
+| Symbol / path | Re-check result |
+|---|---|
+| `tools/registry/herd-work.ts#herdWorkToolEntries#invoke` | status/schedule/weigh/trim/drench live; ignoredArgs only on rejection (HW-02). |
+| `engine/herd-work.ts#scheduleHerdWorkDay#runWeighSession#runDrenchDecision#advanceHerdWorkNight` | Sessions persist; no work-order creation (HW-01); fixed withdrawal (HW-03); Night pass live. |
+| `engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` | Species-specific fallback; no caller weight can invent performance. |
+| `engine/livestock-husbandry.ts#drenchEfficacy#TREATMENT_PRODUCT_RULES` | Efficacy/resistance live; product rules species-only in herd-work path (HW-03). |
+| `engine/vaccine-efficacy.ts#vaccineEfficacy; engine/labor-system.ts#createLaborSystem` | Re-export and owner-only Night caller live; HW-05 resolved. |
+| `engine/livestock-depth.ts#bodyConditionScore#bcsTrend#feedHazardTrigger; engine/livestock-tick.ts#advanceHerdForTick` | Condition/hazard helpers have Night callers; HW-04 resolved. |
 
-- `CHANGELOG.md` (Unreleased remediation entries)
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
-- Focused domain docs named by the prompt; `README.md`
+## Findings removed or marked resolved
 
-## What was explicitly NOT re-probed
+- **HW-04** (Low): feedHazardLotNotice calls feedHazardTrigger and is invoked by advanceHerdForTick with uniqueNoticeId; the helper-only concern no longer reproduces. **source-verified**
+- **HW-05** (Low): Species-specific DEFAULT_CULL_WEIGHT_KG is used by runWeighSession, vaccineEfficacy is re-exported by herd-work.ts, and advanceHerdWorkNight is called from createLaborSystem. **source-verified**
 
-No runtime success is claimed. Dispatcher validation/normalization/idempotency, work-order activation, scheduler/Night execution and cash/NAV posting were verified by reading handlers and their callers only; a second-cycle or full-365-day fixed-seed run was not executed. Economic viability is therefore not established for this persona by any seed.
+## Not re-probed
 
-## Source-derived limits and arithmetic
+No fixed-seed public-dispatcher probe was executed (no operator authorization), so no dispatcher-success claim is made. No bun test or full check chain was run. Economic viability is not inferred from seed 1 or the generic reference year; the committed reference marks all three published seeds unprofitable (committed-artifact).
 
-Where a bound exceeds the horizon or a helper has no caller, that is established from source (e.g. a staleness window or a dead helper) and labeled source-verified; no dispatcher outcome is inferred from it. The published reference year is a committed artifact and is unprofitable on its published seeds; it does not prove this persona.
+## Source drift since the prior deliverable
 
-## Files rewritten in this audit
-
-- `README.md`, `findings-and-fixes.md`, `verification.md`, and 7 stage documents in `prompt_results/agent-readiness-v6/herd-work-day-farmer/`.
-
-No source, test, catalog, config, `lat.md/`, prompt, golden or reference artifact was modified.
+Re-read 2026-11-29. Changed since prior deliverable: engine/labor-system.ts (15:41), tools/registry/observe.ts (15:19), engine/livestock-depth.ts (18:21), engine/observe.ts (17:21), engine/observe-alerts.ts (17:09). No changed file removed HW-01/02/03; HW-04/05 remain resolved.

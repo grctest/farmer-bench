@@ -1,32 +1,28 @@
-# Stage 5 — Task Assignment Review And Delegation Of Trades
+# Stage 5: Task assignment, review and delegation of trades — Neighbour farmer
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | trade tool once |
-| Reachable | PASS | owner authority |
-| Executed | PASS | validates all inputs |
-| Effective | PASS | rollback coded |
-| Observable/recoverable | PASS | rejections specific |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `trade_with_neighbour` validates neighbour/product/quantity, handler-derived price, grade/moisture gates | `src/farmbench/tools/registry/community.ts:720-869` | source-verified |
-| `file_complaint`/`respond_to_complaint`/`donate`/lend-borrow tools expose specific codes | `src/farmbench/tools/registry/community.ts:1378,1521,214,1106,1315` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Validation before mutation | `tools/registry/community.ts:726-799` `trade_with_neighbour` validates neighbour, product and quantity; price engine-derived; buy/sell post through ledger. | source-verified | pass |
+| Authority | `ORG_OWNER_ID` (`delegation.ts:30`) governs commitment; `canSupervise` checks non-owner actors (`community.ts:184-191`). | source-verified | pass / gap CR-02 |
+| Lend/borrow reviewed | `community.ts:986-1115` `share_equipment`/`return_equipment` move a real machine with fee and due-day; caller fee ignored. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `trade_with_neighbour.invoke` validates neighbour/product/integer quantity and computes price (src/farmbench/tools/registry/community.ts:726-869). _[source-verified]_
-- **Authority.** `ORG_OWNER_ID` (src/farmbench/engine/delegation.ts:30) governs commitment. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Trades validate inputs and roll back on rejection; lend/borrow is a reviewed transfer with return state.
+A rejected trade rolls back without moving inventory or cash; omission of `actingAs` defaults to the owner (documented gap).

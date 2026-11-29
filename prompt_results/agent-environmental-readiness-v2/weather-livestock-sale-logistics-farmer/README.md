@@ -1,36 +1,42 @@
-# Weather–livestock-sale-logistics farmer — audit index (re-run)
+# weather-livestock-sale-logistics farmer — audit index (re-run)
 
-## Scope and evidence basis
+**Lens:** Heavy rain and extreme heat cause missed processor pickups, delaying and discounting animal sales.
 
-Re-run of prompt 29 against current source at commit `b22a8a34`. Narrow lens: heavy rain and extreme heat cause missed processor pickups, delaying and discounting animal sales. Ration, breeding, health programmes and crop marketing are out of scope.
+**Verdict:** Weather-driven misses, discounts, forced rescheduling and sale settlement are live; forward pickup risk is now published. 3 low/medium findings remain, all in read-tool consistency and actionability; two prior high/medium items resolved.
 
-**Evidence labels**
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
 
-- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
-- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
-- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
+## Evidence legend
 
-## Verdict
+- `[source-verified]` — direct read of the cited symbol in current `src/` at commit `b170effb`.
+- `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
+- `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-The sale-logistics loop is **live and consequential**: weather drives missed pickups, forced misses post a graded discount and reschedule the receivable, `sellLivestockProduct` mutates inventory and settles cash, and the agent now gets a **forward-looking** pickup risk from the forecast. The dominant residual is that `get_herd_status` duplicates three derivations with divergent formulas (dump share, predation band, drought factor).
-
-**Current open finding count: 3** (1 MEDIUM, 2 LOW). See `findings-and-fixes.md`.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
 
 ## Stage map
 
-| Stage | Document | Bottom line |
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Forward pickup risk now published from next-day forecast. Works. |
-| 2. Pickup outcome | [stage-2-pickup-outcome.md](stage-2-pickup-outcome.md) | Rain/heat reach `processorPickupOutcome`; severe weather forces a miss. Works. |
-| 3. Delays | [stage-3-delays.md](stage-3-delays.md) | Misses reschedule +3 days with reduced receivable; no pre-emptive move. |
-| 4. Discounts | [stage-4-discounts.md](stage-4-discounts.md) | Graded weather penalty applied to amount at miss. Works. |
-| 5. Sale execution | [stage-5-sale-execution.md](stage-5-sale-execution.md) | `sellLivestockProduct` exposed and settled. Works. |
-| 6. Observation | [stage-6-observation.md](stage-6-observation.md) | Forward risk fixed; two projections still disagree. |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired lens exists. |
+| Stage 1 — Orientation | Works | Forward pickup risk, sale-ready animals and channel terms are visible. |
+| Stage 2 — Pickup outcome | Works | Rain and heat actually drive missed pickups. |
+| Stage 3 — Delays | Partial | Misses force a +3-day reschedule, but only after the fact (F2). |
+| Stage 4 — Discounts | Works | Missed pickups cut the receivable by a graded penalty. |
+| Stage 5 — Sale execution | Works-with-caveat | `sellLivestockProduct` mutates inventory and settles revenue; validation hides field paths (F3). |
+| Stage 6 — Observation | Partial | Pickup risk surfaces, but duplicate projections disagree on other herd fields (F1). |
+| Stage 7 — Profit | Works | A fixed-seed year rewards timing sales around weather and punishes misses. |
 
-## Previously reported, now fixed
+## Design docs consulted
 
-- **No forward-looking pickup risk reached the agent (was HIGH).** `foundation.ts:243-262` now computes `processorPickupRisk` from `dailyWeather(seed, nextProcessorPickup.dueDay)` with rain/heat severity and forced-miss thresholds. `source-verified`.
-- **`processorPickupRisk` was historical and mislabeled (was MEDIUM).** Replaced by the forward forecast signal above; `pickupMisses` is still published separately as a count (`foundation.ts:429`). `source-verified`.
+`lat.md/events-markets.md#Events`:25 / `#Markets and prices`:9; `lat.md/marketing-channels.md#Forward contracts and collections`:29; `lat.md/weather.md#Daily weather`:7; `lat.md/tool-domains.md#Schema fallbacks`:47, `lat.md/tool-catalog.md#Markets and logistics`:33; `README.md`.
 
-Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-pickup-outcome.md` — Stage 2 — Pickup outcome.
+- `stage-3-delays.md` — Stage 3 — Delays.
+- `stage-4-discounts.md` — Stage 4 — Discounts.
+- `stage-5-sale-execution.md` — Stage 5 — Sale execution.
+- `stage-6-observation.md` — Stage 6 — Observation.
+- `stage-7-profit.md` — Stage 7 — Profit.
+- `findings-and-fixes.md` — severity-ranked findings, exact file/symbol fixes, and re-verified resolved items.

@@ -1,7 +1,12 @@
 # Stage 9 — Sale and price by quality
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Sale is the value-realisation moment; grade and price are state-derived and caller overrides are rejected.
 
-`livestockSaleGate:274-411` blocks on standstill, quarantine, withdrawal, disease and maturity before any cash moves; `cullClassForHerd:1387-1399` provides a `prime`/`spent_hen` signal (B-F5: no broiler `market_ready` class). `processorDeliveryAcceptance:738-781` prices from persisted weight and state-derived grade, with canonical grade discounts (`grade-discounts.ts`); caller-supplied weight/grade/price arguments are ignored.
+| Claim | Evidence | Source |
+|---|---|---|
+| `livestockSaleGate` / `cullClassForHerd` | source-verified | `livestock-sale-gate.ts:274-411`, `livestock-cohorts.ts:1387-1399` |
+| Downgrade reduces price | source-verified | `grade-discounts.ts`, `livestock-processing.ts:738` |
+| 130¢/lb graded, caller cannot override | source-verified | catalog + `markets.ts#spotQuoteForLot` |
+| `live_sale_only` enforced | source-verified (source only) | no daily revenue units; proof B-F1 |
 
-Settlement posts cash once via `postLedgerEntry` on the sale tool path; `assertStateInvariants` rejects a sold batch remaining in inventory. `live_sale_only` is enforced by absence of daily accrual rather than a named gate (B-F1). Guard paths return specific non-destructive codes with enabling tools.
+Withdrawal/disease blocks shipment; settlement posts cash once through the ledger. No runtime probe.

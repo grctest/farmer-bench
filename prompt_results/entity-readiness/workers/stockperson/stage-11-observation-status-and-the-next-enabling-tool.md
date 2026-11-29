@@ -1,31 +1,27 @@
-# Stage 11 — Observation Status And The Next Enabling Tool
+# Stage 11: Observation, status and the next enabling tool — Stockperson
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | read tools once |
-| Reachable | PASS | reachable |
-| Executed | PASS | buildObservation runs |
-| Effective | PARTIAL | diagnostics partly reported |
-| Observable/recoverable | PASS | crew ramp surfaced |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `CARE_TASKS`/`recordCareTask` persist chores; `daysSinceVet`/`daysSinceInspection`/`daysSinceShear` | `src/farmbench/engine/care.ts:19,231,236,262,368` | source-verified |
-| `daysSinceBedding`, `careStatus`, `herdIsNeglected`, biosecurity via `pairedDisposalClear`/`recordDisposalCareTask` | `src/farmbench/engine/care.ts:219,274,326,561,583` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Observation & next enabling tool | `src/farmbench/engine/observe-views.ts:2222-2384` crew view publishes specialty, skill, fatigue, morale, performance, cert attempts/nextAttemptDay, duty status, `parlorQualified`, `noShowProb`, hours and `enablingTool`. | source-verified | pass |
+| Duty & health observability | `observe-views.ts:2222-2384` crew duty status/overdue IDs and herd health views; `:2580-2715` `enablingTool` on notices. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Observation / alert.** `careStatus` (src/farmbench/engine/care.ts:274), crew ramp (`src/farmbench/engine/observe-alerts.ts:2201`). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Care/biosecurity state mostly observable; diagnostic fidelity SP-02.
+Specialty, skill, duties, fatigue, hours, diagnostics and blocked work are observable; the next enabling tool is named.

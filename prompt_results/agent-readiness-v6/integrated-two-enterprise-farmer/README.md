@@ -1,32 +1,28 @@
-# Integrated two-enterprise farmer — agent readiness v6
+# Integrated two-enterprise farmer (cross-domain seams) — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were committed at `265dcc16` (2026-11-27 21:12); every claimed gap below was re-verified by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: Both domains coexist in the fixed system set, share scheduler capacity and settle through separate lot paths; pollination reaches harvest value at completion, and forage cover is observable. The remaining defect is **F19-02 (Medium)**: the forage head-day budget is only an alert — feed consumption never enforces it, so the cross-domain constraint is advisory rather than binding.
-
-Economic viability: **Not verifiable from source alone.** A positive combined margin with two enterprises and shared costs was not measured on a fixed seed; no runtime probe was run.
+- **Technical support:** Both chosen domains coexist, advance in canonical order, share capacity and settle separate lots. One verified defect: **F19-02 (Medium)** the forage head-day budget is advisory — written by `setForageBudget` and read by alerts/observations, but never enforced by the `manage_livestock action=feed` path.
+- **Economic viability:** **Not verifiable from source alone.** No fixed-seed 365-day two-enterprise run was measured.
 
 ## Persona parameters and evidence policy
 
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
-- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+- Seed: `--seed 1` (recorded only; **not executed**).
+- Ruleset: `standard`; opening scenario: default/base opening; horizon: 365 days (1460 ticks).
+- Evidence labels: **source-verified**, **committed-artifact**, **historical**.
+- **Runtime not re-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live provider.
 
 ## Scope
 
-Exactly two linked enterprises (cattle+crop forage or bees+crop). Focus is the seam, shared capacity and combined settlement, not enterprise depth.
+Exactly two linked enterprises (cattle+crop forage, or bees+crop pollination), narrowed to cross-domain seams. No third enterprise or deep managerial layer; household/succession out of scope.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 0 |
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 0 | 1 | 0 |
 
 ## Stage documents
 
@@ -40,12 +36,13 @@ Exactly two linked enterprises (cattle+crop forage or bees+crop). Focus is the s
 | 6 | Sales | Partially functional | [stage-6-sales.md](stage-6-sales.md) |
 | 7 | Profit, invariants and repeatability | Not verifiable | [stage-7-profit-invariants-and-repeatability.md](stage-7-profit-invariants-and-repeatability.md) |
 
-## Top open issues
+## Top open issue
 
-1. F19-02 (**Medium**) — `setForageBudget` writes a head-day budget and `forageAlerts` reads it (`forageCoverDays(state) < targetHeadDays / herdHeadCount`), but the `manage_livestock action=feed` path never checks it, so the cross-domain forage constraint is advisory.
+1. **F19-02 (Medium)** — `setForageBudget` (`forage.ts:1067`) and `forageAlerts` (1126-1183) expose a head-day budget, but the feed care path never checks it; an agent can feed beyond the budget with no rejection or warning, so the cross-domain forage constraint is advisory rather than effective. **source-verified.**
 
-## Now-fixed / re-verified fixed items
+## Now-fixed / re-verified items
 
-- **F19-01 — FIXED (re-verified).** `crop-completion.ts:2127-2171` computes `harvestPollination` from `effectiveHives` plus rented hives at harvest and multiplies it into `settledValueFactor`; placement is no longer only a flowering-stage effect.
+- F19-01 (pollination settlement at harvest) — **re-verified fixed**, now owned by `crop-completion-harvest.ts:1004-1047` (moved from `crop-completion.ts` in the current tree); `harvestPollination` multiplies `settledValueFactor`. **source-verified.**
+- No previously-open integrated finding was resolved by commits after the prior audit; F19-02 remains open. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

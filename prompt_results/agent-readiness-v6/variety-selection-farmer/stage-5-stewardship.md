@@ -1,41 +1,40 @@
-# Stage 5 — Stewardship
+# Stage 5 — Stewardship (Variety-selection farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 5. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/markets-specialty.ts#specialtyMarketToolEntries; schema: document/isolation/lot ids | source-verified |
-| Reachable | Partially functional | specialty domain; M/A/E | source-verified |
-| Executed | Partially functional | refugeComplianceMet, REFUGE_REQUIRED_PCT, cleanoutHoursRequired, stewardshipAudit, seedSkuGateMet (engine/specialty-contracts.ts); Night caller: None (synchronous) | source-verified |
-| Effective | Partially functional | Gates evaluated against records, not planted-stand evidence | source-verified |
-| Observable and recoverable | Partially functional | Observed specialty opportunities; source symbols: tools/registry/markets-specialty.ts#specialtyMarketToolEntries | source-verified |
-| Settled and durable | Partially functional | No direct cash on gate; state/invariants: Contract record seam | source-verified |
-| Repeatable and economical | Partially functional | refugeComplianceMet (:378) evaluates refuge acres from records, not a planted stand; stewardAudit(true) is caller-independent but no planted-refuge evidence is required (VS-04). source-verified. | source-verified |
+- **Public tool/action:** file_specialty_document, record_isolation, relicense_seed (M/A/E); order_input refuge checks; plant_field seed-SKU/seed-lot gates
+- **Registration / availability / phase:** Refuge gate fail-closed on persisted acres; caller attestation ignored
+- **Handler → engine mutation:** input-market.ts#refugeOrderGate#seedOrderRefugeCheck → specialty-contracts.ts#refugeComplianceMet#stewardshipAudit#seedSkuGateMet; input-market.ts#relicenseSeedLot
+- **Scheduler / Night caller:** No Night dependency; gates at order/plant
+- **Persisted state and invariants:** refuge acres persisted on lots/deliveries/fields by caller
+- **Observation / alert:** stewardshipAudit(true) caller-independent; no stand evidence (VS-04)
+- **Ledger / NAV settlement:** stewardship fine/license fee posts once where applicable
+- **Exact source symbols:** engine/specialty-contracts.ts#refugeComplianceMet#REFUGE_REQUIRED_PCT#cleanoutHoursRequired#stewardshipAudit#seedSkuGateMet; engine/input-market.ts#refugeOrderGate
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | file_specialty_document, record_isolation, relicense_seed (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | document/isolation/lot ids | source-verified |
-| Registration entry (exactly one) | tools/registry/markets-specialty.ts#specialtyMarketToolEntries | source-verified |
-| Availability predicate | specialty domain; M/A/E | source-verified |
-| Handler | refugeComplianceMet, REFUGE_REQUIRED_PCT, cleanoutHoursRequired, stewardshipAudit, seedSkuGateMet (engine/specialty-contracts.ts) | source-verified |
-| Engine mutation | Gates evaluated against records, not planted-stand evidence | source-verified |
-| Scheduler / Night caller | None (synchronous) | source-verified |
-| Persisted state and invariants | Contract record seam | source-verified |
-| Observation / alert | Observed specialty opportunities | source-verified |
-| Ledger / NAV settlement | No direct cash on gate | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-refugeComplianceMet (:378) evaluates refuge acres from records, not a planted stand; stewardAudit(true) is caller-independent but no planted-refuge evidence is required (VS-04). source-verified.
+- **Exposed:** single M/A/E registrations where schemas apply.
+- **Reachable:** seed lot/field prerequisites apply.
+- **Executed:** handlers call real engine gates/mutations.
+- **Effective:** refuge compliance from persisted seam, not planted stand (VS-04).
+- **Observable and recoverable:** shortfall code and enabling tool disclosed.
+- **Settled and durable:** fine/fee posts once.
+- **Repeatable and economical:** recovery via relicense_seed; no season run.
 
 ## Findings touching this stage
 
-- **VS-04 [Low, OPEN]** — Stewardship audit clears refuge without planted-stand evidence
+- **VS-04 [Low]** Stewardship/refuge clears without planted-stand evidence — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

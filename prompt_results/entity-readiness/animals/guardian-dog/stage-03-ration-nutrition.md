@@ -1,28 +1,24 @@
-# Stage 3 — Ration and nutrition
+# Stage 3 — Ration and nutrition (guardian dog, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding GD-04 (generic health model).
+Verified current: 0.5 kg cattle-grain/day and 4 L water are persisted; no `SPECIES_RATIONS`/growth entry, handled safely by `evaluateRation` (unknown species → completeness 1). Manure 0.5 kg/day persisted. Verdict: mostly functional (GD-04).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| No `SPECIES_RATIONS` / `SPECIES_GROWTH_CURVES` entry for `guardian_dog` | `livestock-ration.ts:57-94`, `livestock-growth.ts:48-133` | source-verified |
-| Missing ration entry fails safe (no mint/crash/starve-silently) | `evaluateRation` `livestock-ration.ts:200-208` (completeness 1, no required) | source-verified |
-| Cattle-grain 0.5 kg/day + 4 L water; manure 0.5 kg/day | `catalog/data/animals/animals.json`, `engine/grazing.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Ration/water/manure rates | `animals.json#guardian_dog` (0.5 kg, 4 L, 0.5 kg manure) | source-verified | pass |
+| No ration table, fails safe | `livestock-ration.ts#evaluateRation` (unknown species → completeness 1, no mint) | source-verified | pass |
+| No growth curve | `livestock-growth.ts#SPECIES_GROWTH_CURVES` has no entry | source-verified | pass |
+| Dedicated health/thermal model | absent | source-verified | GD-04 |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_livestock action=feed` with cattle-grain; water checks.
-- **Registration/availability:** feed tools require owned herd + inventory; no species-table lookup crash.
-- **Handler:** `evaluateRation` returns neutral completeness for unknown species (`:200-208`); generic feed reserves apply.
-- **Engine mutation:** feed/water reserves, health via generic reserves; manure accumulates.
-- **Scheduler/Night:** nightly via `advanceHerdForTick` (`runTick`).
-- **Persisted state/invariants:** feed/water reserves, manure; `state/invariants.ts:104`.
-- **Observation/alert:** feed/water alerts in `observe-alerts.ts`.
-- **Ledger/NAV:** purchased grain debits cash; cost carried by protected enterprises.
-- **Exact symbols:** `SPECIES_RATIONS` `livestock-ration.ts:57`; `evaluateRation` `:194/:200`; `SPECIES_GROWTH_CURVES` `livestock-growth.ts:48`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:feed/water`.
+- **Handler:** deducts persisted inventory; no feed minted for a species with no ration table.
+- **Night:** generic reserves affect health; no crash on missing species entry.
+- **Ledger:** feed cost posted; manure stocked.
 
-## §3 checks
+## Findings / now-fixed
 
-No ration/growth entry is deliberate and fails safe (pass). Mass balance feed→manure consistent (pass). No dedicated working-dog health curve (GD-04, low).
+- GD-04 (Low): no dedicated working-dog health/thermal profile.
+- Now-fixed: missing ration/growth entries fail safely rather than crashing or minting state.

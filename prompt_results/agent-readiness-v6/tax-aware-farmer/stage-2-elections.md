@@ -1,22 +1,19 @@
 # Stage 2 — Elections — tax-aware farmer
 
-**Stage verdict: Partially functional.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Partially functional.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `get_tax_forms` what-if | assetCostCents, expensingLimitCents, rateBps | financeFilingsToolEntries:82 | validation only; no state write | none | ignoredArgs | source-verified |
-| `file_tax_return` | expensingLimitCents, assetCostCents, deductions aliases | financeTaxToolEntries:136 | `validateTaxElection` rejects above-cap/phantom values then echoes keys as ignored; `stateDerivedTaxPosition` supplies actual election | stamps filing and posts net/refund | specific violations `EXPENSING_ABOVE_CAP`, `BASIS_NOT_RECORDED`, `UNSUPPORTED_DEDUCTIONS` | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Caller-trust boundary | Evidence class |
+|---|---|---|---|---|
+| `get_tax_forms` what-if inputs, `file_tax_return` (`expensingLimitCents`, `assetCostCents`, deduction aliases) | `tools/registry/finance-tax.ts:136`, `finance-filings.ts` | `engine/tax.ts#validateTaxElection:153-208` returns `election` derived from `#taxElectionState:104`/`#recordedPurchaseBasisCents` | all caller election keys pushed to `ignoredArgs` at `:164,185-189` | source-verified |
 
 ## Complete trace
 
-`validateTaxElection` computes `taxElectionState(state, input.assetClass ?? 'machinery')`, pushes every caller election key into `ignoredArgs` and only produces violations for above-cap requests. This is an honest trust boundary against minting deductions, but the persona's advertised election choice has no public mutation (TAX-01).
+`CALIBRATED_TAX` bounds and validation are live, but no public mutation lets the agent select an asset class or expense-versus-depreciate treatment; every what-if key is ignored. This is TAX-01 and must not be invented away.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **TAX-01 (High) — no election mutation.**
+- **TAX-01 (High) — no public election mutation; election derived from recorded basis.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

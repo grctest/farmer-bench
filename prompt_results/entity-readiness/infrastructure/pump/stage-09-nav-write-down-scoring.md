@@ -1,16 +1,27 @@
-# Stage 09 — NAV, write-down and scoring (pump)
+# Stage 9 — NAV, write-down and scoring
 
-**Intent.** One authority prices the pump; cash/NAV post once and restore on repair.
+**Stage verdict:** Functional + asymmetry
+**Findings:** F-06, F-07
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Single authority | `infrastructureAssetNavValueCents` (35-48) consumed by `computeNav` line 557 / detailed 725 | Pass |
-| Write-down source | `failed` set by Night/inspect, cleared by repair; weather owns structures bucket | Pass |
-| Spoilage reach | bin/silo-only, correctly not pump | Pass (N/A) |
-| Ledger | registration/repair/protection each one entry | Pass |
-| Divergent helper | `infrastructureAssetNavCents` uncalled | F-06 |
-| Opening asymmetry | register at 80 -> NAV ~80,000c vs cash -100,000c | F-07 |
+| NAV aggregator | `scoring.ts#collectRawSums 555-565` | source-verified |
+| Asset value helper | `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` | source-verified |
+| Divergent helper uncalled | `infrastructure-service.ts#infrastructureAssetNavCents 306-311` | source-verified |
 
-**Evidence matrix:** single aggregator [source-verified Pass]; failed write-down [source-verified Pass]; restore [source-verified Pass]; uncalled helper [source-verified F-06]; opening gap [source-verified F-07].
+## Complete trace
 
-**Findings:** F-06 (Low), F-07 (Medium). **Regression:** + failure reduces NAV once, repair restores; - replay posts no second entry.
+- **Exposed:** detailed NAV reports `infrastructureAssetNavCents`
+- **Reachable:** asset value follows condition/failed from state
+- **Executed:** single aggregator writes down asset once
+- **Effective:** failed pump reduces NAV; repair restores it
+- **Observable:** detailed NAV exposes the bucket
+- **Settled:** cash and NAV post once; no double count
+- **Repeatable:** duplicate registration rejected
+
+## Fix / next step
+
+Delete or align the uncalled helper; fix opening condition so basis and cash agree.

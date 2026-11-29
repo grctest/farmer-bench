@@ -1,37 +1,36 @@
-# Stage 8: Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability (`pollinator_friendly` re-run)
 
-This document audits the **profit, invariants and repeatability** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+**Stage verdict:** Not verifiable at runtime — invariants and fee arithmetic source-verified; no paired season or terminal-state run.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Persona / evidence record.** Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
 
-## End-to-end trace (current source)
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
-| Trace field | Current source value | Evidence |
+## Complete trace (tool → handler → engine → settlement)
+
+| Gate | Current reality | Evidence class |
 |---|---|---|
-| Fee | `certification.ts:158-174` posts `fee_cents_per_acre * acres` (1000¢/acre for pollinator) once at enrolment | source-verified |
-| Premium | `certifications.ts:960-1006` pays catalog 6% only with complete records and a clean audit draw; proration `:258-263` | source-verified |
-| NAV | `scoreFarmRun` includes `certificationNavCents` `scoring.ts:21,629-632,700,1043` | source-verified |
-| Invariants | `assertCertifications` `invariants-extra.ts:804-840` validates applications, dates, fees and records | source-verified |
-| Year boundary | `certificationStatus` is clock-derived (`:69-95`); suspension lapses via ordinal comparison (`:74-82`); records required per year (`:464-472`) | source-verified |
-| Economics | Source-only: fee 1000¢/acre, premium 6% at eligible outlets, audit probability 15%; no fixed-seed 365-day run was executed | source-verified |
-
-## Gate assessment
-
-Settled/durable: fee, premium and fine post once; NAV includes certification net fees; invariants bound applications. Repeatability/economics are not runtime-probed — a fixed-seed second season was not executed, so entity profitability is not established.
-
-**Stage verdict:** Fully functional (source-only)
+| Exposed | Fee and premium effects reachable by public tools; no entity-specific profit tool. | source-verified |
+| Reachable | Cash gate and 365-day horizon bound the enrolment/receipt cycle. | source-verified |
+| Executed | Not re-probed: no fixed-seed dispatcher or 365-day run was authorized in this re-run. | source-verified |
+| Effective | Fee = 1,000¢/acre × acres (`certifications.ts:706-708`); premium = 6% before proration (`:258-263`). | source-verified |
+| Observable | NAV published at `observe.ts:2902-2904`; certification assets/liabilities scored at `scoring.ts:632`. | source-verified |
+| Settled | Fee debits marketing/credits cash; fines debit fines/credit cash or payables (`certifications.ts:158-174,510-574`). | source-verified |
+| Repeatable | `runTick` validates `assertStateInvariants` (`tick.ts:102-104`); application/record invariants at `invariants-extra.ts:804-854`. | source-verified |
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Fee | `certification.ts:158-174` | source-verified |
-| Premium | `certifications.ts:960-1006` | source-verified |
-| NAV | `scoreFarmRun` | source-verified |
-| Invariants | `assertCertifications` | source-verified |
-| Year boundary | `certificationStatus` | source-verified |
-| Economics | `Source-only: fee 1000¢/acre, premium 6% at eligible outlets, audit probability 15%; no fixed-seed 365-day run was executed` | source-verified |
+| Claim | Source symbol | Class | Status |
+|---|---|---|---|
+| Fee arithmetic | `certifications.ts:706-708` | source-verified | Reproduces |
+| Invariants cover applications/records | `invariants-extra.ts:804-854` | source-verified | Reproduces |
+| Status persists across tick/year | `certifications.ts:69-130; scoring.ts:632` | source-verified | Structurally supported; not executed |
+| Entity profitability | `none` | source-verified | Not established — no paired run |
 
-## Findings raised by this stage
+## Analysis
 
-None.
+Technical support and economics are reported separately. REACHABLE: transition_years 0 → certified at enrolment. Source-only arithmetic cannot establish that a seed reaches a certified sale with complete records, that the premium repays the fee and compliance work, or that a 365-day run reaches terminal state without harness faults.
+
+## Findings carried by this stage
+
+CER-01, CER-02

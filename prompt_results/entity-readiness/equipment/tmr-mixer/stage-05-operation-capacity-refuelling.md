@@ -1,34 +1,23 @@
-# Stage 5 — Operation, capacity, buffers and refuelling (TMR mixer wagon)
+# Stage 05 — Operation, capacity, buffers and refuelling — TMR mixer wagon
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Partially functional (source-verified).** Phantom 100 L tank (active finding); short components queue.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Fuel | source-verified | `machineFuelBurnL` (`:947-952`) at 5 L/h plus terrain uplift; `dieselQuoteCentsPerL` prices the posting (`:953-964`). |
-| Defect | source-verified | `tmr-tank`: `TMR_DEFAULT_TANK_CAPACITY_L=100` is used as `tankBeforeL` and stamped as `fuelCapacityL` although the catalog has no tank. |
+| 5 L/h burn; 120¢/L + 15¢/L; 2%@500, 5%@1,000 | `inputs.ts:945-954`; `machinery.ts#dieselQuoteCentsPerL:1152` | source-verified |
+| `TMR_DEFAULT_TANK_CAPACITY_L = 100` used as `tankBeforeL` (active finding) | `inputs.ts:109`, `:965` | source-verified |
+| `fuelCapacityL` not stamped for a no-tank mixer (`:1052-1054`) | `inputs.ts:1051-1055` | source-verified |
+| Short feed component queues with actionable step | `inputs.ts#mixTmr` component check | source-verified |
+| 0.5 h attach + 8 kph travel only where the asset moves | `machinery.ts:663`; `machinery-configure.ts:241` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **tmr-tank** (Medium) — TMR mixing invents a default tank instead of reading the catalog. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `mix_tmr`, `refuel`.
+- **Registration/availability:** mix entry; no catalog tank on this tractor-drawn implement.
+- **Handler:** `tankBeforeL = selected.fuelTankL ?? 100`; `fuelBurnAgainstReserve` debits phantom tank; `FUEL_RESERVE_LOW` at 5 L.
+- **Engine mutation:** `fuelTankL` stamped with `tankAfterL` on a unit with no `fuelCapacityL` (`inputs.ts:1051-1055`).
+- **Scheduler/Night:** feed buffers via `storageCapacityAvailable`.
+- **Persisted state/invariants:** integer litres/cents; feed lots persisted.
+- **Observation/alert:** `FUEL_RESERVE_LOW` with `enablingTool: refuel`.
+- **Ledger/NAV:** diesel posted once per mix.
+- **Evidence class:** source-verified (finding `tmr-tank`, Medium).

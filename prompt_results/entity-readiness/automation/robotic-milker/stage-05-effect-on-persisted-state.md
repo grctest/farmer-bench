@@ -1,29 +1,24 @@
-# Stage 5 — Effect on persisted state
+# Stage 5 — Effect on persisted state (robotic milker, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding RM-02 (stamp-only).
+Verified current: `autoMilking` stamps `missedMilkings:0`/`lastMilkDay`/`lastMilkYear` and emits a note explicitly stating it mints no milk lot; milk flows through the gated collect path. Verdict: mostly functional (RM-02).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `applyAutomationEffect` executes `autoMilking` branch | `automation-effects.ts:215-247`, `:519` | source-verified |
-| Effect stamps `missedMilkings:0`, `lastMilkDay`, `lastMilkYear`; mints no milk lot | `automation-effects.ts:233` | source-verified |
-| Gated collect path is milk authority | `dairy-operations.ts:659-682` | source-verified |
-| Stamp consumed by `advanceHerdForTick` | `livestock-tick.ts:809/:821/:1397` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Stamp-only effect | `automation-effects.ts#autoMilking` (`:215-247`) | source-verified | RM-02 |
+| No milk lot minted | `AUTOMATION_MILKING_DONE` note text; no inventory write | source-verified | pass |
+| Gated collect authority | `dairy-operations.ts#milkAndBlock` | source-verified | pass |
+| Stamp consumed downstream | `livestock-tick.ts#advanceHerdForTick` reads `missedMilkings` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** no direct effect tool; effect at Night from bound rule.
-- **Registration/availability:** requires serviced, powered, bound asset + dairy herd.
-- **Handler:** `autoMilking` (`:215`) sets stamps and emits a note that it creates no milk lot.
-- **Engine mutation:** herd stamps only; collect path (`dairy-operations.ts:659`) produces graded milk.
-- **Scheduler/Night:** nightly via `runNightAutomations`/`runTick`.
-- **Persisted state/invariants:** herd stamps; `state/invariants.ts:104`.
-- **Observation/alert:** effect note + next enabling tool.
-- **Ledger/NAV:** no cash from stamp; collect sale posts cash.
-- **Exact symbols:** `autoMilking` `automation-effects.ts:215`; `milkAndBlock` `dairy-operations.ts:461`; `advanceHerdForTick` `livestock-tick.ts`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** Night rule execution; collect tool for actual milk.
+- **Handler:** writes only the milking-clock stamp on dairy herds.
+- **Ledger/NAV:** no milk cash from the automation itself; collect posts sale value.
+- **Observation:** stamp note states hands still required for cups/cleaning.
 
-## §3 checks
+## Findings / now-fixed
 
-Effect mutates real herd state (pass). Does **not** mint saleable milk (RM-02, Medium). Stamp consequential via tick (pass). No message-only claim (pass — stamp is persisted).
+- RM-02 (Medium): document the stamp-only seam honestly; do not claim direct milk production.
+- Now-fixed: no misleading milk mint from the 18,000,000¢ asset.

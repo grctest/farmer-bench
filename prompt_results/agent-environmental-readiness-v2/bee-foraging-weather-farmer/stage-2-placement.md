@@ -1,15 +1,28 @@
-# Stage 2 — Placement (bee foraging weather)
+# Stage 2 — Placement
 
-## Intent
+Purpose: verify `manage_bees place` and siting factors are live. **Verdict: working**
 
-`lat.md/catalog-domains.md` intends `manage_bees place`, `assessHiveSiting`, `geographyForageFactor` and `bloomBonusForField` to set the weather-exposed nectar baseline.
+## Design intent
 
-## Verified implementation
+`lat.md/catalog-domains.md#Operations catalogs`:33.
 
-- Placement persists `placementFactor` / `hazardFactor` (`registry-livestock-bees-actions.ts:141-167`; `apiary-quality.ts:512,675`). `source-verified`.
-- `bloomBonusForField` (`apiary-quality.ts:754-793`) returns 1.25 for a blooming `BLOOM_CROPS` stand in `flowering`/`grain_fill`, and `FORAGE_DEARTH_FLOOR` inside a cut window. `source-verified`.
-- The daily tick consumes both (`bees.ts:1052-1082`), multiplying nectar flow by `placementFactor × bloomMultiplier × (1 - sitingHazard)`. `source-verified`.
+## Source verification
 
-## Verdict
+- `assessHiveSiting`/`geographyForageFactor`/`bloomBonusForField` persist factors `[source-verified]`.
+- `apiary-quality.ts:393` `FORAGE_DEARTH_FLOOR` baseline `[source-verified]`.
 
-**Works.** Placement and siting are real persisted multipliers reaching honey gain, not a notice.
+## What works
+
+Placement genuinely changes the nectar baseline.
+
+## What is broken or missing for an AI agent
+
+None.
+
+## How to fix
+
+None required.
+
+## Evidence
+
+All `[source-verified]`.

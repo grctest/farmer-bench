@@ -1,29 +1,22 @@
-# Stage 8 — Interaction with the enterprise it serves
+# Stage 8 — Interaction with the enterprise it serves (robotic milker, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding RM-02.
+Verified current: a control Night with no asset/power/dairy herd leaves state unchanged; with a dairy herd, the persisted stamp (`missedMilkings:0`, `lastMilkDay`) is consumed by `advanceHerdForTick`; an unpowered milker leaves the herd silently unserved only in the sense that no stamp is applied (a power notice is emitted). Verdict: mostly functional (RM-02).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Control Night with no asset/power/lactating herd leaves state unchanged | `automation.ts:531-562` | source-verified |
-| Downstream read consumes stamp delta: `missedMilkings:0`, `lastMilkDay` | `automation-effects.ts:233`, `livestock-tick.ts:809/:821` | source-verified |
-| Failed/unpowered milker disclosed, not silently unserved | `automation.ts:547-562` | source-verified |
-| Collect path (not stamp) produces graded milk | `dairy-operations.ts:659-682` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| No-asset/no-power unchanged | `automation.ts` advisory/power branches | source-verified | pass |
+| Persisted stamp consumed | `autoMilking` → `advanceHerdForTick` | source-verified | pass |
+| Failed/unpowered not silent | `power_unavailable`/`no_execution_seam` notices | source-verified | pass |
+| Milk still requires collect | `dairy-operations.ts#milkAndBlock` | source-verified | RM-02 |
 
 ## Full trace
 
-- **Public tool/schema:** `get_automation_status`, `get_herd_status`, `get_observation`.
-- **Registration/availability:** control state reachable; requires dairy herd for meaningful effect.
-- **Handler:** `autoMilking` stamps herd; control Night emits advisory with no state change.
-- **Engine mutation:** stamp consumed by tick; milk produced only by collect path.
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** herd stamps; `state/invariants.ts:104`.
-- **Observation/alert:** advisory/effect notices disclose service state.
-- **Ledger/NAV:** no cash from stamp; collect sale posts cash.
-- **Exact symbols:** `autoMilking` `automation-effects.ts:215`; `runNightAutomations` `automation.ts`; `milkAndBlock` `dairy-operations.ts:461`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** Night execution; downstream herd/tank reads.
+- **Handler:** stamp on dairy herds only; collect still enforces parlor/robot, withdrawal, SCC, tank temperature, residue.
+- **Observation:** delivery/stamp notice with enabling tool.
 
-## §3 checks
+## Findings / now-fixed
 
-Control Night unchanged (pass). Downstream stamp consumed (pass). No milk mint by stamp (RM-02). Failed milker disclosed (pass).
+- RM-02 carried here. No silent milk mint; no farm-wide stamp (species-scoped).

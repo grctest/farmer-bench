@@ -1,26 +1,23 @@
-# Stage 11 — Failure modes and recovery (`auto_scraper`)
+# Stage 11 — Failure modes and recovery (auto scraper, rerun3)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+Verified current: scale-not-met, cap-exceeded, insufficient cash, duplicate, advisory/unbound rule, no power, worn condition and failed Night execution all produce specific non-destructive rejections with an actionable path; no failed automation mints inventory, manure or cash. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| scale-not-met / cap / funds rejections are specific and non-destructive | automation-assets.ts#buyAutomationAsset | source-verified | pass |
-| duplicate purchase refused | automation-assets.ts#buyAutomationAsset duplicate guard | source-verified | pass |
-| advisory / no power / worn-out paths are specific | automation.ts#runNightAutomations | source-verified | pass |
-| no money mint on rejection | engine handlers return original state on failure | source-verified | pass |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Purchase failures | `buyAutomationAsset` codes | source-verified | pass |
+| Duplicate failure | `ALREADY_INSTALLED` | source-verified | pass |
+| Advisory/unbound | `no_execution_seam`, `no_enabled_rule` | source-verified | pass |
+| No power / worn | `power_unavailable`, `assetForRule` condition filter | source-verified | pass |
+| Worn recovery | `service_automation` restores to 100 | source-verified | pass |
 
-## Complete trace
+## Full trace
 
-- **Purchase failures:** `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `ALREADY_INSTALLED` all return the input state unchanged; the tool adds `UNKNOWN_PRODUCT` and `PRECONDITION_FAILED` with a reason. [source-verified]
-- **Night failures:** `no_execution_seam` + advisory, `power_unavailable`, `no_enabled_rule`, `asset_already_executed_tonight`, `power_unavailable` with named enabling tools; no effect mutation on these paths. [source-verified]
-- **Worn out:** `assetForRule` filters condition <= 0 and the alert offers an enabling tool (but names the wrong one — finding A-F2). [source-verified]
-- **Idempotency:** duplicate purchase is stopped before any ledger post; a second execution of the same asset in one night is stopped by `wornAssets`. [source-verified]
+- **Tool/action:** failing buy/service/set/Night paths.
+- **Handler:** all gates before posting; notices name enabling tools (A-F2 resolved).
+- **Recovery:** service, refuel, bind rule, reduce herd; no destructive side effects.
 
-## Evidence accounting
+## Findings / now-fixed
 
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- No current finding at this stage.

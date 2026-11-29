@@ -1,19 +1,33 @@
 # Stage 2 — Mode changes
 
-**Verdict: works.** Opt-in and mode changes mutate state; energy is charged on the shared Night pass even for owner-only farms. **[source-verified]**
+Purpose: check opt-in and mode changes are real cash decisions. **Verdict: working with fail-open defect M1**
 
-**Design intent.** `lat.md/crops.md#Greenhouse climate and IPM` expects vent/heat/closed to be real modes with nightly energy.
+## Design intent
 
-**Current source trace.**
-- `greenhouse-climate.ts#enableGreenhouseClimate:90-118` requires `field.protectedStructure`, refuses `PREREQUISITE`/`ALREADY_CONTAINED`, writes mode `closed`, setpoint 18 °C, humidity/target 70%, zero counters; `costCents:0`.
-- `#setGreenhouseClimate:148-193` validates the mode enum, active faults (`CONTROLLER_FAULT`), setpoint ∈ [2,40] and target RH ∈ [30,95], then writes mode/setpoint/target.
-- `tools/registry/greenhouse.ts:57-109` exposes enable/disable/climate/service actions; tool description does not name the protected-structure prerequisite.
-- Night charging: `labor-system.ts:698` calls `advanceGreenhouseNight` unconditionally, so owner-only farms are charged. `#chargeGreenhouseEnergy:291-311` posts `utilities`/`cash` for `round(CLIMATE_ENERGY_CENTS[mode] × greenhouseEnergyFactorForDay(...))` (~371-379). **[source-verified]**
+`lat.md/crops.md#Greenhouse climate and IPM`: 400/2400/800 cents per night, shared Night pass incl. owner-only farms. [committed-artifact]
 
-**Runtime probe.** Energy constants probe-confirmed (stage 1); stateful charging not invoked (`bun` unavailable).
+## Source verification
 
-**What works / gaps.** Modes and Night charging are live. Gap: `#chargeGreenhouseEnergy:298` returns state unchanged when `state.finance.cashCents < energyCents`, with no notice or alert — an insolvent farm silently gets free heating/venting. **[source-verified]**
+- `greenhouse-climate.ts:90-118` create seam; `:148-193` validate and set mode/setpoint/humidity.
+- `labor-system.ts:16,698` shared Night caller; `:371-379` charges `CLIMATE_ENERGY_CENTS[mode] * greenhouseEnergyFactorForDay`.
+- `chargeGreenhouseEnergy:297-298` skips when cash is short.
 
-**Fix (Medium).** Emit a `GREENHOUSE_ENERGY_UNPAID` notice and enabling alert when the cash guard skips the charge. Add `enablingTool:'build_structure'` on the `PREREQUISITE` result.
+## Runtime probe
 
-**Forged arguments.** Mode is a validated enum and target humidity validated; inside `humidityPct` is engine-written only.
+- `greenhouseEnergyFactorForDay('1',10,{mode:'heat',setpointC:24})` = 2.000; day 200 = 1.465 — heating demand is weather-derived.
+
+## What works
+
+State mutation, mode validation, fault blocking and nightly ledger posting are real; owner-only farms are covered by the shared pass.
+
+## What is broken or missing for an AI agent
+
+When cash is insufficient the ledger charge is skipped with no notice, so modes are free (M1).
+
+## How to fix
+
+Emit an unpaid-energy notice/alert on the cash-guard branch (M1).
+
+## Evidence
+
+[source-verified] + [runtime-probed].

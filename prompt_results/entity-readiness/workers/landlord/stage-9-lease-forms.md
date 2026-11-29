@@ -1,29 +1,28 @@
-# Stage 9 — Specific duties: lease forms
+# Stage 9: Specific duties: lease forms — Landlord
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Fixed / flex / crop-share / grazing structures | `src/farmbench/engine/lease-engine.ts:47-83,229-263,426-552,942+` | source-verified |
-| Rent bands per structure | `src/farmbench/engine/lease-engine.ts:86-119` | source-verified |
-| Crop-share settlement shares production | `src/farmbench/engine/lease-engine.ts:426-452,1023-1188` | source-verified |
-| Flex rent responds to published basis | `src/farmbench/engine/lease-engine.ts:538-551` | source-verified |
-| Grazing lease binds field/acres | `src/farmbench/tools/registry/leases.ts:942+` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Four forms | `lease-engine.ts` implements fixed cash, flex (`flexLeaseRentWithTriggerCents`), crop-share (`cropShareSplitCents` at `:432-452`) and grazing/pasture leases with distinct settlement. | source-verified | pass |
+| Risk sharing | Crop-share splits grain revenue `landlordSharePct` and input costs (`lease-engine.ts:432-491`); flex responds to a published trigger basis. | source-verified | pass |
+| No collapse | Each form yields a different cash amount; grazing affects land state. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `createLease` / `lease_pasture` select structure; `createLeaseAgreement` stores structure, installments, optional conservation restriction and crop-share terms.
-- `leaseStructureSettlement` and `cropShareSettlement` produce distinct cash/lot flows; `flexLeaseRentCents` uses index/yield basis; grazing uses `GRAZING_ACRES_PER_AUM`/rate band.
-- Four forms do not collapse to one amount — separate computation paths.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Distinct/selectable — yes. Crop-share shares risk/revenue — yes. Flex responds to basis — yes. Grazing affects land state via `pastureFieldId`.
-- Grade/price gates for crop-share output sale live in settlement path, not bypassed by lease creation.
-
-## Findings raised here
-
-- None beyond `findings-and-fixes.md` (clawback applies when a lease carries a restriction — LD-03).
+All four lease forms are distinct, selectable and settle differently.

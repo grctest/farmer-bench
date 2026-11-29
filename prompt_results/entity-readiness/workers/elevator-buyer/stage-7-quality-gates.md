@@ -1,27 +1,28 @@
-# Stage 7 — Safety and compliance analogue: moisture, dockage and grade haircuts
+# Stage 7: Safety and compliance analogue: moisture, dockage and grade haircuts — Elevator buyer
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `buyerDispositionForMoisture` gate | `src/farmbench/engine/elevator.ts:362-487` | source-verified |
-| Canonical grade discount table | `src/farmbench/engine/elevator.ts:301-362`; `grade-discounts.ts` | source-verified |
-| Cracked grain / bin mixing dockage | `src/farmbench/engine/elevator.ts:319-362` | source-verified |
-| Ticket reflects deductions | `src/farmbench/engine/elevator.ts:871-935` | source-verified |
-| Observation before delivery | `src/farmbench/tools/registry/logistics.ts:241,625-636` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Grade table & moisture | `elevator.ts:487` `buyerDispositionForMoisture`; `crop-quality.ts` grade/dockage/moisture truth persisted on the lot. | source-verified | pass |
+| No clean-pass exploit | Sample-grade/out-of-condition lots are docked or refused at settlement; gates persist on the ticket. | source-verified | pass |
+| Observability | `get_elevator_slots` and observation publish receiving slots and disposition before delivery. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `elevatorMoistureDisposition` returns reject/dry/dock dispositions; `assertLotSaleable` blocks unsaleable lots; grade/dockage deductions printed on the ticket.
-- Gates are state-derived and observable via slot/delivery tools; a caller cannot pass a held/unsafe lot as clean.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Real haircuts/rejections — yes. Shrink/dockage reduce settled amount — yes. Gates persist on settlement — yes.
-
-## Findings raised here
-
-- None beyond `findings-and-fixes.md`.
+A sample-grade lot cannot pass as a clean one.

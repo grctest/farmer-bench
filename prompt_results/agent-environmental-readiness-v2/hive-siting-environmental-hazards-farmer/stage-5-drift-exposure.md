@@ -1,13 +1,22 @@
-# Stage 5 — Drift exposure (hive-siting hazards)
+# Stage 5 — Drift exposure (hive-siting farmer)
 
-**Intent.** Drift deposition should vary with site and weather and poison colonies at a bad site (`lat.md/weather.md`, `lat.md/compliance-trade.md`).
+Verdict: **Works** — no open finding at this stage.
 
-**Source-verified [S].** `weather.ts#driftDepositionFactor:1340` computes deposition from wind/direction/geometry/buffer. `bees.ts:1000-1014` multiplies the catalog `spray_drift_exposure_probability` by `deposition × (siting.driftExposureFactor ?? 1)`; `:1021-1051` rolls exposure and applies `spray_drift_health_loss_points` plus `beekeeperFallout`.
+## What works
 
-**Runtime probe [R].** `assessHiveSiting('spray_adjacent')` drift factor 0.9 at 0.5 km vs 0.2 at 5 km; deposition scales with wind via `driftDepositionFactor`. Poisoning is real where the adjacency gate opens.
+- **[S]** `weather.ts#driftDepositionFactor:1354` pays nothing inside the label buffer or more than 60° off downwind, then decays with distance and scales with wind (documented in `lat.md/weather.md#Field weather`); `driftSetbackDistanceM` widens the buffer with wind speed.
+- **[S]** `bees.ts:1000-1019` composes `driftDepositionFactor` with the site's `siting.driftExposureFactor` (from `assessHiveSiting`) before scaling `spray_drift_exposure_probability`.
+- **[S]** A successful drift roll applies `spray_drift_health_loss_points`, stamps `lastDriftExposureOrdinal` once per day and books beekeeper fallout (`bees.ts:1026-1055`) — a real state mutation, not a notice.
+- **[R]** Spray-adjacent `driftExposureFactor` is 0.135 at 0.5 km neighbour distance versus 0.03 at 5 km, confirming a live distance signal.
 
-**Findings.**
-- **Medium (F41-02) [S]** — a `near_bloom` hive at a hazardous field can avoid the drift roll if its seam `siteKind` is not the sprayer-route code, so site geometry alone does not decide exposure.
-- **Low (F41-04) [S]** — drift exposure factor absent from `get_apiary_quality`. **Fix:** add it.
+## What is broken / missing for an AI agent
 
-**Resolved:** drift deposition is weather/site-dependent and poisons colonies — confirmed live.
+- None in the deposition/poisoning path itself. The residual risk is upstream: a placement that omits `siteKind` (`F41-02`) can leave `siting` undefined, in which case `driftProbability` uses the unmodified catalog probability (`bees.ts:998,1018`).
+
+## Fix
+
+No change to drift mechanics; fix `F41-02` so siting is always resolved from the actual placement.
+
+## Evidence
+
+[S] `src/farmbench/engine/weather.ts#driftDepositionFactor:1354`, `src/farmbench/engine/bees.ts:998-1055`, `lat.md/weather.md#Field weather`. [R] Node TS-strip probe of `assessHiveSiting('spray_adjacent', …)`.

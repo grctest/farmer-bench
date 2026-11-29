@@ -1,27 +1,18 @@
-# Stage 5 — Shelf life and packaging — flower value-added farmer
+# Stage 5 — Shelf life and packaging (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Dated shelf life and one-time spoilage are live; the packaging shelf-life bonus exists in the engine but is not selectable via the public tool.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Effective | Night pass | `engine/value-added-processing.ts#advanceProcessingNight`, `engine/labor-system.ts#runNightDomainPasses` | owner-only Night expiry pass live | source-verified |
-| Effective | spoilage haircut | `SHELF_LIFE_SPOILAGE_SHARE` (0.6), `GRADED_LOT_ID_SUFFIX` | one-time value haircut on expiry | source-verified |
-| Observable | alerts | `engine/observe-alerts.ts#valueAddedAlerts`, `#postharvestAlerts` | generic shelf-life notices | source-verified |
-| Reachable | packaging state | `engine/value-added-processing.ts#processValueAddedBatch` | no packaging field/action (VA-04) | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| Night pass (owner-only) | `engine/value-added-processing.ts#advanceProcessingNight` | source-verified | supported |
+| spoilage share | `SHELF_LIFE_SPOILAGE_SHARE` (`:283`) | source-verified | supported |
+| graded flower shelf life | `postharvest.ts#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` | source-verified | supported |
+| status readout | `get_value_added_status` | source-verified | supported |
+| packaging state / bonus | `packagingState` (`:391`), `PACKAGED_SHELF_LIFE_BONUS_DAYS` (`:285`), applied at `:727-731` | source-verified | **VA-04 (open, partial)** |
+| packaging exposed in tool | `process_value_added_batch` invoke passes only 4 args (`tools/registry/value-added-processing.ts:54-59`) | source-verified | **VA-04 (open)** |
 
-## Trace
+**Trace:** Night → shelf-life countdown → one-time `SHELF_LIFE_SPOILAGE_SHARE` haircut → persisted lot value → observation/alert (`valueAddedAlerts`, `postharvestAlerts`). Packaging cannot be toggled from the agent surface, so the persona's packaging step has no live effect.
 
-- **Exposed / reachable:** dated shelf life is carried on finished lots.
-- **Executed / effective:** Night pass applies the expiry haircut once.
-- **Observable:** generic alerts; no packaging readout.
-- **Settled / repeatable:** one-time spoilage; no runtime replay.
-
-## Gaps
-
-- VA-04 (Medium): add `packagingState` and a grade-preserving packaging action.
-
-## Verdict rationale
-
-Shelf life and spoilage are live; the persona's packaging step has no state effect.
+**Verdict: partial — VA-04 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.

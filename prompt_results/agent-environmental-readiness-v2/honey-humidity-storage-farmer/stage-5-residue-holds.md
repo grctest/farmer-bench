@@ -1,7 +1,15 @@
-# Stage 5 — Residue holds (honey-humidity storage)
+# Stage 5 — Residue holds (honey-humidity-storage farmer)
 
-**Intent.** A residue hold must force processing/sale to pause before a lot can be sold (`lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary`).
+**Purpose.** Does a residue hold actually force processing to pause before a lot can be sold?
 
-**Source-verified [S].** `honeyTradeBlocked(state, 'honey_extracted')` (`registry-apiary-harvest.ts:36`) is consulted at harvest (`tools/livestock/apiary.ts:33`), in the sales path (`registry-livestock-sales.ts:420`, buyer gate `:877`) and cull/other paths (`registry-livestock.ts:2143`). Withdrawal state is exposed as `honeyWithdrawalUntilTick`/`honeyWithdrawalActive` in `get_apiary_quality` (`foundation.ts:648-651`). `forcedTreatmentCondemnsLot` (`operational-rule-helpers.ts:94`) marks supers-on lots unsaleable.
+## What works
 
-**Findings.** No open finding at this stage — holds are enforced across every sale path and confirmed live this run (previously reported as resolved; verified).
+`honeyTradeBlocked` (`tools/livestock/registry-apiary-harvest.ts:36-59`) is the authoritative sale hold; every trade outlet calls it before cash/inventory moves, returning `HONEY_RESIDUE_VIOLATION` or `HONEY_WITHDRAWAL_ACTIVE` with an enabling tool. `harvestApiaryHoney` refuses harvest of honey still inside a withdrawal window (`registry-apiary-harvest.ts:83-104`). `manageBeesTreat` (`:449-725`) applies `forcedTreatmentCondemnedKg`/`forcedTreatmentStandingHit` (`operational-rule-helpers.ts:42-55,94-96`) when supers are on: honey zeroes, residue flag sets, loss is booked and standing drops 5; withdrawal is `mite_treatment_days + mite_post_treatment_withdrawal_days` (56 days in `apiary.json:20-21`). Runtime probe: `forcedTreatmentCondemnsLot(true) === true`, `forcedTreatmentStandingHit() === 5`. `get_bee_treatment_guard` surfaces `honeySaleBlocked`/`lotHoldActive` (`tools/livestock/bees.ts:60-83`). `source-verified` + `runtime-probed`; `lat.md/compliance-trade.md#Food safety`.
+
+## What is broken / missing
+
+No open finding. The hold is a real settlement gate, not a notice.
+
+## How to fix
+
+No fix required. (The former "sale-block date not surfaced" claim is resolved — the guard now reports `withdrawalDaysRemaining`/`lotHoldActive`.)

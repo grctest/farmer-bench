@@ -1,31 +1,35 @@
-# Stage — Observation and alerts (crop protection SKUs)
+# Stage 6 — Observation and alerts (`crop protection SKUs`)
 
-`buildObservation` and scouting tools disclose resistance, PHI/REI and enabling tools; the pre-booking violation set is not published (F-02).
+Scouting and read tools disclose spray prerequisites (threshold, resistance by mode, label reasons and enabling tools); open friction is that the `standard` mode's priced violations are not disclosed as hard versus price-only in the status text.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Observation | `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts). | source-verified | present |
-| Enabling tools | observe-alerts.ts#noticeEnablingTool | source-verified | present |
+| Threshold block disclosure | `sprayThresholdBlock` returns code + `enablingTool: 'scout_field'` (field-work.ts:226-229) | source-verified | present |
+| Resistance disclosure | scouting reports per-mode resistance via `resistanceFactorAfterSpray` | source-verified | present |
+| Label-violation disclosure | strict branch returns `LABEL_VIOLATION` before consumption | source-verified | present |
+| Standard-mode disclosure | priced-only versus hard-blocked reasons not distinguished in `get_field_status` | source-verified | gap (F-02) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `scout_field`, `get_field_status`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Read-only.
-- **Engine mutation:** None.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** n/a
-- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
-- **Ledger/NAV:** None.
+- **Public tool/action:** `spray_field`, `scout_field`, field status reads.
+- **Registration/availability:** shared registry chain; read tools phase `*`.
+- **Handler:** rejections return specific codes and enabling tools.
+- **Engine mutation:** none for observations.
+- **Scheduler/Night caller:** alerts from observe-views/observe-alerts.
+- **Persisted state/invariants:** field stamps disclosed.
+- **Observation/alert:** enabling tools (`scout_field`, `spray_field`) are registered names.
+- **Ledger/NAV:** none.
 
 ## Related findings
 
-- F-02.
+F-02 (disclosure of priced vs blocked reasons).
+
+## Resolved / now-fixed
+
+None newly resolved.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

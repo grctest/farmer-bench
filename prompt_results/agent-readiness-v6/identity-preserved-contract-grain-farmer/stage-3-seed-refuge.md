@@ -1,18 +1,29 @@
 # Stage 3 — Seed and refuge
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `order_input`, `relicense_seed`, `get_input_market` resolve once with refuge aliases in schema. | src/farmbench/tools/registry/inputs.ts#inputsToolEntries; src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor | source-verified | Pass |
-| Reachable | Seed order requires catalogue SKU and refuge compliance before acceptance. | src/farmbench/engine/input-market.ts#seedOrderRefugeCheck | source-verified | Pass |
-| Executed | `deliverDueInputOrders` delivers next morning; `requireSeedInventoryForPlantOrder` gates planting. | src/farmbench/engine/input-market.ts#deliverDueInputOrders / #requireSeedInventoryForPlantOrder | source-verified | Pass |
-| Effective | `refugeOrderGate` uses persisted refuge acres and ignores caller attestations (V25-02 fixed); saved-trait licensing enforced. | src/farmbench/engine/input-market.ts#refugeOrderGate | source-verified | Pass |
-| Observable / recoverable | `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` with enabling `order_input`; relicensing names the receipt requirement. | src/farmbench/engine/input-market.ts#refugeOrderGate | source-verified | Pass |
-| Settled / durable | Seed inventory and applications persist; invariants at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Second seed order available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `refugeOrderGate`/`seedOrderRefugeCheck` ignore caller refuge attestations and use persisted refuge acres; next-morning delivery via `deliverDueInputOrders`. | src/farmbench/engine/input-market.ts#refugeOrderGate / #seedOrderRefugeCheck / #deliverDueInputOrders | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `order_input` (M/A/E) with catalog seed SKU, variety/seed-lot options, `refugeAcres`/`refugeTotalAcres`; `relicense_seed` (M/A/E).
+- **Registration and availability predicate** — Input registry; seed inventory and licence prerequisites.
+- **Handler** — Handler computes refuge requirement from persisted state; saved-trait licensing gated.
+- **Engine mutation / Night caller** — Order delivery next morning via scheduled item.
+- **Persisted state and invariants** — Inventory/license state validated at commit.
+- **Observation/alert** — Missing seed/licence gives enabling tools.
+- **Ledger/NAV settlement** — Seed cost posts once.
+- **Exact source symbol / evidence class** — registry/inputs.ts#inputsToolEntries, engine/input-market.ts#refugeOrderGate, tools/registry-work-order-planting.ts#createPlantingWorkOrder — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

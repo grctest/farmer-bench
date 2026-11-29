@@ -1,22 +1,23 @@
 # Stage 4 — Yield contribution and settlement
 
-**Verdict:** Not functional for this persona. Bloom delivery and booking-fee fallback are live, but every settlement is posted `debit contractor_expense / credit cash`, so renting out the farm's own colonies reduces cash and never books revenue (F100-01).
+**Verdict:** Fully functional for this persona at current source. Bloom delivery and booking-fee fallback are live, and rent-out settlements now post cash/revenue instead of an expense (prior F100-01 resolved).
 
 ## Evidence matrix
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
 | Bloom factor from rented colonies | `src/farmbench/engine/bees.ts#pollinationFactor`, `#pollinationSensitivity` | source-verified | pass |
-| Delivery/booking split | `bees.ts:1555-1580` settles `settlementKind: 'delivery' | 'booking'`, booking-only when no colonies delivered | source-verified | pass |
-| Own-colony contracts | `registry-apiary-contracts.ts:406-414` selects colonies from `state.apiary` | source-verified | pass |
-| Revenue posting | `bees.ts:1591-1608` posts `debit contractor_expense / credit cash` for all contracts | source-verified | **F100-01** |
-| Cash asset sign | `src/farmbench/engine/ledger.ts#accountBalanceCents` treats `cash` as an asset, so a credit decreases cash | source-verified | **F100-01** |
+| Delivery/booking split | `bees.ts:1537-1599` settles `settlementKind:'delivery'|'booking'`; no-delivery sets `settlementNote` | source-verified | pass |
+| Own-colony contracts | `registry-apiary-contracts.ts:406-414` selects `state.apiary` colonies; `:432` stamps `direction:'rent-out'` | source-verified | pass |
+| Rent-out revenue posting | `bees.ts:1553-1557` accumulates `pollinationRevenueCents`; `:1613-1630` posts `debit cash / credit custom_work` | source-verified | pass (F100-01 resolved) |
+| Hired-in cost posting | `bees.ts:1632-1650` posts `debit contractor_expense / credit cash` | source-verified | pass |
+| Cash sync | `bees.ts:1737-1743` sets `finance.cashCents = accountBalanceCents(ledger,'cash')` | source-verified | pass |
 
 ## Complete trace
 
-- **Exposed / reachable / executed:** accept → reserve → bloom settlement runs from the apiary Night pass; `pollinationFactor` reads the rented colonies at bloom.
-- **Effective:** a delivered contract contributes on-farm pollination through state; a no-delivery contract settles only as a booking fee (`settlementNote` at `bees.ts:1574`). **But the money direction is wrong for rented-out own colonies**: `contractor_expense` debit / `cash` credit decreases the farm's cash, and no receivable or `custom_work_income` credit is posted. Standing is improved via `postCustomWorkStanding` (:1621), but that is not cash/NAV revenue.
-- **Observable/recoverable:** settlement data discloses fee, booking/delivery basis and calibrated band; no revenue line exists to observe.
-- **Settled/durable:** one posting per settlement; contracts persist with `status:'settled'`.
-- **Repeatable/economical:** a second contract repeats the wrong-direction posting; the enterprise cannot earn the advertised per-hive fee from source.
-- **Finding link:** F100-01.
+- **Exposed / reachable / executed:** accept → reserve → bloom settlement runs from the apiary Night pass; `pollinationFactor` reads rented colonies at bloom.
+- **Effective:** a delivered contract contributes on-farm pollination through state; a no-delivery contract settles only as a booking fee. Money direction: `direction:'rent-out'` contracts book revenue (cash debit), hired-in contracts book expense (cash credit). Standing is also improved via `postCustomWorkStanding`, but revenue is now real cash/NAV.
+- **Observable/recoverable:** settlement data discloses fee, booking/delivery basis, calibrated band and settlement note; revenue line observable.
+- **Settled/durable:** one posting per settlement; contracts persist with `status:'settled'`; finance cash synced.
+- **Repeatable/economical:** a second contract repeats the correct-direction posting; runtime success and profitability not re-probed.
+- **Finding links:** none open (F100-01 resolved — see `findings-and-fixes.md`).

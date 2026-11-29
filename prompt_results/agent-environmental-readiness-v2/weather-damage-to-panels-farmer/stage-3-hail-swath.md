@@ -1,19 +1,20 @@
-# Stage 3 — Hail swath
+# Stage 3 — Hail swath (panel-damage farmer)
 
-Question: does localized hail damage a field's panels and structures?
+Verdict: **Crops only** (`F-02`).
 
-## Design intent
+## What works
 
-`lat.md/weather.md` documents a localized hail swath with per-field intensity; `lat.md/events-markets.md` describes event registration.
-
-## What works (source-verified)
-
-- `weather.ts#hailSwathIntensity` (`:1273`) and `#hailDamageForField` (`:1318`) provide reason-specific, field-local intensity; the agronomy path consumes them for crop damage.
+- **[S]** `weather.ts#hailSwathIntensity:1287` places a seeded band with defined width/offset and returns 0 outside / 0–1 inside; `#hailDamageForField:1332` multiplies regional intensity by swath intensity and a field risk multiplier (`lat.md/weather.md#Field weather`).
+- **[S]** The crop path consumes both helpers on the agronomy tick (`agronomy.ts:1185-1201`).
 
 ## What is broken / missing for an AI agent
 
-- **F-02 (Medium-High):** `events.ts:609-623` passes only `eventId` and `severity` to `applyStructureWeatherDamage`; no `fieldId`/`structureIds` are supplied, so the default targets all structures with event-wide severity. Panels at a field outside the swath are damaged identically to those inside it.
+- **[S]** `F-02`: no code path feeds swath intensity to a structure/energy site. `events.ts:818-825` calls `applyStructureWeatherDamage` without `fieldId`/`structureIds`, so `infrastructure-assets.ts:1029-1041` damages **every** structure with one event-wide severity. Panels on an unhit field lose the same condition as panels in the swath.
 
-## How to fix
+## Fix
 
-Derive site-level swath intensity from the energy site's `fieldId`, filter `structureIds` to that field, and pass both to `applyStructureWeatherDamage` with the canonical condition write.
+For each energy site, derive swath intensity from the site's `fieldId`, pass filtered `structureIds` plus per-site severity to `applyStructureWeatherDamage`, and assert that an unhit field's panels keep full condition.
+
+## Evidence
+
+[S] `src/farmbench/engine/weather.ts:1287,1332`, `src/farmbench/engine/agronomy.ts:1185-1201`, `src/farmbench/engine/events.ts:818-825`, `src/farmbench/engine/infrastructure-assets.ts:1001-1056`, `lat.md/weather.md#Field weather`.

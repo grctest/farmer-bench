@@ -1,25 +1,35 @@
-# Findings and fixes — winter-colony-survival farmer (re-run vs current source)
+# Findings and fixes — winter-colony-survival farmer (current-source re-run)
 
-Severity order High → Medium → Low. Evidence labels: [S] source-verified, [R] runtime-probed, [C] committed-artifact.
+Severity-ranked against HEAD `b170effb`. Evidence: `source-verified`, `runtime-probed` (Node v26 TS-stripping), `committed-artifact`. No live model provider invoked.
 
-## F37-01 — High — No profitable fixed-seed overwintering season
-**[C]** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`. **[S]** `lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` has no winter-survival lens.
-**Fix:** add a `winter_survival` careful/control driver to `ENVIRONMENTAL_LENSES` with published NAV/profit and survivor deltas.
+## Open findings (3)
 
-## F37-02 — Medium — `apiaryWinterSurvivors` is notice-only, not the settlement authority
-**[S]** `calibrated-livestock.ts#apiaryWinterSurvivors:326` is referenced only at `bees.ts:1380` (expected-survivor number) and `:1427` (notice text). Actual removals use per-colony `winterLossFraction` rolls at `bees.ts:1382-1407`, so the calibrated expectation does not govern which colonies die.
-**Fix:** make the calibrated expectation authoritative in the removal loop, or rename/document the helper as advisory only.
+| ID | Severity | Finding | Evidence | Location |
+|---|---|---|---|---|
+| F37-02 | MEDIUM | `apiaryWinterSurvivors` is advisory, not the removal authority | `source-verified` | `engine/calibrated-livestock.ts:327-334`; `engine/bees.ts:1385,1432` |
+| F37-03 | MEDIUM | Day-1 queen-failure checkpoint preempts orientation | `source-verified` | `engine/bees.ts:956-978` |
+| F37-04 | LOW | Feed reserve quantities absent from `get_apiary_quality` | `source-verified` | `tools/registry/foundation.ts:609-663` |
 
-## F37-03 — Medium — Day-1 queen-failure checkpoint preempts orientation
-**[S]** `bees.ts:951` sets `queenCheckpointDays = [1,120,240]`; failure probability `1-(1-0.175)^(1/3) ≈ 0.062` per checkpoint (`apiary.json:24`). A colony can go queenless on day 1 before the agent can observe/feed it.
-**Fix:** move the first checkpoint past the first observable briefing (e.g. day 30).
+### F37-02 — MEDIUM — calibrated curve advisory only
 
-## F37-04 — Low — Feed reserve quantities absent from `get_apiary_quality`
-**[S]** `foundation.ts#apiaryQuality:609-663` exposes `beeFeedTicksRemaining` ETA but not `syrupReserveKg`, `winterFeedDeficitKg` or `starvationTicks`, which `ApiaryObservation:948+` carries.
-**Fix:** add the three fields to the quality row.
+`apiaryWinterSurvivors` produces the band-midpoint expectation (probe `survivors(10)=7`) but is referenced only for the expected-survivor number and notice text (`bees.ts:1385,1432`). Actual removals use per-colony `winterLossFraction` rolls (`bees.ts:1387-1417`). **Fix:** make the calibrated expectation authoritative in the removal loop or document it explicitly as advisory and link the observation to the real authority.
 
-## Previously reported, now resolved / no longer reproducing (verified this run)
-- Calibrated winter-loss band and `CALIBRATED_APIARY` values live: [R] survivors(10)=7, survivors(100)=70 — confirmed.
-- Day-60/autumn ration deficit and feed-tick starvation live (`bees.ts:1263-1321`, `:803-826`; `operational-rule-helpers.ts:78`) — **[S]** confirmed.
-- Queen failure and requeening recovery live (`apiary.json:24-26`, `bees.ts:940-975`) — **[S]** confirmed (day-1 timing retained as F37-03).
-- Seasonal Varroa growth and spring survivor propagation live: [R] `varroaSeasonFactor(190)=1`; `bees.ts:1115-1116`, `:1413-1417` — confirmed.
+### F37-03 — MEDIUM — day-1 queen checkpoint
+
+`queenCheckpointDays = [1,120,240]` (`bees.ts:956`) with ~6.2% per-checkpoint failure can make a colony queenless on day 1, before the agent can observe/feed. **Fix:** move the first checkpoint past the first briefing (e.g. day 30) or gate it on an observation/husbandry action.
+
+### F37-04 — LOW — feed quantities missing from quality
+
+`foundation.ts#apiaryQuality` lacks `syrupReserveKg`, `winterFeedDeficitKg`, `starvationTicks` that `ApiaryObservation` carries. **Fix:** add them to the quality row.
+
+## Previously reported, now fixed (no longer reproducing)
+
+- **No profitable overwintering season** — `lotLens('winter-colony-survival-farmer','wintered','lost')` at `lifecycle-drivers-environmental.ts:858`. `committed-artifact`.
+- **Winter loss cosmetic** — day-365 Night removal loop live (`bees.ts:1373-1436`). `source-verified`.
+- **Feed starvation dead** — `beeFeedTicksRemaining` → starvation debits (`bees-winter-storage.ts:72-88`; `operational-rule-helpers.ts:78-92`). `source-verified`.
+- **Queen failure/requeen dead** — `manageBeesRequeue` functional (`registry-livestock-bees-actions.ts:726-835`) with recovery (`bees.ts:948-955,1192-1206`). `source-verified`.
+- **Varroa carryover** — live (`bees.ts:1119-1123,1391-1397`). `runtime-probed`.
+
+## Working mechanics
+
+`CALIBRATED_APIARY` band and `winterLossFraction` live (probe: well-fed 0.313 vs neglected 0.775); autumn/spring ration penalty live (`bees-winter-storage.ts:56-70`); alerts for feed/queen/mite/starvation live (`bees.ts:763-838`); spring survivors drive honey/contracts (`registry-apiary-contracts.ts:169-175`).

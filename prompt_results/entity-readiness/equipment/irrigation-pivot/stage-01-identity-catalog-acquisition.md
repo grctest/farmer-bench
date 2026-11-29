@@ -1,35 +1,22 @@
-# Stage 1 — Identity, catalog and acquisition (irrigation pivot)
+# Stage 01 — Identity, catalog and acquisition — Irrigation pivot
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).** Runtime not probed; economics not established.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Catalog | source-verified | `irrigation_pivot` loads once as `irrigation`/T2, 28-day lead, `irrigate_run`/`winterise_irrigation`, 12,000,000¢; `used_price_cents` and `lease_cents_per_month` are null (`equipment.json`). |
-| Acquisition | source-verified | `buyMachine` and `equipmentLeadTimeDays` (`machinery.ts:525-542`) enforce the 28-day lead; `tools/registry/machinery.ts:1265-1276` stamps the 100 L irrigation tank. |
-| Unavailable paths | source-verified | No used/lease price exists, so `buy_machine` used and `lease_machine` have no row to price — the constraint is the absence of catalog data, not a `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` rejection code in the buy handler. |
+| `irrigation_pivot`, T2, 12M new, 28 d, no used/lease price, `irrigate_run`/`winterise_irrigation`, 12 L/h, 100 L | `catalog/data/equipment.json`; `equipment.ts#parseEquipmentCatalog:177` | source-verified |
+| `USED_UNAVAILABLE` when used price null | `machinery.ts#buy_machine:833-839` | source-verified |
+| `LEASE_UNAVAILABLE` when lease monthly null | `machinery.ts:1655-1659` | source-verified |
+| Lead delayed activation; tank stamped from catalog | `machinery.ts#buy_machine:1114-1193`, `#catalogFuelStamp:149` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `buy_machine`, `get_machinery_status` (installed field exposed).
+- **Registration/availability:** single entry; T2 gate; used/lease paths reject.
+- **Handler:** `buy_machine:800` rejects null used price; `lease_machine` rejects null monthly.
+- **Engine mutation:** append `MachineState` with lead/install stamps; balanced ledger post.
+- **Scheduler/Night:** installation available at lead ordinal; nightly exposure.
+- **Persisted state/invariants:** installed-field stamp persists; `assertStateInvariants`.
+- **Observation/alert:** status publishes condition/hours/fuel; codes `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE`.
+- **Ledger/NAV:** cash↔equipment once; NAV via resale helpers.
+- **Evidence class:** source-verified; **runtime-probed: none.**

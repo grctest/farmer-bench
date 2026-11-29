@@ -1,26 +1,15 @@
-# Stage 03 — Night failure and notices
+# Stage 3 — Night failure and notices (`culvert`)
 
-Verify the Night risk model, automatic caller and specific notices, and check notice repetition. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Partially functional** (failure live; notice gaps). Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Night caller | automation.ts:385 `advanceInfrastructureNight(state, clock, seed)` | source-verified | live |
-| Night risk | infrastructure-assets.ts:1410 `min(0.9, ((100-condition)/100)*0.2 + overdueDays*0.002)` | source-verified | exact formula |
-| Notices | infrastructure-assets.ts:1457-1474 `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` | source-verified | emitted |
-| Notice id | `uniqueNoticeId(NOTICE-INFRA-...year-day-index)` at 1460 | source-verified | fresh daily id |
+| Gate | Source | Result |
+|---|---|---|
+| Night caller | `automation.ts:22,385` → `advanceInfrastructureNight` (`infrastructure-assets.ts:1644-1746`) | Pass |
+| Effective | Risk `min(0.9, ((100−c)/100)×0.2 + overdue×0.002)`; loss `max(0,c−15)` | Pass |
+| Observable | `INFRASTRUCTURE_FAILED*`, `INFRASTRUCTURE_INSPECTION_DUE` | Partial (CUL-04/05) |
 
-## End-to-end trace
+**Complete trace**: no public tool (Night-only) → availability requires an asset seam with assets → engine draws `uniform(seed,'machinery',day,'infrastructure-night:<year>:<id>',0)` for uninspected overdue assets, stamps failure and reduces condition by 15 → invariants validate failure dates → notices use `uniqueNoticeId` and carry `failedAssetIds`/`enablingTool` in state; `buildObservation` ignores those fields and resolves only `NOTICE_TOOL_BY_CODE` (`observe-views.ts:2760`), missing due and `INFRASTRUCTURE_FAILED_CULVERT` codes → due notices repeat nightly from day 120 → no cash posting; NAV reduced once via the live pricer. Exact symbols: `advanceInfrastructureNight`, `infrastructureFailureCode`, `uniqueNoticeId`, `noticeEnablingTool`.
 
-- **Exposed**: Night system, not a public tool
-- **Reachable**: runs every Night for assets with `clock.day >= dueDay`
-- **Executed**: failure draw mutates `failed` and condition -15
-- **Effective**: failed asset blocks work and derates service
-- **Observable**: notices carry codes and enabling tool
-- **Settled / durable**: failure reduces NAV once
-- **Repeatable**: guard `lastInspectedYearIndex === clock.yearIndex` prevents re-failure that year
-
-## Verdict
-
-Partially functional — failure itself is live; the due notice repeats nightly. Finding: CUL-04 (Medium, open).
+**Findings**: CUL-04 (Medium), CUL-05 (Medium).

@@ -1,23 +1,19 @@
 # Stage 2 — Swath geometry
 
-**Verdict: LIVE code, dormant on seed "1".**
+## What the agent needs
 
-## Design intent
+A hail day must produce a directional swath whose path depends on wind, not a uniform regional hit.
 
-`lat.md/spatial-realism.md` expects a directional swath whose path depends on wind.
+## What works
 
-## Traced caller chain
+- `hailSwathIntensity` (`weather.ts:1287-1329`) computes a seeded banded footprint: perpendicular offset ±3000 m, along-track ±10000 m, width ≥50 m, orientation from `windDirectionDeg`; fields outside the band return 0. [source-verified]
+- `hailSwathForDay` (`spatial/weather-field.ts:70-104`) computes a per-day swath from wind with a seeded centre/width/peak; `cellDelta` applies linear falloff per cell. [source-verified]
+- [runtime-probed] Seed 1 day 3: f2 intensity 0.46 while f1/f3 = 0; day 6: f1 0.52 while f2/f3 = 0 — damage is genuinely field-specific.
 
-`hailSwathForDay` (`weather-field.ts:70`) → `hailSwathIntensity` (`weather.ts:1273`) gated on `hailActive` (`agronomy.ts:950`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] A wind-dependent per-day swath is computed when hail is active.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [runtime-probed] 0 hail events on seed "1"; the run-config `hail_replant_squeeze` campaign is the only arming path and is not a public tool.
+- **H-01 (High, partial):** [runtime-probed] 0 hail rolls on seed 1 across 365×4 draws (catalog p=0.20), so the default season is silent. NEW [source-verified]: `arm_disaster_campaign` with `eventId:'hail'` (`tools/registry/events.ts:228-262`) now publicly stages a hail event; `isEventActive('hail')` then activates the swath math (`agronomy.ts:927-931`). Reachability is fixed; default-seed occurrence is not.
 
 ## How to fix
 
-- Expose a fixed-seed hail scenario/arming tool; assert two centroids receive different `hailDamagePct`.
+Make the audit seed reach hail via a scenario pack or published arming flow; assert an event with two centroids producing different damage.

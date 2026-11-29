@@ -2,37 +2,32 @@
 
 ## Claim under audit
 
-Can an agent discover the input purchase interaction and place an order through a provider-visible public tool with an exact schema and live handler?
+Can the agent discover input suppliers and place/purchase through a public tool with standing-derived availability and quote?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `tools/registry/markets.ts#get_input_market:1453` | source-verified | read of catalog-priced quotes, stock, ETAs, supplier tiers, shock rationing |
-| `engine/input-market.ts#placeInputOrder` | source-verified | live purchase handler; standing factor at `:622-628`, service fee at `:737` |
-| `engine/input-market.ts:392-411` | source-verified | cancellation docks standing once with a marker |
-| `tools/registry.ts#providerVisibleTools/#availableToolsForState/#exportToolSchemas` | source-verified | `:736-737,714,802` |
-| `runner/dispatcher.ts#invokeTool` / `tool-validation.ts#validateToolArgs` | source-verified | `dispatcher.ts:835,1221`; `tool-validation.ts:39` |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `input-market.ts#placeInputOrder` (`:608-642`) | source-verified | resolves supplierKey/Score from state |
+| `input-market.ts:624-628` | source-verified | availability + service-fee multiplier |
+| `input-market.ts:633-642` | source-verified | `STOCK_OUT` when nothing fillable |
+| `observe-views.ts:754-763` | source-verified | counterparty slice with enablingTool |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_input_market`, input purchase actions | markets domain, provider-visible | arg normalization | n/a | n/a | n/a | n/a | `markets.ts:1453`, `tools/registry/inputs.ts` | source-verified |
-| Reachable | stock caps, persisted stock, supplier strike | `availableToolsForState` | `STOCK_OUT` / partial fill before mutation | scheduled ETA delivery | `state.extendedSystems.inputMarket` | ETA notices | prepaid-expense posting | `input-market.ts:609-644` | source-verified |
-| Executed | place order | dispatcher route | debits cash/credit prepaid; credits standing once | Night ETA receipt | `state.ledger`, `state.reputation` | order data | single standing credit | `input-market.ts:380-414,915` | source-verified |
-
-Caller-supplied `supplierStockUnits` is ignored (`:618-619`); stock is state/catalog-derived.
+| Reachable | `place_input_order` | catalog products/suppliers | cash debit + order | Night delivery | reputation + inventory | quote/stock in data | balanced ledger | `input-market.ts:608-642` | source-verified |
+| Guard | no stock | availability factor 0 | `STOCK_OUT` | n/a | no mutation | reason | none | `input-market.ts:633-642` | source-verified |
 
 ## Verdict
 
-**Fully functional (source)** for exposure/reach/execution. Attribution gap is I-01. Runtime not re-probed.
+**Fully functional.** Discovery and purchase are live with state-derived availability/quote. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a seeded order returns a filled quantity and a dated ETA with one standing credit. Negative: an above-cap order is capped without minting stock; test must fail if fill exceeds cap.
+Positive: a neutral-quote order fills stock × 0.5 availability. Negative: a stock-out returns `STOCK_OUT` with no cash debit.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

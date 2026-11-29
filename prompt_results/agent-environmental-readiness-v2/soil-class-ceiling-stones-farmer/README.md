@@ -1,15 +1,15 @@
-# Soil-class ceiling stones farmer — audit index (re-run against current source)
+# Soil-class ceiling stones farmer — audit index (re-run)
 
-Re-audit: every prior finding re-checked against current `src/`; resolved items labeled in `findings-and-fixes.md`. Evidence: **S** source-verified, **R** runtime-probed, **A** committed-artifact.
+Audit of inherent soil grading — class yield ceilings, wet compaction, stone damage and stale lime — through the public tool surface over a 365-day season, against current source and non-test `lat.md` docs plus root `README.md`.
 
-**Lens:** inherent soil grading — class yield ceilings, wet compaction, stone damage and stale lime — sets a production ceiling no management can erase. **Persona:** fixed-seed 365-day grading-aware season; no variety chasing, grain trading or livestock; never sets a nutrient rate or price. **Verdict:** class ceiling, stone dockage and stale-lime drag are live; the stale-lime reachability finding is resolved, while harvest-time wet compaction still lacks implement weight/pressure.
+| Document | Loop stage | Verdict |
+|---|---|---|
+| [stage-1-soil-class-orientation.md](stage-1-soil-class-orientation.md) | Soil class orientation | Works; observation lacks provenance |
+| [stage-2-class-yield-ceiling-on-the-crop-plan.md](stage-2-class-yield-ceiling-on-the-crop-plan.md) | Class yield ceiling | Works |
+| [stage-3-wet-ground-compaction-uplift.md](stage-3-wet-ground-compaction-uplift.md) | Wet-ground compaction uplift | Partial |
+| [stage-4-stone-damage-and-bruise-dockage-at-harvest.md](stage-4-stone-damage-and-bruise-dockage-at-harvest.md) | Stone damage and dockage | Works |
+| [stage-5-stale-lime-ceiling-drag.md](stage-5-stale-lime-ceiling-drag.md) | Stale lime ceiling drag | Works |
+| [stage-6-profit.md](stage-6-profit.md) | Profit | Stone-only proxy proof |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes | 4 current findings |
 
-## Stage map
-1. [Soil class orientation](stage-1-soil-class-orientation.md) — class and implied ceiling.
-2. [Class yield ceiling on the crop plan](stage-2-class-yield-ceiling-on-the-crop-plan.md) — cap applied at settlement.
-3. [Wet-ground compaction uplift](stage-3-wet-ground-compaction-uplift.md) — wet work raises compaction.
-4. [Stone damage and bruise dockage at harvest](stage-4-stone-damage-and-bruise-dockage-at-harvest.md) — stones damage work and grade.
-5. [Stale lime ceiling drag](stage-5-stale-lime-ceiling-drag.md) — old lime stops lifting pH/yield.
-6. [Profit](stage-6-profit.md) — counterfactual and profitability.
-
-[Findings and fixes](findings-and-fixes.md).
+**Overall verdict:** PARTIAL — class ceilings, stone damage and stale lime are live and settled, but observation lacks class provenance, harvest-time compaction omits implement weight, and the proof covers stones only. Two former findings are fixed. Evidence: [S] source-verified, [R] runtime-probed, [A] committed-artifact. No provider invoked; nothing outside this folder written.

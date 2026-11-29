@@ -1,29 +1,21 @@
-# Stage 4 — Weather application: does the regime shift daily temperature and rainfall?
+# Stage 4 — Weather application
 
-Purpose: verify the baseline reaches daily weather across the whole season. **Verdict: the live path applies it; a named convenience API does not.**
+**Verdict: Live path applies the regime; two authority drifts remain.**
 
 ## Design intent
 
-`lat.md/weather.md#Weather and climate#Daily weather`:7 and `#Climate regimes`:37-41; `lat.md/tool-domains.md#Schema fallbacks`:47.
-
-## Source verification
-
-- `weather.ts:1586-1623` `weatherForRunDay` accepts climate/catalog/yearIndex and resolves the active regime; `weather.ts:1526-1535` applies `precipitationMultiplier`, `temperatureDeltaC` and `growingSeasonShiftDays` to the day's weather `[source-verified]`.
-- `weather.ts:1386-1392` `weatherYear(seed)` still calls only `dailyWeather(seed, day)` for 365 days — no regime argument (H1) `[source-verified]`.
-- `engine/systems.ts:169` creates the climate system with the loaded catalog so the live tick uses `weatherForRunDay` `[source-verified]`.
+`lat.md/weather.md#Climate regimes` expects the regime to shift daily temperature, rainfall and season length through the whole season.
 
 ## What works
 
-All live systems (climate tick, herd observation, settlement prices) use regime-aware daily weather; a wet year really rains more and a heat year really runs hotter.
+- [source-verified] `applyClimateRegimeState` / `weatherForRunDay` (`weather.ts:1547+`) apply precipitation multiplier, temperature delta and season shift to daily weather; `quarterlyCropGdd` (`agronomy.ts:686-701`) passes `climate.regime.growingSeasonShiftDays` into `gddForDay` at `:862-866`.
+- [source-verified] `lat.md/weather.md:41` confirms the stored shift reaches thermal time as a bounded ±1% GDD per shifted day.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1:** an agent or tool that plans from the prompt-named `weatherYear` helper gets neutral weather and will mis-plan a regime year `[source-verified]`.
+- [source-verified] `CLIMATE_REGIME_SHAPE.cool` (`weather.ts:957-961`) is `{precip 1.1, delta -2, shift -4}` while `catalog/data/climate/regimes.json` `climate-cool` is `{0.95, -2, -5}`; live runs load the catalog, but catalog-less tests and fallback paths disagree (M5).
+- [source-verified] `advanceStandDay` (`phenology.ts:533-551`) and `advanceStandDayWithClimate` (`:1018+`) accept no season shift — but both have **zero callers**, so this is now an API-drift/dead-helper issue rather than a live settlement skip (M6 narrowed/resolved).
 
 ## How to fix
 
-Introduce `weatherYearFor(seed, climate, catalog)` over `weatherForRunDay` and deprecate `weatherYear`. See `findings-and-fixes.md` H1.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Load the catalog once in `createClimateSystem` and pass it to every `climateRegimeStateForYear` call; add a drift assertion test vs `regimes.json`. If `advanceStandDay` is retained, add a `growingSeasonShiftDays` parameter for API consistency.

@@ -1,57 +1,59 @@
-# Findings and fixes — Union representative (`union_rep` paid specialist)
+# Findings and fixes — Union representative (paid specialist) (re-run 2026-11-28)
 
-All findings below were re-derived from current `src/` on this re-run. Evidence labels: **source-verified** (read directly from current source), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No dispatcher probe was run and no runtime success is claimed.
+**Verdict: Partially functional.** Both booking paths, fee, 1-day lag and payroll gate are live with idempotency fixed; advice never changes a wage/condition term, the letter routes around the registered tool, and legacy replies never expire.
 
-Severity: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead/materially misleading/economically exploitable/major compliance gap), Medium (partial mechanic/hidden state/material agent friction), Low (localized schema/document/helper drift).
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-## Current findings
+Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
-| ID | Severity | Stages | Finding |
+| ID | Severity | Status | Finding |
 |---|---|---|---|
-| M-1 | Medium | 2, 7, 12 | Advice gates payroll payment only; no wage or working-condition term changes |
-| M-2 | Medium | 5, 8 | Routed union_notice invokes the engine directly, not the registered consult_union_rep tool |
-| L-1 | Low | 4, 13 | Legacy union-rep replies without expiry stamps stay fresh forever |
+| M-1 | Medium | OPEN | Advice gates payroll payment only; no wage or working-condition term changes |
+| M-2 | Medium | OPEN | Routed union_notice calls the engine directly, not the registered consult_union_rep tool |
+| L-1 | Low | OPEN | Legacy union-rep replies without expiry stamps stay fresh forever |
 
-## M-1 — Advice gates payroll payment only; no wage or working-condition term changes (Medium)
+## Findings in detail
 
-**Evidence (source-verified).** `src/farmbench/engine/consultation.ts#unionRepLabourBlock` callers searched repo-wide: the only live caller is `src/farmbench/tools/registry/labor-payroll.ts:51` (`pay_payroll`). No wage-setting, hire or condition tool reads `unionRepLabourAdvice`. A poor draw blocks paying already-accrued wages; a farm that never buys advice pays normally.
+### M-1 — Advice gates payroll payment only; no wage or working-condition term changes (Medium, OPEN)
 
-**Fix (exact file/symbol).** Wire `unionRepLabourBlock` into `src/farmbench/tools/registry/labor.ts` wage/hire path so advice changes a persisted wage or condition term, or document union_rep explicitly as a payroll-gate advisory and add a priced benefit in `consultation.ts#unionRepLabourAdvice`.
+**Evidence (source-verified).** Repo-wide caller search finds `unionRepLabourBlock` used only at `tools/registry/labor-payroll.ts:51` (`pay_payroll`). No wage-setting, hire or condition tool reads `unionRepLabourAdvice`; `information-programs.md:67` documents the effect as advisory-only.
 
-**Positive regression scenario.** A high-confidence labour reply lowers a persisted wage premium or clears a working-condition flag consumed by payroll settlement.
+**Fix (exact file/symbol).** Wire `unionRepLabourBlock` into `tools/registry/labor.ts` so advice changes a persisted wage/condition term, or document union_rep strictly as a payroll gate and add a priced benefit in `consultation.ts#unionRepLabourAdvice`.
 
-**Negative regression scenario.** A stale or low-confidence reply still returns ADVICE_EXPIRED/BELOW_ACTION_THRESHOLD from pay_payroll with no cash movement; an absent consult stays neutral.
+**Positive regression scenario.** A high-confidence labour reply lowers a persisted wage premium or clears a condition flag consumed by payroll.
 
-## M-2 — Routed union_notice invokes the engine directly, not the registered consult_union_rep tool (Medium)
+**Negative regression scenario.** A stale/low reply still returns ADVICE_EXPIRED/BELOW_ACTION_THRESHOLD; no consult stays neutral.
 
-**Evidence (source-verified).** `src/farmbench/tools/registry/letters.ts#letterDispatcher:49-59` calls `requestConsultation` with a hard-coded brief and the letterId as requestKey; the description at :94 still says a union_notice routes to the registered tool, but no `findTool`/`invokeTool` call exists on that path.
+### M-2 — Routed union_notice calls the engine directly, not the registered consult_union_rep tool (Medium, OPEN)
 
-**Fix (exact file/symbol).** In `letters.ts#letterDispatcher`, resolve via `findTool('consult_union_rep')` and invoke with the letter-derived brief/requestKey, or correct the description to state the engine action is used directly (both paths now derive one requestKey from the letter id).
+**Evidence (source-verified).** `tools/registry/letters.ts#letterDispatcher:49-59` calls `requestConsultation` with a hard-coded brief and letterId as requestKey; no `findTool`/`invokeTool` call exists. The description at `:98` now correctly states the engine action is used directly.
 
-**Positive regression scenario.** A routed notice and a direct consult_union_rep call with the same letter id yield one consultation and one 5,000c debit with the same consultId.
+**Fix (exact file/symbol).** Resolve via `findTool('consult_union_rep')` and invoke with the letter-derived brief/requestKey, or keep the disclosed direct-engine path (both now dedupe on requestKey).
 
-**Negative regression scenario.** Routing a letter whose requiredAction is not registered returns DISPATCH_FAILED/NOT_FOUND and never posts a fee.
+**Positive regression scenario.** A routed notice and a direct call with the same letter id yield one consult and one 5,000c debit.
 
-## L-1 — Legacy union-rep replies without expiry stamps stay fresh forever (Low)
+**Negative regression scenario.** A routed action outside the map returns `UNSUPPORTED_LETTER_ACTION` and posts no fee.
 
-**Evidence (source-verified).** `consultation.ts#unionRepLabourAdvice:1088-1091` substitutes `Number.POSITIVE_INFINITY` when expiresYearIndex/expiresDay are absent, so an older persisted snapshot can never become stale at the payroll gate.
+### L-1 — Legacy union-rep replies without expiry stamps stay fresh forever (Low, OPEN)
 
-**Fix (exact file/symbol).** In `consultation.ts#unionRepLabourAdvice`, derive a conservative expiry from arrivalYearIndex/arrivalDay + STALE_ADVICE_DAYS via `addInfoDays` when explicit stamps are missing, bounded by the run horizon.
+**Evidence (source-verified).** `consultation.ts#unionRepLabourAdvice:1088-1091` substitutes `Number.POSITIVE_INFINITY` when `expiresYearIndex`/`expiresDay` are absent, so an older snapshot can never go stale at the payroll gate.
 
-**Positive regression scenario.** A simulated legacy reply older than the stale window returns stale:true and pay_payroll returns ADVICE_EXPIRED.
+**Fix (exact file/symbol).** Derive a conservative expiry from arrival stamps + STALE_ADVICE_DAYS via `addInfoDays` in `unionRepLabourAdvice`, bounded by the horizon.
 
-**Negative regression scenario.** A freshly resolved reply without explicit stamps remains fresh and allows payroll to settle.
+**Positive regression scenario.** A simulated legacy reply older than the stale window returns `stale:true` and payroll returns ADVICE_EXPIRED.
 
-## Now-fixed items (stale findings resolved in current source)
+**Negative regression scenario.** A freshly resolved stamp-less reply stays fresh and allows payroll.
 
-### H-1 — consult_union_rep exported schema omitted every handler argument — FIXED
+## Now-fixed items (claimed gaps that no longer reproduce)
 
-**Evidence (source-verified).** `tools/registry/consultation.ts:313-324` now declares a closed `inputSchema` with brief/question/requestKey/key/letterId and `anyOf` required brief|question; `registry.ts#exportToolSchemas` publishes it. The provider-facing representation can now express a legal call.
+### H-1 — `consult_union_rep` exported schema omitted every handler argument — FIXED — NOW-FIXED
 
-This stale finding is no longer reported as an open gap; it is retained here as a separately labeled now-fixed item so the re-run is auditable.
+**Evidence (source-verified).** `tools/registry/consultation.ts:313-324` now declares a closed schema with brief/question/requestKey/key/letterId and `anyOf` required brief|question; `exportToolSchemas` publishes it.
 
-### H-2 — Same-day duplicate booking / two-path double-charge — FIXED
+This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
 
-**Evidence (source-verified).** `consultation.ts:362-367` now uses `>= 0` in the identical-brief window and `#requestConsultation:345-355` dedups by requestKey; the routed letter (`letters.ts:56-58`) and direct tool (`registry/consultation.ts:330,337`) both pass a requestKey, so one grievance books and charges once.
+### H-2 — Same-day duplicate booking / two-path double-charge — FIXED — NOW-FIXED
 
-This stale finding is no longer reported as an open gap; it is retained here as a separately labeled now-fixed item so the re-run is auditable.
+**Evidence (source-verified).** `consultation.ts:345-355` dedups by requestKey and `:362-367` uses `>= 0`; the routed letter (`letters.ts:56-58`) and direct tool (`registry/consultation.ts:330,337`) both pass a requestKey, so one grievance books and charges once.
+
+This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.

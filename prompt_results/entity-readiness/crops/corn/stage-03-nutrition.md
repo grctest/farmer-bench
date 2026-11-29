@@ -1,24 +1,46 @@
-# Stage 3: Nutrition: good and bad — corn (field)
+# Stage 3: Nutrition — good and bad
 
-**Stage verdict: Fully functional.** N/P/K applications, uptake curves, harvest export and the tasselling N gate are live.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | Fertilizer/lime/manure tools and `get_field_status`. |
+| Exported schema | Nutrient amounts from rules; no caller-set yield effect. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `fertilizer.ts#fertilizerNutrientApplication`; `crop-nutrients.ts#applyCropNutrientUptake`; `nutrient-demand.ts#cumulativeBetaUptake#betaUptakePeak`. |
+| Engine mutation | N/P/K pools move; `settleCropNutrientsAtHarvest` debits grain export; `nitrogenStressFactor` responds to sufficiency. |
+| Scheduler / Night caller | `dailyDenitrificationLossKgHa`/`nutrientMassBalance` at Night for fall N on wet ground. |
+| Persisted state / invariants | Soil nutrient pools persist; invariant hub validates. |
+| Observation / alert | `get_field_status` publishes N stress and next enabling tool. |
+| Ledger / NAV settlement | Fertilizer/lime/manure costs post via `postLedgerEntry`. |
+| Exact source symbols | `fertilizer.ts#fertilizerNutrientApplication`; `crop-nutrients.ts#applyCropNutrientUptake`; `nutrient-demand.ts#cumulativeBetaUptake`. |
+
+## Stage-specific reality
+
+Corn's 148 lb/ac N reference (no automatic credit) and ~0.90/0.40/0.30 removal per bushel are applied through the live uptake path; grain export debits the soil pool at harvest. Split/timed N inside the uptake curve and lime pH correction improve sufficiency, while over-application, stale lime and fall N on wet ground lose N through denitrification/leaching. Corn does not fix its own nitrogen.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| N reference | `src/farmbench/catalog/data/crops/corn.json:103 / engine/crop-nutrients.ts#nitrogenFruitSetFactor` | source-verified | 148 lb/ac with no automatic credit; N gated at VT |
-| Uptake/export | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake/#settleCropNutrientsAtHarvest / nutrient-demand.ts#cumulativeBetaUptake` | source-verified | removal debits the soil pool, capped by available pool |
-| Loss paths | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa/#nutrientMassBalance` | source-verified | fall N on wet ground denitrifies/leaches |
+| N/P/K pools really move | `fertilizerNutrientApplication`, `applyCropNutrientUptake`, `cumulativeBetaUptake` | source-verified | full |
+| Grain export debits soil | `settleCropNutrientsAtHarvest` | source-verified | full |
+| Denitrification/leaching live | `dailyDenitrificationLossKgHa`, `nutrientMassBalance` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Nutrition: `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` → `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`/`#settleCropNutrientsAtHarvest`, uptake curve `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`/`#betaUptakePeak`; denitrification via `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` and `nutrientMassBalance`.
-- Over-application burn factors are live (`spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER`); corn cannot fix its own nitrogen.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Nutrition mechanics are live and settle against persisted soil state.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

@@ -1,25 +1,32 @@
-# Stage 05 — Cross-instrument gates
+# Stage 5 — Cross-instrument gates — collateral and lien
 
-Verify `SALE_REQUIRES_LIEN_RELEASE` at every current sale-outlet call site. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Re-derived sale-outlet enumeration: 17 guarded `lienSaleGuard(` call sites across 15 files (definition excluded). No pledgeable sale outlet found without the guard.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Enumerated sites | 18 calls: lender.ts, market-system.ts, perennial-blocks.ts, transaction-friction.ts, and 14 registry files incl. markets.ts, market-channels.ts, structures.ts, machinery.ts, markets-specialty.ts, markets-tool-sell-spot.ts, diversification.ts, leases.ts, logistics.ts, manure.ts, crop-animal-expansion.ts, machinery-auction.ts | source-verified | all guarded |
-| Code | tools/tool-codes.ts:398 `SALE_REQUIRES_LIEN_RELEASE` | source-verified | registered |
-| Scope | lender.ts pledge resolution limited to machine/structure/lot | source-verified | no livestock bypass |
+| 17 guarded call sites / 15 files | source-verified | grep of `src/farmbench/` | LIEN-03 recount |
+| Guard shared source | source-verified | `lender.ts#lienSaleGuard` | present |
+| Livestock not pledgeable by resolver | source-verified | `resolveCollateralValueCents` | present |
 
-## End-to-end trace
+Enumerated files: `engine/lender.ts`, `engine/market-system.ts`, `engine/perennial-blocks.ts`, and 12 registries (`crop-animal-expansion`, `diversification`, `leases`, `logistics`, `machinery-auction`, `machinery`, `manure`, `market-channels`, `markets-specialty`, `markets-tool-sell-spot`, `markets`, `structures`).
 
-- **Exposed**: sale tools
-- **Reachable**: guard on each outlet
-- **Executed**: rejection before mutation
-- **Effective**: collateral sale blocked
-- **Observable**: specific code
-- **Settled / durable**: no post on reject
-- **Repeatable**: release clears all
+## Complete trace
 
-## Verdict
+| Gate | Trace |
+|---|---|
+| Public tool/action | all sale tools |
+| Exact schema | n/a |
+| Registration / availability | guarded at handler entry |
+| Handler | `lienSaleGuard(applications, collateralIdOrCrop)` |
+| Engine mutation | none on rejection |
+| Scheduler/Night caller | n/a |
+| Persisted state / invariants | pledge/release markers |
+| Observation / alert | `SALE_REQUIRES_LIEN_RELEASE` code |
+| Ledger / NAV settlement | no post on blocked sale |
+| Exact source symbols | `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE` |
+| Evidence class | source-verified |
 
-Fully functional. Finding: LIEN-03 (informational, open).
+## Findings raised here
+LIEN-03 updated (informational): prior count of 16/17 is now 17/15; no new code finding.

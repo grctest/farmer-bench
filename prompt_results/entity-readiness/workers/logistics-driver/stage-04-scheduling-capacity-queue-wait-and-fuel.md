@@ -1,34 +1,36 @@
-# Stage 4 — Scheduling Capacity Queue Wait And Fuel
+# Stage 4 — Scheduling, capacity, queue wait and fuel
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | capacity tool once |
-| Reachable | PASS | driver hours reachable |
-| Executed | PASS | hours/fatigue accrue |
-| Effective | PARTIAL | queue/fuel partly pre-commit |
-| Observable/recoverable | PASS | fuel/queue observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify driver hours budgeted, elevator queue consumes real time/cost, and 5 L fuel reserve can strand a load. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Unified farm+NPC elevator queue and idle cost consumed by logistics tool | `src/farmbench/engine/elevator.ts:1211-1240; src/farmbench/tools/registry/logistics.ts:548-574` | source-verified |
-| Fuel reserve `FUEL_TANK_RESERVE_L`, `fuelBurnAgainstReserve`, `FUEL_RESERVE_LOW` alert | `src/farmbench/engine/machinery.ts:1186-1234` | source-verified |
-| Fatigue `5*max(0,h-8)`, `workerAvailable`, conditional Night −12 | `src/farmbench/engine/labor.ts:104-108,270-277; src/farmbench/engine/labor-system.ts:1015-1035` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Driver hours | `capacityResourcesForState`, `workerWithinDailyShiftCap` (`scheduler/index.ts:318-322`) | source-verified | multi-stop day capped at shift×1.5 |
+| Fatigue/recovery | `fatigueGainForHours` (`labor.ts:136-141`), conditional Night −12 (`labor-system.ts:1020-1030`) | source-verified | LG-03 |
+| Queue wait | unified farm+NPC queue (`elevator.ts`, `tools/registry/logistics.ts`) | source-verified | real idle cost, not notice |
+| Fuel reserve | `fuelBurnAgainstReserve` (`machinery.ts`), preflight gate (`registry-work-order-activation.ts:951-986`) | source-verified | 5 L floor can strand load |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `unifiedReceivingQueue` prices farm+NPC queue (src/farmbench/tools/registry/logistics.ts:548-574); `fuelBurnAgainstReserve` (src/farmbench/engine/machinery.ts:1221). _[source-verified]_
-- **Scheduler / Night caller.** Daily shift cap `workerWithinDailyShiftCap` (src/farmbench/engine/scheduler/index.ts:318-322); Night recovery conditional (src/farmbench/engine/labor-system.ts:1015+). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | logistics scheduling/delivery tools |
+| Registration / availability | scheduler/logistics registries |
+| Handler | queue cost and fuel burn computed pre-bind |
+| Engine mutation | hours/fatigue/fuel/queue state persisted |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | queue/fuel/hours published; enabling tools named |
+| Ledger/NAV settlement | queue idle cost and fuel charged |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Queue wait consumes real time/cost and a 5 L reserve can strand a load; recovery is conditional (LG-03).
+LG-03 (Medium). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: a queue wait delays receivable and fuel debit persists.
+- Negative: night-exposed/overtime driver does not get −12; multi-stop day cannot exceed shift.
+- Probe status: **not run**.

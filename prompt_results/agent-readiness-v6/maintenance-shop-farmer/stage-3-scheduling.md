@@ -1,18 +1,16 @@
 # Stage 3 — Scheduling — maintenance-shop farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class |
 |---|---|---|---|---|---|---|
-| `schedule_maintenance` | machineId, service date | machineryToolEntries | persists a maintenance schedule with cost preview | live service caller in `createMachinerySystem` | completion notice; cash failure result | source-verified |
-| `manage_shop action=due` | read action | shopToolEntries | `maintenanceDue` computes countdown | Night service pass | due list with hours remaining | source-verified |
+| `schedule_maintenance` | `tools/registry/machinery.ts:1551` | M/A/E, machinery gate | `engine/machinery.ts#machineMaintenanceCostCents`, `engine/machinery-system.ts#createMachinerySystem` | real service Night caller posts cost and returns machine to service | completion notices, `shopAlerts` | source-verified |
+| `manage_shop action=due` | shop tool | `tools/registry/shop.ts:26` | `engine/shop.ts#maintenanceDue` | due/overdue projection | `hoursUntilService`/`dueInHours` (MSH-05 closed) | source-verified |
 
 ## Complete trace
 
-Scheduling persists a service request; `createMachinerySystem` runs the live Night service caller with `machineMaintenanceCostCents` (`machinery-system.ts:1808`). Insufficient cash returns a specific rejection and the machine stays in service; completion is posted once and named in notices. No blocker.
+Evening scheduling and due reads are live; service cost preview, cash-failure behavior and completion notices are source-supported. The prior "service Night wiring absent" claim is **RESOLVED** (`createMachinerySystem` calls the service path). No stage-3 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

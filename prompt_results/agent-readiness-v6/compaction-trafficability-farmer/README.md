@@ -2,36 +2,34 @@
 
 ## Overall verdict
 
-**Partially functional.** Trafficability reads and the priced trafficOverride path are live; drainage, tillage, compaction state increments and work windows have Night callers. The traffic gate is not uniform across every operation, the override carries no state-based severity bound, and work-window enable has no public disable/reset.
+**Partially functional.** Trafficability reads, drainage, tillage, compaction increments and work windows have Night callers. The gate is not uniform across every field operation, trafficOverride carries no state-based severity bound, and work-window enable has no public disable/reset.
 
 - **Technical support:** Partial.
-- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
+- **Economic viability:** Not demonstrated; no fixed-seed season executed.
 
 ## Scope and evidence frame
 
-Prompt `prompts/scenario-prompts/59-compaction-trafficability-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening fields, field-work/scheduler/infrastructure/water-ops/work-windows domains active; horizon: 365 days / four phases; work-window and drainage Night passes run owner-only.
+Prompt `prompts/scenario-prompts/59-compaction-trafficability-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: standard opening fields, field-work/scheduler/infrastructure/water-operations/work-windows domains active; horizon: 365 days / four phases. work-window and drainage/tile Night passes run owner-only; a blowout emits a dated notice.
 
 ## Method and evidence labels
 
-Source-first over every prompt section 4 symbol, then focused lat.md/README/CHANGELOG. Prior folder text used only as a lead. No bun test, check chain, dispatcher probe or live model (no operator authorization); runtime not re-probed.
-
-Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
 ## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
 | Stage | Verdict | Document |
-| --- | --- | --- |
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+|---|---|---|
+| 1 Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 Wait-or-go | Partially functional | [stage-2-wait-or-go.md](stage-2-wait-or-go.md) |
-| 3 Drainage assist | Partially functional | [stage-3-drainage-assist.md](stage-3-drainage-assist.md) |
-| 4 Tillage interaction | Partially functional | [stage-4-tillage-interaction.md](stage-4-tillage-interaction.md) |
-| 5 Compaction pricing | Partially functional | [stage-5-compaction-pricing.md](stage-5-compaction-pricing.md) |
+| 3 Drainage assist | Fully functional | [stage-3-drainage-assist.md](stage-3-drainage-assist.md) |
+| 4 Tillage interaction | Fully functional | [stage-4-tillage-interaction.md](stage-4-tillage-interaction.md) |
+| 5 Compaction pricing | Fully functional | [stage-5-compaction-pricing.md](stage-5-compaction-pricing.md) |
 | 6 Windows | Partially functional | [stage-6-windows.md](stage-6-windows.md) |
 | 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
@@ -43,6 +41,6 @@ Labels used: **source-verified** (current code read this session), **committed-a
 
 ## Now-fixed since the prior v6 audit (source-verified)
 
-- CT-03 (tile-blowout notice)
+- CT-03 (Low) — blowout now produces a dated notice
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

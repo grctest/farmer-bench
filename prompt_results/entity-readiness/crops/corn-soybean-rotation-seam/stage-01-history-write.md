@@ -1,48 +1,21 @@
-# Stage 1 — History write
+# Stage 1 — History write — Fully functional
 
-## Claim under audit
-
-Verify persistence, sequence and years-since helpers.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_crop` / harvest completion |
-| Registration + availability predicate | field-work + market registry |
-| Handler | field-history.ts#withFieldHistory:17-29 / #cropHistorySequence:65 / #yearsSinceHistoryCrop:73 |
-| Engine mutation | Field fieldHistory array mutates |
-| Scheduler / Night caller | Planting/harvest work orders |
-| Persisted state + invariants | Bounded four-row history in field state |
-| Observation / alert | get_field_status can expose history |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | field-history.ts:17-29,65-89; crop-completion.ts:1391,2403,2427 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | History append and 4-row bound | field-history.ts:17-29 | source-verified | PASS |
-| 2 | Sequence and years-since helpers live | field-history.ts:65-89 | source-verified | PASS |
-| 3 | Dedupe helper unwired | field-history.ts:55-62 | source-verified | GAP — CS-03 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| `withFieldHistory` writes one row and bounds to four | field-history.ts:17-29 | source-verified | Executed | Called from harvest/plant/termination completions. |
+| `cropHistorySequence` and `yearsSinceHistoryCrop` survive year boundary | field-history.ts:65-89 | source-verified | Effective | Read persisted field state. |
+| Zoned histories fold into field series | field-history.ts#rotationPenaltyForFieldZone,#mergeFieldZoneHistoriesToField | source-verified | Effective | Acre-weighted. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | CS-03 |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-- **CS-03 (Medium, open)** — Once-per-crop-year history dedupe helper has no external caller
-
-## Stage verdict
-
-Stage 1 verdict: history write is live; dedupe guard is dead code.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — History rows are keyed by crop and year on the field record — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

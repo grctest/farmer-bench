@@ -1,20 +1,20 @@
-# Stage 6 — Recovery
+# Stage 6 — Recovery (storm-outage farmer)
 
-Question: does power restore and automation resume after the outage ends, with fuel accounted?
+Verdict: **Works with a notice gap** (`F-05`).
 
-## Design intent
+## What works
 
-`lat.md/land-water.md` defines outage recovery as fuel-consuming and bounded.
-
-## What works (source-verified)
-
-- `advancePowerNight` decrements `outageDaysRemaining`, sets `gridUp: true` and clears `cause` at zero (`:263-266`), while fuel is reduced by the litres actually burned and the ledger is balanced (`:247-279`).
-- Automation resumes naturally once `gridUp` is true (no skip reason).
+- **[S]** `advancePowerNight` (`power-system.ts:232-281`) restores `gridUp` when `outageDaysRemaining` reaches zero, clears `cause` (`:242-266`) and leaves fuel reduced by the litres actually burned, with a balanced ledger entry.
+- **[S]** Automation is consulted before the power tick, so rules resume on the first morning the grid is up; `powerAvailable` is the single availability decision (`:155`).
 
 ## What is broken / missing for an AI agent
 
-- No explicit recovery/resume notice is published, and the last-night execution readout is absent (F-05), so the agent cannot distinguish "resumed" from "never skipped".
+- **[S]** No `OUTAGE_FUEL_EXHAUSTED` notice during the dark nights (`F-05`) and no published last-night execution record, so recovery cannot be verified through the public tool surface.
 
-## How to fix
+## Fix
 
-Emit a `POWER_RESTORED` notice with the resumed rule count at recovery.
+Add the exhaustion notice and last-night execution readout described in `F-05`.
+
+## Evidence
+
+[S] `src/farmbench/engine/power-system.ts:155,232-281`, `src/farmbench/engine/automation.ts:376-641`.

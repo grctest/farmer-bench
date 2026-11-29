@@ -1,23 +1,24 @@
-# Stage 3 — Deficiency evidence (Fully functional)
+# Stage 3 — Deficiency evidence (mineral farmer)
 
-`manage_livestock action=set_mineral_deficiencies` and aliases validate flags and create state-backed effects only through the engine.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | aliases `set_mineral_deficiencies`/`set_deficiencies`/`record_deficiencies` (`followups.ts:1381-1383`) |
-| Executed | Pass | source-verified | `setMineralDeficiencies` (`livestock-nutrition.ts`) validates `deficiencyFlags` |
-| Effective | Pass | source-verified | flags persist on herd minerals and feed `mineralStatus`/`mineralBalanceReport`; no caller-created economic effect (prior concern refuted) |
-
-## Trace
-
-`deficienciesFollowup` calls `setMineralDeficiencies`, which validates the flag set. Downstream reserve consumption and health effects derive from persisted flags, not the caller label alone. No open finding.
+**Stage verdict: Fully functional.** `set_mineral_deficiencies` validates flags against a published set and effects derive from persisted flags; caller labels cannot create or clear economic effects without state-backed diagnosis (prior concern refuted).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Deficiency flags validated | source-verified | `livestock-nutrition.ts#setMineralDeficiencies`, `followups.ts:1381-1383` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| `setMineralDeficiencies` validates flags | `livestock-nutrition.ts#setMineralDeficiencies:216` | source-verified | pass (refutes forged-flag concern) |
+| State derived from persisted flags | `mineralStatus:161`, `mineralBalanceReport:292` | source-verified | pass |
+| Aliases `set_deficiencies`/`record_deficiencies` | `manageLivestockFollowups:76` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools / exact schema:** `manage_livestock action=set_mineral_deficiencies` (aliases), `deficiencyFlags`.
+- **Registration / availability predicate:** `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** `setMineralDeficiencies:216` validates and writes flags.
+- **Scheduler / Night caller:** `applyMineralTick:109` consumes flags.
+- **Persisted state / invariants:** flag set; `assertLivestock`.
+- **Observation / alert:** reported deficiency flags.
+- **Ledger / NAV:** no direct posting; health/NAV effects via herd.
+- **Repeatability:** repeat flag updates.
+
+No open finding at this stage.

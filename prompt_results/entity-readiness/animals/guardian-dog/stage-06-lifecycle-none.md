@@ -1,28 +1,21 @@
-# Stage 6 — Lifecycle timing (none by design)
+# Stage 6 — Lifecycle: none by design (guardian dog, rerun3)
 
-**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
+Verified current: no breeding work order, gestation, litter, weaning or growth-stage action is exposed or silently accepted for `guardian_dog`; missing table entries fail safely. Verdict: fully functional (intentional absence enforced).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| No `SPECIES_GROWTH_CURVES` entry for `guardian_dog` | `engine/livestock-growth.ts:48-133` | source-verified |
-| No `BREEDING_WINDOWS` entry | `engine/livestock-breeding.ts:36-40` | source-verified |
-| No breeding work order/gestation/litter/weaning action accepted | `tools/livestock/registry-livestock-sales.ts:1403`, `livestock-breeding.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| No breeding window | `livestock-breeding.ts#BREEDING_WINDOWS` (no guardian key) | source-verified | pass |
+| No growth curve | `livestock-growth.ts#SPECIES_GROWTH_CURVES` (no guardian key) | source-verified | pass |
+| No reproduction action | tool registry has no guardian breeding action | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** no breeding/growth-stage action for this species; buy as working adult.
-- **Registration/availability:** no hidden lifecycle state; a breeding attempt is refused with a specific validation code.
-- **Handler:** `buyLivestock` creates a working adult; no growth/reproduction mutation path.
-- **Engine mutation:** none for reproduction; dog remains working until death/removal.
-- **Scheduler/Night:** no gestation/reproduction advancement for this species.
-- **Persisted state/invariants:** no litter/lactation fields set; `state/invariants.ts:104`.
-- **Observation/alert:** none specific.
-- **Ledger/NAV:** no cash post from lifecycle events.
-- **Exact symbols:** `SPECIES_GROWTH_CURVES` `livestock-growth.ts:48`; `BREEDING_WINDOWS` `livestock-breeding.ts:36`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** none; attempted breeding is refused by species validation.
+- **Handler:** no state created; no cash posted.
+- **Observation:** no gestation/litter fields for the species.
 
-## §3 checks
+## Findings / now-fixed
 
-Absence is intentional and enforced, not an untested gap (pass). Attempting a lifecycle action returns a specific rejection rather than creating state (pass at source).
+- No finding. The absence is intentional and enforced at source.

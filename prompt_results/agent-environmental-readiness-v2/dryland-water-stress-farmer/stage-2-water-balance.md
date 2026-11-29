@@ -1,24 +1,19 @@
 # Stage 2 — Water balance
 
-**Verdict: Functional, with a calibration seam.**
+## What the agent needs
 
-## Design intent
+Each day must update soil water with infiltration, ET and drainage rather than holding moisture constant.
 
-`lat.md/land-water.md` expects soil water to update with infiltration, ET and drainage rather than holding constant.
+## What works
 
-## Traced caller chain
+- `updateSoilWithFlux` (`src/farmbench/engine/soil.ts:491-532`) applies infiltration, gravity/tile drainage and ET (`et = min(waterAfterDrain − wiltingPoint, et0Mm)`), with bounded WFPS retention. [source-verified]
+- `agronomy-field-weather.ts:266-272` steps soil water through the same flux each day; tile drainage reaches soil water with a one-night notice. [source-verified]
+- Docs: `lat.md/land-water.md#Land, leases, and water#Drainage`, `lat.md/weather.md#Weather and climate#Field weather`. [source-verified]
 
-`updateSoilWithFlux` (`soil.ts:491-515`) called from `agronomy-field-weather.ts:266-272`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Soil water recomputed each step from precipitation, ET0×drought and tile drainage.
-- [source-verified] Tile drainage reaches soil water through the flux with a one-time nightly notice.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `infiltrationCapacityMm(texture,OM) * hours` is used only when `hours` is supplied; the live caller omits it, so a flat `50` mm cap governs (`soil.ts:501-508`).
+- **W-05 (Medium):** `soil.ts:501-508` uses texture capacity × `hours` only when `hours` is supplied, otherwise a flat 50 mm cap; `agronomy-field-weather.ts:266-272` omits `hours`, so live infiltration never uses texture capacity. [source-verified]
 
 ## How to fix
 
-- Pass `hours: 0.25` (or phase fraction) from the settlement so published texture capacity governs infiltration.
+Pass `hours: 0.25` (or the phase fraction) from the settlement caller so `infiltrationCapacityMm(texture, OM) × hours` governs live infiltration; add a sand-vs-clay band test.

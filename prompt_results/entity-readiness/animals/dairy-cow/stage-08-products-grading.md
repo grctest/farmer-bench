@@ -1,30 +1,25 @@
-# Stage 8 — Products and quality grading (milk)
+# Stage 8 — Products and quality grading (dairy cow, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Findings DC-02 (SCC), DC-06 (price literals).
+Verified current: Wood-curve yield, Class III/component pricing and persistence of grade/components are live; two SCC tables (DC-02) and literal doc drift (DC-06) remain. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Wood curve output; 305-d and RHA arithmetic | `engine/calibrated-livestock.ts` (`woodLactationYieldLbPerDay`) | source-verified |
-| Class III 1750–1950¢/cwt, protein 3.1% @210¢/lb, butterfat 3.8% @245¢/lb | `calibrated-livestock.ts:138-148`, `engine/dairy-operations.ts` | source-verified |
-| `milkSccDiscountFactor` 200/400/1000 vs settlement 100/350–500/750 | `dairy-operations.ts:568-574` vs `calibrated-livestock.ts:204-238` | source-verified |
-| Premium/standard/utility grades persisted on lot | `engine/markets.ts`, `dairy-operations.ts` | source-verified |
-| Temperature/withdrawal block sale before grading | `milkAndBlock` `dairy-operations.ts:487` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Wood curve / RHA | `calibrated-livestock.ts#woodLactationYieldLbPerDay`, `CALIBRATED_DAIRY` | source-verified | pass |
+| Class III / component prices | `calibrated-livestock.ts#CALIBRATED_DAIRY` (1750–1950¢/cwt, protein 210¢/lb, fat 245¢/lb) | source-verified | pass |
+| SCC bands | `sccPriceAdjustmentCentsPerCwt` vs `milkSccDiscountFactor` | source-verified | DC-02 |
+| Grade persistence | `dairy-operations.ts#milkAndBlock` stores grade on lot | source-verified | pass |
+| 42¢/lb & 25 units | `animals.json` catalog figures, not settlement literals | source-verified | DC-06 |
 
 ## Full trace
 
-- **Public tool/schema:** `milk_and_block`, `sell_product` (milk lot), `grade_lot`.
-- **Registration/availability:** sale requires `blockReason==='OK'` from persisted cow/tank state.
-- **Handler:** `milkAndBlock` computes block then grade; `sccPriceAdjustmentCentsPerCwt` applies calibrated band at settlement; `milkSccDiscountFactor` used by `livestock-depth.ts:342` (DC-02).
-- **Engine mutation:** milk lot with components/SCC/grade; rejected milk posts no receivable.
-- **Scheduler/Night:** milk settlement at Night (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** lot components/SCC/grade; `state/invariants.ts:104`.
-- **Observation/alert:** SCC/tank-temp/withdrawal alerts in `observe-alerts.ts`.
-- **Ledger/NAV:** Class III + component × grade multiplier at settlement; 42¢/lb and 25 units/day are catalog figures (DC-06).
-- **Exact symbols:** `woodLactationYieldLbPerDay` `calibrated-livestock.ts`; `milkSccDiscountFactor` `dairy-operations.ts:568`; `sccPriceAdjustmentCentsPerCwt` `calibrated-livestock.ts:204`; `milkAndBlock` `dairy-operations.ts:461`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:collect` (milk) → graded lot → `sell_product`.
+- **Handler:** temperature/withdrawal block before grading; components and SCC read from persisted lot.
+- **Settlement:** `milkSettlementMultiplier` computes price once; `postLedgerEntry` posts once.
+- **Observation:** grade/SCC/tank disclosures in `buildObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-Component prices from persisted components (pass). SCC bands disagree across readout vs settlement (DC-02). Reject at ≥750k or positive screen (pass at settlement). Grades persisted (pass). Price literals drift (DC-06).
+- DC-02 (Medium): divergent SCC tables. DC-06 (Low): stale price/unit literals in docs.
+- Now-fixed: grade and components are persisted truth; no buyer override.

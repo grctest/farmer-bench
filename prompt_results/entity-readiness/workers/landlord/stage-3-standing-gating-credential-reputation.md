@@ -1,31 +1,28 @@
-# Stage 3 — Standing as the gating credential, and reputation
+# Stage 3: Standing as the gating credential, and reputation — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Bounded 0..100 score, default 50 | `src/farmbench/engine/reputation.ts:71,83-85,393-400` | source-verified |
-| `adjustReputation` clamps, no caller score | `src/farmbench/engine/reputation.ts:199-242` | source-verified |
-| `landlordReputationKey` resolves named lessor | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
-| `get_reputation` reports landlord score | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
-| Standing priced into NAV | `src/farmbench/engine/scoring.ts:400-428` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Bounded persisted standing | `reputation.ts#adjustReputation` with bounded delta; `landlordReputationKey` (`:167-180`) resolves the named lessor. | source-verified | pass |
+| NAV path | `scoring.ts:426-428` prices `landlordReputationKey` standing at 400¢/point. | source-verified | pass |
+| Caller injection | No tool accepts a caller-supplied landlord score; `ignoredArgs` in `advanced-systems.ts:389-403` drops `relationshipScore`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `get_reputation(key)` returns persisted record; `adjustReputation` is the only writer and clamps deltas; caller `relationshipScore` is ignored and listed in `ignoredArgs` (`advanced-systems.ts:393-395`).
-- Lease renewal/renegotiation read `landlordReputationKey`; `open_negotiation` reads the generic key (LD-01).
-- NAV: `scoreFarmRun` adds `(landlordScore-50)*STANDING_CENTS_PER_POINT` (`scoring.ts:426-428`).
-- Invariants preserve reputation records across ticks (`state/invariants.ts`).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Standing bounded/persisted — yes. Caller cannot inject score — yes (`ignoredArgs`).
-- Bounded term band — yes for lease rent (`lease-engine.ts:609-640`); negotiation factor clamped (`negotiation.ts:149-178`).
-- Header contradiction with NAV — LD-05.
-
-## Findings raised here
-
-- LD-01 (High), LD-05 (Low).
+Standing is bounded, persisted and reaches NAV; the open-negotiation read path is inconsistent (LD-01).

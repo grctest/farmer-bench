@@ -1,28 +1,22 @@
-# Stage 10 — Byproducts and pond aftermath
+# Stage 10 — Byproducts and pond aftermath (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding FP-03 (residue seam).
+Verified current: harvest retains a bounded `residueLb` seam; pond capital persists once; mass balance holds; invariants catch negative stocks/duplicate pond ids. Verdict: mostly functional (FP-03).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Post-harvest mud/residual feed/nutrient value persisted or safely excluded | `animal-enterprises.ts:112` (`residueLb`), `:899` | source-verified |
-| Mass balance: fingerlings+feed in, fish+mortality+residue out | `animal-enterprises.ts` (stock/growth/mortality/harvest paths) | source-verified |
-| `assertStateInvariants` catches negative stocks/duplicate pond IDs | `state/invariants.ts:104` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Residue seam | `animal-enterprises.ts` bounded `residueLb` | source-verified | pass (FP-03 note) |
+| Pond capital once | `buildFishPond` posts capital once; harvest keeps pond | source-verified | pass |
+| Mass balance | fingerlings+feed in; fish+mortality+residue out | source-verified | pass |
+| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** pond status shows residue; no full land-application nutrient credit for pond mud.
-- **Registration/availability:** pond tools require pond record.
-- **Handler:** harvest retains bounded `residueLb` (`:112`, `:899`); mortality disposal posted (`:558`).
-- **Engine mutation:** residue persists on pond; pond capital kept once.
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** pond/residue state; `state/invariants.ts:104`.
-- **Observation/alert:** aftermath/residue in `buildObservation`.
-- **Ledger/NAV:** pond capital once; no double-counted nutrient credit.
-- **Exact symbols:** `residueLb` `animal-enterprises.ts:112`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** harvest, optional residue/manure application.
+- **Handler:** residue retained with setback/once-only credit rules or explicit exclusion.
+- **Ledger:** no double credit; no negative stock.
 
-## §3 checks
+## Findings / now-fixed
 
-Mass balance consistent (pass). Residue is a bounded safe exclusion, not a full nutrient credit (FP-03, low). No negative/duplicate stock (pass).
+- FP-03 (Low): residue is a bounded seam, not a full land-application nutrient credit; document the exclusion or add the credit.

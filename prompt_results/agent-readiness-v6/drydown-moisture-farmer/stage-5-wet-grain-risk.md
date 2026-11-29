@@ -1,27 +1,19 @@
-# Stage 5 — Wet-grain risk (grain dry-down and moisture farmer)
+# Stage 5 — Wet-grain risk
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-`advanceWetHoldingClocks`, `mycotoxinRiskIndex`, `siloHeatingRisk`, bin preparation/mixing and Night shrink are source-supported with one-time shrink posting and stagedlots handled differently.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| Wet-holding clocks / heating / capacity | `storage-logistics.ts#advanceWetHoldingClocks:405` / `#siloHeatingRisk:603` / `#storageCapacityAvailable:371` | source-verified |
-| Mycotoxin / shrink | `drying.ts#mycotoxinRiskIndex:751` / `#grainNightShrinkLoss:374` | source-verified |
-| Night market system | `market-system.ts#createMarketSystem` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | Night `market-system.ts#createMarketSystem`; storage alerts | live Night caller | source-verified |
+| Reachable | staged/stored lots in state | state-derived | source-verified |
+| Executed | `storage-logistics.ts#advanceWetHoldingClocks:405` | runs at Night | source-verified |
+| Effective | `drying.ts#mycotoxinRiskIndex/#grainNightShrinkLoss`; `storage-logistics.ts#siloHeatingRisk:603` | one-time shrink/capacity effect | source-verified |
+| Observable | warnings precede loss | source-verified |
+| Settled | shrink quantity/value posts once | source-verified |
+| Repeatable | dried lot not billed elevator drying again | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** observed through `get_storage_status` (`*`); risk is Night-driven.
-- **Registration & availability:** read tool `phase:'*'`.
-- **Handler:** n/a (engine Night path).
-- **Engine mutation:** Night advances wet clocks, applies shrink once; bin prep/mixing recorded.
-- **Scheduler/Night caller:** `createMarketSystem` Night pass calls shrink and risk helpers.
-- **Persisted state/invariants:** staged vs stored lots distinguished; unique lot IDs; one-time shrink.
-- **Observation/alert:** warm/wet warnings precede loss; `buildObservation` surfaces them.
-- **Ledger/NAV settlement:** quantity/value shrink posts once; dried lot not billed elevator drying again.
-- **Exact source symbols:** `storage-logistics.ts#advanceWetHoldingClocks/#siloHeatingRisk`, `drying.ts#mycotoxinRiskIndex/#grainNightShrinkLoss`, `market-system.ts#createMarketSystem`.
-
-**No finding.**
+`createMarketSystem` Night pass calls `advanceWetHoldingClocks`, bin prep/mixing, and shrink helpers; staged and stored lots are handled differently, with warm/wet warnings emitted before loss. A dried lot carries persisted moisture so elevator drying is not charged twice. No source-verified finding.

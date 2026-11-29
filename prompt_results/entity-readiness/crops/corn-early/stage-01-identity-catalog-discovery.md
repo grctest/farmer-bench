@@ -1,27 +1,48 @@
-# Stage 1: Identity, catalog and discovery — corn early hybrid
+# Stage 1: Identity, catalog and discovery
 
-**Stage verdict: Fully functional.** `corn_early` is a distinct catalog row with its own GDD/ceiling/SKU; aliases are narrow and do not erase identity.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_crop_guide` / `get_field_status` for `corn_early`. |
+| Exported schema | Crop id `corn_early` in `catalog/schemas.ts#CROP_IDS`; closed tool schema. |
+| Registration / availability | Registered once in `registry.ts#TOOL_REGISTRY:579`; no shadow entry. |
+| Handler / dispatcher | `catalog/crops.ts#loadCropCatalog#findCropDefinition`; `seed-populations.ts#seedPopulationForCrop` (33,500); `varieties.ts#varietiesForCrop`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`. |
+| Engine mutation | Read-only catalog resolution; `SEED_BUSHEL_CROP.corn_early='corn'`, `waterStressCropIdFor` alias to `corn`. |
+| Scheduler / Night caller | None for discovery. |
+| Persisted state / invariants | Catalog parsed/validated at load, including the storage-flag mirror. |
+| Observation / alert | `get_crop_guide` reports 1,250 GDD, 195 bu/ac and provenance. |
+| Ledger / NAV settlement | None. |
+| Exact source symbols | `catalog/crops.ts#loadCropCatalog`; `schemas.ts#CROP_IDS`; `varieties.ts#varietiesForCrop:32-51`; `catalog/data/crops/corn_early.json`. |
+
+## Stage-specific reality
+
+`corn_early` ("Corn (early hybrid)") resolves as a distinct catalog entity with 1,250 GDD (10/30 °C), 195 bu/ac ceiling, Apr 10–May 25 / Sep 5–Oct 15 windows, 33,500 seeds/ac and the `corn_early_95rm` SKU (RM 92 vs corn-95rm 95; −4% cost; 0.96 yield; 0.55 disease). Aliases to `corn` are narrow (seed bushel, water-stress Ky, stress weights, specialty spread, grain handling) and do not erase identity. The −8-day claim appears as a 175 °C-day GDD delta, not an RM-day field (CE-04), and provenance is `confidence:low` (CE-05).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Catalog row | `src/farmbench/catalog/data/crops/corn_early.json / schemas.ts#CROP_IDS:43` | source-verified | id `corn_early`, `Corn (early hybrid)`, GDD 10/30/1250, 195 bu/ac, 150 lb N, 460¢, 33500 seeds/ac |
-| SKU | `src/farmbench/engine/varieties.ts:42-51` | source-verified | `corn_early_95rm` RM 92, GDD 1150, disease 0.55, yield 0.96, cost 9408 vs 9800 |
-| Narrow aliases | `src/farmbench/catalog/seed-populations.ts#SEED_BUSHEL_CROP:89 / yield.ts#waterStressCropIdFor:219 / storage profile aliases` | source-verified | early corn aliases to corn only for bushel weight, Ky, stress weights, specialty spread and grain profile |
-| Specialty | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS:638` | source-verified | `ip_corn` resolves to approved `seed-corn` SKU with isolation/cleanout gates |
+| Distinct catalog identity | `loadCropCatalog`, `CROP_IDS`, `corn_early.json:1-72` | source-verified | full |
+| 1,250 GDD / 195 ceiling / −3 RM / −4% | `corn_early.json:7,60`; `varieties.ts:32-51` | source-verified | full |
+| −8-day claim is GDD delta, not RM field | `corn_early.json:7`; `varieties.ts:34,45` | source-derived | partial — CE-04 |
+| Low-confidence provenance | `corn_early.json:73-102` | source-verified | partial — CE-05 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Catalog: JSON row in `src/farmbench/catalog/data/crops/` validated by `src/farmbench/catalog/schemas.ts#CROP_IDS` and loaded by `src/farmbench/catalog/crops.ts#loadCropCatalog`/`#findCropDefinition` (`:15-43,220-225`).
-- Registration: `get_crop_guide`/`get_field_status` are single entries in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; crop work and sales register once via `src/farmbench/tools/registry.ts:49,135` and `exportToolSchemas` (`:802`). Provider-visible schema admits `crop_id`/`field_id`/order and lot args.
-- Identity, GDD (1,250) and ceiling (195) are NOT inherited from corn; aliases are lookup-only.
-- Observation: `get_crop_guide`/`get_field_status` from `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (`:884-928`, `:1528-1561`, `:1687-1707`) publish window, stage, stress, vernalization (winter wheat) and `harvestHorizon`/`requiresMultiYear` with enabling tool; `buildObservation` (`src/farmbench/engine/observe.ts`) carries alerts and opportunities.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CE-04: the advertised '-8 day' maturity is a catalog GDD delta (1425→1250) and a -3 RM-day variety delta, not a maturityDays field.
+- **CE-04 (Low)** — −8-day maturity claim is a GDD delta.
+- **CE-05 (Low)** — Published magnitudes carry `confidence: low`.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Identity and distinctness hold; the maturity and provenance disclosures need refinement.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

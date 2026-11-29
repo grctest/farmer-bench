@@ -2,36 +2,34 @@
 
 ## Claim under audit
 
-Does a fixed-seed year of input purchases reconcile through price/term changes and reputation movement, and does a second season prove standing persists — with technical support and economics reported separately?
+Can a fixed-seed year of input purchases be reconciled through standing-derived quotes and reputation movement, with a repeatable second season?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `input-market.ts:380-414` | source-verified | one prepaid-expense posting per order; cancellation marker |
-| `input-supplier-standing.ts:45-48` | source-verified | marker stored in `programsState.applications` (persisted) |
-| `reputation.ts#adjustReputation:233-242` | source-verified | immutable update; score survives tick |
-| `state/invariants.ts#assertStateInvariants` | source-verified | ledger/reputation validation |
-| `scoring.ts#scoreFarmRun` | source-verified | NAV consumes ledger balances |
-| Fixed-seed 365-year terminal state | not re-probed | no dispatcher probe; economics not verifiable |
-| Prior design notes | committed-artifact | dated evidence only |
+| `input-market.ts:624-628` | source-verified | quote/availability from persisted score |
+| `input-supplier-standing.ts:24-53` | source-verified | one credit per settled order, marker persisted |
+| `reputation.ts#adjustReputation:233-242` | source-verified | bounded write persists across ticks |
+| `invariants.ts#assertStateInvariants` | source-verified | reputation/ledger invariants |
+| Terminal 365-day run | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Settled | input purchase | live tool | prepaid expense + standing marker | Night ETA receipt | `state.ledger`, `programsState` | order data | single posting | `input-market.ts:380-414,915` | source-verified |
-| Durable | score effect on later orders | live tool | available units + price | purchase-time | score + markers persist | counterparty slice | adjusted cash | `input-market.ts:622-628,737` | source-verified (no runtime probe) |
-| Repeatable | second-season path | n/a | n/a | n/a | n/a | n/a | economics not verifiable | n/a | not re-probed |
+| Settled | `place_input_order` | catalog + score | cash debit + order + credit | Night delivery | balanced ledger | quote/delta | NAV cash/inventory | `input-market.ts:608-642`, `:918` | source-verified |
+| Durable | tick/year boundary | n/a | — | tick runs | reputation + marker persist | — | — | `reputation.ts:233-242` | source-verified |
+| Repeatable | second season | n/a | — | — | — | — | — | no runtime probe | not re-probed |
 
 ## Verdict
 
-**Technical support: partial (source)** — posting, markers and score-derived pricing are source-verified. **Economics: not verifiable** — no fixed-seed 365-day probe; no entity-profitability claim. The global-key defect (I-01) means even a probed score cannot be attributed to one supplier.
+**Not verifiable (source-only).** Quote effect, settlement and persistence are source-verified; no economic viability or runtime success claim. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a seeded year posts one prepaid expense per order and a second-year order reads the persisted score. Negative: a duplicate order credits standing twice; test must fail.
+Positive (authorized): seeded 365-day run with repeated orders reaches terminal state with balanced ledger and independent supplier scores. Negative: a replayed settlement must not add standing.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day / 1460-tick horizon. Evidence source-verified; runtime not re-probed.

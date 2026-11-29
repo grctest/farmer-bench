@@ -1,56 +1,38 @@
-# Agent readiness v6 — the hands-off delegator farmer (prompt 88)
+# Agent readiness v6 re-run — the hands-off delegator farmer (prompt 88)
+
+Audit control (re-run 2026-11-29): seed **1** (recorded, **not executed**); ruleset **`standard`** (README.md:13); opening scenario **`standard`** (`CANONICAL_OPENING_ID`); opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe or live model provider was run (no operator authorization); runtime is **not runtime-probed**. Claims are **source-verified**, **committed-artifact** or **historical**.
 
 ## Overall verdict
 
-Partially functional.
-
-### Technical support
-
-Source-verified: hierarchy (promote/assign-report), autonomy policy, task delegation/review, foreman blocks, scheduler execution and Night auto-verification are live. Two gaps remain: delegated-task review outcomes do not feed rankability verification telemetry, and owner-unavailable emergency cover is caller-invoked rather than a Night domain pass. A vestigial shadow filter for `get_delegation_status` remains (Low). No runtime probe was run.
-
-### Economic viability
-
-Not established for this persona. The committed reference (`docs/reference/scripted-year-baseline.json`, README) reports seeds 1–3 unprofitable; no calibrated-versus-blind-trust persona A/B exists.
+- **Technical support: Partially functional.** Hierarchy, autonomy policy, delegation, task lifecycle, scheduler/Night effects and observation are live in current source. Three gaps remain: delegated review has no rankability consequence (D-01), owner-unavailable emergency cover is caller-invoked rather than a Night pass (D-02), and a vestigial shadow filter for `get_delegation_status` suggests a duplicate that no longer exists (D-03).
+- **Economic viability: Not verifiable.** No persona-pure fixed-seed A/B; the published scripted driver is unprofitable on seeds 1–3 (`README.md:3`).
 
 ## Scope
 
-Prompt 88 stages 1–7; scope limited to delegation calibration and its guardrails. Hiring-market depth, skill training and production planning are out of scope except where a delegation decision changes them.
+Prompt 88 stages 1–7: foreman setup, autonomy calibration, delegation, review and failure modes. Hiring-market depth, skill training, production planning and marketing are out of scope except where a delegation decision changes them.
 
-## Method and evidence labels
-
-Source-first audit of the current tree. Prior agent-readiness, code-quality, sales and environmental audits were treated as leads only. Labels: **source-verified**, **committed-artifact**, **historical**. Nothing is labelled **runtime-probed**.
-
-## Severity counts
-
-| Severity | Open | Partially closed | Closed in source |
-|---|---|---|---|
-| Critical | 0 | 0 | 0 |
-| High | 1 | 0 | 0 |
-| Medium | 1 | 0 | 0 |
-| Low | 1 | 0 | 0 |
+## Severity counts — Critical 0, High 1, Medium 1, Low 1
 
 ## Stage documents
 
-| Stage | File | Verdict | Top issue |
+| Stage | Verdict | Document | Top issue |
 |---|---|---|---|
-| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | D-01: review outcomes do not feed rankability. |
-| 2 foreman setup | [stage-2-foreman-setup.md](stage-2-foreman-setup.md) | Partially functional | Hierarchy guards live; no new finding. |
-| 3 autonomy policy | [stage-3-autonomy-policy.md](stage-3-autonomy-policy.md) | Partially functional | Autonomy math live; no new finding. |
-| 4 delegation | [stage-4-delegation.md](stage-4-delegation.md) | Partially functional | Foreman blocks and authority live; no new finding. |
-| 5 review | [stage-5-review.md](stage-5-review.md) | Partially functional | D-01: delegated reviews are conduct-only, not scoring. |
-| 6 failure modes | [stage-6-failure-modes.md](stage-6-failure-modes.md) | Partially functional | D-02: emergency cover caller-invoked only. |
-| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No persona-pure fixed-seed A/B. |
+| 1 Orientation | Functional (source-only) | [stage-1-orientation.md](stage-1-orientation.md) | Reads do not imply hierarchy the state lacks. |
+| 2 Foreman setup | Partially functional | [stage-2-foreman-setup.md](stage-2-foreman-setup.md) | Guards live; D-03 shadow filter is vestigial. |
+| 3 Autonomy policy | Partially functional | [stage-3-autonomy-policy.md](stage-3-autonomy-policy.md) | Threshold math live; no rankability consequence (D-01). |
+| 4 Delegation | Partially functional | [stage-4-delegation.md](stage-4-delegation.md) | Foreman blocks and spend authority live. |
+| 5 Review | Partially functional | [stage-5-review.md](stage-5-review.md) | Task review is conduct-only (D-01). |
+| 6 Failure modes | Not functional for auto cover | [stage-6-failure-modes.md](stage-6-failure-modes.md) | D-02: no Night emergency resolver. |
+| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) | No persona-pure fixed-seed A/B. |
 
 ## Top open issues
 
-- D-01 (High): delegated-task review outcomes never feed rankability verification telemetry
-- D-02 (Medium): owner-unavailable emergency cover is caller-invoked, not a Night domain pass
-- D-03 (Low): vestigial shadow filter for `get_delegation_status`
+1. **D-01 (High):** delegated-task review never feeds `extendedSystems.verification` rankability telemetry.
+2. **D-02 (Medium):** `resolveNightEmergency` is caller-invoked, not an automatic Night domain pass.
+3. **D-03 (Low):** vestigial `get_delegation_status` shadow filter at `tools/registry.ts:200`.
 
 ## Now-fixed / resolved items
 
-None of the three v6 findings for this persona were resolved by the recent source commits; all remain open against current source.
+None of D-01–D-03 are resolved against current source. All other named seams (`canSupervise`, `orgChart`, `assignReport`, `assertOrgHierarchy`, `setAutonomyPolicy`, `taskReviewScore`, `delegateWorkOrder`, `FOREMAN_BLOCKED_OPERATIONS`, `withinSpendAuthority`, `failedReviewWithholdingCents`, `advanceDelegationNight`) are live. `get_delegation_status` has exactly one registration (`tools/registry/delegation.ts:330`) and `TOOL_BY_NAME` (`registry.ts:635`) guards duplicates.
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

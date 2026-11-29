@@ -1,27 +1,19 @@
-# Stage 4 — Bouquet/wreath/dry batching — flower value-added farmer
+# Stage 4 — Batching (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Batching consumes one raw lot and mints a positive `processed_*` lot with labour/energy charges and capacity bounds; caller grade/price are ignored.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `process_value_added_batch` | `tools/registry/value-added-processing.ts#valueAddedToolEntries`, `engine/value-added-processing.ts#processValueAddedBatch` | single registration | source-verified |
-| Effective | yield / quantity | `rawInputProductId`, `rawLotQuantityKg`, integer kg | positive-quantity `processed_*` lots | source-verified |
-| Effective | charges / capacity | `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`, `MAX_PROCESSING_BATCHES` (24), per-line/day capacity | labour/energy charged, bounded batch count | source-verified |
-| Reachable | rejection rollback | `processValueAddedBatch` guards | rejects bad input without partial mint | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| batch handler | `engine/value-added-processing.ts#processValueAddedBatch` (`:590+`) | source-verified | supported |
+| yield ratio / integer kg | profile yield ratio, integer quantity checks | source-verified | supported |
+| labour/energy cost | `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` (`:294`), energy charge | source-verified | supported |
+| per-line/day capacity | `MAX_PROCESSING_BATCHES` (`:280`) | source-verified | supported |
+| positive processed lot | `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` mint (`:44-188`) | source-verified | supported |
+| rejection rollback | `processValueAddedBatch` returns `{ok:false}` before state mutation | source-verified | supported |
+| caller grade/price ignored | `tools/registry/value-added-processing.ts:70-73` ignored args | source-verified | supported |
 
-## Trace
+**Trace:** `process_value_added_batch` → validate line/lot/capacity → consume raw once → mint finished lot → ledger → NAV → observation. Rejections leave state unchanged. Flower finished-good prices are provisional in-code (VA-06).
 
-- **Exposed / reachable:** batching is available with a qualified line and raw lot.
-- **Executed / effective:** yield ratio, integer kg and labour/energy charges are live; raw lot consumed once.
-- **Settled:** finished lot minted with `processedFromLotId` lineage.
-- **Repeatable:** bounded to 24 batches; no runtime replay.
-
-## Gaps
-
-- VA-06 (Medium): finished-good price register is in-code, not catalog-backed.
-
-## Verdict rationale
-
-Batching mechanics are complete in source; partial only for the price-authority gap and unprobed runtime.
+**Verdict: supported (VA-06 carried).** Economics not verifiable from source.

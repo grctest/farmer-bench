@@ -1,29 +1,28 @@
-# Verification — minimum-input flower farmer audit (current-source re-run, 2026-11-28)
+# Verification — The minimum-input flower farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no operator authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-## Done
+## Method
 
-Direct reads of prompt-designated `lat.md/*.md` and root `README.md`/`CHANGELOG.md` (**source-verified** / **committed-artifact**); symbol searches of current `src/` for every symbol in prompt section 4 including `inputsToolEntries`, `placeInputOrder`, `seedRateSeedsPerAcre`, `createPlantingWorkOrder`, `applyCropWorkOrderCompletion`, `TRANSPLANT_CROPS`, `crop-completion.ts#applyFlowerHarvestCompletion`, `flower-quality.ts#advanceFlowerQuality`, `storage.ts#holdFlowers`, `market-channels.ts#sell_direct`, `buyer-standing.ts#buyerStandingBlock`, `settledLotPriceCents`, `scoring.ts`, `invariants-extra.ts` — all **source-verified**. Catalog JSON reads for seed SKUs and channels — **committed-artifact**.
+1. Read current `lat.md/` map, `README.md`, `CHANGELOG.md` (source-first), then re-derived every claim directly from `src/farmbench/`.
+2. Followed `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+3. Searched for callers of every named helper; a helper/constant/state field with no live caller is reported as a gap, never as proof of a working loop.
+4. Re-checked every prior finding against current source; resolved items are listed in `findings-and-fixes.md` and not re-reported as open.
 
-## Not done
+## Claims re-verified this run
 
-No `bun test`, check chain, CLI/scripted driver, fixed-seed dispatcher probe (no authorization), or live provider. Runtime claims **not runtime-probed**; no runtime success asserted. No files outside the eight assigned folders modified.
-
-## Evidence-class legend
-
-**source-verified** = read from current `src/`/`lat.md/` on 2026-11-28; **committed-artifact** = checked-in catalog/CHANGELOG (dated); **runtime-probed** = unused (no probe); **historical** = prior report used as a lead only.
-
-## Finding-status changes versus prior audit
-
-| Prior finding | Status now | Evidence |
+| Prior claim | Current source | Result |
 |---|---|---|
-| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` at `market-channels.ts:359` | source-verified |
-| HI-04 flowers absent from `TRANSPLANT_CROPS` | **FIXED** | source-verified |
-| Prompt premise "no flower enterprise" | **superseded** | source-verified / committed-artifact |
-| AUD-02 flowering heat no flower branch | still open | source-verified |
-| MI-04 no per-cut hand-labour charge | still open | source-verified |
-| MI-05 no explicit no-cooler mode | still open | source-verified |
-| MI-06 no cull outlet (new) | open | source-verified |
+| no flower crop id/unit/channel (AUD-01) | `catalog/schemas.ts:68`, `flower-contract.ts:25`, `markets.json:91-122` | premise stale — not a defect |
+| heat rule ignores flowers (AUD-02) | `crop-zones.ts:1343-1377`, `timing-curves.ts:595-653` | **reproduces** |
+| no per-cut labour (MI-04) | `crop-completion.ts:1359-1399` | **fixed** |
+| no no-cooler mode (MI-05) | `flower-quality.ts:127,145-152`; `crop-quality.ts:1040` | **partial** (no caller) |
+| no cull outlet (MI-06) | `markets.json:108-122`, `direct-channels.ts:76` | **fixed** |
+| buyer standing missing (AUD-03) | `market-channels.ts:359` | **fixed** |
 
-`lat check` not run: no `lat.md/` changes made by this audit.
+## Limits
+
+- No operator authorization for a minimal fixed-seed public-dispatcher probe; no runtime success/failure is claimed. `bun test`, the full check chain, and live providers were not run, per prompt.
+- Committed artifacts (`markets.json`, `varieties.json`, `CHANGELOG.md`) are dated evidence; they corroborate but do not prove today's dispatcher behavior.
+- Economic viability (saved input spend vs grade/price/spoilage) is **not verifiable** from source alone and is reported separately from technical support.
+- Technical support verdict: **partial** (AUD-02, MI-05 open). Economic verdict: **not verifiable**.

@@ -1,32 +1,32 @@
-# Food-safety and traceability farmer — agent readiness v6
+# Food-safety and traceability farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads. Symbols have moved since the stale audit (`siloHeatingRisk`/`guaranteePricingCents` owners etc.); current owners were used.
+**Re-run metadata:** Re-audited 2026-11-29 from direct reads of current source at HEAD `b170effb` (2026-11-28 21:23 UTC). The prior v6 folder was re-audited at `b22a8a34`; 369 files under `src/` and `lat.md/` changed between those commits (including `livestock-sale-gate.ts`, `value-added-processing.ts`, `registry-livestock-husbandry.ts`, `registry.ts`, `input-schema-fallbacks.ts`, `dispatcher.ts`). Every prior finding was re-opened in its current owner before being retained. Prior text is **historical** lead material only; no claim below rests on it.
 
 ## Overall verdict: Partially functional
 
-Technical support: treatment recording, withdrawal clocks, lot-stable residue tests, lineage gates and multi-outlet sale enforcement are source-supported. One High defect remains: `matchingWithdrawalActive` still applies a species-wide fallback at sale time when a raw lot lacks source-herd lineage, so one treated animal blocks unrelated clean lots of the same species.
+Technical support (**source-verified**): treatment recording, integer withdrawal clocks, lot-stable seeded residue tests, value-added lineage gates, multi-outlet finished-good enforcement and once-only fines/violations are wired through the public tool surface. One High defect persists: `matchingWithdrawalActive` still computes a single species-wide `withdrawalActive` scalar when callers pass no `sourceHerdIds`, and the two live raw-sale callers still omit lineage, so one treated animal can block an unrelated clean lot of the same species.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
+Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed (no operator authorization for a dispatcher probe).
 
 ## Persona parameters and evidence policy
 
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
+- Seed: `--seed 1` recorded as persona parameter; dispatcher run **not executed**.
+- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base; horizon: 365 days (1,460 ticks).
+- Evidence classes: **source-verified** (direct source reads and whole-tree caller searches), **committed-artifact** (`lat.md/`, `README.md`, `CHANGELOG.md`, `docs/reference`), **historical** (prior report leads). **No runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script or live provider was run.
 
 ## Scope
 
-Saleability guardian: record treatments, wait withdrawals, keep lot lineage, pass residue/inspection gates at every outlet. No ration, breeding or price strategy audit.
+Saleability guardian: record treatments, wait withdrawals, keep lot lineage, pass residue/inspection gates at all outlets. Ration, breeding, housing and price strategy are out of scope.
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
+| High | 1 (H-37-1) |
 | Medium | 0 |
-| Low | 1 (residual) |
-| Economic (not verifiable) | 1 |
+| Low | 1 (M-37-2, residual) |
+| Economic (not verifiable) | 1 (E-37-1) |
 
 ## Stage documents
 
@@ -34,7 +34,7 @@ Saleability guardian: record treatments, wait withdrawals, keep lot lineage, pas
 |---|---|---|---|
 | 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Treatment discipline | Fully functional by source | [stage-2-treatment-discipline.md](stage-2-treatment-discipline.md) |
-| 3 | Residue testing | Fully functional by source | [stage-3-residue-testing.md](stage-3-residue-testing.md) |
+| 3 | Residue testing | Partially functional | [stage-3-residue-testing.md](stage-3-residue-testing.md) |
 | 4 | Traceability | Partially functional | [stage-4-traceability.md](stage-4-traceability.md) |
 | 5 | Sale gates | Partially functional | [stage-5-sale-gates.md](stage-5-sale-gates.md) |
 | 6 | Evidence | Fully functional by source | [stage-6-evidence.md](stage-6-evidence.md) |
@@ -42,13 +42,13 @@ Saleability guardian: record treatments, wait withdrawals, keep lot lineage, pas
 
 ## Top open issues
 
-1. H-37-1 (**High**) — `matchingWithdrawalActive` (`food-safety.ts:86-94`) falls back to species-wide matching when a raw lot has no `sourceHerdIds`; live sale callers (`livestock-sale-gate.ts:142`, `registry-livestock-sales.ts:619`) omit lineage, so an unrelated treated cow blocks a clean lot.
-2. M-37-2 (**Low, residual**) — finished-good residue/withdrawal gates remain keyed on the `processed_` prefix (`food-safety.ts:49-51`, `value-added-processing.ts:422`), though a separate `gradedLotSaleGate` now covers graded lots and all minted finished goods use `processed_*`.
-3. E-37-1 — persona economics not verifiable without a fixed-seed run.
+1. **H-37-1 (High)** — `matchingWithdrawalActive` (`food-safety.ts:70-95`) keeps a species-wide fallback when no `sourceHerdIds` are supplied; live callers `livestock-sale-gate.ts:143-147` and `registry-livestock-sales.ts:620-624` omit lineage, and `residueTestAcrossLots` (`:233-268`) applies the one scalar to every lot in the sale.
+2. **M-37-2 (Low, residual)** — finished-good gates still key on the `processed_` string prefix (`food-safety.ts:49-51`; `value-added-processing.ts:428`); `gradedLotSaleGate` (`:334`) and uniform minting (`:767`) cover the exploitable surface today.
+3. **E-37-1** — persona economics not verifiable without an authorized fixed-seed run.
 
-## Now-fixed / re-verified fixed items
+## Now-fixed / resolved items (re-verified current)
 
-- **M-37-3 — FIXED (re-verified).** `finishedGoodSaleGate` now has live sale-outlet callers: `market-system.ts:1180`, `markets.ts:171`, `market-channels.ts:675`, `markets-specialty.ts:995`; `gradedLotSaleGate` at `market-channels.ts:638`. **source-verified.**
-- **L-37-4 — FIXED (re-verified).** `run_residue_test` (`tools/registry/food-safety-residue-lab.ts:55`) is an agent-invocable, state-derived pre-sale buyer-test screen with a persisted, replay-stable result. **source-verified.**
+- **M-37-3 — FIXED.** `finishedGoodSaleGate` has live sale-outlet callers at `market-system.ts:1185`, `market-channels.ts:675`, `markets-specialty.ts:995`, `markets.ts:178`; `gradedLotSaleGate` at `market-channels.ts:638`. **source-verified.**
+- **L-37-4 — FIXED.** `run_residue_test` (`food-safety-residue-lab.ts:55`) is an agent-invocable state-derived pre-sale screen; replay returns the persisted result with `feeCents: 0` (`:109-122`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

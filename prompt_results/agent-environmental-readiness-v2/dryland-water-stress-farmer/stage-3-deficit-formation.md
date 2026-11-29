@@ -1,24 +1,20 @@
 # Stage 3 — Deficit formation
 
-**Verdict: LIVE in code, dormant on seed "1".**
+## What the agent needs
 
-## Design intent
+Dry spells must accumulate an ET deficit relative to crop water demand at each growth stage.
 
-`lat.md/land-water.md` expects dry spells to accumulate an ET deficit relative to crop demand at each stage.
+## What works
 
-## Traced caller chain
+- `etWaterQualityFactor` (`agronomy.ts:142-167`) takes `etActualMm`/`etPotentialMm`, maps crop+stage to Ky and returns `min(legacyWaterQuality, etDeficitYieldFactor(...))`. [source-verified]
+- Agronomy computes `etPotentialMm = (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4` (`agronomy.ts:1419`, `agronomy-field-weather.ts:268`), so a declared drought widens the deficit. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/weather.md#Weather and climate#Field weather`. [source-verified]
 
-`isEventActive(state.events,"drought",tick)` (`agronomy.ts:792`) → `et0Mm × 1.5` (`:1437`) and rain suppression (`:908,1042,1095`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] When a drought event is active, ET potential is ×1.5 and local rain zeroed (`agronomy.ts:792,1437`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [runtime-probed] 0 drought triggers on seed "1" over 365×4 draws (p=0.12); branches unreachable in the example year.
-- [source-verified] `droughtActiveForState` (`events.ts:117-125`) reaches only observation forage factors, not the crop ET path which still uses `isEventActive`.
+- **W-01 (Critical, now partial):** on seed 1, [runtime-probed] 0 drought event rolls across 365×4 draws (catalog p=0.12; probe at p=0.5 yielded only drought=1, breakdown=2), so the defining dry spell is dormant and the deficit never widens. NEW: `arm_disaster_campaign` with `eventId:'drought'` (`tools/registry/events.ts:203-290`) can now stage the event publicly; because `isEventActive` then fires, the crop ET branch does respond. [source-verified][runtime-probed] Default-seed reachability remains unresolved.
+- **W-03 (High):** ET demand is crop-agnostic — ET0 is used directly as potential with no `Kc(cropId, stage)` (`agronomy.ts:1419`). [source-verified]
 
 ## How to fix
 
-- Add a seeded drought scenario/arming tool, or route the crop ET path through `droughtActiveForState`; assert it is true on the audit seed.
+Make the audit seed reach the drought through a scenario pack or published arming flow; derive `etPotentialMm = et0 × cropCoefficient(cropId, stage)` with calibrated bands.

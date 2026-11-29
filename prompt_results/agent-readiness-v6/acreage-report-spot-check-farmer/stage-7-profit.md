@@ -1,26 +1,18 @@
-# Stage 7: profit
+# Stage 7: profit (acreage-report spot-check, v6 re-run)
 
-**Verdict:** Not verifiable.
+**Verdict:** Not verifiable. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Accurate vs sloppy reporting changes withholding and cash | program tools | spot-check gate live | withheld or paid once | Night | payment marker | notices | dual-basis NAV | programs.ts, scoring.ts#scoreFarmRun | source-verified |
-| Eligibility and sequestration gate payments | `get_fsa_payment`, `apply_grant` | live | guarded payment | Night | program seam | n/a | ledger | programs.ts#fsaEligibility | source-verified |
-| Program keys and receivables persist across years | full season | year/day keyed | n/a | Night | no program invariant (A-02) | n/a | n/a | A-02 | source-verified |
-| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Settled | `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun` | `engine/ledger.ts`, `engine/scoring.ts` | program cash/receivables, dual-basis NAV | source-verified |
+| Durable | `assertStateInvariants` | `engine/state/invariants.ts:115` | **no `assertProgramsState`** | A-02 |
+| Recoverable | second filing/payment cycle | year-indexed application/payment keys | structurally reachable | source-verified |
+| Counterfactual | `v6-filing-accuracy-farmer` | `runner/lifecycle-drivers-environmental.ts:1668-1676` | harness proxy | committed-artifact |
 
-## Complete source trace
+## Trace
 
-Accurate versus sloppy filing changes spot-check withholding, eligibility and payment timing, all of which post through the ledger into NAV; sequestration and receivable haircuts are applied once. Program keys are year/day keyed, but no program-state invariant guards them at phase boundaries (A-02). No fixed-seed accurate-versus-sloppy A/B isolates reporting accuracy, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
+Eligibility, spot-check withholding, sequestration, receivable timing, ledger balances and dual-basis NAV are live; program keys and receivables are year-indexed so a second filing/payment cycle is structurally reachable. The invariant hub does NOT include a program validator (A-02), so a corrupt or duplicate application key can reach Night settlement without a phase-boundary failure. A accurate-versus-sloppy comparison under one fixed seed was not executed, and the filing edge is priced only by a proxy lens. Economic viability is **not verifiable**; the reference driver's unprofitability (`README.md:3`) is whole-farm evidence, not a persona A/B.
 
-## Stage findings
-
-- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
-
-## Evidence class note
-
-Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [A-02](../findings-and-fixes.md#a-02--program-applications-filings-and-receivables-are-not-covered-by-the-invariant-hub).

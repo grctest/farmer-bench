@@ -1,25 +1,27 @@
-# Stage 3 — Method choice (Partially functional)
+# Stage 3 — Method choice (dead-stock farmer)
 
-Both public paths are priced and clear the clock, but vocabularies and completion records differ.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `husbandry_task task=dispose` accepts `renderer|compost` (`animal-care.ts:584-595`); `manage_predation action=dispose` accepts `render|compost|bury` (`predation.ts:98-108`) |
-| Executed | Pass | source-verified | compost requires fresh bedding within 30 days (`animal-care.ts:623-642`); `chooseDisposalMethod` debits `DISPOSAL_METHODS[method].costCents` (`predation.ts:529-540`) |
-| Effective | Pass | source-verified | both write a `dispose` care duty that clears the compounding clock (`care.ts#recordDisposalCareTask:583`, `predation.ts:542`) |
-| Consistency | Fail | source-verified | `renderer` vs `render`, different codes (`COMPOST_COLD` vs `INSUFFICIENT_FUNDS`), different result payloads |
-
-## Trace
-
-`DISPOSAL_METHODS` in `engine/predation.ts:130` is the single economics table for `render|compost|bury`; the care path hard-codes 1500/5000 cents instead of importing it. Despite the vocabulary drift, completion now converges: both add a `dispose` task, and `pairedDisposalClear` pairs it to the death. DS-01 downgraded to Low.
+**Stage verdict: Partially functional.** Both paths execute, are priced/seeded, and now clear the clock, but the two method vocabularies differ (DS-01, Low).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Two vocabularies | source-verified | `animal-care.ts:589`; `predation.ts:101-105` |
-| Shared clock-clearing duty | source-verified | `care.ts:583`; `predation.ts:542` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Care path vocabulary `renderer|compost`, fresh-bedding requirement | `animal-care.ts:588-593,623-638` | source-verified | pass |
+| Predation path vocabulary `render|compost|bury` | `predation.ts:102-104`; `DISPOSAL_METHODS:130` | source-verified | pass |
+| Method economics / seeded choice | `chooseDisposalMethod:519` (`engine/predation.ts`) | source-verified | pass |
+| Both handlers record `dispose` duty clearing clock | `recordDisposalCareTask:583` (`engine/care.ts`), called `predation.ts:542`; `pairedDisposalClear:561` | source-verified | pass (resolves prior gap) |
+| Vocabulary mismatch | `animal-care.ts:588` vs `predation.ts:102` | source-verified | DS-01 (Low) |
 
-Finding DS-01 (low). No runtime probe.
+## Complete trace
+
+- **Public tools / exact schema:** `husbandry_task task=dispose` method `renderer|compost`; `manage_predation action=dispose` method `render|compost|bury` (plus `herdId` prerequisite on both).
+- **Registration / availability predicate:** `animalCareToolEntries:1897` and `predationToolEntries:23`; phase/domain gating via `availableToolsForState:715`; predation path requires prior `manage_predation action=register`.
+- **Handler:** method validation in `animal-care.ts:589` and `predation.ts:102`; `stringArgAny` normalization in `registry-types.ts#normalizeToolArgKeys:357`.
+- **Engine mutation:** `chooseDisposalMethod:519` debits cost, returns `recorded` via `recordDisposalCareTask:542`; care path posts its own duty and requires fresh bedding for compost (`animal-care.ts:623-638`).
+- **Scheduler / Night caller:** `staleDisposalClock:1425` consumed by `advanceDisposalCompounding:1490`.
+- **Persisted state / invariants:** death/disposal ordinals; care ledger; `assertPredationState`, `assertCareLedgers`.
+- **Observation / alert:** `disposed` flag in disposal slice.
+- **Ledger / NAV:** balanced cost posting in both paths.
+- **Repeatability:** second disposal pairs to next death ordinal.
+
+**DS-01 (Low):** normalize both handlers onto one `DISPOSAL_METHODS` vocabulary (map `renderer`→`render`) while keeping the shared completion seam. Positive: both handler vocabularies clear one clock and stop fines. Negative: a disposed death still counted stale produces a deterministic fine and notice.

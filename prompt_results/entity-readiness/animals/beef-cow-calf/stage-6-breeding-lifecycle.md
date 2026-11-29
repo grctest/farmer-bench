@@ -1,7 +1,14 @@
-# Stage 6 — Breeding and lifecycle
+# Stage 6 — Breeding and lifecycle timing
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified); C-F1/C-F2.** 450-day/BCS-2.5 gate, 283-day gestation, 343-day interval, sire EPDs and colostrum are live; THI effect and seeded in-run calving proof are the gaps.
 
-`BREEDING_WINDOWS.cow:36-45` pins 450-day minimum age, BCS 2.5 and 283-day gestation; `advanceHerdGestation:233` runs Night through `livestock-tick.ts:706`; `gestationLossProbability` applies persisted risk; `selectionIndex:237` and `inbreedingCoefficient:258` rank genetics, and sire `sire-beef-001` EPDs birth_weight −1.5 lb, weaning_weight 42, yearling_weight 68, marbling 0.4 are catalog data (`genetics.json:42-50`) consumed by `expressEpd` (`livestock-cohorts.ts:1329`).
+| Claim | Evidence | Source |
+|---|---|---|
+| `BREEDING_WINDOWS` cow 450/2.5/283 | source-verified | `livestock-breeding.ts:36-45` |
+| Gestation persists across phases | source-verified | `advanceHerdGestation:233-280`, `livestock-tick.ts:706` |
+| Sire `beef-001` EPDs shift calf | source-verified | `livestock-genetics.ts:237,258`, `genetics.json:42-50` |
+| Growth 35/250/550/650 kg, 540 d | source-verified | `livestock-growth.ts:99-110` |
+| THI→conception | **gap** | C-F1 |
+| Seeded calving before day 365 | **not re-probed** | C-F2 (arithmetic fits) |
 
-Growth curve: 35 kg birth, 250 kg wean, 550 kg market, 650 kg mature, 540 d, FCR 6, replacement 0.15, lifespan 2,920 d (`livestock-growth.ts:99-110`); calibrated baseline matches (`calibrated-livestock.ts:58-63`). Breeding too early fails the age/BCS gate; too late misses the 343-day interval. Source arithmetic fits the horizon, but an in-run calving was not probed (C-F2) and the THI-conception seam is C-F1.
+Early breeding fails by gate; too-late misses the calving window. No runtime probe.

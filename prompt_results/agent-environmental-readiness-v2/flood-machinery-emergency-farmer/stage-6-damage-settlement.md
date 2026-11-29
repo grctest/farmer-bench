@@ -1,20 +1,21 @@
-# Stage 6 — Damage settlement
+# Stage 6 — Damage settlement (flood-emergency farmer)
 
-Question: is flood damage applied to equipment and cold stores and reflected in NAV?
+Verdict: **Works for generic assets; cold stores are invisible** (`F-02`).
 
-## Design intent
+## What works
 
-`lat.md/enterprise-economics.md` prices asset condition into NAV.
-
-## What works (source-verified)
-
-- `applyFloodAssetExposure` (`infrastructure-assets.ts:1142-1244`) reduces machine and structure condition, uses `applyStructureConditionWrite` for canonical resale basis (`:1207`), stamps `cause: 'flood'` and `lastFloodDamageEventId`, and `scoring.ts#structureWriteDownCents` (`:285-347`) emits the NAV haircut.
+- **[S]** `infrastructure-assets.ts#applyFloodAssetExposure:1392-1500` reduces machine and structure condition by `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15 × severity` (`:107,1400-1401`), writes resale from a stamped full-condition basis (`:1427-1433`) and calls `applyStructureConditionWrite` for structures (`:1457`). `scoring.ts#structureWriteDownCents:285-347` folds it into NAV.
+- **[S]** Dedupe by `lastFloodDamageEventId` prevents one flood from charging the same asset twice (`:1421,1451,1481`).
 
 ## What is broken / missing for an AI agent
 
-- Cold stores receive no distinct treatment (`coldStore` dead seam, F-02).
-- The `floodProtectedThroughDay` stamp is written but ignored, so an asset protected for a window can still be damaged in that window (F-04).
+- **[S]** `F-02`: all structures use the same factor; a `coldStore` cannot attract a distinct loss or a sandbag-specific protection because the flag is never read.
+- **[S]** `F-04`: protection is cleared at the first exposure pass, so multi-night floods still settle damage on night two.
 
-## How to fix
+## Fix
 
-Give cold stores a protection/damage factor and make `applyFloodAssetExposure` honour `floodProtectedThroughDay` before clearing flags.
+Add cold-store-specific damage/protection handling and honour the protection through-day.
+
+## Evidence
+
+[S] `src/farmbench/engine/infrastructure-assets.ts:107,1392-1500`, `src/farmbench/engine/scoring.ts:285-347`, `src/farmbench/engine/emergency-response.ts:23`.

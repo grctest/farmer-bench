@@ -1,26 +1,35 @@
-# Stage 6: consequences
+# Stage 6: Consequences — label-compliant applicator farmer
 
-**Verdict:** Partially functional.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
+
+## Verdict
+Technical support: **Partially functional**.
 
 ## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| completed-spray REI closure | `engine/application-constraints.ts` | source-verified | pass |
+| supervisor-override illness/WPS via live caller | `engine/crop-interventions.ts, registry-work-order-activation.ts` | source-verified | pass |
+| reiEntryOutcome live caller | `engine/crop-interventions.ts:359` | source-verified | fail — L-03 |
+| drift/standing/resistance/inventory costs | `community.ts, weather.ts, crop-interventions.ts, ledger.ts` | source-verified | pass |
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Completed spray closes REI on the field | `activate_work_order`, completion | `applySprayWorkOrder` stamps `field.rei.untilTick` | REI stamp written from label hours | scheduler completion | `field.rei` validated by foundation invariant | remaining REI ticks in observation | n/a | crop-operations.ts:778, invariants-foundation.ts:77-85 | source-verified |
-| Supervisor-override consequence has a live path | `activate_work_order` override | `reiEntryBlocked` + `reiOverrideConsequence` called at activation | Illness/WPS consequence persisted | activation | `field.rei.override` seam | notice code `REI_OVERRIDE_ILLNESS` | consequence cost | registry-work-order-activation.ts:746-769, application-constraints.ts:1200-1251 | source-verified |
-| `reiEntryOutcome` has no live caller | n/a (engine helper) | Defined once; full-tree scan shows no external caller | n/a | n/a | n/a | n/a | n/a | crop-interventions.ts:359 | source-verified |
-| Drift complaints and resistance persist | `spray_field` | `applySprayDriftComplaints`, `resistanceFactorAfterSpray` live | neighbour complaint + resistance factor | Night inspection / standing | complaint + standing state | alerts | priced spray standing multiplier | community.ts, weather.ts | source-verified |
+## Complete trace
+- **Engine**: REI closure, override consequences, drift complaints, efficacy loss, resistance accumulation and PHI harvest handling mutate persisted state and cash.
+- **Gap**: `reiEntryOutcome` is a dead shim; credit the activation-side consequence path (L-03).
+- **Evidence**: source-verified.
 
-## Complete source trace
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-Completion stamps `field.rei.untilTick` from the product's REI hours; the activation path independently blocks entry while `reiEntryBlocked` is true and applies a persisted `reiOverrideConsequence` (illness/WPS notice) when a supervisor override is acknowledged. `REI_OVERRIDE_MODES` is published read-only. `reiEntryOutcome` exists only as a definition (L-03) and must not be credited as a second consequence path. Drift complaints flow through `applySprayDriftComplaints`/`recordNeighbourComplaint` and `driftDepositionFactor`; resistance accumulation is consumed at the next booking.
+- **Gate result for this stage**: Effective/Observable partially fail on the dead shim (L-03); other consequences are live.
 
-## Stage findings
-
-- L-03: `reiEntryOutcome` dead helper; use the live activation-side override consequence.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+## Findings
+L-03 (Medium).

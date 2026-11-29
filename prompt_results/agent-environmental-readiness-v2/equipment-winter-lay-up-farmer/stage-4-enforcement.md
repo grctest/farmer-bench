@@ -1,19 +1,21 @@
-# Stage 4 — Enforcement
+# Stage 4 — Enforcement (winter-lay-up farmer)
 
-Question: does lay-up actually protect machines through winter, or is it a notice-only no-op?
+Verdict: **Works** — lay-up genuinely protects machines through winter.
 
-## Design intent
+## What works
 
-`lat.md/season-workflows.md` expects stored machines to survive the frozen months.
-
-## What works (source-verified)
-
-- `layUpProtectionActive`/`layUpCoverActive` (`machinery-system.ts:1488-1518`) spare laid-up machines from cold-soak loss and machine storm damage (`infrastructure-assets.ts:894`), and the through-year stamp carries protection into spring.
+- **[S]** `layUpProtectionActive`/`layUpCoverActive` (`machinery-system.ts:1529-1553`) suppress overnight cold-soak and storm damage for laid-up or covered machines; `applyMachineColdExposure` returns early for them (`:1717`).
+- **[S]** The through-year stamp (`layUpYearIndex`) makes protection expire at the next year, so a single payment covers one winter rather than forever.
+- **[S]** `lat.md/machinery-labor.md#Machinery wear` documents the same cold-exposure basis.
 
 ## What is broken / missing for an AI agent
 
-- Enforcement depends on the private Night helper's stamp; the public tool writes the same seams independently (F-02), so a future drift between the two could silently break protection while both still report success.
+- **[S]** Enforcement is sound; the residual issue is upstream — a busy machine can be laid up (`F-05`) and the two authorities can disagree on which machines are covered (`F-02`).
 
-## How to fix
+## Fix
 
-Make both paths call one exported lay-up function and add an invariant that `laidUp === true` implies active protection during freezing nights.
+Share one protection predicate and add the busy-order guard; no change to the protection math itself.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery-system.ts:1529-1553,1717`, `lat.md/machinery-labor.md#Machinery wear`.

@@ -1,10 +1,15 @@
-# Stage 3 — Acceptance (pollination-contract timing)
+# Stage 3 — Acceptance (pollination-contract-timing farmer)
 
-**Intent.** `accept_contract` should create a live, tracked contract with assigned colonies (`lat.md/livestock.md#Apiary`).
+**Purpose.** Is the contract live and are assigned colonies tracked correctly?
 
-**Source-verified [S].** Acceptance creates `ApiaryPollinationContract` (`bees.ts:287`) with `colonyIds`, `requiredHives`, `feeCentsPerHive`, `bloomOverlapDays` and window; `activePollinationContractColonyIds:635-655` resolves rental colonies for a given day; required hives per acre come from the offer/catalog. Settlement settles each accepted contract at `endDay` (`bees.ts:1455-1470`).
+## What works
 
-**Findings.**
-- **Medium (F38-02) [S]** — acceptance writes `apiarySeams.fieldId` for every rented colony at signing (`registry-apiary-contracts.ts:443-457`) without charging `hiveMoveStress`/`repositionCost` or requiring the stand-plan briefing that `manageBeesPlace` enforces. **Fix:** route assignment through the place/briefing gate.
+`accept_contract` (`registry-apiary-contracts.ts:316-475`) validates the offer, rejects elapsed/observation-only windows (`:369-383`), checks `hiveCount` capacity (`:384-397`), selects unreserved living colonies (`:398-421`) and writes a `FieldedContract` with `startDay/endDay/colonyIds/acres/requiredHives/fieldId/cropId` (`:422-443`). `activePollinationContractColonyIds` (`bees.ts:640-656`) tracks reserved colonies by accepted contract and day; `ApiaryPollinationContract` carries settlement fields (`bees.ts:287-318`). Rentals are excluded from honey harvest (`registry-apiary-harvest.ts:75-82`). `source-verified`.
 
-**Resolved:** contract tracking and assigned-colony resolution are live.
+## What is broken / missing
+
+**OPEN F38-02 (MEDIUM) — acceptance relocates hives for free.** On signing, the handler writes `apiarySeams.fieldId` for every rented colony (`:446-458`), bypassing `hiveMoveStress` (`bees.ts#hiveMoveStress`), `repositionCost` (`apiary-quality.ts:595-612`) and the `requireStandPlan` briefing gate used by `manageBeesPlace` (`registry-apiary-upkeep.ts:119,157`; `registry-livestock-bees-actions.ts:58-194`). A contract can therefore reassign hives to a field at zero cost/stress/briefing, which a deliberate place/reposition action would charge. `source-verified`.
+
+## How to fix
+
+Route contract hive assignment through the place/briefing gate, or charge `repositionCost` + `hiveMoveStress` and require a stand plan before writing the seam. If free assignment is intentional for rent-out contracts, document it and publish the basis in the contract payload.

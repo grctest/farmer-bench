@@ -1,13 +1,26 @@
-# Stage 10 — Observation and recovery (flower cooler)
+# Stage 10 — Observation and recovery
 
-**Intent.** Observation reports load/temperature/RH/nights held/spoilage/condition/next tool; over-capacity/failed/warm rejections specific and non-destructive.
+**Stage verdict:** Partial
+**Findings:** F-C4
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Observation | no cooler view; lot metadata readable only through generic storage/inventory surfaces | Fail (F-C3/F-C5) |
-| Rejections | `holdFlowers` returns `NON_ORNAMENTAL_LOT`, `INVALID_QUANTITY` (specific, non-destructive), but no `COOLER_FULL`/failed/warm codes | Partial/Fail (F-C2) |
-| Recovery | no cooler to repair/reload; lot remains unheld on rejection | Fail (F-C2) |
+| Observation | `observe.ts#buildObservation / observe-views.ts` | source-verified |
+| Hold rejections | `storage.ts 1046-1083` | source-verified |
 
-**Evidence matrix:** no cooler view [source-verified F-C3]; existing lot guards [source-verified Pass]; missing capacity/failed/warm codes [source-verified F-C2].
+## Complete trace
 
-**Findings:** F-C2 (High), F-C3 (High). **Regression:** + (post-fix) observation shows load/setpoints/condition and next tool; - over-capacity/failed/warm entry refused without losing bunches.
+- **Exposed:** hold rejections specific
+- **Reachable:** n/a
+- **Executed:** no destructive side effect on rejection
+- **Effective:** no cooler load/setpoint/condition disclosed in observation
+- **Observable:** status comes from hold responses only
+- **Settled:** n/a
+- **Repeatable:** retry safe
+
+## Fix / next step
+
+Add a cooler observation view exposing load, setpoints, nights held and next enabling tool.

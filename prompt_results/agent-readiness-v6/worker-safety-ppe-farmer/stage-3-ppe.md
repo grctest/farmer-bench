@@ -1,17 +1,15 @@
 # Stage 3 — PPE — worker-safety and PPE farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `buy_ppe ppeId=... quantity=...` | ppeId, integer quantity | complianceToolEntries | `buyPPE` validates item id, integer stock, cost and line caps | Night injury rolls consume strongest stock | ppeStock in safety status | source-verified |
+| Public tool / action | Exact schema | Handler → engine mutation | Night caller | Observation / recovery | Evidence class |
+|---|---|---|---|---|---|
+| `buy_ppe ppeId=... quantity=...` | item id from `PPE_PROFILES`, integer stock, `MAX_PPE_LINES = 12` | `engine/labour-compliance.ts#buyPPE:441` debits cost, writes stock line | `usablePPEQuantity`/`ppeHazardFactor`/`ppeStatus` consumed by rolls | `get_safety_status` discloses stock and factor | source-verified |
 
 ## Complete trace
 
-`buyPPE` enforces item authority, integer stock and cost caps. `ppeHazardFactor` derives protection from the strongest stocked item and is consumed in both worker incident rolls (`labor-system.ts:194-220`) and owner exposure (`labor-system.ts:360`); PPE therefore changes injury outcomes, not just a label. No finding.
+Item authority, integer stock, cost, line caps, strongest-stock hazard factor and measurable effects on worker/owner Night injury rolls are live (`engine/labor-system.ts#rollInjury`, `engine/safety-system.ts`). No stage-3 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,26 +1,32 @@
 # Stage 6 — Observation and alerts
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do status tools disclose town standing band, distance/bearing and next enabling tool?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `communityReport` band/distance/bearing/kind | `src/farmbench/engine/community.ts:382-458` | source-verified |
-| `communityAlerts` enabling tool | `src/farmbench/engine/community.ts:1182-1213` | source-verified |
-| `get_drift_risk` advisory | `src/farmbench/tools/registry/community.ts:1629-1665` | source-verified |
-| NAV standing split not disclosed | `community.ts:357-368`; `scoring.ts:400-422` | source-verified |
+| `community.ts#communityReport:382-428` | source-verified | standing, band, distanceKm, bearing, complaints |
+| `observe-views.ts:754-763` | source-verified | counterparty band + priceMultiplier + enablingTool |
+| `community.ts:362` | source-verified | NAV description wrong (NB-03) |
 
-## Complete trace
+## End-to-end trace
 
-- Agent sees band, 2.5 km south placement, `kind: town` and enabling tools.
-- NAV effect of standing undisclosed (NB-03); no town-id setback alert (TO-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Observable | `get_community` / observation | always on | read-only | n/a | — | band + 2.5 km south | — | `communityReport:382-428` | source-verified |
+| Gap | priced/donated split | absent | — | n/a | — | not disclosed | NAV inconsistent | `community.ts:362` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Standing band/distance/next tool visible — yes. Hidden NAV effect — NB-03.
+**Mostly functional.** Standing and geometry observable; split not disclosed (**NB-03**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-03 (Low), TO-01 (Medium).
+Positive: observation shows town band and 2.5 km south. Negative: a hidden standing change must surface next observation.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

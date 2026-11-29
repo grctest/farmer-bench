@@ -1,26 +1,30 @@
-# Stage 11 — Profit, invariants and repeatability
+# Stage 11 — Profit, invariants and repeatability — flower budget
 
-Reconcile a fixed-seed flower year and a second season; report technical and economic results separately. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Not evidenced**. No fixed-seed flower season reconciliation of four cuts, cost stack, demand-capped sales, receivables and NAV exists; the helper is unwired and runtime is not re-probed.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Ledger/NAV | postLedgerEntry, computeNav, assertStateInvariants | source-verified | live |
-| Cut state | flower-contract.ts persists cut counter/windows | source-verified | persistent |
-| Margin | no integrated budget or observation view | source-verified | FBE-02/FBE-03 |
-| Runtime | no fixed-seed run | not re-probed | unestablished |
+| Balanced ledger and NAV reconciliation | source-verified | `postLedgerEntry`, `computeNav` | present |
+| No flower season driver | source-verified | `runner/lifecycle-drivers*.ts` grep | gap |
+| Scripted artifact scope | committed-artifact | deliverable README | dated evidence |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: n/a
-- **Reachable**: n/a
-- **Executed**: source trace only
-- **Effective**: no integrated result
-- **Observable**: gap (FBE-03)
-- **Settled / durable**: generic ledger/NAV durable
-- **Repeatable**: **not verifiable**; technical partial, economics unestablished
+| Gate | Trace |
+|---|---|
+| Public tool/action | full-season replay (not run) |
+| Exact schema | n/a |
+| Registration / availability | n/a |
+| Handler | n/a |
+| Engine mutation | n/a |
+| Scheduler/Night caller | source-verified only |
+| Persisted state / invariants | ledger/NAV |
+| Observation / alert | n/a |
+| Ledger / NAV settlement | balanced by construction |
+| Exact source symbols | `postLedgerEntry`, `computeNav`, `assertStateInvariants` |
+| Evidence class | source-verified / committed-artifact |
 
-## Verdict
-
-Not verifiable at runtime; budget not functional. Finding: FBE-02, FBE-03 (open).
+## Findings raised here
+Economics-evidence gap; source-verified. Do not infer margin from scripted bunch/ac gross.

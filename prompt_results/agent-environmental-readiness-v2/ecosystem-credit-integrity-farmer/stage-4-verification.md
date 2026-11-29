@@ -1,16 +1,19 @@
 # Stage 4 — Verification
 
-**Verdict: works.** Verification is evidence-backed, year-scoped and state-derived; paper-only enrollment is rejected. **[source-verified]**
+Question: are credits checked against practice?
 
-**Design intent.** `lat.md/validity.md` expects claims checked against practice; the prompt asks whether credits require real stewardship.
+## Design intent
 
-**Current source trace.**
-- `ecosystem-markets.ts#verifyEcosystemCredits:247-284` requires `practiceVerified` and `ecosystemEvidenceValid(evidence, record)`, otherwise sets `status:'rejected', creditsIssued:0`.
-- `#verifyEcosystemCreditsForYear:300-329` requires evidence, allows one verification per crop year (`lastVerificationYearIndex` guard at 306-308) and issues only that year's credits.
-- `#verifyEcosystemCreditsFromState:336-388` resolves a real field and matches agent-filed `loggedActions` via `ecosystemFieldPracticeEligible`, returning `accepted`/`reasons`. Live caller: `tools/registry/advanced-systems.ts:1557`, which writes the returned record. The season single-year base is used at :374-382. **[source-verified]**
+`lat.md/validity.md` and `lat.md/environmental-systems.md` define evidence-backed verification of stewardship.
 
-**Runtime probe.** Not run (stateful); evidence-gating chain source-verified.
+## What works (source-verified)
 
-**What works / gaps.** Real anti-greenwashing: a bare enrollment with no logged practice is rejected. Gap: `loggedActions` are agent-supplied strings (`advanced-systems.ts` ~1552-1556); on rejection the result carries `reasons:['invalid_evidence']` but not the accepted vocabulary. **[source-verified]**
+- `verifyEcosystemCreditsForYear` (`ecosystem-markets.ts:300`) and `verifyEcosystemCreditsFromState` (`:336`) validate caller-supplied evidence via `ecosystemEvidenceValid` (`:174`) against persisted field/practice state, rejecting mismatched acres or unknown fields with `invalid_evidence` (`:353`). The `verify_ecosystem_credits` tool (`advanced-systems.ts:1670`) is a live caller.
 
-**Fix (Low).** Echo accepted action labels from `ecosystemEvidenceValid` in the verification tool result.
+## What is broken / missing for an AI agent
+
+- **Low findings:** the generic `verifyEcosystemCredits` uses `contractYears ?? program.contract_years` (`:260`), a 3–5 year base that diverges from the one-year state-backed path. On rejection, `reasons:['invalid_evidence']` (`:353`) does not echo the accepted action labels, so the agent cannot correct the claim.
+
+## How to fix
+
+Default verification to one-year accrual (or surface `contractYears`), and echo accepted action labels on rejection.

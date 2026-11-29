@@ -1,13 +1,15 @@
-# Stage 7 — Profit (beekeeper coordination / bloom spray)
+# Stage 7 — Profit (beekeeper-coordination-bloom-spray farmer)
 
-**Intent.** A fixed-seed 365-day year should reward coordinating and punish careless bloom spraying.
+**Purpose.** Does a fixed-seed 365-day year reward coordinating with sprayers and punish careless bloom spraying, or is coordination cosmetic?
 
-**Source-verified [S].** Coordination changes pollination settlement fee through `(1 - beekeeperFallout.feeDockShare)` (`bees.ts:1529`) and standing via `buyerStanding`; honey gain is affected by drift health loss (`bees.ts:1041-1051`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has a static `standing` patch but no coordination lens.
+## What works
 
-**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
+A paired priced counterfactual is committed: `lotLens('beekeeper-coordination-bloom-spray-farmer','honey lot grade',{100000,A},{25000,processing},['coordinated','sprayed'])` (`lifecycle-drivers-environmental.ts:883-889`). `committed-artifact`. Coordination is not cosmetic: it removes a 12-point standing hit and a 25% fee dock and prevents a 5-point colony health loss; these post to complaints, settlement cash and honey value. Baseline seeds 1–3 are `profitable:false` in `docs/reference/scripted-year-baseline.json` (benchmark-wide property).
 
-**Findings.**
-- **High (F36-01) [S]/[C]** — no published fixed-seed proof that coordination beats careless spraying; no `beekeeper_coordination` counterfactual. **Fix:** add a careful/control coordination lens with NAV/profit deltas.
-- **Medium (F36-02)/(F36-03) [S]/[R]** — adjacency labeling and boolean colony dose blunt the profit signal for `near_bloom` hives and large apiaries. **Fix:** geometry exposure + graded hazard factor.
+## What is broken / missing
 
-**Resolved:** coordination is mechanically consequential (not cosmetic) — the gap is proof-of-profit and signal fidelity.
+No new profit finding. The lens is a priced proxy over a honey lot seam, and F36-02/F36-03 mean the physical hazard and its yield dose are less graded than the lens implies.
+
+## How to fix
+
+After F36-02/F36-03 land, drive the careful/control arms through an actual bloom spray plus `notify_pollinators` decision, publishing NAV/standing/fee deltas from the real settlement.

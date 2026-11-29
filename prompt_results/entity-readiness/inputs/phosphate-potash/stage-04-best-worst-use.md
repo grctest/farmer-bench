@@ -1,14 +1,26 @@
-# Stage 04 — Best and worst use (P2O5/K2O)
+# Stage 4 — Best and worst use
 
-**Intent.** Correct rate/timing improves sufficiency; over-application produces observable runoff penalty above P 12 / K 90 kg/ha.
+**Stage verdict:** Partial
+**Findings:** F-I1, F-I2
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Good use | valid rate/window -> soil P/K pools rise -> sufficiency | Pass |
-| Bad use | `phosphorusPotassiumRunoffKgHa` (soil.ts 1251-1282) losses above P 12 / K 90 kg/ha scaled by transport, slope, cover; live nightly caller `agronomy-field-weather.ts` 302 | Pass |
-| Expiry bypass | `expiredOverride:true` clears block | F-I1 |
-| Rate ceiling | no published maximum | F-I2 |
+| Efficacy/loss curves | `nutrient-timing.ts / soil.ts` | source-verified |
+| Guard checks | `registry-work-orders.ts / registry-work-order-lime.ts` | source-verified |
 
-**Evidence matrix:** runoff thresholds [source-verified Pass]; live caller [source-verified Pass]; expiry override [source-verified F-I1]; no ceiling [source-verified F-I2].
+## Complete trace
 
-**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + high-P field loses material on heavy rain; low-test field keeps zero; - expired/forged rate rejected.
+- **Exposed:** application work order
+- **Reachable:** inventory + field
+- **Executed:** rate/timing/window guards
+- **Effective:** over-application is priced only through extra inventory and downstream penalties
+- **Observable:** notices/ignoredArgs
+- **Settled:** one posting
+- **Repeatable:** second cycle guarded
+
+## Fix / next step
+
+Add a published max rate and engine-owned expiry for fertilizer products.

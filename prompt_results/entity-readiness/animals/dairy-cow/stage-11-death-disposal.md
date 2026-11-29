@@ -1,29 +1,22 @@
-# Stage 11 — Death, disposal and disease failure
+# Stage 11 — Death, disposal and disease failure (dairy cow, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. DC-03 affects cull timing only.
+Verified current: dead/withdrawn/heat-blocked cows cannot become cash; disposal is priced; mastitis surge, HPAI hold and full tank dump are durable failures. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Dead/permanently withdrawn/failed-screen cow cannot become cash/inventory | `engine/livestock-cohorts.ts`, `livestock-sale-gate.ts:274`, `milkAndBlock` `dairy-operations.ts:487` | source-verified |
-| Mortality/disposal carry real cost | `engine/care.ts`, `engine/livestock-tick.ts`, `engine/ledger.ts` | source-verified |
-| Mastitis surge / HPAI hold / tank dump produce durable observable failure | `livestock-disease.ts:151`, `livestock-reportable.ts`, `dairy-operations.ts` | source-verified |
-| Ledger/invariants reject receivable for blocked cow | `state/invariants.ts:104`, `milkAndBlock` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mortality/invariant rejection | `livestock-disease.ts#advanceHerdDisease`, `livestock-sale-gate.ts#livestockSaleGate`, `state/invariants.ts#assertStateInvariants` | source-verified | pass |
+| Disposal cost | `predation.ts#DISPOSAL_METHODS`, `livestock-processing.ts` | source-verified | pass |
+| HPAI durable hold | `livestock-reportable.ts#orderStandstill`, `calibrated-livestock.ts#dairyHpai` | source-verified | pass |
+| Rollback after block | `livestockSaleGate` posts nothing on blocked sale | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `record_mortality`/`dispose`; `milk_and_block`/`ship_livestock` guarded by sale gate.
-- **Registration/availability:** disposal requires death record; shipping requires gate pass and `blockReason==='OK'`.
-- **Handler:** `advanceHerdDisease`/tick mortality reduces head; `milkAndBlock` blocks shipment after a blocking event.
-- **Engine mutation:** head reduced; receivable refused; rollback on post-event sale (source guard).
-- **Scheduler/Night:** mortality/disposal posted at Night (`tick.ts:80`, `ledger.ts`).
-- **Persisted state/invariants:** death stamps, hold state; `state/invariants.ts:104`.
-- **Observation/alert:** mortality/HPAI/tank-dump alerts in `observe-alerts.ts`.
-- **Ledger/NAV:** disposal cost once; blocked cow excluded from NAV.
-- **Exact symbols:** `advanceHerdDisease` `livestock-disease.ts:151`; `milkAndBlock` `dairy-operations.ts:461`; `livestockSaleGate` `livestock-sale-gate.ts:274`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_predation action:dispose`, `manage_livestock action:depopulate/report_disease`.
+- **Handler:** removes head, charges disposal, stamps death; sale after death fails before posting.
+- **Night:** mortality/disease/tank advance via tick.
 
-## §3 checks
+## Findings / now-fixed
 
-Dead/withdrawn/animal with failed screen cannot become cash (pass). Rollback on post-block sale (pass). Durable failure states live (pass). DC-03 only concerns cull classification, not death accounting.
+- No current finding at this stage.

@@ -1,14 +1,28 @@
-# Stage 4 — Shelf life and spoilage
+# Stage 04 — Shelf life and spoilage — postharvest lines
 
-Verifies dated lot ageing, the 0.6 haircut and the Night caller.
+**Stage verdict:** Fully functional (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Dated life stamped at processing | `gradedAtYearIndex/gradedAtDay/gradedShelfLifeDays/gradedSpoiled` written in `engine/postharvest.ts:501-505` | source-verified |
-| Night pass ages once | `advancePostharvestNight:572-638` filters unspoiled lots past `produced + 7` ordinal | source-verified |
-| Haircut 0.6, cash-neutral | `SHELF_LIFE_SPOILAGE_SHARE = 0.6` (`value-added-processing.ts:283`); `losses` debit / `inventory` credit (`:603-622`), value rewritten (`:626-635`) | source-verified |
-| Live Night caller | `engine/labor-system.ts:692` (`advancePostharvestNight`) alongside `:691` (`advanceProcessingNight`) | source-verified |
-| Sale gate reads spoilage | `gradedLotSaleGate` returns `EXPIRED_PRODUCT` for `gradedSpoiled` (`value-added-processing.ts:332-358`) | source-verified |
+`advancePostharvestNight` ages dated graded lots once past 7 days and posts a cash-neutral write-down; both night passes have live callers.
 
-**Trace:** `runTick` → `labor-system.ts` → `advancePostharvestNight` → `postLedgerEntry(losses/inventory)` → `inventory[].valueCents`, `gradedSpoiled` → `gradedLotSaleGate` at outlets → `computeNav`.
-**Verdict:** PASS — the prompt's single-helper premise is resolved; both helpers are live.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Night caller | `engine/labor-system.ts:692` | source-verified | PASS — advancePostharvestNight runs nightly. |
+| Dated life | `engine/postharvest.ts:573-595` | source-verified | PASS — gradedAt + 7-day life, once. |
+| Spoilage share | `engine/postharvest.ts:597-603` | source-verified | PASS — reuses SHELF_LIFE_SPOILAGE_SHARE=0.6. |
+| Ledger write-down | `engine/postharvest.ts:604-623` | source-verified | PASS — losses/inventory, cash-neutral. |
+| Sale gate | `market-channels.ts:635-654` | source-verified | PASS — gradedSpoiled → EXPIRED_PRODUCT. |
+
+## Complete trace
+
+1. Public tool: none dedicated; the status tool exposes grade age and spoiled flag.
+2. Scheduler/Night: `advancePostharvestNight` invoked from the shared night pass (`labor-system.ts:692`).
+3. Engine mutation: expired lot value scaled to 40%, `gradedSpoiled = true`, one ledger posting.
+4. Observation: `postharvestAlerts` emits a dated shelf-life alert with `enablingTool: 'sell_direct'` (`observe-alerts.ts:1473-1495`).
+5. Sale: `gradedLotSaleGate` and spoiled check block expired lots at both outlets.
+6. Invariants: cash-neutral; no cash mint.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

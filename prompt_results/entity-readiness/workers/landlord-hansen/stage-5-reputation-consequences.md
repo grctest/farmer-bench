@@ -1,26 +1,33 @@
 # Stage 5 — Reputation consequences
 
-**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is the right reputation key recorded for the named lessor and does a later interaction read the updated standing?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `recordCommunityReputation` key form | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
-| `landlordReputationKey` for lease → landlordId | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
-| Lease conduct moves named standing | `src/farmbench/engine/lease-shared.ts:21-32`; `lease-engine.ts:1189+` | source-verified |
-| Later lease/NAV reads use update | `community.ts:1468`; `scoring.ts:426` | source-verified |
+| `reputation.ts#landlordReputationKey` | source-verified | used by lease-engine, community, land-auctions, scoring |
+| `lease-engine.ts:1230` | source-verified | `adjustReputation(next, standingKey, delta, 'lease standing')` |
+| `community.ts:1468`, `land-auctions.ts:630` | source-verified | named key on rent renegotiation / auction |
+| `clawback` notice (`lease-engine.ts:1348-1355`) | source-verified | lessor id in text only, no reputation write (LH-02) |
 
-## Complete trace
+## End-to-end trace
 
-- Renewal and renegotiation write named-lessor standing; NAV reads it; later lease decisions use it.
-- Negotiation does not (LH-01), but the reputation consequence path itself is correct.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `renegotiate_lease` | named key | keyed reputation write | Night expiry | record persisted | terms | NAV priced | `lease-engine.ts:1230` | source-verified |
+| Gap | conservation breach | notice only | no named-lessor reputation delta | Night clawback | — | `LEASE_CLARITY_BREACH` | cash-only clawback | `lease-engine.ts:1315-1355` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Right key recorded — yes. Later interaction reads update — yes in lease/NAV.
+**Mostly functional.** Lease/reputation keys are correct; the clawback has no named-lessor standing consequence (**LH-02**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- LH-01 (High) (partial read path).
+Positive: a lease standing event moves the named key and later reads price from it. Negative: a zero-cash breach must leave a payable obligation after LH-02.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

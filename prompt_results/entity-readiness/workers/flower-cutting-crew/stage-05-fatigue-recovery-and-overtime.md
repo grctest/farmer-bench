@@ -1,38 +1,21 @@
-# Stage 5 — Fatigue, recovery and overtime
+# Fatigue, recovery and overtime — flower cutting crew
 
-## Claim under audit
-
-Does `fatigueGainForHours` charge fatigue per cut, `NIGHT_FATIGUE_RECOVERY_POINTS` recover it at Night, overtime use the published multiplier, and does fatigue change cut quality or safety through `safetyIncidentRate` rather than only being displayed?
+**Verdict: Partially functional — fatigue/recovery are live generically but a flower cut accumulates no per-cut fatigue (F-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Artifact / symbol | Evidence class | Observation |
-|---|---|---|
-| `labor.ts#fatigueGainForHours:104` | source-verified | live fatigue accrual from hours |
-| `labor.ts#NIGHT_FATIGUE_RECOVERY_POINTS:141` | source-verified | 12 points Night recovery |
-| `labor-system.ts:868,1024` | source-verified | recovery applied on Night passes |
-| `labor.ts#OWNER_OPERATOR_BANDS:289` | source-verified | overtime multiplier authority |
-| `labor-system.ts:894-898` | source-verified | `updateWorkerDay` uses overtime multiplier when hours > shiftHours |
-| `safety-system.ts#safetyIncidentRate:7` | source-verified | live incident-rate consumer in `labor-system.ts:218-220,335-360` |
-| `crop-completion.ts:1363` | source-verified | fatigue/skill changes bunch value via `workerSkillFactor` |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| Gate / claim | Current source | Status | Evidence |
+|---|---|---|---|
+| Fatigue charge | `fatigueGainForHours` (`labor.ts`) | live per generic hours | source-verified |
+| Night recovery | `NIGHT_FATIGUE_RECOVERY_POINTS` (`labor-system.ts`) | live at Night | source-verified |
+| Overtime | published multiplier in `updateWorkerDay` | live | source-verified |
+| Safety consequence | `safetyIncidentRate` (`safety-system.ts:7`) × `ppeHazardFactor` (`labor-system.ts:218-220`) | real, not cosmetic | source-verified |
+| Four-window accumulation | no per-cut hours to accumulate (F-01) | cannot be demonstrated | source-verified |
 
-## End-to-end trace
+## Trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Effective | generic work order / duty hours | scheduler tools | fatigue accrues in `dailyLaborCycle` | Night recovery | `worker.fatigue`, `hoursWorked`, `payAccruedCents` | crew readiness | overtime pay posted | `labor.ts:104,141,289`, `labor-system.ts:868,894-898` | source-verified |
+Generic fatigue and safety have real callers; but because no per-cut hours are booked, four bloom windows produce no durable cut-specific fatigue. F-01 governs this stage.
 
-Fatigue/recovery/overtime are genuinely live and durable across ticks, and fatigue affects value and safety. Because no cut-specific hours are booked (F-01), a repeated cut across four bloom windows cannot accumulate cut-attributable fatigue. No new finding beyond F-01/F-06.
+## How to fix
 
-## Verdict
-
-**Partially functional (source)** — mechanics live, cut attribution absent. Runtime not re-probed.
-
-## Regression scenarios
-
-Positive: a fatigued worker's cut lowers value and raises incident risk. Negative: fatigue never changes a cut; test must fail after F-01 fix.
-
-## Audit frame
-
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Once F-01 books per-cut hours, verify four-window fatigue accumulation and Night recovery through `dailyLaborCycle`/`fatigueGainForHours`.

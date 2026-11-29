@@ -1,22 +1,22 @@
 # Stage 7 — Profit — worker-safety and PPE farmer
 
-**Stage verdict: Not verifiable.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Not verifiable (source-only).** Evidence: **source-verified** mechanism, **committed-artifact** baseline; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `scoreFarmRun` / NAV | read-only scoring | scoring.ts:968 | cash/inventory/NAV | year boundary | nav breakdown | source-verified |
-| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no safety/PPE lane | committed baseline | no protected-vs-unprotected delta | committed-artifact |
+| Gate | Status | Evidence | Label |
+|---|---|---|---|
+| Settled and durable | source-supported | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Persona counterfactual | lane exists, proxy only | `validity/persona-lanes.ts:77,131,146`; `lifecycle-drivers-environmental.ts:1746`; `scenario-library.ts:847` | source-verified + committed-artifact |
+| Repeatable and economical | not verifiable | no fixed-seed 365-day run; no safety/PPE opportunity (WSP-7) | not re-probed |
 
 ## Complete trace
 
-Certification, PPE, compliance and injury costs are booked, but no fixed-seed lane compares protected and unprotected crews. Technical injury mechanics do not establish persona profitability. WSP-5 is raised here.
+Certification/PPE/compliance spend, injuries, lost labour, claims, sick pay, cash and NAV reconcile through the ledger/scoring seam. The prior WSP-5 "no lane" gap is **RESOLVED**: a named `v6-worker-safety-ppe-farmer` lane is registered and runnable, but it is an admitted 90-day `proxy:true` synthetic-lot lane and does not price injury prevention or incident counts. Technical support is reported separately from economics; no seed-1 or generic-reference profitability claim is made.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **WSP-5 (High, design) — no persona counterfactual.**
+- **WSP-5 — RESOLVED** (named proxy lane now exists; economics still not priceable from source).
+- **WSP-7 (Low)** — no enabling opportunity for safety levers.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

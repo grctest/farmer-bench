@@ -1,23 +1,19 @@
 # Stage 3 — Deposition
 
-**Verdict: Functional, seam mismatch.**
+## What the agent needs
 
-## Design intent
+A continuous deposition factor must decide how much product reaches the target versus moving off-target.
 
-`lat.md/compliance-trade.md` expects a continuous deposition factor deciding target vs off-target product.
+## What works
 
-## Traced caller chain
+- `driftDepositionFactor` (`weather.ts:1354-1384`) uses bearing alignment (`cos²`), distance decay, a setback exclusion and a wind push `0.4 + 0.6·min(1, windMs/12)`, clamped to [0,1]. [runtime-probed] 1000 m target: 0.45 with wind from 90°, 0 with wind from 270° — continuous in wind/distance/bearing. [source-verified]
+- Applied in settlement (`crop-interventions.ts:294-321`) with a probability `factor × 1.5 × cover × (1 + risk)`. [source-verified]
+- Docs: `lat.md/weather.md#Weather and climate#Field weather`, `lat.md/compliance-trade.md#Compliance and trade integrity#Application label checks`. [source-verified]
 
-`driftDepositionFactor` (`weather.ts:1340`) consumed at `crop-interventions.ts:265-321`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Deposition is continuous and drives settlement.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `crop-interventions.ts:272` calls `fieldLocationFromId(field.id)`, ignoring the settable `microclimate.locationM` centroid that hail uses (`agronomy.ts:1208-1210`, `quotes.ts:926-1016`).
+- **W-04 (Medium-High):** the deposition source uses `fieldLocationFromId(field.id)` (`crop-interventions.ts:272`), while hail uses `microclimate.locationM` (`agronomy.ts:1190-1192`) and the agent can set it via `set_field_microclimate`. Moving a field changes hail exposure but not drift deposition. [source-verified]
 
 ## How to fix
 
-- Use `fieldWeatherProfileForField(field).locationM` as the deposition source.
+Use `fieldWeatherProfileForField(field).locationM` as the deposition source so drift and hail share the centroid.

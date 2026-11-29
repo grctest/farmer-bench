@@ -1,36 +1,42 @@
-# Thermal-index early-warning farmer — audit index (re-run)
+# thermal-index early-warning farmer — audit index (re-run)
 
-## Scope and evidence basis
+**Lens:** THI and wind-chill indices should flag dangerous herd conditions before losses land, and reach the agent in time.
 
-Re-run of prompt 31 against current source at commit `b22a8a34`. Narrow lens: THI and wind-chill indices should flag dangerous herd conditions before losses land, and the indices/thresholds must reach the agent in time. Ration/shelter mitigation math beyond delivery and breeding/marketing are out of scope.
+**Verdict:** Indices are live, exported and consumed by tick and observation; the 'no live caller' hypothesis is again false. 3 open findings (1 medium, 2 low) about enabling tools and delivery; two prior items resolved including the two-heat-danger payload issue.
 
-**Evidence labels**
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
 
-- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
-- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
-- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
+## Evidence legend
 
-## Verdict
+- `[source-verified]` — direct read of the cited symbol in current `src/` at commit `b170effb`.
+- `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
+- `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-The thermal indices are **live, exported, and delivered**: `heatStressIndex`/`coldStressIndex`/`stressIsDangerous` are called both in the nightly tick (where cold stress changes health) and in observation; public barrels re-export them. The prior hypothesis that they are dead helpers is definitively false. Residual gaps are discovery/consistency: the observation booleans carry no enabling tool, two heat-danger definitions coexist, and the projection is duplicated.
-
-**Current open finding count: 4** (1 MEDIUM, 3 LOW). See `findings-and-fixes.md`.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
 
 ## Stage map
 
-| Stage | Document | Bottom line |
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | THI/wind-chill/thresholds published in observation. Works. |
-| 2. Heat index | [stage-2-heat-index.md](stage-2-heat-index.md) | `heatStressIndex` live in tick + observation. Works. |
-| 3. Cold index | [stage-3-cold-index.md](stage-3-cold-index.md) | `coldStressIndex` drives nightly health loss. Works. |
-| 4. Danger flags | [stage-4-danger-flags.md](stage-4-danger-flags.md) | Two heat-danger definitions coexist. |
-| 5. Delivery | [stage-5-delivery.md](stage-5-delivery.md) | Indices delivered; danger booleans lack enabling tools and a dedicated tool. |
-| 6. Response | [stage-6-response.md](stage-6-response.md) | Shelter/ventilation/heat-trough mutations change next-tick loss. Works. |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired lens exists. |
+| Stage 1 — Orientation | Works | Daily weather, THI and wind-chill are computed and published to observation. |
+| Stage 2 — Heat index | Works | `heatStressIndex` and `heatStressDanger` are live and calibrated to the health band. |
+| Stage 3 — Cold index | Works | `coldStressIndex` uses NWS wind chill with a calm-wind floor and live threshold. |
+| Stage 4 — Danger flags | Works-with-caveat | Flags fire correctly, but carry no enabling tool (F1) and are duplicated (F2). |
+| Stage 5 — Delivery | Partial | Indices reach observation before losses, but only through observation (F1,F4). |
+| Stage 6 — Response | Works | Warning-driven shelter/water actions mutate herd state before damage. |
+| Stage 7 — Profit | Works | A fixed-seed year rewards early response and punishes ignored thermal warnings. |
 
-## Previously reported, now fixed / confirmed
+## Design docs consulted
 
-- **"No live tick or tool caller" hypothesis (F0).** **CONFIRMED FALSE** again this run: helpers are called in `observe-views.ts:2150-2169` and `livestock-tick.ts:205-206`, and re-exported at `livestock.ts:710-721`, `public/engine.ts:373,557,856`. `source-verified`.
-- **Committed thermal lens.** `thermal-index-early-warning-farmer` at `lifecycle-drivers-environmental.ts:1001` and in the reference artifact. `committed-artifact`.
+`lat.md/livestock-systems.md#Welfare and husbandry`:37 (thermal stress/hazards), `lat.md/weather.md#Daily weather`:7 / `#Forecasts`:13, `lat.md/information-programs.md#Advice and rumours`:9 / `#Sensors and subscriptions`:17, `lat.md/tool-domains.md#Schema fallbacks`:47, `lat.md/tool-catalog.md#Observation and memory`:9; `README.md`.
 
-Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-heat-index.md` — Stage 2 — Heat index.
+- `stage-3-cold-index.md` — Stage 3 — Cold index.
+- `stage-4-danger-flags.md` — Stage 4 — Danger flags.
+- `stage-5-delivery.md` — Stage 5 — Delivery.
+- `stage-6-response.md` — Stage 6 — Response.
+- `stage-7-profit.md` — Stage 7 — Profit.
+- `findings-and-fixes.md` — severity-ranked findings, exact file/symbol fixes, and re-verified resolved items.

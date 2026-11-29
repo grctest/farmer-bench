@@ -1,12 +1,14 @@
 # Stage 7: Profit and repeatability — fuel-logistics farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Not verifiable**.
@@ -14,24 +16,20 @@ Technical support: **Not verifiable**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Refill/delivery/burn + dry-tank recovery in 365 days | `source structure only` | source-verified | not re-probed |
-| Fuel expense/inventory/prepaid/machinery value | `engine/scoring.ts#scoreFarmRun` | source-verified | source-verified linkage only |
+| multiple refill/delivery/burn cycles | `machinery-logistics.ts, machinery-system.ts` | source-verified | structurally present |
+| dry-tank recovery | `scheduler/index.ts` | source-verified | pass |
+| fuel expense/inventory/prepaid/NAV | `ledger.ts, scoring.ts` | source-verified | partial — F1/F3 |
+| 365-day terminal state | `n/a` | not re-probed | not claimed |
 
 ## Complete trace
-- **Public tool/schema**: Status reads.
-- **Registration/availability**: Documented fixed seed required (design default; no run).
-- **Handler**: `refuel` / `order_input` / scheduler.
-- **Engine mutation**: Persist across year boundary.
-- **Scheduler/Night caller**: Machinery/Night passes.
-- **Persisted state/invariants**: Invariants from `invariants.ts:106`.
-- **Observation/alert**: Observations live.
-- **Ledger/NAV settlement**: Ledger/NAV post once; cash authority drift (F3).
-- **Exact symbols/evidence**: Source-verified structure; runtime not re-probed.
+- Technical support for repeated cycles and dry-tank recovery is source-verified.
+- Economic viability needs a fixed-seed season with pump-vs-delivery/stockout comparison; none was run.
+- Evidence: source-verified for structure; economics **Not verifiable**.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: Mechanical cycles exist; fuel-cost economics not re-probed.
+- **Gate result for this stage**: Repeatable structurally; economical not verifiable.
 
 ## Findings
-F1/F3; economic viability Not verifiable. Source-verified; no run.
+None open; F1/F2/F3/F4 affect fidelity; economics not verifiable.

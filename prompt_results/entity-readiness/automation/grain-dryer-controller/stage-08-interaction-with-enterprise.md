@@ -1,25 +1,17 @@
-# Stage 8 — Interaction with the enterprise (`grain_dryer_controller`)
+# Stage 8 — Interaction with the enterprise it serves (`grain_dryer_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: pass (with documented D-F1 caveat).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| control Night is a strict no-op | automation.ts#runNightAutomations guards; automation-effects.ts early returns | source-verified | pass |
-| downstream seam: `lot.moisturePct` and the wet clock are persisted; grade/settlement re | automation-effects.ts#autoGrainDrying (lines 382-503) | source-verified | pass |
-| second field/farm control available | state-scoped effect predicates | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Wet-hold/moisture seam | `automation-effects.ts#autoGrainDrying` (397–432), `clearWetClockIfDry` (471) | source-verified |
+| Control Night no-op | `automation.ts#runNightAutomations` (384–391, 627–641) | source-verified |
+| Named downstream reads | `automation-effects.ts#autoFeed` (106–118), `#autoMilking` (229–237) | source-verified |
 
 ## Complete trace
 
-- **Control:** A control Night with no asset, no power and no rule leaves moisture and cash unchanged; a bound, powered controller dries a wet lot within the published cap and charges metered fuel. [source-verified]
-- **Downstream read:** `lot.moisturePct` and the wet clock are persisted; grade/settlement readers consume the dried lot and the fuel bill is posted once. [source-verified]
-- **Scoping:** linked assets act only on the linked herd/field; a second herd/field with no release/asset is the control and keeps its state. [source-verified]
-- **Failure transparency:** a failed or unpowered asset records a specific execution reason and notice rather than silently claiming service. [source-verified]
+Control case (no asset/power/rule) leaves state unchanged. The named downstream comparisons — feeder `inventory −kg` → `feedReserveKg +kg`, milker `missedMilkings:0`/`lastMilkDay` — confirm the pattern of real persisted deltas; the dryer writes real `moisturePct` and an energy ledger entry. Wet-hold clock is cleared when a lot reaches dry (`clearWetClockIfDry`, 471). A failed/unpowered controller emits a specific reason with an enabling tool, so the lot is not silently declared dry. D-F1 means the rate may be provisional rather than the persisted dryer equipment's rate. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No independent finding for this stage.

@@ -1,27 +1,17 @@
-# Stage 07 — Storm, flood and weather damage
+# Stage 7 — Storm, flood and weather damage (`culvert`)
 
-Verify the published damage caps, the live event caller and the flood-protection tool's id surface. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Partially functional**. Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Caps | `MAX_STORM_STRUCTURE_DAMAGE_PCT=40` (:101), `MAX_FLOOD_EXPOSURE_DAMAGE_PCT=15` (:104) | source-verified | published |
-| Event ids | `STRUCTURE_DAMAGE_EVENT_IDS:92` exported but no caller; live private `STORM_DAMAGE_EVENT_IDS` at events.ts:75 | source-verified | divergent |
-| Weather handler | `applyStructureWeatherDamage:751-866` touches assets only with `assetIds` or `fieldId` (:811-818) | source-verified | conditional |
-| Live caller | events.ts:623 passes `eventId, severity, clock, seed` only — no ids | source-verified | gap |
-| Flood tool | tools/registry/infrastructure.ts:745-748 `knownIds` = structures + machines only | source-verified | gap |
+| Gate | Source | Result |
+|---|---|---|
+| Storm helper/cap | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1001-1116`), cap 40 (104) | Pass (helper) |
+| Storm caller | `events.ts:818-825` omits asset targets; helper skips assets at 1061-1067 | Fail (CUL-01) |
+| Event authority | `STRUCTURE_DAMAGE_EVENT_IDS` (95) uncalled | Fail |
+| Flood | `applyFloodAssetExposure` (`events.ts:847`), cap 15 (107) | Pass |
+| Protection tool | `knownIds` excludes assets (`infrastructure.ts:745-748`) | Fail (CUL-03) |
 
-## End-to-end trace
+**Complete trace**: no storm tool (event-driven) → Night event system triggers `STORM_DAMAGE_EVENT_IDS`, calls helper with `{eventId,severity,clock,seed}` only → asset loop returns assets untouched → no condition loss, no `lastStormDamageEventId`, no NAV write-down → flood night calls `applyFloodAssetExposure`, which does damage assets once per event id and clears protection → `protect_flood_assets` handler refuses asset ids before stamping → notices `STRUCTURE_STORM_DAMAGE`/`FLOOD_ASSET_DAMAGE` map to enabling tools, but the protected asset itself cannot be stamped → sandbagging posts 25,000c when no flood is active → exact symbols as in matrix. No parallel damage book exists.
 
-- **Exposed**: `protect_flood_assets` and event system
-- **Reachable**: storm path reachable for structures; asset path requires absent ids
-- **Executed**: structures and machines damaged; infrastructure assets returned unchanged
-- **Effective**: asset condition, storm stamp and NAV do not change on a live event
-- **Observable**: no storm stamp for this asset
-- **Settled / durable**: no asset write-down
-- **Repeatable**: not applicable until caller fixed
-
-## Verdict
-
-Partially functional — damage mechanic exists but has no live asset caller; flood tool rejects asset ids. Finding: CUL-01 (High, open), CUL-02 (Medium, open).
+**Findings**: CUL-01 (High), CUL-03 (Medium).

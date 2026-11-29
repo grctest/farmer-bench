@@ -1,40 +1,41 @@
-# Stage 6 — Failure drills
+# Stage 6 — Failure drills (resilient-power farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, irrigation/housing tools; failed wells/pumps block irrigation, failed barns reduce housing, failed bins raise Night shrink, repairs restore the exact seam.
+`inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, irrigation/housing tools: failed wells/pumps block irrigation, failed barns reduce housing, failed bins/silos raise Night shrink, repairs restore the blocked seam.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | infrastructure tools registered once. | source-verified |
-| Reachable | requires installed failed asset. | source-verified |
-| Executed | inspect/repair mutate condition; Night reads failures. | source-verified |
-| Effective | failed kinds gate irrigation/housing/shrink. | source-verified |
-| Observable/recoverable | failure notices with enabling tools. | source-verified |
-| Settled/durable | repair charge once; condition persists. | source-verified |
-| Repeatable/economical | repeated repair of healthy asset guarded. | source-verified |
+| Exposed | `inspect_infrastructure_asset:190`, `repair_infrastructure_asset:230`; bin safety status read. | source-verified |
+| Reachable | Repair enabling tools surfaced in alerts (`infrastructure-assets.ts:1725,1742`). | source-verified |
+| Executed | Inspect/repair handlers mutate asset condition; failure kinds at `:972`. | source-verified |
+| Effective | `failedStorageSpoilageFactor:948` feeds Night shrink (`market-system.ts`, `drying.ts:374`). | source-verified |
+| Observable/recoverable | Failure alerts name exact repair tool; repair restores condition. | source-verified |
+| Settled/durable | No duplicate repair charge (`infrastructure-assets.ts:715`); `assertInfrastructureState:1543`. | source-verified |
+| Repeatable/economical | Repeated inspect is read-only; repair once; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`.
-- **Handler:** `tools/registry/infrastructure.ts#infrastructureToolEntries`.
-- **Engine mutation:** `infrastructure-assets.ts#failedInfrastructureKinds` / `#failedStorageSpoilageFactor`.
-- **Scheduler/Night caller:** `market-system.ts#createMarketSystem` Night shrink; `drying.ts#grainNightShrinkLoss`.
-- **Persisted state/invariants:** `assertInfrastructureState`.
-- **Observation/alert:** `buildObservation` failure alerts.
-- **Ledger/NAV:** repair cost posted once.
-- Exact symbols: src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds / #failedStorageSpoilageFactor; src/farmbench/engine/market-system.ts#createMarketSystem; src/farmbench/engine/drying.ts#grainNightShrinkLoss.
+- **Tool/action/schema:** `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, irrigation/housing operations.
+- **Registration/availability:** `infrastructure.ts:190,230`; `TOOL_REGISTRY:579`.
+- **Handler:** infrastructure inspect/repair handlers.
+- **Engine mutation:** failed flags/condition in `infrastructure-assets.ts`; repair posts once.
+- **Scheduler/Night caller:** Night shrink in `market-system.ts#createMarketSystem` and `drying.ts#grainNightShrinkLoss:374`.
+- **Persisted state/invariants:** asset condition/failures; `assertInfrastructureState:1543`.
+- **Observation/alert:** `observe.ts:2702`; alerts with `repair_infrastructure_asset`.
+- **Ledger/NAV:** repair cost posts once; NAV condition residual at `scoring.ts:220`.
+- **Exact symbols:** `src/farmbench/tools/registry/infrastructure.ts:190,230`; `src/farmbench/engine/infrastructure-assets.ts:948,972,1108,1543,1725,1742`; `src/farmbench/engine/drying.ts:374`.
 
 ## Positive path
-Fail a well, confirm irrigation blocked, repair and confirm restored.
+Fail a well, inspect, repair; assert irrigation is blocked then restored with one repair charge.
 
 ## Negative / guard path
-Repair a healthy asset; assert rejection and no duplicate charge.
+Fail a bin and skip repair; assert Night shrink multiplier applied; repair twice and assert no duplicate charge.
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

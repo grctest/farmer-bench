@@ -1,48 +1,48 @@
 # Stage 4 — Breeding and health
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · `herd` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`manage_livestock action=breed/parturition/colostrum/treat/report_disease/standstill_status`, `give_colostrum` alias if registered, routine `castrate`/`tag_id` skill gates, herd-work weigh/drench where real.
+`manage_livestock action=breed|parturition|colostrum|treat|report_disease|standstill_status`, routine `castrate`/`tag_id` skill gates, `manage_herd_work` weigh/drench, species windows, gestation/litter progression, withdrawal, quarantine and reportable standstills.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | breeding/health actions mapped in `manageLivestock` followups/depth tables. | source-verified |
-| Reachable | Species windows and state prerequisites gate each action. | source-verified |
-| Executed | `giveColostrum`, `recordTreatment`, `advanceHerdDisease` mutate live state. | source-verified |
-| Effective | Gestation/litter progression, colostrum timing, withdrawal and quarantine persist. | source-verified |
-| Observable/recoverable | Reportable-disease standstills and withdrawal dates observable. | source-verified |
-| Settled/durable | Treatment/paid procedure costs post once; records bounded by invariants. | source-verified |
-| Repeatable/economical | Seeded outcomes; caller `skill` ignored by `applyRoutineProcedure`. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Breeding/health actions map to real handler branches; `give_colostrum` retained as alias only if registered. | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`; `registry-livestock-followups.ts#manageLivestockFollowups` | source-verified | Pass |
+| Reachable | Species windows and operator skill gate actions; standstill state gates movement/sale. | `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS`; `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure` | source-verified | Pass |
+| Executed | Treatment records, disease state and weigh sessions are persisted through live handlers. | `src/farmbench/engine/livestock-health.ts#recordTreatment`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`; `src/farmbench/engine/herd-work.ts#runWeighSession` | source-verified | Pass |
+| Effective | Colostrum timing, withdrawal and quarantine change real state consumed by sale gates. | `src/farmbench/engine/livestock-nutrition.ts#giveColostrum`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified | Pass |
+| Observable / recoverable | Standstill status and care-due notices name next enabling tools. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Treatment/procedure costs post once; records survive tick/year boundary. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Repeatable / economical | Second breeding/health cycle structurally available; economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_livestock` breed/parturition/colostrum/treat/report_disease/standstill_status; `give_colostrum` alias; routine castrate/tag_id.
-- **Registration and availability predicate:** `MANAGE_LIVESTOCK_ACTIONS` and followups/depth action tables; species windows from `BREEDING_WINDOWS`.
-- **Handler:** `manageLivestockFollowups` and `manageLivestockDepth` route actions; aliases normalized.
-- **Engine mutation:** `giveColostrum`, `recordTreatment`, `advanceHerdDisease`, `applyRoutineProcedure` mutate live state.
-- **Scheduler / Night caller:** `advanceHerdDisease` runs in the animals Night system; withdrawal/quarantine persist across ticks.
-- **Persisted state and invariants:** `assertLivestock` bounds treatment and procedure records; skill state-derived.
-- **Observation / alert:** Standstill/withdrawal notices with enabling tools.
-- **Ledger / NAV / settlement:** Paid procedures and treatments post once to ledger/cash.
-
-Exact source symbols: src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS; src/farmbench/engine/livestock-nutrition.ts#giveColostrum; src/farmbench/engine/livestock-health.ts#recordTreatment; src/farmbench/engine/livestock-disease.ts#advanceHerdDisease; src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure.
+- **Public tool / action and schema:** the eight named actions plus aliases; schema admits herd id, species-specific fields and skill where required.
+- **Registration / availability predicate:** livestock domain active; aliases normalized; skill checked at handler.
+- **Handler:** `manageLivestock` dispatches to husbandry/followups/depth branches; disease/reportable branches call engine functions.
+- **Engine mutation:** breeding/litter records, treatment/withdrawal records, disease standstill and weigh-session state persisted.
+- **Scheduler / Night caller:** disease progression and standstill release run in Night/livestock tick.
+- **Persisted state / invariants:** `assertLivestock` validates records and ids after mutation.
+- **Observation / alert:** care-due, standstill and withdrawal notices with enabling tools.
+- **Ledger / NAV / settlement:** treatment and procedure costs posted once.
 
 ## Positive path
 
-Breed a gilt, observe parturition, give colostrum in window, treat with withdrawal and confirm the standstill gate blocks an early sale.
+Breed a sow inside the species window, record farrowing and timed colostrum, treat a ailment with withdrawal tracking, then clear standstill before sale.
 
 ## Negative / guard path
 
-Pass `skill: 99` for castration from a low-skill state or report a disease with forged evidence; assert state-derived gates still apply with unchanged cash.
+Out-of-window breeding, missing skill or active standstill returns a specific rejection; no treatment/sale mutation occurs.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

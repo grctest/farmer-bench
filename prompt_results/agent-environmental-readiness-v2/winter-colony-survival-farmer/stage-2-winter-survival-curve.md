@@ -1,12 +1,15 @@
-# Stage 2 — Winter survival curve (winter colony survival)
+# Stage 2 — Winter survival curve (winter-colony-survival farmer)
 
-**Intent.** The calibrated loss curve should affect colony counts (`lat.md/livestock.md#Apiary`).
+**Purpose.** Is the calibrated loss curve live and affecting colony counts?
 
-**Source-verified [S].** `CALIBRATED_APIARY.winterLossPct` (`calibrated-livestock.ts:296`) gives the band; `apiaryWinterSurvivors:326` returns the midpoint expectation. `bees.ts:1380` computes `expectedSurvivors` and `:1427` logs it in the loss notice. Actual removals use `winterLossFraction({feedDeficitKg, rationKg, miteLevel, queenStatus})` rolls per colony at `:1382-1407`.
+## What works
 
-**Runtime probe [R].** `apiaryWinterSurvivors(10)=7`, `(100)=70` (30 % loss midpoint) — the helper is calibrated and deterministic.
+`CALIBRATED_APIARY.winterLossPct = {min:25,max:35}` (`calibrated-livestock.ts:297-308`); `apiaryWinterSurvivors(hives)` returns the band-midpoint expectation (`calibrated-livestock.ts:327-334`; runtime probe `survivors(10) = 7`). `winterLossFraction` (`:375-392`) modulates the base with feed deficit, mite load and queen status (probe: well-fed queenright 0.313 vs neglected queenless 0.775). The day-365 Night removal loop calls `winterLossFraction` per colony and rolls seeded uniform draws to decide survivors (`bees.ts:1375-1436`), publishes `springSurvivors`, writes `winterLossAppliedYearIndex`, and emits `APIARY_WINTER_LOSS`. `source-verified` + `runtime-probed`; `lat.md/livestock.md#Apiary`.
 
-**Findings.**
-- **Medium (F37-02) [S]** — the calibrated expectation is advisory only; it never governs which colonies are removed. **Fix:** make the expectation authoritative or rename the helper to `expectedApiaryWinterSurvivors`.
+## What is broken / missing
 
-**Resolved:** calibrated winter-loss values are live and used in notices — confirmed this run.
+**OPEN F37-02 (MEDIUM) — `apiaryWinterSurvivors` is notice-only, not the settlement authority.** The calibrated expectation is referenced only at `bees.ts:1385` (the `expectedSurvivors` number in the notice) and in the notice text (`:1432`). Actual removals use per-colony `winterLossFraction` rolls (`:1387-1417`). So the published calibrated curve does not govern which colonies die; it is an advisory projection, which is also how `lat.md/livestock.md` frames projection helpers generally. `source-verified`.
+
+## How to fix
+
+Either make the calibrated expectation authoritative in the removal loop (e.g. scale `winterLossFraction` so the realised draw matches the band midpoint) or rename/document `apiaryWinterSurvivors` explicitly as advisory-only and link the observation field to the settlement authority used.

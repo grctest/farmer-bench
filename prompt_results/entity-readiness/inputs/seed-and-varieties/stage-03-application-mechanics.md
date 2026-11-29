@@ -1,37 +1,36 @@
-# Stage — Application mechanics (seed-* / variety ids)
+# Stage 3 — Application mechanics (`seed-* / variety ids`)
 
-Population now has a **live order-time caller** (`seedRateSeedsPerAcre` at registry-work-order-planting.ts:796) producing an out-of-band warning, and a public read tool exposes the per-crop population — a partial fix of the stale 'population is only a catalog claim' finding. The persisted stand still stores only a normalized `populationFactor` plus a canola-only target.
+`seedPopulationForCrop`/`seedRateSeedsPerAcre` set the population band and `varietiesForCrop`/`rankVarieties` change the crop's maturity/yield choice, but the catalog population row is only partly persisted into the stand.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Order-time population | registry-work-order-planting.ts:796-806 out-of-band warning | source-verified | present (new) |
-| Public population read | registry/w3-read-tools.ts:380-392 band/planted/final stand | source-verified | present (new) |
-| Persisted stand | crop-completion.ts:1025 populationFactor; :1026-1028 canola-only targetPlantsPerAcre | source-verified | partial |
-| Variety effect | crop-completion.ts:971-993 variety sensitivity reweighting | source-verified | present |
+| Population conversion | `seedRateSeedsPerAcre` (catalog/seed-populations.ts:203), `seedPopulationForCrop` (:224) | source-verified | present |
+| Plant-order band check | `effectiveSeedsPerAcre` + out-of-band warning (registry-work-order-planting.ts:793-809) | source-verified | present |
+| Variety ranking | `varietiesForCrop`/`rankVarieties` (engine/varieties.ts:194,228), `rankVarietiesCanonical` (:242) | source-verified | present |
+| Persisted population | `populationFactor` + canola-only `targetPlantsPerAcre` (crop-completion.ts:965-968; phenology.ts:164,186) | source-verified | gap (F-02) |
+| Caller-declared population | `populationFactor` bounded 0.2..1.5 (registry-work-order-planting.ts:1386-1402) | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `plant_field` work order; `get_seed_population` read tool.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** registry-work-order-planting.ts computes effective seeds/ac and population warning before booking.
-- **Engine mutation:** `applyCropWorkOrderCompletion` (crop-completion.ts) → `createCropStand` (phenology.ts:352).
-- **Scheduler/Night:** Plant work order binds/queues then completes; `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** Stand carries `populationFactor`, not a generic persisted seeds/ac row.
-- **Observation:** Warning and read tool disclose band.
-- **Ledger/NAV:** Seed expense consumed from inventory lot once.
+- **Public tool/action:** planting work order with `seedLotId`, optional `variety`/`populationFactor`; `get_seed_population_guide`.
+- **Registration/availability:** single ordered registry; dispatcher validation/normalization.
+- **Handler:** computes effective seeds/acre from the catalog rate and warns when outside `seedPopulationBandFor`; ranks varieties by remaining GDD and frost risk.
+- **Engine mutation:** `applyPlantCompletion` writes a `CropStand` carrying `populationFactor` and a canola-only `targetPlantsPerAcre`.
+- **Scheduler/Night caller:** crop-zones and crop-completion consume the stand.
+- **Persisted state/invariants:** generic planted/final population count is not stored on `CropStand` (F-02).
+- **Observation/alert:** `get_seed_population_guide` reports band/planted/final stand (registry/w3-read-tools.ts:350-392).
+- **Ledger/NAV:** seed expense posted once; `computeNav` (scoring.ts:757).
 
 ## Related findings
 
-- F-02 (population not fully persisted into stand).
+F-02 (population not fully persisted into stand).
 
-## Resolved / now-fixed since prior audit
+## Resolved / now-fixed
 
-**Partially fixed:** stale F-02's observability half is resolved — a live out-of-band plant-order warning and a public per-crop population read tool now exist. The persistence half remains open.
+**Partially resolved:** the historical "population never leaves the catalog" finding is partly closed by the live plant-order warning and the public population read tool; the persisted-stand half remains open.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

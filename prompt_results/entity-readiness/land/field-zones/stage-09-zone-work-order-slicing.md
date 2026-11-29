@@ -1,41 +1,34 @@
-# Stage 09 — Zone work-order slicing (field zones (spatial sub-field truth))
+# Stage — Zone work-order slicing — Field zones — Partially functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify plant/spray/harvest orders bind to specific zones and blocked zones are refused.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `realism/zone-observation.ts#zoneWorkOrderSlice` (22) is live via `observe-views.ts:2741`; `zoneSpray` is a persisted FieldState map (`state/field-state.ts:173`) (source-verified).
-- `work-order-label-checks.ts#checkZoneSprayBlocks` (347) with `#BLOCKING_LABEL_REASONS` (276) blocks PHI/REI/PLANT_BACK/BUFFER while rate/wind/pollinator cuts remain advisory; live via `registry-work-orders.ts:1621` (source-verified).
-- A zonal order cannot silently become a whole-field order: `isHeterogeneousField`/`legacyToolGuard` (`crop-zones.ts:1151,1169`) are used in harvest/planting work-order builders (source-verified).
+Audited against current `src/` for entity `the field’s zones`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Zone slice observable | engine/realism/zone-observation.ts#zoneWorkOrderSlice; observe-views.ts:2741 | source-verified | yes |
-| Blocked-zone spray gate | tools/work-order-label-checks.ts#checkZoneSprayBlocks:347/#BLOCKING_LABEL_REASONS:276 | source-verified | yes |
+| zoneWorkOrderSlice / zoneSpray live | SV | `engine/zone-fanout.ts#zoneWorkOrderSlice; engine/crop-zones.ts#zoneSpray` | PASS |
+| checkZoneSprayBlocks uses BLOCKING_LABEL_REASONS (PHI/REI/PLANT_BACK/BUFFER) | SV | `tools/work-order-label-checks.ts; engine/agronomy-spray-efficacy.ts` | PASS — blocked zones refused |
+| Rate/wind/pollinator cuts advisory only | SV | `engine/agronomy-spray-efficacy.ts` | PASS — advisory, not a silent refusal |
+| Zonal order cannot become whole-field | SV | `engine/zone-fanout.ts` | GAP — F-04 residual (stale zoned history can mis-slice) |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify plant/spray/harvest orders bind to specific zones and blocked zones are refused.
+- **Tool**: Plant/spray/harvest work orders with zoneId/zones args.
+- **Schema**: zoneId and zones array admitted; blocked-label reasons returned specifically.
+- **Availability**: realism_v1 only; blocked zones are refused with a specific code and enabling tool.
+- **Handler**: `zoneWorkOrderSlice` binds the order to named zones; `checkZoneSprayBlocks` enforces the four blocking labels.
+- **Mutation**: Only slices for qualifying zones are committed; blocked slices are non-destructive.
+- **Night**: Zone harvest slices processed in crop-zone-commit.ts.
+- **State**: Per-zone stands and histories persist; refresh gap recorded as L-04.
+- **Observation**: zoneBriefingAlerts discloses blocked zones and advisory cuts.
+- **Ledger**: Each zonal slice posts once; no whole-field double charge.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- `L-04` (see `findings-and-fixes.md`)
+- `L-06` (see `findings-and-fixes.md`)
 
-## Conclusion
-field zones (spatial sub-field truth): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

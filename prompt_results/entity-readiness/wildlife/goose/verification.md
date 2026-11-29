@@ -1,26 +1,30 @@
-# Goose pressure — verification record (re-run 2026-11-28)
+# Verification record — Goose pressure
 
-## What was verified
+Re-audited 2026-11-28 at HEAD `b170effb` (prior pack: `b22a8a34`). Claims `source-verified` direct reads unless labelled.
 
-- Direct reads at HEAD `b22a8a34` of `wildlife.ts`, `pests.ts#economicThresholdPressure`, `agronomy.ts#fieldPestQuality`, `tick.ts#runTick`, `observe.ts`, `state/field-state.ts`, `tools/registry/wildlife.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` + `.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `lat.md/precision-agronomy.md`, `lat.md/tool-catalog.md`, `lat.md/tools.md`, `lat.md/remediation-state.md`, `README.md`, `CHANGELOG.md`.
-- Symbol/line citations in all eight stage docs, including goose arithmetic (0.079 damage floor vs 0.024/0.049 published floors) and the profile window (0–150 vs prompt 0–45).
-- Git history for the payback-flag change (`d65e9624`, 2026-11-28) and schema key membership of `enforcePayback`.
+## Docs read
 
-## What was NOT verified
+`lat.md/precision-agronomy.md#Vertebrate pests` / `#Seeded pressure`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, current-map docs and root docs.
 
-- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
-- No runtime proof of scout/install success or tick/year-boundary persistence.
-- Prior audit folders are **historical** only; not used for current status.
+## Source reads and caller sweeps
 
-## Evidence classification
+| Symbol | Location | Result |
+|---|---|---|
+| `WILDLIFE_PROFILES.goose` | `wildlife.ts:42-47` | peak 120, spread 90, vulnerable 0–150 (prompt 0–45 — WLD-goose-07), damage 0.03 |
+| `wildlifePressure` | `wildlife.ts:216-222` | triangular draw, no 0.25 baseline (WLD-goose-02) |
+| `MAX_WILDLIFE_DAMAGE_SHARE` | `wildlife.ts:147` | 0.18, not 0.4 (WLD-goose-01) |
+| `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | `wildlife.ts:150` | 100,000 |
+| `economicThresholdForSpecies` | `wildlife.ts:310-327`, used `:480`/`:367` | one authority — resolved |
+| `wildlifeFieldFactor` | `wildlife.ts:465-487`; `agronomy.ts:1153` | cap 0.18, trailing factor in `fieldPestQuality` |
+| `installWildlifeControl` | `wildlife.ts:595-695` | acre-scaled cost, 4-cap, default payback enforcement via tool |
+| tool schema | `tools/registry/wildlife.ts:111-131` | `advisoryOnly` admitted; default enforcement on — resolved |
+| `recordWildlifeObservation` | `wildlife.ts:701-730` | all-zero skip — resolved |
+| `wildlifeAlerts` | `wildlife.ts:749`; `observe-views.ts:2662` | published |
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage claims, values, line numbers and schema-membership check (direct reads, 2026-11-28) |
-| committed-artifact | Commit `d65e9624` as dated evidence of the payback-flag change, not runtime proof |
-| runtime-probed | None |
-| historical | Pre-existing `prompt_results/entity-readiness/**`, not used for status |
+## Trace chain
 
-## Verdict reconciliation
+`TOOL_REGISTRY` (`scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`) → `invokeTool` → observation/install → `runTick` → `wildlifePressure`/`wildlifeFieldFactor` → `agronomy.ts#fieldPestQuality` → yield → observation/alerts → ledger → invariants.
 
-Overall **Partially functional**: the technical loop is source-verified present (`bird_netting`/`repellent` target `goose`; damage reaches persisted `pestQuality`), but the prompt formula/window/constant are stale, the two thresholds diverge, the payback gate is advisory by default, and the new enforcement flag is blocked by both schemas. Economics and durability were not runtime-established.
+## Evidence classes / not probed
+
+`source-verified` for symbols above; `committed-artifact` for root baseline/prior packs; `historical` for stale prompt values and resolved IDs; **`runtime-probed`: none**. No dispatcher run, `bun test`, check chain or model provider.

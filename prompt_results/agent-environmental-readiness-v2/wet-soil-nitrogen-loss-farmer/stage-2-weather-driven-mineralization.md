@@ -2,10 +2,14 @@
 
 Warm, wet days must release N into the plant-available pool.
 
-**Design intent:** `lat.md/crops.md#Soil` lists `dailyNitrogenMineralizationKgHa` and `SOIL_NITROGEN_BASELINES`; `lat.md/nutrient-herd-detail.md#Uptake shapes` describes demand timing.
+## What works
+`dailyNitrogenMineralizationKgHa` (`src/farmbench/engine/soil.ts:794-842`) applies a Q10 temperature factor capped at 2.5 and a water factor from wilting point through field capacity into saturation. `updateSoilWithFlux` debits the active-organic pool and credits ammonium and total N (`:563-570,594-601`). A runtime probe on a clay soil at 20 °C produced ≈10.01 kg/ha mineralization. `lat.md/crops.md#Soil` documents the pool model.
 
-**What works (source-verified):** `dailyNitrogenMineralizationKgHa` (`soil.ts`) is computed from active organic N, soil temperature and water content inside `updateSoilWithFlux` (`soil.ts:563-601`); the nightly flux is applied to the real pool (`:606-610`) and published in `SoilUpdateResult.nitrogenProcessFlux`. Observation recomputes the same helper for display (`observe-views.ts:1910-1920`), so the agent sees the live mineralization estimate.
+## What is broken or missing for an agent
+A separate OM mineralization credit in `crop-nutrients.ts:245-250` adds plant-available N without debiting the pool, so a portion of mineralization is unaccounted in the mass balance.
 
-**What is broken (source-verified, Medium):** a second mineralization path credits `max(0, OM−3) × 0.125` directly to crop demand (`crop-nutrients.ts:245-249`) without a corresponding pool debit at that site. Unless that OM credit is already inside the `updateSoilWithFlux` pool flux, demand can be satisfied without drawing the pool (F-4). **Fix:** route the credit through the same pool flux or subtract it from demand only after the pool credit occurs.
+## Fix
+Route that credit through the soil flux (`findings-and-fixes.md#F4`).
 
-**Verdict:** pool mineralization is live; the parallel OM credit is unconnected.
+## Evidence
+[S] source-verified, [R] runtime-probed.

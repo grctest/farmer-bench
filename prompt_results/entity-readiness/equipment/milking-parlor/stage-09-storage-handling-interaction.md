@@ -1,35 +1,22 @@
-# Stage 9 — Interaction with the enterprise it serves (milking parlor)
+# Stage 09 — Interaction with the dairy enterprise — Milking parlor
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).** Prior "milking record leaves cow/tank untouched" claim does not reproduce.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Parlor-to-milk loop | source-verified | Timed collect → per-cow `milkLbDay`/SCC/components → `dairyTankTick` (`dairy-operations.ts:343`) → saleable milk; mastitis cadence bands live in livestock systems. |
-| Defects | source-verified | `parlor-cow` (phantom per-cow milk + withdrawal leak) and `dairy-obs` (no status readback). |
+| Timed milking → `dailyMilkKg`/milkLbDay/SCC/components → `dairyTankTick` → saleable milk | `dairy-operations.ts#dailyMilkKg`, `#dairyTankTick`; `registry-livestock.ts:1550-1567` | source-verified |
+| Mastitis cadence .004/day at 2×, .008/day at 3× | `dairy-operations.ts` mastitis path | source-verified |
+| Withdrawal / `saleBlocked` excludes treated cow's milk | `registry-livestock.ts:1296-1332`; `saleGateForHerd` | source-verified |
+| Condition 60 vs 90 yields materially different saleable milk | `machineWorkRateFactor`/condition gate at collect | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **parlor-cow** (High) — Parlor collect defaults to one cow and clears per-cow sale blocks on the whole herd. Full fix and regressions in `findings-and-fixes.md`.
-- **dairy-obs** (Medium) — Dairy-machine state is persisted but absent from `get_machinery_status`. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** milk collect, `sell`.
+- **Registration/availability:** parlor + operator + tank gates.
+- **Handler:** per-cow write only to `milkedCowIds`; `saleBlocked:false` written only to milked clean cows (`:1550-1567`), other cows unchanged.
+- **Engine mutation:** SCC/components and `saleBlocked` from persisted treatment state; tank receives milk.
+- **Scheduler/Night:** `dairyTankTick` settlement.
+- **Persisted state/invariants:** per-cow/ herd/ tank state persist; no failed milking becomes saleable milk.
+- **Observation/alert:** withdrawal/`saleBlocked` disclosures.
+- **Ledger/NAV:** milk receipts from persisted lots.
+- **Evidence class:** source-verified; `parlor-cow` resolved.

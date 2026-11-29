@@ -1,48 +1,52 @@
-# Findings and fixes — livestock cold winter ration
+# Findings and fixes — livestock cold-winter ration
 
-Severity: **H** = agent can be misled into fatal under-feeding, **M** = mechanics incomplete/inconsistent, **L** = polish. All 6 findings are `[source-verified]`; no runtime probe was performed. **No previously reported finding was resolved** — all six still reproduce.
+Severity: **H** = agent misled into fatal under-feeding, **M** = mechanics incomplete/inconsistent, **L** = polish. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All six stale findings were re-checked; none reproduce differently.
 
-## H1 — Confined housing silently assumes heated water
+## Summary table
 
-**Evidence** `[source-verified]`: `grazing.ts:459-470` `winterRationForHousing` has no `waterHeated` input and sets `const heated = input.housing === 'confined'`, so it reports `frozenWaterFraction = 0` and `iceBreakingHoursPerDay = 0` for every confined herd (`:471,498-499`). `waterFreezeFraction` returns 0 for heated (`livestock-reserves.ts:100-105`), but the tick's own freeze check uses the separately purchased `herd.waterQuality?.heated || heatedTroughs.includes(id)` (`livestock-tick.ts:886`). The ration read and settlement disagree.
+| ID | Severity | Finding | Status | Stages |
+|---|---|---|---|---|
+| H1 | High | Confined housing silently assumes heated water | OPEN | 3,7 |
+| H2 | High | `get_herd_status` regime-blind | OPEN | 1,7 |
+| M3 | Medium | Bedding-dry window 2 days vs engine 7 | OPEN | 1,4,7 |
+| M4 | Medium | Cold uplift unreachable outside winter season | OPEN | 2 |
+| M5 | Medium | Wind-chill shelter factors duplicated | OPEN | 5 |
+| L6 | Low | Infinity cover-days sentinel unflagged | OPEN | 6 |
 
-**Fix:** add `waterHeated: boolean` (default false) to `winterRationForHousing`, sourced from `herd.waterQuality?.heated`/`extendedSystems.waterOps.heatedTroughs`; update `get_winter_ration` (`tools/registry/field-work.ts:1387`) to pass it.
+## H1 — Confined housing assumes heated water (OPEN)
 
-## H2 — `get_herd_status` is regime-blind
+- **Evidence [source-verified]:** `grazing.ts:459-499` has no `waterHeated` input; `const heated = input.housing === 'confined'` makes frozen fraction/ice hours zero; tick uses `herd.waterQuality?.heated || heatedTroughs` (`livestock-tick.ts:886`).
+- **Fix:** add `waterHeated` to `winterRationForHousing` and pass it from `get_winter_ration` (`tools/registry/field-work.ts:1387`).
 
-**Evidence** `[source-verified]`: `tools/registry/foundation.ts:219-225` uses `dailyWeather(context?.seed ?? state.configId, state.clock.day)`; the tick uses `weatherForRunDay({ climate, ... })` (`livestock.ts:377-386`) and `buildObservation` likewise (`observe-views.ts:2413-2421`). A cool regime shifts tMin by −2 °C, so the tool's cold warning diverges from the live cold band. No `herdWeatherFor` helper exists.
+## H2 — Regime-blind herd status (OPEN)
 
-**Fix:** share one `herdWeatherFor(state, context)` returning regime-aware `weatherForRunDay`; call it from `foundation.ts:221,246` and `observe-views.ts`.
+- **Evidence [source-verified]:** `foundation.ts:219-225` raw `dailyWeather`; tick `livestock.ts:377-386` and observation `observe-views.ts:2144` regime-aware.
+- **Fix:** shared `herdWeatherFor(state, context)`.
 
-## M3 — Bedding-dry window mismatch (2 days vs 7)
+## M3 — Bedding window mismatch (OPEN)
 
-**Evidence** `[source-verified]`: `foundation.ts:484,496` treats bedding dry when `state.clock.day - lastBeddingDay <= 2`; the engine uses `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`) and observation uses the same 7 (`observe-views.ts:2154-2157`). The agent can be told bedding is dry while `herdDiscipline` already applies cold-wet losses.
+- **Evidence [source-verified]:** `foundation.ts:484,496` `<= 2`; `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`, `observe-views.ts:1933`).
+- **Fix:** import the constant and add a three-surface test.
 
-**Fix:** import `BEDDING_DRY_DAYS` in `foundation.ts` and replace both literals; add a test agreeing across all three surfaces for a 5-day-old bed.
+## M4 — Uplift season-gated (OPEN)
 
-## M4 — Cold uplift unreachable outside the winter season
+- **Evidence [source-verified]:** `livestock-tick.ts:988-1033` nests the `tMinC < 0` fallback under `winterActive = !isPastureGrowingSeason(cropYearDay)` (`:984-988`).
+- **Fix:** move the fallback outside the guard.
 
-**Evidence** `[source-verified]`: `livestock-tick.ts:983-1046` nests both the stored winter-ration path and the `tMinC < 0` uplift fallback (`else if` at `:1033`) under `if (winterActive && headAfterFox > 0)`, where `winterActive = !isPastureGrowingSeason(cropYearDay)` (`:984-988`). A freeze during the growing season gets no uplift, contradicting the inline comment at `:978-982`.
+## M5 — Duplicated wind-cut factors (OPEN)
 
-**Fix:** move the `else if (tMinC < 0)` uplift branch outside the `winterActive` guard so any freezing day applies it.
+- **Evidence [source-verified]:** `livestock-tick.ts:205-216` literals vs `shelterThermalRelief` cold factors (`livestock-ration.ts:963-1004`).
+- **Fix:** call the helper.
 
-## M5 — Wind-chill shelter relief uses duplicated literals
+## L6 — Sentinel unflagged (OPEN)
 
-**Evidence** `[source-verified]`: wind-cut factors barn 0.1 / shelter 0.35 / windbreak 0.6 are hard-coded in `livestock-tick.ts:205-216`, while `shelterThermalRelief` publishes the same cold factors (`livestock-ration.ts:963-1004`). They agree today but are two authorities.
+- **Evidence [source-verified]:** `reserveCoverageDays` Infinity -> `UNBOUNDED_DAYS_SENTINEL = 999` (`livestock-reserves.ts:350`); `reserveQualityReport:344-345` omits an unbounded flag.
+- **Fix:** emit `unbounded: true`.
 
-**Fix:** call `shelterThermalRelief(herd.shelterKind).coldFactor` in `thermalReserveForHerd` instead of the inline switch.
+## Now resolved
 
-## L6 — Cover-days infinity sentinel not surfaced by all reads
+**None.** The verified-correct set holds: `RUMINANT_COLD_UPLIFT`, `MONOGASTRIC_COLD_UPLIFT`, `winterRationForHousing`, `WINTER_BEDDING_MULTIPLIER` in `grazing.ts`; `coldStressIndex`/`stressIsDangerous` in `livestock-depth.ts`; `reserveCoverageDays`/`dailyMortality` in `livestock-reserves.ts`; `thermalReserveForHerd` is private at `livestock-tick.ts:182` (public-citation caveat). `get_winter_ration`, `move_herd`, `manage_water_ops` are registered tools.
 
-**Evidence** `[source-verified]`: `reserveCoverageDays` returns `Infinity` (`livestock-reserves.ts:282`), mapped to `UNBOUNDED_DAYS_SENTINEL = 999` (`:350`), but `reserveQualityReport` applies `roundDays` at `:344-345` without an unbounded flag. An agent may read 999 as literal days.
+## Fix order
 
-**Fix:** emit the documented sentinel plus `unbounded: true` from `reserveQualityReport`.
-
-## Previously reported, now resolved
-
-**None.** All six prior findings still reproduce. The prior "verified correct" set holds: `RUMINANT_COLD_UPLIFT`, `MONOGASTRIC_COLD_UPLIFT`, `winterRationForHousing`, `WINTER_BEDDING_MULTIPLIER` exist in `grazing.ts`; `coldStressIndex`/`stressIsDangerous` in `livestock-depth.ts`; `reserveCoverageDays`/`dailyMortality` in `livestock-reserves.ts`; `thermalReserveForHerd` is private at `livestock-tick.ts:182` (public-citation caveat). `get_winter_ration`, `move_herd` and `manage_water_ops` are registered tools.
-
-## Verified correct (not findings)
-
-- `grazing.ts:459-499` applies per-species cold uplifts and computes bedding/water demand from tMin; `livestock-reserves.ts` consumes reserves and settles cold-driven mortality.
-- No live model provider was invoked; no runtime probe was claimed.
+1. H1 + H2, 2. M3 + M4, 3. M5 + L6.

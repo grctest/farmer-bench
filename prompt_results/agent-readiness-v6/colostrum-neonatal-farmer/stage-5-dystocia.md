@@ -1,40 +1,44 @@
-# Stage 5: Dystocia — colostrum-and-neonatal farmer
+# Stage 5: Dystocia — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified); prior CN-E closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-`manage_livestock action=assist_birth`, calving/parturition aliases, method costs, operator skill, seeded losses and dam/calf outcomes.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `assist_birth` action and husbandry registration | source-verified |
-| Reachable | Bred dam / forecast parturition | source-verified |
-| Executed | `manageLivestockHusbandry` routes assisted birth | source-verified |
-| Effective | `dystociaAtCalving`/`dystociaRisk` and `advanceGestation`/`advanceHerdGestation` use consistent risk | source-verified |
-| Observable | `CALVING_RISK` alert names `manage_livestock action=assist_birth` | source-verified |
-| Settled | Method cost and birth/death records persist once | source-verified |
-| Repeatable | Repeat births across years | source-verified |
+| Exposed | `manage_livestock action=assist_birth` with aliases | source-verified |
+| Reachable | Dam/gestation/calving prerequisites | source-verified |
+| Executed | `dystociaAtCalving`/`advanceGestation` | source-verified |
+| Effective | Method costs, operator skill, seeded losses, dam/calf outcomes once | source-verified |
+| Observable | Dam-side risk in `herdStatus` | source-verified |
+| Settled | Birth/death records posted once | source-verified |
+| Repeatable | Gestation year-aware | source-verified |
+
+## Trace (source-verified)
+
+Assisted and automatic calving use consistent `dystociaRisk`/`damSideDystociaRisk` (CN-E closed); seeded losses and method costs produce dam/calf outcomes recorded once.
 
 ## Positive path
 
-Assisting a high-risk calving records a live calf and dam outcome with a method cost.
+An assisted high-risk calving records one live birth and one dam outcome.
 
 ## Negative / guard path
 
-Un-assisted high-risk calving applies the seeded loss once; dam-side risk published when sire weight is absent.
+A low-risk calving needs no assistance and records no charge.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-husbandry.ts#dystociaAtCalving
-- src/farmbench/engine/livestock-ration.ts#dystociaRisk
-- src/farmbench/engine/livestock-breeding.ts#advanceGestation#advanceHerdGestation
-- src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry
+- `engine/livestock-husbandry.ts#dystociaAtCalving`
+- `engine/livestock-ration.ts#dystociaRisk`
+- `engine/livestock-breeding.ts#advanceGestation#advanceHerdGestation`
+- `tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

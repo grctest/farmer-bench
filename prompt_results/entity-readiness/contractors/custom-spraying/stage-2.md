@@ -1,35 +1,27 @@
-# Stage 2: Real effect versus recorded-only
+# Stage 2: What it actually does versus what it only records
 
-This document audits the **real effect versus recorded-only** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Determine whether a hire changes real state or merely posts a cost/crew-day record.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Enabling gate | `machinery.ts:2858-2874` returns `ENABLING_TOOL_REQUIRED`/`spray_field` only when productId or rate is missing | source-verified |
-| Immediate effect | `WO-CONTRACTOR-SPRAY` `machinery.ts:2880-2908` → `applySprayWorkOrder` (ungated, SP-01) | source-verified |
-| Booked effect | `boundSprayApplication` `coop-system.ts:690-701` + Night forfeiture `:1109-1120` require a completed gated `spray_field` | source-verified |
-| Cost | `machinery.ts:2418,2555` locks `ratePerAcre * acres` from the state-derived quote | source-verified |
-| Ledger | `machinery.ts:2987-2999` posts `contractor_expense` (or `structures` for tiling) debit and cash credit once | source-verified |
+Immediate branch: `hire-contractor.ts:651-688` books current-week capacity via `bookContractor`, validates cash (`:689-698`), then applies the service effect (`:777-1113`). Future branch: `hire-contractor.ts:330-650` persists a `contractor_booking` scheduled item with `effectKind` recorded_only/field_effect, `amountCents`, `quantity`, `contractorSpec` and `dueYearIndex`; `coop-system.ts#settleDueContractorBookings:886-1200` completes it at Night. Service-specific real effect: see the stage note and finding set.
 
-## Gate assessment
-
-Gate failure(s): SP-01 — see findings-and-fixes.md.
-
-**Stage verdict:** Partially functional
+Service-specific note: Immediate hires with product/rate apply via `WO-CONTRACTOR-SPRAY` → `applySprayWorkOrder` (`hire-contractor.ts:979-1041`), bypassing the `spray_field` label gates — finding SP-01. Booked sprays settle only after a bound `spray_field` order.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Enabling gate | `machinery.ts:2858-2874` | source-verified |
-| Immediate effect | `WO-CONTRACTOR-SPRAY` | source-verified |
-| Booked effect | `boundSprayApplication` | source-verified |
-| Cost | `machinery.ts:2418,2555` | source-verified |
-| Ledger | `machinery.ts:2987-2999` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `hire-contractor.ts:651-688`; `coop-system.ts:886-1200` | Booking and completion branches present | source-verified |
+| Reachable | `hire-contractor.ts:238-299,689-698` | Cash/field/service preconditions | source-verified |
+| Executed | `hire-contractor.ts:777-1113`; `coop-system.ts:750-801` | Handler reaches engine effect | source-verified |
+| Effective | `applyCropWorkOrderCompletion`/`applySprayWorkOrder`/`applyHaulWorkOrder`/`installTile` | State changes on live path | source-verified |
+| Observable and recoverable | `effectKind` and `effect` response fields | Effect/recordedOnly disclosed | source-verified |
+| Settled and durable | `postLedgerEntry:1114-1126`; `adjustReputation:1170` | Ledger/reputation posted once | source-verified |
+| Repeatable and economical | same branch on second call | Repeat path uses same seam | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-SP-01
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

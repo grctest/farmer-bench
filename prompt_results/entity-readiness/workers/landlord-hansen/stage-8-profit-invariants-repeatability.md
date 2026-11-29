@@ -1,25 +1,34 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
+## Claim under audit
+
+Can a fixed-seed year of named-lessor interactions be reconciled through rent/NAV changes and reputation movement, with a repeatable second season?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Rent/clawback via ledger | `src/farmbench/engine/lease-engine.ts:426-552,1293-1355`; `ledger.ts#postLedgerEntry` | source-verified |
-| Named standing in NAV | `src/farmbench/engine/scoring.ts:426` | source-verified |
-| Duplicate lease/missing installment rejected | `src/farmbench/engine/state/invariants.ts:1147-1203` | source-verified |
-| 365-day clock | `src/farmbench/core/calendar.ts` | source-verified |
+| `scoring.ts:426-429` | source-verified | named lessor key priced in NAV |
+| `invariants.ts#assertStateInvariants` | source-verified | reputation/ledger invariants |
+| `reputation.ts#adjustReputation:233-242` | source-verified | persists across ticks |
+| Terminal 365-day run | not re-probed | no dispatcher probe authorized |
 
-## Complete trace
+## End-to-end trace
 
-- Source supports persisted named-lessor standing and lease continuity; second season starts from stored id/score (`landlordReputationKey`).
-- No fixed-seed 365-day run executed (no authorization): terminal reachability and economic viability unproven.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Settled | lease renew/renegotiate | named key | ledger + standing | Night expiry | invariants | terms | NAV priced | `lease-engine.ts:1230`, `scoring.ts:426` | source-verified |
+| Durable | tick/year boundary | n/a | — | tick runs | reputation persists | — | — | `reputation.ts:233-242` | source-verified |
+| Repeatable | second season | n/a | — | — | — | — | — | no runtime probe | not re-probed |
 
-## §3 specific checks
+## Verdict
 
-- Technical support: partial. Economic viability: not established.
+**Not verifiable (source-only).** No economic viability or runtime success claim. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- LH-01 (High), LH-02 (Medium).
+Positive (authorized): seeded 365-day run with repeated lease interactions reaches terminal state with balanced ledger. Negative: a forged band must not change price or NAV.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day / 1460-tick horizon. Evidence source-verified; runtime not re-probed.

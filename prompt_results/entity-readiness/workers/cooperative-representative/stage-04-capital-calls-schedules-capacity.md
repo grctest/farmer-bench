@@ -1,28 +1,28 @@
-# Stage 4 — Capital calls, schedules and capacity
+# Stage 4: Capital calls, schedules and capacity — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `COOP_CAPITAL_CALL_PCT=10%`, day 30, 14-day notice | `src/farmbench/engine/coop.ts:32-38` | source-verified |
-| `capitalCallCents` from persisted equity | `src/farmbench/engine/coop.ts:117-125` | source-verified |
-| Calls scheduled and settled at Night | `src/farmbench/engine/coop-system.ts#COOP_CAPITAL_CALL_KIND#coopCapitalCallTerms#settleDueCoopCapitalCalls` | source-verified |
-| Default docks standing 10 and equity 5% | `src/farmbench/engine/coop.ts:44-47`; `coop-system.ts#applyCoopCallDefault` | source-verified |
-| Delivery capacity 4000 bu/day | `src/farmbench/tools/registry/community.ts:491-515`; `markets.json:47` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Call obligation | `coop.ts:117` `capitalCallCents`, `coop-system.ts:89` `coopCapitalCallTerms`, `:116-150` Night scheduling and default (`COOP_CALL_DEFAULT_PREFIX`). | source-verified | pass |
+| Consequence | Missed call reduces equity and standing (`coop-system.ts:198-243` posts debt/equity write-down). | source-verified | pass |
+| Capacity | Delivery booking capacity enforced in `deliver_to_coop` (`community.ts:373+`) with specific codes. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Capital call obligation is computed from persisted equity and issued on day 30 with a 14-day window; Night lending pass settles or defaults it (`coop-system.ts:277+`, `applyCoopCallDefault:193+`).
-- Capacity is checked before delivery (`bookedCoopBu + bushels > capacityBu` → `SLOT_FULL` with `enablingTool: schedule_delivery`).
-- Calls are observable through co-op observation block (`engine/observe.ts:1836+`, `engine/coop-system.ts#diversifiedObservationBlock`).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Real obligation with due date/consequence — yes. Capacity bounded — yes. Missed call reduces equity/standing — yes.
-
-## Findings raised here
-
-- None beyond `findings-and-fixes.md` (CR-02 authority default also affects call-related actions).
+Call deadlines and delivery windows are the relationship's scheduling/capacity limits and are observable.

@@ -1,13 +1,26 @@
-# Stage 01 — Identity and catalog (P2O5/K2O)
+# Stage 1 — Identity and catalog
 
-**Intent.** Both products are validated catalog entries with state-derived price and units.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Catalog | `fertilizer.json` includes `fertilizer-p2o5` and `fertilizer-k2o`; `loadProductCatalog` validates | Pass |
-| Engine identity | `fertilizer.ts#isFertilizerProductId` includes both; `#fertilizerNutrientApplication` maps them to phosphorus/potassium | Pass |
-| Price/units | from catalog/`input-market.ts`; work order requires category fertilizer + unit lb | Pass |
+| fertilizer-p2o5 / -k2o catalog | `catalog/data/products/fertilizer.json / catalog/products.ts` | source-verified |
+| Conversion helpers | `soil.ts#p2o5KgHaToElementalPKgHa / #k2oKgHaToElementalKKgHa` | source-verified |
 
-**Evidence matrix:** catalog ids [source-verified Pass]; identity helper [source-verified Pass]; state-derived price [source-verified Pass].
+## Complete trace
 
-**Findings:** none. **Regression:** + valid product dispatches; - unknown product/non-lb unit -> `UNKNOWN_ID`/`VALIDATION_ERROR`.
+- **Exposed:** order_input + fertilize work orders
+- **Reachable:** catalog product + cash
+- **Executed:** state-derived price/unit
+- **Effective:** P/K conversion applied
+- **Observable:** status
+- **Settled:** one posting
+- **Repeatable:** catalog-backed
+
+## Fix / next step
+
+No fix required.

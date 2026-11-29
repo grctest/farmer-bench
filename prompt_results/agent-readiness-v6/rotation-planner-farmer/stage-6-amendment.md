@@ -1,26 +1,17 @@
-# Stage 6: amendment
+# Stage 6: amendment (rotation-planner, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Per-field plan replacement exists in engine | n/a (engine) | `recordCropPlan` supports amend/supersedes | engine can revise | n/a | plan seam | n/a | n/a | crop-plan.ts#recordCropPlan | source-verified |
-| Public per-field handler omits amend | `record_crop_plan` | field-work handler sends no amend | no revision exposed | n/a | n/a | n/a | n/a | field-work.ts:1357-1373 | source-verified |
-| Whole-farm re-baselining is public | `record_farm_plan amend:true` | forwarded to `recordFarmPlan` | supersedes link created | n/a | farm-plan seam | n/a | n/a | farm-plan.ts:46 | source-verified |
-| Actual planting diverges transparently | reads | history vs plan both exposed | n/a | n/a | plan + history seams | n/a | n/a | crop-plan.ts, field-history.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Effect | Evidence |
+|---|---|---|---|---|
+| Executed | `record_farm_plan amend:true` | `tools/registry/farm-plan.ts:46` → `engine/farm-plan.ts#recordFarmPlan` | whole-farm re-baseline with `supersedes` + variance | source-verified |
+| Reachable (gap) | `record_crop_plan amend` | `tools/registry/field-work.ts:1405-1419` | per-field plan cannot be revised through the public tool | source-verified |
+| Durable | `assertFarmPlanState`, `assertTillageState` | `engine/state/invariants-extra.ts` | revisions survive tick/phase/year | source-verified |
 
-## Complete source trace
+## Trace
 
-The engine `recordCropPlan` supports amendment and `supersedes`, and the whole-farm `record_farm_plan amend:true` path re-baselines transparently. The public per-field `record_crop_plan` handler, however, forwards only budget fields, so an agent cannot revise a filed field plan (R-04). Plan vs actual history are both readable, so divergence is transparent once reality intrudes.
+Whole-farm amendment works: `record_farm_plan amend:true` re-baselines the current year with a `supersedes` link and publishes variance through `farmPlanVariance` (`engine/farm-plan.ts`). The per-field `record_crop_plan` handler, however, builds `recordCropPlan(...)` from field/crop/acres/yield/cost/price only and does not forward `amend`, `supersedes` or a bounded `revision`, though `recordCropPlan` itself supports them (`engine/crop-plan.ts`) — R-04 (Medium). Actual planting/history diverges transparently from the plan because plans are assumption-only. No runtime probe was executed.
 
-## Stage findings
-
-- R-04: `record_crop_plan` does not forward `amend`/`supersedes`.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [R-04](../findings-and-fixes.md#r-04--record_crop_plan-does-not-forward-amend-or-revision-fields).

@@ -1,39 +1,43 @@
-# Stage 1: Orientation — seed-supply and refuge farmer
+# Stage 1: Orientation — seed-supply-refuge-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified); shocks only visible when enabled under `realism_v1`.
+Partially functional
 
-## Scope
+## Scope and gates
 
-`get_input_market`, `get_observation` and inventory reads: stock, quotes, supplier tiers, pending deliveries, ETAs, shocks and seed shortages before planting.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Input market/quote and observation reads are registrations | source-verified |
-| Reachable | No hidden prerequisite for reads | source-verified |
-| Executed | `inputMarketObservation`/`buildObservation` project stock and quotes | source-verified |
-| Effective | State-derived stock/quotes; shortages published when present | source-verified |
-| Observable | ETAs, supplier tiers and shortage notices disclosed | source-verified |
-| Settled | Read-only | source-verified |
-| Repeatable | Stable | source-verified |
+| Exposed | Market/input observation registrations | source-verified |
+| Reachable | Active domains, input seam | source-verified |
+| Executed | `get_input_market`/`get_observation` reach handlers | source-verified |
+| Effective | Stock/quotes/pending deliveries/ETAs published; shocks absent in standard | source-verified |
+| Observable | Quotes + ETA + tiers + rationing in read | source-verified |
+| Settled | Read-only stage | source-verified |
+| Repeatable | Shock seam absent in standard (M-64-1) | source-verified |
+
+## Trace (source-verified)
+
+Quotes, stock, supplier tiers, pending deliveries, ETAs and seed shortages are visible before planting, but standard runs never carry visible shocks because the shock system is `realism_v1`-only (M-64-1).
 
 ## Positive path
 
-An agent reads stock, quotes, tiers and ETA before ordering; shortage notices name the enabling tool.
+An agent sees a live quote and ETA from persisted orders.
 
 ## Negative / guard path
 
-**M-64-1:** in `standard`, no supply-shock seam exists, so shock/strike/rationing reads stay neutral regardless of seed.
+A standard run shows no shock/rationing signal even when exposed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/market-input-read.ts#marketInputReadToolEntries; src/farmbench/tools/registry/inputs.ts
-- src/farmbench/engine/input-market.ts#inputMarketObservation
-- src/farmbench/engine/systems.ts#catalogSystemOptions
+- `engine/observe.ts#buildObservation`
+- `tools/registry/market-input-quote.ts`
+- `engine/systems.ts#catalogSystemOptions`
+
+## Stage finding
+
+**M-64-1 (Medium):** shock seam absent in standard.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

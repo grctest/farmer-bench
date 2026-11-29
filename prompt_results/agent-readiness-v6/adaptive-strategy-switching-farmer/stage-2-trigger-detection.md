@@ -1,48 +1,48 @@
 # Stage 2 — Trigger detection
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F15-03 fixed and re-verified).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source** (F15-03 re-verified fixed).
 
 ## Scope
 
-Follow a weather, market, program or loss signal into a decision while the planting/insurance/lease/response window is open; forecast confidence, event lifecycle and rejection recovery.
+Follow a weather, market, program or loss signal into a decision while the relevant window is open; forecast confidence, event lifecycle and rejection recovery.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `get_events`, `get_weather_forecast`, `get_climate`, `manage_markets` registered once. | source-verified |
-| Reachable | Triggers observable through dated information and notices. | source-verified |
-| Executed | `advanceEventsNight` runs in canonical system; observations filter active events by tick. | source-verified |
-| Effective | `get_events` alerts carry `expiresAtTick`; no onset-only visibility (F15-03). | source-verified |
-| Observable/recoverable | Notices name enabling tools with deadlines. | source-verified |
-| Settled/durable | Read-only triggers; no cash effect. | source-verified |
-| Repeatable/economical | Event lifecycle bounded by tick; repeat reads stable. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Climate/forecast/events/markets tools registered once with dated fields. | `src/farmbench/tools/registry/events.ts#eventsToolEntries`; `registry/info-events.ts` | source-verified | Pass |
+| Reachable | Information reads available across phases; no hidden state required. | `registry.ts#availableToolsForState` | source-verified | Pass |
+| Executed | Event lifecycle and forecast projections read persisted state through the dispatcher. | `src/farmbench/engine/events.ts`; `engine/weather.ts` | source-verified | Pass |
+| Effective | Alerts derive from active events filtered by tick, not caller-supplied onset. | `src/farmbench/engine/observe-views.ts`; `observe-alerts.ts` | source-verified | Pass |
+| Observable / recoverable | Notices include deadlines and enabling tools; `expiresAtTick` present (F15-03 fixed). | `observe-alerts.ts#buildObservationTail` | source-verified | Pass |
+| Settled / durable | Read-only; no settlement. | README.md | committed-artifact | Pass |
+| Repeatable / economical | Repeated reads stable; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `get_events`, `get_weather_forecast`, `get_climate`, `manage_markets`, `get_observation`.
-- **Registration and availability predicate:** Info/market domains; reads phase `'*'`.
-- **Handler:** `buildObservationTail` emits active events as alerts with `expiresAtTick`.
-- **Engine mutation:** None from reads; events advance in canonical Night system.
-- **Scheduler / Night caller:** `events` system in `runTick`.
-- **Persisted state and invariants:** Event records bounded by tick; `assertStateInvariants` holds.
-- **Observation / alert:** Dated events, enabling tools and deadlines observable (F15-03 fixed).
-- **Ledger / NAV / settlement:** Read-only.
-
-Exact source symbols: src/farmbench/engine/observe-views.ts#buildObservationTail; src/farmbench/engine/events.ts; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/observe.ts#buildObservation.
+- **Public tool / action and schema:** `get_climate`, `get_weather_forecast`, `get_events`, `manage_markets`, `get_observation`.
+- **Registration / availability predicate:** across phases; events filtered by current tick.
+- **Handler:** read-only projections.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** events advance in canonical tick.
+- **Persisted state / invariants:** event records persist.
+- **Observation / alert:** dated alerts with enabling tools.
+- **Ledger / NAV / settlement:** none.
 
 ## Positive path
 
-Read a dated weather or market trigger while the response window is open and pivot before expiry.
+Read an event alert before its deadline and pivot while the planting/insurance/lease window is open.
 
 ## Negative / guard path
 
-Read an expired event; assert it is not emitted as an actionable alert (F15-03).
+Expired events are filtered from active alerts; no stale trigger drives a decision.
 
 ## Findings raised in this stage
 
-None (F15-03 fixed and re-verified). See `findings-and-fixes.md`.
+None (F15-03 re-verified fixed). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

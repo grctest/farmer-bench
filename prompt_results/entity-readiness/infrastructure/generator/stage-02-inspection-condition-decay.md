@@ -1,16 +1,26 @@
-# Stage 02 — Inspection and condition decay (generator)
+# Stage 2 — Inspection and condition decay
 
-**Intent.** Inspect on the 100-day clock; failure stamps on failed draw; Night applies -15.
+**Stage verdict:** Functional (direct); work-order gap
+**Findings:** F-01
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool | `inspect_infrastructure_asset` (59.92), requires `context.seed` | Pass |
-| Formula | `inspectInfrastructureAsset` 424-427: `min(0.95,((100-c)/100)*0.3+overdue*0.002)`, stream `infrastructure:<id>` | Pass |
-| Failed draw | `failed`/`failedYearIndex`/`failedDay` only | Pass |
-| Pass | `lastInspectedYearIndex`/`lastInspectedDay` | Pass |
-| Year boundary | `infrastructureOverdueDays` `(year-origin)*365+day-dueDay` | Pass |
-| Persistence | immutable update + derates; paired stamp invariant | Pass |
+| Risk formula | `infrastructure-assets.ts#inspectInfrastructureAsset` | source-verified |
+| Night −15 | `infrastructure-assets.ts#advanceInfrastructureNight` | source-verified |
 
-**Evidence matrix:** risk formula [source-verified Pass]; seed stream [source-verified Pass]; failure stamp [source-verified Pass]; multi-year overdue [source-verified Pass].
+## Complete trace
 
-**Findings:** none here (F-01 concerns work-order path). **Regression:** + seeded overdue inspection -> defect + repair; - unknown id -> `UNKNOWN_ID`.
+- **Exposed:** `inspect_infrastructure_asset` requires seed
+- **Reachable:** registered id + seed
+- **Executed:** seeded `machinery` stream `infrastructure:<id>`
+- **Effective:** failure stamps + Night condition loss
+- **Observable:** failure/due notices
+- **Settled:** state persisted
+- **Repeatable:** year-indexed due clock
+
+## Fix / next step
+
+Bind construct work orders to the asset (F-01).

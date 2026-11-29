@@ -1,30 +1,19 @@
-# Stage 1 — Orientation (grain dry-down and moisture farmer)
+# Stage 1 — Orientation
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-Field and lot moisture, humidity, wet-holding clocks and safe-storage thresholds are distinguishable before harvest.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_field_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
-| `get_storage_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
-| `get_inventory` (`*`) | `observe.ts#observeToolEntries` | source-verified |
-| `get_weather_forecast` (`*`) | `observe.ts#observeToolEntries` | source-verified |
-| Safe-storage moisture | `drying.ts#safeStorageMoisture:91` | source-verified |
-| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/*`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `field-work.ts#get_field_status`; `observability.ts#get_storage_status`; `inputs.ts#get_inventory`; `observe.ts#get_weather_forecast` | one entry each, `*` | source-verified |
+| Reachable | `registry.ts#availableToolsForState` | field/lot keys admitted | source-verified |
+| Executed | `dispatcher.ts:1291` → handlers | read-only | source-verified |
+| Effective | `drying.ts#safeStorageMoisture`; `storage-logistics.ts#storageAirForDay` | thresholds distinguishable | source-verified |
+| Observable | `observe.ts#buildObservation`; `observe-views.ts` | wet-holding clocks visible | source-verified |
+| Settled | read-only | n/a | source-verified |
+| Repeatable | read-only | n/a | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** four `phase:'*'` read tools, single-registered.
-- **Registration & availability:** `observability.ts`/`observe.ts` entries; no phase lock.
-- **Handler:** read-only; lot moisture/wet clocks come from `storage-logistics.ts`.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** n/a for reads.
-- **Persisted state/invariants:** lot quantity/moisture persist; `assertStateInvariants` checks non-negative quantities.
-- **Observation/alert:** `buildObservation` surfaces lot risk/equilibrium and enabling tools.
-- **Ledger/NAV settlement:** none.
-- **Exact source symbols:** `drying.ts#safeStorageMoisture`, `observability.ts#observabilityToolEntries`, `observe.ts#observeToolEntries`.
-
-**No finding.**
+Read tools disclose predicted harvest moisture/work windows, lot risk/equilibrium moisture, inventory and weather. No finding.

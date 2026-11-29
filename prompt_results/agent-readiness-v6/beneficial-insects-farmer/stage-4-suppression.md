@@ -2,23 +2,23 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium M-61-1.
+Partially functional (Medium M-61-1)
 
-## Scope
+## Scope and gates
 
-Trace active releases through pest-specific suppression, crop quality, agronomy ticks, harvest yield and settlement; verify non-target guilds are not suppressed.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Suppression factor published as `qualityFactor`/field projection | source-verified |
+| Exposed | Suppression factor published in quality/field projection | source-verified |
 | Reachable | Active release seam required | source-verified |
 | Executed | `createAgronomySystem` calls `fieldPestQuality` with `fieldPestSuppression(...)` | source-verified |
-| Effective | `cropRelevantBeneficialSuppression` takes strongest efficacy over crop-relevant guilds, exactly 1 with none; but no `activePestIds` passed | source-verified |
+| Effective | Strongest efficacy over crop-relevant guilds, exactly 1 with none; no active-pest narrowing | source-verified |
 | Observable | Active releases and factor disclosed | source-verified |
 | Settled | Quality feeds crop sale gates | source-verified |
 | Repeatable | Year-aware active-window math | source-verified |
+
+## Trace (source-verified)
+
+Settlement calls `fieldPestSuppression(field, cropId, clock)` at `agronomy.ts:1148-1152`, which calls `cropRelevantBeneficialSuppression` with three arguments. The helper supports a 4th `activePestIds` narrowing (`beneficials.ts:324-335`) that no production caller supplies.
 
 ## Positive path
 
@@ -26,17 +26,17 @@ A release matched to an actively pressured guild improves `fieldPestQuality`, yi
 
 ## Negative / guard path
 
-No release stays exactly 1; non-target guilds are excluded by `cropRelevantPestIds`. **M-61-1:** a release can report suppression on a crop-relevant guild with no active pressure because the optional narrowing is never supplied.
+No release stays exactly 1; non-target guilds are excluded by `cropRelevantPestIds`. M-61-1: suppression may be reported for a crop-relevant guild with no active pressure.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/agronomy.ts#fieldPestSuppression#fieldPestQuality#createAgronomySystem
-- src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression#beneficialSuppression#cropRelevantPestIds
+- `engine/agronomy.ts#fieldPestSuppression#fieldPestQuality#createAgronomySystem`
+- `engine/beneficials.ts#cropRelevantBeneficialSuppression#beneficialSuppression#cropRelevantPestIds`
+
+## Stage finding
+
+**M-61-1 (Medium):** settlement omits active-pest narrowing.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-61-1 (Medium):** missing active-pest narrowing at settlement.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

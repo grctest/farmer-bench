@@ -1,13 +1,26 @@
-# Stage 04 — Best and worst use (lime)
+# Stage 4 — Best and worst use
 
-**Intent.** Correct rate/timing raises pH/quality; stale or over-applied lime gives no immediate sufficiency credit.
+**Stage verdict:** Functional (rate bounded)
+**Findings:** F-I5
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Good use | sufficient incorporated rate -> pH toward 6.8 -> `phQualityFactor` approaches 1 | Pass |
-| Worst use | surface pass only 30% now; over-rate blocked at 10 t/ac; pH capped at 8.5 (no infinite credit) | Pass |
-| Stale credit | pending incorporation stays pending until a tillage pass (`crop-operations.ts` 1468+) | Pass |
+| Efficacy/loss curves | `nutrient-timing.ts / soil.ts` | source-verified |
+| Guard checks | `registry-work-orders.ts / registry-work-order-lime.ts` | source-verified |
 
-**Evidence matrix:** pH curve [source-verified Pass]; 30% surface + pending [source-verified Pass]; rate ceiling [source-verified Pass]; pH cap [source-verified Pass].
+## Complete trace
 
-**Findings:** none (stale F-I2 removed as inapplicable). **Regression:** + incorporated lime lifts quality factor; - surface/no-tillage gives only partial credit; >10 t/ac rejected.
+- **Exposed:** application work order
+- **Reachable:** inventory + field
+- **Executed:** rate/timing/window guards
+- **Effective:** surface pass books 30% now and a later tillage pass takes full credit
+- **Observable:** notices/ignoredArgs
+- **Settled:** one posting
+- **Repeatable:** second cycle guarded
+
+## Fix / next step
+
+No fix required.

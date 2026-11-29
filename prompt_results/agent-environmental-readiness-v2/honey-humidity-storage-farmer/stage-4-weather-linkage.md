@@ -1,12 +1,23 @@
-# Stage 4 — Weather linkage (honey-humidity storage)
+# Stage 4 — Weather linkage (honey-humidity-storage farmer)
 
-**Intent.** Actual daily weather (humidity/temperature) should drive storage conditions, not only caller defaults (`lat.md/weather.md#Daily weather`).
+**Purpose.** Does `relativeHumidityForDay` reach storage, or are temp/humidity caller defaults only?
 
-**Source-verified chain [S].** `weather.ts#relativeHumidityForDay:413` → `weatherForRunDay:1586` → `bees-winter-storage.ts#settleApiaryWinterAndStorage:107-130` reads `wx.relativeHumidityPct` and `wx.tMaxC`, calls `advanceHoneyStorage` (`apiary-quality.ts:270`) to roll `storageTempC`/`storageHumidityPct`, then `apiaryStorageQuality:123-130` grades the lot.
+## What works
 
-**Explicit gap check result:** the prompt's suspected gap ("weather has no effect on stored honey") **no longer reproduces** — weather is wired end to end and confirmed live this run. This corrects the older audit framing.
+The explicit gap check in the prompt **no longer reproduces**. Chain (all `source-verified`):
+1. `relativeHumidityForDay(seed, day, {tMinC,tMaxC,precipMm})` computes bounded daily humidity (`weather.ts:416-447`) and `dailyWeather` stores it (`:392`).
+2. `weatherForRunDay` applies the climate regime and recomputes humidity with the seed (`weather.ts:1611-1648`; `applyClimateRegimeState:1592-1597`).
+3. `createApiarySystem` calls `weatherForRunDay` each tick and passes `wx` into `settleApiaryWinterAndStorage` (`bees.ts:870-875,1287-1307`).
+4. `settleApiaryWinterAndStorage` reads `wx.relativeHumidityPct ?? 55` and `wx.tMaxC`, calls `advanceHoneyStorage` (`bees-winter-storage.ts:107-117`), and derives honey moisture from ambient humidity (`:118-120`).
+5. `advanceHoneyStorage` rolls a running average of temp/humidity/days (`apiary-quality.ts:269-296`); `honeyStorageTempC` maps ambient to store temp (`:264-267`).
+6. `apiaryStorageQuality` → `dryStorageSuitability`/`honeyGrade` scores the lot (`bees-winter-storage.ts:123-130`; `apiary-quality.ts:299-352,206-261`), and the grade is persisted (`bees.ts:1334-1341`).
 
-**Findings.**
-- **Low (F35-02, partially resolved) [S]** — only the *action* path can override weather truth: `manageBeesStorage` caller args replace accumulated conditions on all colonies. The automatic nightly path remains weather-authoritative. **Fix:** treat `advanceHoneyStorage` output as authoritative in the action path too.
+`lat.md/weather.md#Daily weather` and `lat.md/livestock.md#Apiary#Winter ration and honey storage` document this seam.
 
-**Resolved (verified):** `relativeHumidityForDay` reaches `dryStorageSuitability`/`honeyGrade` via the settlement path; no dead link.
+## What is broken / missing
+
+Only F35-02: the explicit `manage_bees action=storage` call can temporarily overwrite the weather-derived rolling climate (stage 3). The passive simulation path is fully wired.
+
+## How to fix
+
+See F35-02 — keep weather-derived values authoritative and scope caller overrides to a chosen colony.

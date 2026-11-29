@@ -1,47 +1,36 @@
-# Entity-readiness re-audit index — TMR mixer wagon (`tmr_mixer`)
+# Entity readiness audit — TMR mixer wagon (`equipment/tmr-mixer`)
 
-Overall verdict: **Partially functional**.
+## Overall verdict
 
-Technical support: **Partially functional (`mix_tmr` is a real component-gated ration loop with wear, fuel and a live `tmr_mixer` calibration debit; its tank is a handler-local default rather than a catalog seam)**.
+**Partially functional** on technical support (one Medium defect: phantom 100 L tank on a no-tank implement); **Partially functional** on economics — not established, no fixed-seed 365-day run. Two active findings (1 Medium, 1 Low); calibration-seam and odometer claims resolved.
 
-Economic result: **Not verifiable from source alone; milk response to a ration was not probed**.
+## Persona and evidence basis
 
-## Evidence basis and run parameters
-
-No fixed seed / ruleset / opening scenario / horizon was bound: the prompts allow a public-dispatcher probe only with explicit operator authorization, which was not given. All claims below are source-derived (or dated-doc / prior-audit evidence); runtime success is explicitly NOT re-probed. Source arithmetic is used only to establish that a mechanism is wired or that a defect exists, never to assert a dispatch succeeds.
-
-This is a **full rewrite** of the previous deliverable set in this folder against current source (reads dated 2026-11-28). Prior claims were re-verified; resolved items are recorded below and in `findings-and-fixes.md`.
-
-Entity note: The prior 'no calibration seam' claim is resolved: `tmr_mixer` is a live calibration kind.
-
-## Findings summary
-
-Counts: Critical 0 · High 0 · Medium 1 · Low 1 (2 active). Exact fixes and positive/negative regressions in `findings-and-fixes.md`.
-
-## Now-fixed / resolved since the prior audit
-
-- **odom-drift** — [NOW FIXED] Doc said the 500 km odometer was realism-only (committed-artifact). Removed from active findings.
+Acquire/lease one `tmr_mixer` (T1 specialist, 3.5M/1.8M/78k, 7-day lead), keep a dairy herd fed with complete hay/silage/cattle-grain/mineral rations, watch milk/health respond, service/repair/lay-up/sell. Seed not probed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
 
 ## Stage index
 
-| Stage | Document | Verdict | Findings |
-|---|---|---|---|
-| 1 Identity, catalog and acquisition | `stage-01-identity-catalog-acquisition.md` | Fully functional | — |
-| 2 Work enabled and compatibility | `stage-02-work-enabled-compatibility.md` | Fully functional | — |
-| 3 Best and worst field conditions | `stage-03-field-conditions.md` | Fully functional | — |
-| 4 Settings and calibration | `stage-04-settings-calibration.md` | Fully functional | — |
-| 5 Operation, capacity, buffers and refuelling | `stage-05-operation-capacity-refuelling.md` | Partially functional | tmr-tank |
-| 6 Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | Fully functional | — |
-| 7 Repair and parts | `stage-07-repair-parts.md` | Fully functional | — |
-| 8 Winter lay-up and cold start | `stage-08-winter-layup-cold-start.md` | Fully functional | — |
-| 9 Interaction with the enterprise it serves | `stage-09-storage-handling-interaction.md` | Partially functional | tmr-tank |
-| 10 Resale, auction and NAV value | `stage-10-resale-auction-nav.md` | Fully functional | auction-fee |
-| 11 Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Partially functional | auction-fee |
-| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Not verifiable (economic) / Partially functional (technical) | tmr-tank, auction-fee |
+[01 identity/acquisition](stage-01-identity-catalog-acquisition.md) · [02 work/compatibility](stage-02-work-enabled-compatibility.md) · [03 yard conditions](stage-03-field-conditions.md) · [04 settings/ration/calibration](stage-04-settings-calibration.md) · [05 operation/refuelling](stage-05-operation-capacity-refuelling.md) · [06 wear/service/breakdown](stage-06-wear-service-breakdown.md) · [07 repair/parts](stage-07-repair-parts.md) · [08 winter/cold start](stage-08-winter-layup-cold-start.md) · [09 dairy interaction](stage-09-storage-handling-interaction.md) · [10 resale/auction/NAV](stage-10-resale-auction-nav.md) · [11 failure modes](stage-11-failure-modes-recovery.md) · [12 profit/invariants/repeatability](stage-12-profit-invariants-repeatability.md) · [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md).
 
-| Supporting document | Purpose |
-|---|---|
-| `findings-and-fixes.md` | Severity-ranked active findings, exact fixes, positive/negative regressions, resolved items |
-| `verification.md` | Evidence classes, scope guardrails, what was and was not probed, doc/source reconciliation |
+## Results by gate
 
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | acquisition/configure/calibrate/mix/refuel/status tools registered once |
+| Reachable | Pass | T1 specialist catalog row, lead, operator/feed gates |
+| Executed | Pass | dispatcher → handler → engine; mix settlement live |
+| Effective | Partial | phantom tank diverges from advertised tractor-fed regime |
+| Observable and recoverable | Pass | status publishes `configure`; specific codes and notices |
+| Settled and durable | Pass | ledger/NAV/invariants survive tick/year |
+| Repeatable and economical | Technical partial / economics unmeasured | no runtime season |
+
+## Top findings
+
+- **tmr-tank [Medium]** `mix_tmr` uses a 100 L default tank and stamps `fuelTankL` without a catalog `fuelCapacityL`.
+- **auction-fee [Low]** 7,500¢ fee posted in settlement, not relisting.
+
+## Now-fixed items
+
+- **Calibration seam RESOLVED:** `tmr_mixer` is in `CALIBRATION_KINDS` (180 d) and `tmrCalibrationDebitPct` (0.1) is consumed at mix; prior "no live mixer calibration" claim does not reproduce.
+- **config-obs RESOLVED:** status map publishes `configure`/`installedOptions`.
+- **odom-drift RESOLVED:** unconditional Night odometer documented and sourced.

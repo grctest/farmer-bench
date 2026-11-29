@@ -1,28 +1,35 @@
 # Stage 13 — Donation record durability across ticks
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Does a donation persist a non-cash record across the next tick and year boundary, is the standing gain reflected in `get_community`, and can a second gain for the same transfer be rejected?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Non-cash `DonationRecord` persisted | `src/farmbench/tools/registry/community.ts:243-253` | source-verified |
-| Intake reset keeps receipts/points | `src/farmbench/engine/community.ts:279-295` | source-verified |
-| Duplicate standing gain rejected | `src/farmbench/tools/registry/community.ts:198-207` | source-verified |
-| `get_community` standing gain visible | `src/farmbench/engine/community.ts:382-458` | source-verified |
-| 3.1 km south placement | `src/farmbench/catalog/data/community/neighbours.json:62-71` | source-verified |
-| No settlement-ticket receivable | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
+| `engine/state/community-state.ts#FoodBankIntakeState` (`:90-98`) | source-verified | receipts + `donationStandingPoints` persisted |
+| `engine/community.ts#deriveDonationTransferId:248+` | source-verified | `donation-<year>-<day>-<neighbour>-<sourceId>` |
+| `tools/registry/community.ts:198-207` | source-verified | replay guard on persisted receipts |
+| `catalog/data/community/neighbours.json` | source-verified | 3.1 km south placement makes it a real nearby neighbour |
+| `engine/scoring.ts:407-420` | source-verified | donated points excluded from NAV standing line |
 
-## Complete trace
+## End-to-end trace
 
-- Donation receipts and donated points survive `resetFoodBankIntake`; replay of the same transfer id is rejected; standing persists in neighbour and reputation state.
-- NAV neutralizes donated points but status reads do not disclose the split (NB-03); generic trade can still emit a sale (FB-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Durable | `donate` | donation tool | receipt written | Night reset keeps receipts/points | intake invariant | `communityReport` donations | no receivable | `community.ts:243-260` | source-verified |
+| Replay | same transfer | engine id | no second gain | n/a | receipts persist | `DUPLICATE_DONATION` | no standing gain | `community.ts:198-207` | source-verified |
+| Disclosure | `get_community` | always on | read-only | n/a | — | standing, no donated-point split | NAV claim wrong | `community.ts:362` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Non-cash record durable — yes. Second standing gain rejected — yes. Nearby neighbour — yes. No receivable — yes.
+**Mostly functional.** Record durability, replay safety and proximity are real; the priced/donated split disclosure gap is **NB-03**. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- FB-01 (High), NB-03 (Low).
+Positive: after a tick and year boundary, the receipt persists and standing is reflected. Negative: replaying the same transfer must return `DUPLICATE_DONATION` with no second gain or receivable.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

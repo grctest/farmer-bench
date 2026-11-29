@@ -1,30 +1,28 @@
-# Stage 11 — Ledger, NAV and settlement
+# Ledger, NAV and settlement — Frost protection, winterisation and burst pipe — current-source re-audit
 
-**Gate bottom line:** PASS with one silent no-op
-
-dated hazards are seeded, priced, physically gating and recoverable — never advisory notices.
-
-## Trace
-
-- **Exposed** — `irrigate_field`, `winterise_irrigation`, `manage_water_ops`, `buy_water_right`, `repair_burst_pipe`.
-- **Reachable** — All charges are state-derived; caller tariffs are ignored and echoed in `ignoredArgs`.
-- **Executed** — `applyIrrigateCompletion` posts one energy entry from the persisted tariff, consumes pumped ML and writes soil water; a denied irrigation posts no cash.
-- **Effective** — `scoring.ts#waterRightCapitalCents:242,590` counts right capital once; no double count was found.
-- **Observable** — Burst, capacity-clamp and over-allocation notices are durable.
-- **Settled** — One posting per completion. The expired/missing-right branch returns state unchanged with no notice — WF-03.
-- **Repeatable** — Same-id rights replace; no duplicate NAV; no dispatcher season was run.
+**Stage bottom line: PASS.** Entity: the irrigation hazard chain (`frostPlantingGate`, `frostProtectionOutcome`, day 280, `burstPipeOutcome`). Findings carried into this stage: WF-03.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Single energy posting from persisted tariff | `water-rights.ts:1220-1247; ledger.ts#postLedgerEntry` | source-verified | PASS |
-| Water-right capital in NAV once | `scoring.ts:242,590` | source-verified | PASS (previously fixed) |
-| Expired-right completion is a silent no-op | `water-rights.ts:1110-1117` | source-verified | FAIL — WF-03 |
+| Exposed | covered by trace fact 1 | tools/registry/water.ts:344-362, engine/water-rights.ts:1221-1264 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | :1094-1109, :1171 | source-verified (structure) |
+| Executed | covered by trace fact 3 | engine/water-operations.ts#advanceWaterOpsNight, :257, clearBurstFromField:769 | source-verified (structure) |
+| Effective | covered by trace fact 4 | engine/scoring.ts#waterRightCapitalCents:242, :590, state/invariants.ts#assertStateInvariants | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | engine/scoring.ts#waterRightCapitalCents:242, :590, state/invariants.ts#assertStateInvariants | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | engine/scoring.ts#waterRightCapitalCents:242, :590, state/invariants.ts#assertStateInvariants | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | engine/scoring.ts#waterRightCapitalCents:242, :590, state/invariants.ts#assertStateInvariants | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-03 (Medium)** — expired-right completion silently no-ops. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. Purchase posts one `Buy water right` ledger pair and one cash debit (`tools/registry/water.ts:344-362`); completion posts the energy event and debits cash once with integer volume/cents (`engine/water-rights.ts:1221-1264`).
+2. Denied irrigation posts no cash: the burst branch returns early (`:1094-1109`), a missing/expired right returns unchanged state (WF-03), and zero applied mm returns before the posting (`:1171`).
+3. `engine/water-operations.ts#advanceWaterOpsNight` and `:257` post winterisation/frost/burst costs once with dated markers; `clearBurstFromField:769` removes the posted-cost marker so repair cannot double-charge.
+4. `engine/scoring.ts#waterRightCapitalCents:242` counts right acres in NAV once (invoked at `:590`); `state/invariants.ts#assertStateInvariants` validates water state at boundaries.
+
+## Verdict for this stage
+
+PASS. Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

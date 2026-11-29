@@ -1,25 +1,17 @@
-# Stage 8 — Interaction with the enterprise (`egg_collector`)
+# Stage 8 — Interaction with the enterprise it serves (`egg_collector`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| control Night is a strict no-op | automation.ts#runNightAutomations guards; automation-effects.ts early returns | source-verified | pass |
-| downstream seam: `inventory` gains the egg lot and `livestock[].productUnits` falls; in | automation-effects.ts#autoEggCollection (lines 137-206) | source-verified | pass |
-| second field/farm control available | state-scoped effect predicates | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Layer housing/labour scope | `automation-profiles.ts` (136–147), `automation-effects.ts#autoEggCollection` (142–147) | source-verified |
+| Control Night no-op | `automation.ts#runNightAutomations` (384–391, 627–641) | source-verified |
+| Named downstream reads | `automation-effects.ts#autoFeed` (106–118), `#autoMilking` (229–237) | source-verified |
 
 ## Complete trace
 
-- **Control:** A control Night with no asset, no power and no rule leaves productUnits and inventory unchanged; a bound, powered collector converts accrued units into a graded lot without double-producing. [source-verified]
-- **Downstream read:** `inventory` gains the egg lot and `livestock[].productUnits` falls; inventory/livestock_sales ledger posts the lot value at collection. [source-verified]
-- **Scoping:** linked assets act only on the linked herd/field; a second herd/field with no release/asset is the control and keeps its state. [source-verified]
-- **Failure transparency:** a failed or unpowered asset records a specific execution reason and notice rather than silently claiming service. [source-verified]
+Control case (no asset/power/rule) leaves state unchanged. Named downstream comparisons — feeder `inventory −kg` → `feedReserveKg +kg`, milker `missedMilkings:0`/`lastMilkDay` — confirm the real-persisted-delta pattern; the collector writes an `eggs` inventory lot and a balanced ledger entry. A failed/unpowered collector emits a specific reason with an enabling tool, so the flock is not silently declared served. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No independent finding for this stage.

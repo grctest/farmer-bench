@@ -1,12 +1,26 @@
-# Stage 1 — Identity and terms
+# Stage 01 — Identity and terms — FSA ARC/PLC
 
-Verifies `arc_plc` identity and published constants are state-derived and exposed.
+**Stage verdict:** PASS (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Program id | `apply_grant` handles `programId === 'arc_plc'` (`tools/registry/programs.ts:291,585-770`) | source-verified |
-| Constants | `engine/programs.ts:138-148`: AGI 90M¢, limit 12.5M¢, base factor 85%, guarantee 86%, max 10% | source-verified |
-| Exposed by `get_programs` | `tools/registry/observe.ts#get_programs:1217-1315` returns applications, funds, eligibility, deadlines, payment readout | source-verified |
+`arc_plc` is a priced support program whose published constants are state-derived and exposed by `get_programs`.
 
-**Trace:** catalog/state → `get_programs` → enabling tools (`apply_grant`, `file_acreage_report`, `close_program_documents`).
-**Verdict:** PASS.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| AGI ceiling / payment limit | `engine/programs.ts#fsaEligibility:168` | source-verified | PASS — 90,000,000¢ / 12,500,000¢. |
+| Base-acre factor | `engine/programs.ts#arcPaymentCents` | source-verified | PASS — 85%. |
+| Published readout | `tools/registry/observe.ts:1290-1341` | source-verified | PASS — deadlines + enabling tools. |
+
+## Complete trace
+
+1. Public tool: `get_programs` (domain observe, phase `*`).
+2. Registration: one read-only entry; no placeholder.
+3. Availability: always reachable; no domain prerequisite.
+4. Engine: constants are published code constants applied to persisted state.
+5. Persistence: program applications and funds live in `programsState`.
+6. Observation: readout discloses eligibility, deadlines and enabling tools.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

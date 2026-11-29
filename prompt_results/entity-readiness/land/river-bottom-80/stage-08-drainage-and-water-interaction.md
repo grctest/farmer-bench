@@ -1,32 +1,33 @@
-# Stage — Drainage and water interaction (river_bottom_80 (River bottom 80))
+# Stage — Drainage and water interaction — River bottom 80 — Fully functional
 
-`installTile`/`DEFAULT_TILE_SYSTEM` (15 m, 1.1 m, 12 mm/day, 95,000¢/acre), `tileDrainageForSoilWater`, `drainedWaterloggingFactor` (WFPS 0.55–0.8), `drainageTrafficabilityGain` (cap 0.25), `tileBlowoutProbability`, `applyTileBlowout`/`repairTileBlowout` (8% of install) and `drainageNightEffects` change persisted water state; blowouts are visible and repairable.
+Audited against current `src/` for entity `river_bottom_80`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Tile system | tile-drainage.ts#DEFAULT_TILE_SYSTEM (68) | source-verified | present |
-| Drainage factors | #tileDrainageForSoilWater, #drainedWaterloggingFactor, #drainageNightEffects | source-verified | present |
-| Blowout/repair | #tileBlowoutProbability, #applyTileBlowout, #repairTileBlowout | source-verified | present |
+| DEFAULT_TILE_SYSTEM 15m/1.1m/12mm/95000¢ | SV | `tile-drainage.ts#DEFAULT_TILE_SYSTEM` | PASS |
+| tileDrainageForSoilWater / drainedWaterloggingFactor 0.55–0.8 | SV | `tile-drainage.ts` | PASS |
+| drainageTrafficabilityGain cap 0.25; blowout + repair 8% | SV | `tile-drainage.ts#applyTileBlowout/#repairTileBlowout` | PASS |
+| drainageNightEffects live | SV | `tile-drainage.ts#drainageNightEffects` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `install_tile`, `repair_tile_blowout`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Tile install debits cash; Night drainage effects.
-- **Engine mutation:** Persisted soil water.
-- **Scheduler/Night:** drainageNightEffects; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Blowout alerts disclosed.
-- **Ledger/NAV:** Install/repair posted once.
+- **Tool**: `install_tile`, `repair_tile_blowout` via registry work orders.
+- **Schema**: fieldId, spacing/depth/capacity args admitted; supplier and cash gates are state-derived.
+- **Availability**: Requires cash and a tile-drainage installer/contractor; blowout repair is offered when a blowout is persisted.
+- **Handler**: `installTile` writes drainage state; `applyTileBlowout`/`repairTileBlowout` mutate persisted water state.
+- **Mutation**: Field drainage and soil water persist; failed outlet is visible with `repair_tile_blowout` as enabling tool.
+- **Night**: `drainageNightEffects` adjusts soil water in the Night pass; `tileDrainageForSoilWater` runs on flux.
+- **State**: FieldState.drainage persists and is included in observation and trafficability reads.
+- **Observation**: get_field_status publishes `drainage` and fieldWaterBudget; blowout alerts are disclosed.
+- **Ledger**: Tile install posts one capital debit; drainage assessment remains advisory (L-02).
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- `L-02` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

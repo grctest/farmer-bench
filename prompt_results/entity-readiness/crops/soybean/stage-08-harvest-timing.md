@@ -1,23 +1,27 @@
-# Stage 8: Harvest timing: right, too early, too late — soybean
+# Stage 8: Harvest timing: right, too early, too late — Soybeans
 
-**Stage verdict: Fully functional.** Sep 25-Nov 15 window, 60 lb/bu, 18% severe gate, 3¢ shrink and the 0.5 bu/ac shatter rule are live.
+**Stage verdict: Fully functional**
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Window | `src/farmbench/catalog/data/crops/soybean.json:45-57` | source-verified | Sep 25-Nov 15, year_offset 0 |
-| Moisture | `src/farmbench/engine/harvest-moisture.ts:30,373 / harvest.ts#drydownMoisture:148/#moistureDiscountCents:193` | source-verified | 13-18% field, 11-13% safe, 18% severe, 3¢/pt shrink |
-| Shatter | `src/farmbench/engine/calibrated-weather.ts#soybeanShatterBushelsPerAcre / timing-curves.ts#shatterLossFactor` | source-verified | 0.5 bu/ac shatter rule consumed at settlement |
+| Stand advance/observation | phenology.ts#createCropStand/#stageForGdd/#advanceStandDayWithClimate/#dailyQualityProduct; observe.ts#buildObservation | source-verified | stage + stress published |
 
 ## Complete end-to-end trace
 
-- Harvest: `src/farmbench/engine/harvest.ts#harvestToInventory:547` with `combineLossFromSettings:248`, `headerMismatchOutcome:347` (18%), `rockIngestionOutcome:410` (25,000¢ + 2 downtime days), `drydownMoisture:148`, `moistureDiscountCents:193`; machine gates `src/farmbench/engine/machinery.ts#checkMachineConfigure:701`/`#headerCoversCrop:797` and `src/farmbench/engine/machinery-system.ts#applyCombineLoss:1205`.
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Drydown and EMC forecast are published before the combine is booked; shrink and moisture dockage are charged from the crop's test-weight basis.
 
 ## Findings at this stage
 
-No defect.
+No defect reproduced at this stage against current source.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

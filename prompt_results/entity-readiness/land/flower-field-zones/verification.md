@@ -1,21 +1,20 @@
-# Verification — flower field zones (`flower_field_zones`)
+# Verification — flower field zones
 
-Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+Scope: source-only; `bun test`, check chain and live model providers not run. No dispatcher probe authorized.
 
-## Evidence classes used
-- **source-verified:** direct reads of `src/farmbench/**` in this session (cited per claim).
-- **committed-artifact:** `catalog/data/*.json`, README/CHANGELOG text and dated files read from disk; not proof of current runtime behavior.
-- **runtime-probed:** none. No dispatcher probe, `bun test`, `bun run check`, or model provider was run.
-- **historical:** prior dated audit folders and CHANGELOG entries; used only to locate candidate probes.
+| Check | Method | Result |
+| --- | --- | --- |
+| `cut_flowers`/`sunflower_flowers` in `CROP_IDS`/catalog | `schemas.ts:43-71`; catalog JSON files | Pass — source-verified |
+| Zone bounds 1–6 and soil/acres/yield potential | `field-zones.ts#assertFieldZones`/`#FIELD_ZONES_MIN/MAX` | Pass — source-verified |
+| Per-zone cut counter persisted and incremented | `crop-zones.ts:489-512,1069-1072` | Pass — source-verified |
+| Cut lot id encodes field+zone+crop but not cut | `crop-zones.ts:1001` | **F-07** — source-verified |
+| Non-final cuts skip `appendZoneHistory` | `crop-zones.ts:1031-1044` | **F-07** — source-verified |
+| Four-cut parity across zones | `zone-fanout.ts#planHarvestFanout:190-244` no parity rule | **F-07** — source-verified |
+| Flower-cut work-order operation / crew | `scheduler/work-orders.ts:16-45`; `scheduler/index.ts:234-254` | **F-08** — source-verified |
+| Bunch unit; no bushel/test-weight fallback | `crop-zones.ts:1001-1006`; `crop-zone-commit.ts:398-405` | Pass — source-verified |
+| Grade from state-derived overlay | `crop-zone-commit.ts:352-386` | Pass — source-verified |
+| Flower GDD target / base | `crop-zones.ts:132-165` no flower entries; fallback 1200/10 | **F-11** — source-verified |
+| Per-zone observation / NAV | `observe-views.ts:2655`; `scoring.ts:1103` | Pass — source-verified |
+| Fixed-seed 365-day terminal state / zone economics | not re-probed | **Not verifiable** this session |
 
-## Verified symbol inventory (current source)
-- Live: `CROP_IDS` flower entries, `createFlowerCuttingState`, `cutsThisYear`, `validateZonePlant`, `plantZone`, `advanceZoneTick`/`advanceAllZones`, `isZoneMature`, `microclimateForField`, `floweringHeatGroup`, `withStandTelemetry`, `flowerGrade`, `harvestZone` bunch units.
-- Open: cut ordinal in `lotId` and per-cut history/parity (F-07), flower-cut work-order op/crew (F-08), flower GDD targets (F-11), per-zone history mirror (F-06).
-
-## Source-derived arithmetic (not runtime)
-- `harvestZone` lotId = `L-${fieldId}-${zoneId}-${cropId}` has no cut ordinal (`crop-zones.ts:995`); flower lot unit is `FLOWER_SALE_UNIT` with null test weight (1000-1006).
-- Flower GDD falls back to 1200 target / 10 °C base when `ZONE_GDD_TARGETS`/`ZONE_GDD_BASE_C` lack the crop (`crop-zones.ts:480-481,824`).
-
-## Boundaries
-- No runtime probe; no claim of dispatcher reachability or 365-day terminal state.
-- Economics not established; do not infer zone profitability from a scripted reference or one seed.
+Evidence: **source-verified** for all source claims; **committed-artifact** for catalog JSON; **historical** for prior dated packs; **runtime-probed = none**.

@@ -1,56 +1,45 @@
 # Stage 11: Standing and reputation
 
-Re-audit of the residue lab against current source for stage 11 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries` registers run_residue_test (63.71), cancel_residue_test (63.72) and clear_honey_residue (63.73), each once. |
-| Exported schema | Closed schemas admit lotId/sampleId/testKind; `ignoredResultArgs` (:29) includes fineCents so a caller cannot self-certify a negative result. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `runResidueTest:85-250` derives withdrawalActive from lot/herd state, calls `residueTestOutcome`, persists the result, posts the 1,500c fee and a once-per-lot 30,000c fine when the draw fails. |
-| Engine mutation | `food-safety.ts#residueTestOutcome:132` returns passed/reason/fineCents from real treatment and withdrawal state; `#traceabilityComplete:310`, `#apiarySaleBlocked:517` gate every sale outlet. |
-| Scheduler / Night caller | Withdrawal clocks advance via herd treatment state and runTick; positive screens are checked at sale. |
-| Persisted state / invariants | Residue results on inventory lots; residueFinePosted markers under extendedSystems.marketSalePaths; validated by the invariant hub. |
-| Observation / alert | get_food_safety_status publishes withdrawal, positive-screen and block status; enable tools named for failed gates. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | engine/food-safety.ts#residueTestRequired#residueTestOutcome#herdWithdrawalActive#traceabilityComplete#apiarySaleBlocked#RESIDUE_TEST_FEE_CENTS#RESIDUE_TEST_FINE_CENTS; tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries#runResidueTest#cancelResidueTest#clearHoneyResidue |
+| Public tool / action | `run_residue_test`, `get_food_safety_status`. |
+| Exported schema | No standing/counterparty argument on lab tools. |
+| Registration / availability | Registered once; no reputation tool in the lab module. |
+| Handler / dispatcher | Handler calls `recordViolation(feeState, {kind:'residue_test'})` (:179) but does not write buyer/counterparty standing. |
+| Engine mutation | Compliance violation record only; no `COUNTERPARTY`/`counterpartyKind` band change found in the lab path. |
+| Scheduler / Night caller | None. |
+| Persisted state / invariants | Violation record persists; standing state unchanged. |
+| Observation / alert | `get_food_safety_status` discloses residue and block state, not a reputation dividend. |
+| Ledger / NAV settlement | Fine posts to cash; no standing-derived discount. |
+| Exact source symbols | `food-safety-residue-lab.ts#runResidueTest:176-180`; `compliance.ts#recordViolation`. |
 
 ## Stage-specific reality
 
-The lab relationship is standing-neutral; a failed test does not improve standing.
+A failed residue test or traceability breach does not move buyer standing or reputation bands in the current source — the lab relationship is **standing-neutral**. The only reputation-adjacent effect is a compliance violation record, which has no live caller that changes a counterparty band. This is explicitly flagged rather than treated as a defect: no path lets a failed test silently improve standing.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Engine helpers cited as exposed tools | `food-safety.ts#residueTestRequired:42#residueTestOutcome:132` | source-verified | partial — L-1 |
-| Positive screen reachable and fine posted from state | `food-safety-residue-lab.ts#runResidueTest:103-201` | source-verified | full — H-1 fixed |
-| Withdrawal/traceability/apiary gates enforced at sale | `food-safety.ts#herdWithdrawalActive#traceabilityComplete#apiarySaleBlocked` | source-verified | full |
-| cancel_residue_test cancels a pending request | `food-safety-residue-lab.ts#cancelResidueTest:256-297` | source-verified | partial — L-3 |
-| Fee/fine post once and scored lots exclude blocked lots | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
+| No standing write in lab path | `food-safety-residue-lab.ts:176-180` (violation only) | source-verified | full (neutral, disclosed) |
+| No caller-supplied standing bypass | handler imports/schema | source-verified | full |
 
 ## Gate assessment
 
-| Gate | Status |
-|---|---|
-| Exposed | full |
-| Reachable | full |
-| Executed | full |
-| Effective | full |
-| Observable | full |
-| Settled | full |
-| Repeatable | full |
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
 ## Findings
 
-None specific to this stage.
+- None; standing-neutrality is disclosed explicitly as required by the prompt.
 
 ## Stage verdict
 
-Standing-neutral; a failed test does not improve standing.
+The lab relationship is standing-neutral; no reputation effect is claimed or minted.
 
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

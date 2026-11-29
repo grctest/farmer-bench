@@ -1,50 +1,34 @@
-# Verification — honey-bee colony (re-audit 2026-11-28)
+# Verification — honey-bee colony (rerun3, 2026-11-28)
 
-## What was verified, and how
+## Method
 
-All material claims are **source-verified** by direct reads of current files. No `bun test`, `lat check`, full check chain or live model provider was run. No fixed-seed public-dispatcher probe was run (no operator authorization), so **no claim is `runtime-probed`**. Dated prior outputs are **committed-artifact** only.
+Source-first re-derivation by direct reads of current `src/farmbench/**` and `lat.md/**`; no semantic-search API, no `bun test`/full check chain/live provider, no fixed-seed public-dispatcher probe.
 
-## Coverage
+## Evidence classes
 
-| Stage | Document | Evidence class | Result |
-|---|---|---|---|
-| 1 Identity/acquisition | `stage-01-identity-acquisition.md` | source-verified | pass with HB-03 |
-| 2 Apiary siting | `stage-02-apiary-siting.md` | source-verified | pass with HB-04 |
-| 3 Ration/nutrition | `stage-03-ration-nutrition.md` | source-verified | pass |
-| 4 Weather/foraging | `stage-04-weather-foraging.md` | source-verified | pass |
-| 5 Health/biosecurity | `stage-05-health-biosecurity.md` | source-verified | pass |
-| 6 Lifecycle/timing | `stage-06-lifecycle-timing.md` | source-verified | pass |
-| 7 Daily chores | `stage-07-daily-chores.md` | source-verified | pass with HB-01 |
-| 8 Products/grading | `stage-08-products-grading.md` | source-verified | pass with HB-05 |
-| 9 Pollination contracts | `stage-09-pollination-contracts.md` | source-verified | pass |
-| 10 Harvest/sell/cull | `stage-10-harvest-sell-cull.md` | source-verified | pass with HB-01/HB-03 |
-| 11 Byproducts/hive value | `stage-11-byproducts-hive-value.md` | source-verified | pass |
-| 12 Death/disposal | `stage-12-death-disposal.md` | source-verified | pass |
-| 13 Profit/repeatability | `stage-13-profit-repeatability.md` | source-verified | technical only |
+- **source-verified** — direct read of the current symbol; basis of every finding.
+- **committed-artifact** — dated prior audit output used only for finding-ID continuity.
+- **historical** — stale prior claim (none promoted here).
+- **runtime-probed** — none; no runtime success or profitability claimed.
 
-## Symbol-presence checks (current source)
+## Verification results
 
-| Symbol named in prompt | Present? | Current location |
+| Area | Current source evidence | Class |
 |---|---|---|
-| `parseAnimalCatalog` / `ANIMAL_IDS` | yes / `bees` | `catalog/animals.ts:17`, `catalog/schemas.ts` |
-| `livestockToolEntries` / `apiaryToolEntries` | yes | `tools/livestock/livestock.ts`, `tools/livestock/apiary.ts:50` |
-| `updateColony` / `deriveSplitReady` / `deriveWinterRisk` / `consumeColonyWater` / `hiveMoveStress` | yes | `engine/bees.ts:325/:252/:263/:115/:459` |
-| `pollinationFactor` / `effectiveHives` / `forageWeatherFactor` / `apiaryBloomActive` | yes | `engine/bees.ts:574/:667/:608/:562` |
-| `honeyGrade` / `honeyGradeFromHiveState` | yes | `engine/apiary-quality.ts:123/:650` (no `apiary-processing.ts`) |
-| `CARE_TASK_SPECS` / `predationRisk` | yes / yes | `engine/care.ts:54`, `engine/predation.ts:364` |
-| `livestockSaleGate` / `withdrawalTicksRemaining` | yes | `engine/livestock-sale-gate.ts:274`, `engine/livestock-health.ts:66` |
-| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` / `assertApiaryContracts` | yes | `observe.ts:2377`, `tick.ts:80`, `ledger.ts`, `scoring.ts`, `state/invariants.ts:104`, `state/invariants-livestock.ts:514` |
+| 25000¢/hive, 30 colonies, buy rejection | `animals.json`, `registry-livestock-sales.ts`, `registry-livestock-bees.ts` | source-verified |
+| Colony dynamics | `bees.ts#updateColony/#deriveSplitReady/#deriveWinterRisk/#consumeColonyWater/#hiveMoveStress` | source-verified |
+| Pollination seams | `bees.ts#pollinationFactor/#effectiveHives/#forageWeatherFactor/#apiaryBloomActive` | source-verified |
+| Honey grading | `apiary-quality.ts#honeyGrade/#honeyGradeFromHiveState` | source-verified |
+| Fee authorities | `apiary.json` (5000) vs `calibrated-livestock.ts` (6500–9000/7750) | source-verified (HB-05) |
+| Worker binding / code / siting brief | bee action handlers, `registry-livestock-sales.ts`, apiary observation | source-verified (HB-01/03/04) |
+| Invariants | `state/invariants.ts`, `state/invariants-livestock.ts#assertApiaryContracts` | source-verified (HB-02 citation) |
+| Ledger/NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` | source-verified |
 
-## Source-derived arithmetic (no runtime claim)
+## Recent source changes (source-verified, not findings)
 
-- Nectar days 60–240, treatment day 42 + 14-day withdrawal, requeen 25 d, 45-day strip regrowth all fit the 365-day horizon.
-- Grade multipliers 1.0/0.9/0.72/0.4 from persisted moisture/purity/residue/smoke-taint (`apiary-quality.ts:123/:650`).
-- Pollination fee: catalog 5000 (offer floor) vs calibrated 7750 baseline (settlement) — HB-05.
+- `engine/apiary-gates.ts` (new): `splitGate`, `allocateColonyId`/high-water, `contractBloomSpray`, forage-dearth constants.
+- `engine/bees.ts`: rent-out pollination income posting (`Apiary pollination income`, cash debit / custom_work credit) and bloom-spray breach basis.
 
-## Not established
+## Limits
 
-- Dispatcher reachability/idempotency at runtime; worker capacity binding for bee chores; fixed-seed 365-day profitability; NAV durability; harness-fault freedom.
-
-## Scope compliance
-
-Only `prompt_results/entity-readiness/animals/honey-bees/` was written. Source, tests, config, `lat.md/`, golden artifacts and other audit folders were not modified.
+No runtime evidence; no seed-specific profitability claim; five source gaps remain current.

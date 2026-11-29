@@ -1,34 +1,22 @@
-# Stage 2 — Work enabled and compatibility (TMR mixer wagon)
+# Stage 02 — Work enabled and compatibility — TMR mixer wagon
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).** `construct` is reachable; no shadow registration.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Construct seam | source-verified | `checkMachineConfigure` (`:701-763`) enforces the 75 hp floor; `mix_tmr` (`inputs.ts:585+`) is the real ration handler. |
-| No shadow | source-verified | One `construct` registration exists in `tools/registry/machinery-repair.ts`/`machinery.ts`; no second `mix_tmr` entry was found. |
+| `construct` in `EQUIPMENT_OPERATIONS`; registry/schema/availability | `equipment.ts#EQUIPMENT_OPERATIONS:8`; `machinery.ts#machineryToolEntries`; `machinery-configure.ts` | source-verified |
+| `checkMachineConfigure` treats T1 specialist correctly | `machinery.ts#checkMachineConfigure:701` | source-verified |
+| Handler binds wagon, operator skill, enabling feed inventory | `scheduler/machine-capability.ts`; `inputs.ts#mixTmr` | source-verified |
+| No second `construct` registration shadowing it | `TOOL_REGISTRY` single entry per action | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `configure_machine`, `start_work_order`/`activate_work_order` (`construct`), `mix_tmr`.
+- **Registration/availability:** one entry per action; specialist domain gate.
+- **Handler:** activation binds wagon/operator/feed; missing feed queues with actionable next step.
+- **Engine mutation:** `mixTmr` draws feed lots, posts fuel/wear, persists ration state.
+- **Scheduler/Night:** construct order progresses through scheduler.
+- **Persisted state/invariants:** feed lot quantities persist.
+- **Observation/alert:** specific rejection codes with enabling tools.
+- **Ledger/NAV:** feed/fuel valued from persisted state.
+- **Evidence class:** source-verified.

@@ -1,24 +1,21 @@
 # Stage 7 — Profit
 
-**Verdict: Not demonstrated: dome cosmetic to published economics.**
+## What the agent needs
 
-## Design intent
+A fixed-seed 365-day year must make the dome consequential and reward planning around it.
 
-`lat.md/validity.md` expects a consequential dome reward for planning.
+## What works
 
-## Traced caller chain
+- A paired counterfactual is published: `heat-dome-extreme-farmer` seed 3, metric `nav`, delta **1,920,000**, `pass:true` (`docs/reference/scripted-year-baseline.json`). [committed-artifact]
 
-`cropLens("heat-dome-extreme-farmer", …, 160, 40, …)` → NAV delta.
+## What is broken or missing
 
-## What works (evidence)
-
-- [committed-artifact] Lens counterfactual passes (deltaCents 1,920,000) on an injected yield.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [committed-artifact] Seeds 1/2/3 all `profitable:false`.
-- [source-verified] `cropLens` injects a fixed corn stand (`runner/lifecycle-drivers-environmental.ts:759-762`).
+- **D-07 (High):** `cropLens('heat-dome-extreme-farmer','growing crops yield',160,40,['shaded','heat-dome'])` (`lifecycle-drivers-environmental.ts:762-765`) prices an injected 160 vs 40 bu/ac, not a dome decision; seeds 1/2/3 all `profitable:false`. [committed-artifact][source-verified]
 
 ## How to fix
 
-- Real dome driver/counterfactual with a NAV band and seed floor.
+Real dome driver/counterfactual using the arming tool with an NAV band and a profitable seed.
+
+## Previously reported — now resolved / partial
+
+Dome trigger/staged observation and compound stamping implemented (`events.ts:163-206,302-417`) [S]; magnitude band and calibrated severity table exist, all extremes enabled by default (`events-breadth.ts:15`, `calibrated-weather.ts:283-321`) [S]; NEW public `arm_disaster_campaign(eventId)` resolves the stale no-arming-tool gap [S]; NEW `get_extreme_outlook` publishes interval and severity midpoint (D-06 mostly resolved) [S].

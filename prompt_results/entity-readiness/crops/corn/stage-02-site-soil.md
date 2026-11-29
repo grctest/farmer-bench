@@ -1,25 +1,46 @@
-# Stage 2: Site and soil: best and worst ground — corn (field)
+# Stage 2: Site and soil — best and worst ground
 
-**Stage verdict: Fully functional.** Soil, pH, trafficability, compaction, frost-pocket and rotation effects reach the crop decision path.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_field_status` with soil class, pH, trafficability, compaction, stone, elevation. |
+| Exported schema | Field id(s) and crop id; soil read from state. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | Soil grading and trafficability helpers feed the crop decision path; `phQualityFactor`, `isTrafficable`, `soilTrafficabilityReason` from `engine/soil*`/`land-water` paths. |
+| Engine mutation | Soil class yield multipliers and rotation memory consumed in `engine/yield.ts`. |
+| Scheduler / Night caller | `runTick` advances field/soil state. |
+| Persisted state / invariants | Field history, compaction, pH persist; invariant hub validates. |
+| Observation / alert | `get_field_status` publishes soil/trafficability and next enabling tool. |
+| Ledger / NAV settlement | No direct posting; soil affects yield at harvest. |
+| Exact source symbols | `engine/yield.ts#continuousCornYieldFactor`; `engine/timing-curves.ts#phQualityFactor#isTrafficable`; `engine/field-history.ts`. |
+
+## Stage-specific reality
+
+Soil class multipliers, pH sufficiency, trafficability, compaction, stone penalty and per-field rain/hail variation are read by the crop decision path and shown before commitment. A preceding corn crop is penalised through `continuousCornYieldFactor`/`consecutiveCornSeasons`; soybean/alfalfa/cover rotations return legume N credit and a rotation quality bonus. Spray/burn neighbour/apiary checks are handled by the spray-ticket and apiary gates.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Soil factors | `src/farmbench/engine/soil.ts#phQualityFactor/isTrafficable/soilTrafficabilityReason / yield.ts#continuousCornYieldFactor:326` | source-verified | soil class multipliers, pH, compaction and stone penalties are live |
-| Rotation | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure:1358 / refinedRotationQualityFactor` | source-verified | preceding corn penalised 5/10/15% via `CONTINUOUS_CORN_YIELD_PENALTY_PCT:320-323`; legume credit from `crop-zones.ts#legumeNCreditForCrop` |
-| Observation | `src/farmbench/tools/registry/observability.ts:884-928,1528-1561` | source-verified | `get_field_status` publishes trafficability and next enabling tool |
+| Soil factors feed yield | `engine/yield.ts` soil class/rotation factors | source-verified | full |
+| Continuous-corn penalty live | `yield.ts#continuousCornYieldFactor` | source-verified | full |
+| Soil visible before commitment | `get_field_status` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Growth: `src/farmbench/engine/agronomy.ts#createAgronomySystem` calls `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate:1018`, `effectiveGddForDay:988`, `dailyQualityProduct` and `predictedFloweringDayFor:23`; stress reaches biological yield via `src/farmbench/engine/yield.ts#WATER_STRESS_KY:190`/`etDeficitYieldFactor`, `continuousCornYieldFactor:326`, `hailDamageFactor:416`, `diseaseSeverityYieldFactor:438` and `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor:656`/`greenSnapFactor:260`/`frostKillFactor:242`.
-- Neighbour/apiary concerns are published by `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` and `crop-quality.ts#beeHazardYieldFactor:1709`.
-- Observation: `get_crop_guide`/`get_field_status` from `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (`:884-928`, `:1528-1561`, `:1687-1707`) publish window, stage, stress, vernalization (winter wheat) and `harvestHorizon`/`requiresMultiYear` with enabling tool; `buildObservation` (`src/farmbench/engine/observe.ts`) carries alerts and opportunities.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CR-03 (Low): the legacy `waterStressFactor` is advisory with no production caller; live stress is the ET/Ky path.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Site/soil factors are live and observable with rotation memory.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

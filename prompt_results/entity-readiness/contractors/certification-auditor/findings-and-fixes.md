@@ -1,47 +1,49 @@
-# Findings and fixes — Certification auditor (program relationship)
+# Findings and fixes — Certification auditor (program relationship) (re-run 2026-11-28)
 
-All findings below were re-derived from current `src/` on this re-run. Evidence labels: **source-verified** (read directly from current source), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No dispatcher probe was run and no runtime success is claimed.
+**Verdict: Partially functional.** Six programs, seeded audits, record-completeness suspension, reinstatement and certified-sale resolution are live; there is no bookable inspector, the nightly audit marker re-draws daily, and local_csa needs an outlet flag.
 
-Severity: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead/materially misleading/economically exploitable/major compliance gap), Medium (partial mechanic/hidden state/material agent friction), Low (localized schema/document/helper drift).
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-## Current findings
+Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
-| ID | Severity | Stages | Finding |
+| ID | Severity | Status | Finding |
 |---|---|---|---|
-| H-1 | High | 1 | No hire_inspector tool: audits are seeded, so the verification counterparty has no bookable identity |
-| M-1 | Medium | 4, 7 | Night audit draws repeat daily, making the effective audit probability far above the published annual rate |
-| L-3 | Low | 6 | local_csa premium requires a matching outlet certification flag |
+| H-1 | High | OPEN | No hire_inspector tool: audits are seeded, so the counterparty has no bookable identity |
+| M-1 | Medium | OPEN | Night audit draws repeat daily, making effective audit probability far above the published annual rate |
+| L-3 | Low | OPEN | local_csa premium requires a matching outlet certification flag |
 
-## H-1 — No hire_inspector tool: audits are seeded, so the verification counterparty has no bookable identity (High)
+## Findings in detail
 
-**Evidence (source-verified).** repo-wide scan finds no `hire_inspector` symbol. `engine/certifications.ts#certificationAuditFires` draws on the events stream with audit_probability_pct/100; the certification tools plus `reinstate_certification` are the only provider-visible surface. lat.md/providers.md has no auditor identity row.
+### H-1 — No hire_inspector tool: audits are seeded, so the counterparty has no bookable identity (High, OPEN)
 
-**Fix (exact file/symbol).** Decide the product contract explicitly: add a `hire_inspector` tool that books an audit slot and posts a fee through `tools/registry/certification.ts#certificationToolEntries`, or document in lat.md/providers.md that the auditor is a seeded process and expose the seeded schedule in get_certifications.
+**Evidence (source-verified).** Repo-wide scan finds no `hire_inspector` symbol in `src/` (only prompt text). `engine/certifications.ts#certificationAuditFires:477` draws on the events stream with `audit_probability_pct/100`; the certification tools plus `reinstate_certification` (`tools/registry/compliance.ts:903`) are the provider-visible surface. `lat.md/providers.md` has no auditor identity row.
 
-**Positive regression scenario.** An agent can discover an audit date and, if bookable, pay a stated fee to schedule it; the seeded draw still governs outcome quality.
+**Fix (exact file/symbol).** Decide the product contract: add a `hire_inspector` tool that books a slot and posts a fee in `certificationToolEntries`, or document in `lat.md/providers.md` that the auditor is a seeded process and expose the seeded schedule in `get_certifications`.
 
-**Negative regression scenario.** A caller cannot force a passing audit or schedule an audit outside the published program terms.
+**Positive regression scenario.** An agent can discover an audit date and, if bookable, pay a stated fee to schedule it.
 
-## M-1 — Night audit draws repeat daily, making the effective audit probability far above the published annual rate (Medium)
+**Negative regression scenario.** A caller cannot force a passing audit or schedule outside published program terms.
 
-**Evidence (source-verified).** `engine/certifications.ts#certificationNightAuditKey:499-500` returns `certification_audited:<yearIndex>:<day>`, so the marker changes every night. `auditCertificationsNight:605-658` draws certificationAuditFires each Night for any application with incomplete records; skipped markers are also day-keyed (:677-680), so they do not prevent the next night's draw.
+### M-1 — Night audit draws repeat daily, making effective audit probability far above the published annual rate (Medium, OPEN)
 
-**Fix (exact file/symbol).** Key the audit marker by application and crop year (e.g. `certification_audited:<applicationId>:<yearIndex>`) and draw once at the published audit day or a seeded day; keep lastAuditYearIndex/lastAuditPassed as the persisted result.
+**Evidence (source-verified).** `engine/certifications.ts#certificationNightAuditKey:499-500` returns `certification_audited:<yearIndex>:<day>`, so the marker changes every night. `auditCertificationsNight:605-658` draws for any incomplete-record application each Night; skipped markers are day-keyed too (`:677-680`), so they never prevent the next night’s draw.
 
-**Positive regression scenario.** A 25% program audits a fixed share of incomplete claims per year under a fixed seed; a clean record is never suspended.
+**Fix (exact file/symbol).** Key the marker by application and crop year (e.g. `certification_audited:<applicationId>:<yearIndex>`) and draw once at the published/seeded audit day; keep lastAuditYearIndex/lastAuditPassed as the result.
 
-**Negative regression scenario.** Repeated Night passes with the same marker are no-ops, and a false claim still triggers a fine and violation through settleCertificationFraudFines.
+**Positive regression scenario.** A 25% program audits a fixed share of incomplete claims per year; a clean record is never suspended.
 
-## L-3 — local_csa premium requires a matching outlet certification flag (Low)
+**Negative regression scenario.** Repeated Night passes with the same marker are no-ops; a false claim still triggers a fine.
 
-**Evidence (source-verified).** `engine/certifications.ts#resolveCertificationSale:899-915` filters active certifications for local_csa through `certificationOutletMatches(definition, outletCertification ?? outletRequiresCertification)`. A certified local_csa farm selling through an outlet that does not declare the program gets zero premium.
+### L-3 — local_csa premium requires a matching outlet certification flag (Low, OPEN)
 
-**Fix (exact file/symbol).** Publish the outlet-certification requirement in get_certifications and the sale tool result, naming the enabling channel tool when an active local_csa certificate is not paid.
+**Evidence (source-verified).** `engine/certifications.ts#resolveCertificationSale:899-915` filters active local_csa certifications through `certificationOutletMatches(definition, outletCertification ?? outletRequiresCertification)`. A certified local_csa farm selling through an outlet without the program flag gets zero premium.
 
-**Positive regression scenario.** A local_csa sale through a matching CSA outlet pays the 12% premium; the same lot through a generic spot outlet reports a withhold reason.
+**Fix (exact file/symbol).** Publish the outlet-certification requirement in `get_certifications` and the sale tool result, naming the enabling channel tool when a certificate is not paid.
 
-**Negative regression scenario.** No outlet flag can be supplied by the caller to mint a premium for a non-CSA channel.
+**Positive regression scenario.** A local_csa sale through a matching CSA outlet pays 12%; a generic spot lot reports a withhold reason.
 
-## Now-fixed items (stale findings resolved in current source)
+**Negative regression scenario.** No caller-supplied outlet flag can mint a premium for a non-CSA channel.
 
-No stale finding was resolved: every previously reported gap remains present in the current source and is carried forward above.
+## Now-fixed items (claimed gaps that no longer reproduce)
+
+No stale finding was resolved: every previously reported gap still reproduces in the current source and is carried forward above.

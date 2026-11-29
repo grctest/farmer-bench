@@ -1,28 +1,17 @@
-# Stage 6 — Value-added sales — flower value-added farmer
+# Stage 6 — Value-added sales (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+All outlets gate finished goods on traceability/spoilage and ignore caller prices.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `sell_direct`, `sell_product` | `tools/registry/market-channels.ts#marketChannelsToolEntries`, `tools/registry/markets.ts#marketsToolEntries` | accepts `processed_*` finished goods | source-verified |
-| Effective | sale gate | `engine/value-added-processing.ts#finishedGoodSaleGate`, `#finishedGoodPriceCentsPerKg` | spoiled/untraceable goods rejected; price from state | source-verified |
-| Effective | food safety | `engine/food-safety.ts#finishedGoodSaleBlock`, `#traceabilityComplete` | untraceable lot blocked | source-verified |
-| Reachable | standing gate | `market-channels.ts:359` `buyerStandingBlock` | blacklisted buyer blocked — **now fixed (AUD-03)** | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| finished-good sale gate | `engine/value-added-processing.ts#finishedGoodSaleGate` | source-verified | supported |
+| price authority | `finishedGoodPriceCentsPerKg` (`:195`) — provisional register (VA-06) | source-verified | partial |
+| traceability / withdrawal | `food-safety.ts#traceabilityComplete`, `#finishedGoodSaleBlock`, `chain-audit.ts#recordChainAudit` | source-verified | supported |
+| caller-price rejection | `market-sale-paths.ts#settledLotPriceCents` (`market-channels.ts:359` standing) | source-verified | **AUD-03 fixed** |
+| outlets | `markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries` | source-verified | supported |
 
-## Trace
+**Trace:** `sell_direct`/`sell_product` → finished-good gate + traceability/withdrawal + standing → state-derived price → one-time inventory consumption → ledger/NAV. Spoiled or untraceable goods are rejected; caller price keys are ignored.
 
-- **Exposed / reachable:** finished goods can be offered through direct/product outlets.
-- **Executed / effective:** caller prices ignored; spoiled/untraceable goods blocked at every outlet.
-- **Settled:** one-time cash post.
-- **Repeatable:** no runtime replay.
-
-## Gaps / now-fixed
-
-- **Now-fixed AUD-03:** standing block live in `sell_direct`.
-- VA-06 (Medium): finished-good price not catalog-backed.
-
-## Verdict rationale
-
-Sale gates are sound; partial for the price-authority gap and unprobed runtime.
+**Verdict: supported (AUD-03 resolved; VA-06 carried).** Economics not verifiable from source.

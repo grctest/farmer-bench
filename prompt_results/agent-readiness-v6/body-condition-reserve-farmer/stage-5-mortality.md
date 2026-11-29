@@ -1,39 +1,44 @@
-# Stage 5: Mortality — body-condition and reserve farmer
+# Stage 5: Mortality — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-Shortage mortality from Night sufficiency through head loss, movement records, cash/asset value and sale eligibility; timely top-ups avert it.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Mortality and herd-status readouts published | source-verified |
-| Reachable | Shortage seam required | source-verified |
-| Executed | `dailyMortality`/`settleMortality` run in `advanceHerdForTick` | source-verified |
-| Effective | Head/value loss and movement records persist | source-verified |
-| Observable | Condition/reserve alerts disclosed | source-verified |
-| Settled | Asset value and ledger updated | source-verified |
-| Repeatable | Unique records; invariant checks | source-verified |
+| Exposed | Mortality from Night sufficiency | source-verified |
+| Reachable | Shortage tiers, herd detail | source-verified |
+| Executed | `dailyMortality`/`settleMortality` in `advanceHerdForTick` | source-verified |
+| Effective | Head loss + movement records + value removal | source-verified |
+| Observable | Loss notices | source-verified |
+| Settled | Ledger/NAV impact | source-verified |
+| Repeatable | Unique records | source-verified |
+
+## Trace (source-verified)
+
+Shortage mortality is derived from Night sufficiency, removes head/asset value, writes movement records and blocks sale eligibility; timely top-ups change survival on the next tick.
 
 ## Positive path
 
-A timely top-up keeps sufficiency high and no heads die at Night.
+A topped-up herd avoids the mortality tier.
 
 ## Negative / guard path
 
-A prolonged shortfall removes heads/value once with a movement record; `assertLivestock` guards state.
+A neglected herd loses head once with a movement record.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-reserves.ts#dailyMortality#conditionDrift
-- src/farmbench/engine/livestock-tick-helpers.ts#settleMortality#herdSufficiency
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock
+- `engine/livestock-reserves.ts#dailyMortality`
+- `engine/livestock-tick-helpers.ts#settleMortality`
+- `engine/livestock-tick.ts#advanceHerdForTick`
+- `engine/livestock.ts#updateLivestock`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,7 +1,12 @@
-# Stage 11 — Death and disease
+# Stage 11 — Death, disposal and disease failure
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified).** Mortality/disease removal, invariant protection and specific rejection codes are live; no live-outlet bypass.
 
-Mortality 0.0002/day settles integer head loss via `settleMortality` and death movements; `assertStateInvariants` prevents a dead animal being sold or counted in the pen with specific codes. `advanceHerdDisease:151` quarantines; `livestockSaleGate` blocks a diseased/withdrawn animal from any carcass or live-sale bypass. `depopulationPlan`/indemnity paths exist in `livestock-reportable.ts` and settle once.
+| Claim | Evidence | Source |
+|---|---|---|
+| Death removes from pen/inventory | source-verified | `livestock-tick-helpers.ts#settleMortality` |
+| Invariants / no double sale | source-verified | `state/invariants.ts#assertStateInvariants` |
+| No live-outlet bypass of carcass gate | source-verified | `livestockSaleGate` all outlets |
+| Indemnity settles once | source-verified (source only) | ledger |
 
-No runtime probe confirmed the rejection-code path end-to-end; conclusions are source-derived. Disposal observability comes from `care.ts#dispose` and predation/disposal multipliers.
+No runtime probe.

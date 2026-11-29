@@ -1,25 +1,34 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
+## Claim under audit
+
+Can a fixed-seed year of orchard interactions be reconciled through price/term changes and reputation movement, with a repeatable second season?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Standing survives tick/year | `src/farmbench/engine/community.ts:461-484`; `state/invariants.ts` | source-verified |
-| Price/term changes consume persisted standing | `src/farmbench/tools/registry/community.ts:750-755` | source-verified |
-| NAV standing line | `src/farmbench/engine/scoring.ts:400-422` | source-verified |
-| 365-day clock | `src/farmbench/core/calendar.ts` | source-verified |
+| `engine/scoring.ts#scoreFarmRun` (standing loop `:399-422`) | source-verified | neighbour standing priced in NAV |
+| `engine/state/invariants.ts#assertStateInvariants` | source-verified | reputation/ledger invariants |
+| `engine/reputation.ts#adjustReputation:233-242` | source-verified | immutable state update persists across ticks |
+| Terminal 365-day run | not re-probed | no dispatcher probe authorized |
 
-## Complete trace
+## End-to-end trace
 
-- Source supports persisted standing and priced effects; a second season would start from stored neighbour/reputation state.
-- No fixed-seed 365-day run executed (no authorization): terminal reachability and economic viability unproven.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Settled | `trade_with_neighbour` | priced sale | ledger + standing mirror | Night collects receivable | invariants | data | NAV priced standing | `community.ts:760-829`, `scoring.ts:399-422` | source-verified |
+| Durable | tick/year boundary | n/a | — | tick runs | reputation persists | band stable | — | `reputation.ts:233-242` | source-verified |
+| Repeatable | second season | n/a | — | — | — | — | — | no runtime probe | not re-probed |
 
-## §3 specific checks
+## Verdict
 
-- Technical support: partial. Economic viability: not established; do not infer from scripted reference.
+**Not verifiable (source-only).** Source establishes pricing, settlement and persistence; no economic viability claim or runtime success is asserted. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-03 (Low) (undisclosed NAV effect).
+Positive (authorized): a seeded 365-day run with repeated orchard trades reaches terminal state with balanced ledger. Negative: a forged standing/band argument must not change price or NAV.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day / 1460-tick horizon. Evidence source-verified; runtime not re-probed.

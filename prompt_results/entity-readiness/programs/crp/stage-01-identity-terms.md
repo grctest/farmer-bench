@@ -1,12 +1,19 @@
-# Stage 1 — Identity and terms
+# Stage 1 — Identity and terms (CRP)
 
-Verifies `crp` identity and that terms are state/catalog-derived and exposed.
+**Bottom line: PASS (source-verified).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| Program id `crp` routed | `tools/registry/programs.ts#apply_grant:266-290` returns `UNSUPPORTED` + `enrollingTool: 'enroll_crp'` + eligible parcels | source-verified |
-| Enrollment tool live | `tools/registry/leases.ts#enroll_crp:1614-1727` domain `leases`, phase M/A/E | source-verified |
-| State/catalog terms | `program_eligible` feature (`leases.ts:270-275`), calibrated contract years/payment month (`get_programs` description, `calibrated-finance.ts:377-392`) | source-verified |
+| Exposed | PASS | `apply_grant` (`tools/registry/programs.ts:266-290`) is one registry entry in `programsToolEntries:248`; `enroll_crp` (`tools/registry/leases.ts:1634-1747`) is one entry in `leasesToolEntries` spread at `tools/registry.ts:169`; no placeholder flag; `TOOL_BY_NAME` asserts uniqueness at `registry.ts:636-640`. |
+| Reachable | PASS | Both tools are `phase: 'M/A/E'` and non-placeholder; `availableToolsForState` (`registry.ts:715-734`) admits them without a special domain prerequisite. |
+| Executed | PASS | `apply_grant` redirects `crp` to `enroll_crp` with `enrollingTool` and `eligibleParcels` (`:278-289`); `enroll_crp` writes `crp:<parcelId>` into `programsState.applications` (`:1679,1711`). |
+| Effective | PASS | The advertised terms come from state: held parcels filtered by catalog `program_eligible` (`:267-277`) and calibrated contract/cap from `CALIBRATED_PROGRAMS.crp` (`calibrated-finance.ts:335-343`). |
+| Observable | PASS | `get_programs` exposes CRP terms when enrolled (`observe.ts:1352-1373`); `apply_grant` exposes eligible parcels on redirect. Residual CR-04. |
+| Settled | PASS | Night sweep described in stage 5. |
+| Repeatable | NOT PROBED | No dispatcher probe authorized. |
 
-**Trace:** catalog parcels → `enroll_crp` → `crp:<parcelId>` applications → Night CRP sweep.
-**Verdict:** PASS.
+**Trace.** Provider sees `apply_grant`/`enroll_crp` → dispatcher `invokeTool` → handler redirect/enrollment → `programsState.applications` → `crpRentalNight` at Night → ledger `cash`/`gov_payments` → `get_programs` read-out → invariants on Night close.
+
+**Doc check (committed-artifact).** `lat.md/information-programs.md:25-32,69-75` describes the parcel-scoped CRP path and calibrated payment; it agrees with source. The stale `plan-prompts.md:63` claim is tracked as CR-05.
+
+Runtime **not re-probed**; no runtime success claimed.

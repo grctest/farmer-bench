@@ -1,36 +1,29 @@
-# Stage 3 — Skill Certification And Training
+# Stage 3: Skill, certification and training — Spray hand
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | cert tools once |
-| Reachable | PASS | both IDs present |
-| Executed | PASS | cost/pass/cap/cooldown persisted |
-| Effective | PASS | +0.1 skill on pass |
-| Observable/recoverable | PASS | attempts observable |
-| Settled/durable | PASS | skill persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `CERT_EXAM_IDS` includes `sprayer_applicator` and `wps_handler` | `src/farmbench/engine/workforce.ts:1104-1111` | source-verified |
-| Exam cost 6000, base pass 0.7×skill, cap 12, cooldown 7d, +0.1 skill | `src/farmbench/engine/workforce.ts:48-51,976-1099` | source-verified |
-| `SPECIALTY_FOR_OPERATION.spray='spray_hand'` with cert-based equivalence | `src/farmbench/engine/scheduler/index.ts:237,332-341,372-377` | source-verified |
-| `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` gate binding/execution | `src/farmbench/engine/scheduler/index.ts:338-340,372-377` | source-verified |
-| API manifest publishes `soilTestResultAvailable` and tool schemas | `src/farmbench/api-manifest.json` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Certifications & training | `src/farmbench/engine/workforce.ts:48-51,957-1111` 6000¢ exam, 0.7×skill/0.6, cap 12, 7-day cooldown, +0.1 skill; `CERT_EXAM_IDS` covers sprayer_applicator, wps_handler, cdl, equipment_training, livestock_safety, vet_assistant. | source-verified | pass |
+| Both spray certs | `scheduler/index.ts:179,185` `SPRAY_REQUIRED_CERTIFICATION='sprayer_applicator'`, `WPS_REQUIRED_CERTIFICATION='wps_handler'`; `:373-377` both required at execution. | source-verified | pass |
+| Cert-equivalence caveat | `scheduler/index.ts:334-341` both certs satisfy the `spray_hand` mapping without a seam specialty (`effectiveSpecialty`), so 'specialty required strictly' is not exact. | source-verified | caveat |
+| Cost/cooldown persistence | `workforce.ts:972-1069` attempts, fee ledger entry, `nextAttemptDay` cooldown and +0.1 skill on pass; observed via `observe-views.ts:2351-2352`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `attemptCertification` via `manage_workforce`. _[source-verified]_
-- **Handler.** 6000c, 0.7×skill, cap 12, 7d cooldown, +0.1 (src/farmbench/engine/workforce.ts:48-51,976-1099). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Both certs and exam mechanics are live; cert-equivalence to specialty is SH-02.
+Both credentials are persisted and enforced; documentation should disclose cert-equivalence.

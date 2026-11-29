@@ -1,28 +1,19 @@
-# Stage 2 — Projection (liquidity-manager farmer)
+# Stage 2 — Projection
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
-
-`project_cash_flow` and `get_financial_report` show horizon-sorted payables, cash on hand, shortfall and historical ledger cash flow; payables-only scope is now explicitly disclosed (V34-03).
+**Verdict:** Partially functional. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `project_cash_flow` (`*`) | `finance.ts#project_cash_flow:859-919` | source-verified |
-| Payables source | `obligations-night.ts#upcomingObligationItems:57` | source-verified |
-| Historical cash flow | `financial-report.ts#buildCashFlowReport:268` | source-verified |
-| Disclosure | `finance.ts:864-865,907-908` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `finance.ts#project_cash_flow:873` phase `*`, readOnly | one entry | source-verified |
+| Reachable | declared closed schema, `horizonDays` 1–365 | validated | source-verified |
+| Executed | `finance.ts:913-916` | payables-only math | source-verified |
+| Effective | `basis`, `receivablesModeled:false`, shortfall, historical ledger | not an income forecast | source-verified |
+| Observable | description says so explicitly (`:878-879`) | strongly disclosed | source-verified |
+| Settled | read-only | source-verified |
+| Repeatable | second call deterministic | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** `project_cash_flow` with `horizonDays` schema (1–365) and `dry_run` compatibility flag.
-- **Registration & availability:** `finance.ts#financeToolEntries`, `phase:'*'`, read-only.
-- **Handler:** `cash - obligations.totalCents`; returns `basis`, `receivablesModeled:false`, `shortfallCents`, `critical`, `historicalLedgerCashFlow`.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** n/a.
-- **Persisted state/invariants:** uses persisted obligations/cash.
-- **Observation/alert:** `critical` flag when projected balance < 0.
-- **Ledger/NAV settlement:** ledger leg is historical, not a forecast (disclosed).
-- **Exact source symbols:** `finance.ts#project_cash_flow`, `obligations-night.ts#upcomingObligationItems`, `financial-report.ts#buildCashFlowReport`.
-
-**Finding:** V34-03 (Low) — payables-only by design and now clearly labelled; do not present as a full receivables-inclusive forecast.
+`project_cash_flow` subtracts horizon-sorted known payables from cash on hand and returns a historical ledger report; receivables and scheduled income are deliberately not modeled. Finding: **V34-03 (Low)** — naming drift only, with strong disclosure.

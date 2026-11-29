@@ -1,30 +1,23 @@
-# Stage 5 — Health and biosecurity
+# Stage 5 — Health and biosecurity (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: varroa growth/treatment/withdrawal, queen failure/requeen recovery and baseline mortality advance from persisted state; treatment inside withdrawal blocks honey sale. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Varroa 0.1 start, +0.001/day, peak ~day 190; treat day 42, 14-day withdrawal | `engine/bees.ts:325`, `engine/bees-mite-constants.ts`, `apiary-quality.ts:88` | source-verified |
-| Treatment efficacy 0.83 immediate / 0.92 cumulative | `engine/bees-mite-constants.ts` | source-verified |
-| Queen failure 0.175/yr, queenless −7.5%/wk, requeen 25 d | `engine/bees.ts:325/:263` | source-verified |
-| Treatment inside withdrawal blocks honey sale/contamination | `livestock-health.ts:66`, `engine/bees.ts`, `community.ts:312` | source-verified |
-| Caller cannot self-report mite load/queen status | `updateColony` reads persisted state | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Varroa clock | `bees.ts#updateColony`, `bees-mite-constants.ts`, peak day 190 | source-verified | pass |
+| Treatment / withdrawal | `bees.ts` treatment state, `honeyWithdrawalUntilTick`, `livestock-health.ts#withdrawalTicksRemaining` | source-verified | pass |
+| Queen failure / requeen | `bees.ts#updateColony`, `apiary-gates.ts#SPLIT_RECOVERY_DAYS=25` | source-verified | pass |
+| No self-report of mites/queen | risk reads persisted colony state | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_bees action=treat/requeen/check_mites`.
-- **Registration/availability:** apiary tools require colonies; withdrawal gate on honey sale.
-- **Handler:** `updateColony` advances mites/queen/health from persisted state; treatment stamps withdrawal.
-- **Engine mutation:** mite load, queen state, population, withdrawal in `apiary.json`.
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** colony state; `assertApiaryContracts`.
-- **Observation/alert:** mite/queen/withdrawal alerts in `buildObservation`.
-- **Ledger/NAV:** treatment cost posts once; contaminated honey blocked.
-- **Exact symbols:** `updateColony` `bees.ts:325`; `deriveWinterRisk` `:263`; `withdrawalTicksRemaining` `livestock-health.ts:66`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:treat/requeen/mite_check`.
+- **Handler:** treats from persisted colony state; writes withdrawal deadline.
+- **Night:** `updateColony` advances mites/queen/mortality.
+- **Sale gate:** `honeyWithdrawalUntilTick` blocks honey lot.
 
-## §3 checks
+## Findings / now-fixed
 
-Varroa/queen/treatment clocks live and persisted (pass). Withdrawal blocks honey sale (pass). Requeen takes 25 d, not instant (pass). No caller self-report (pass).
+- No current finding at this stage.

@@ -1,14 +1,27 @@
-# Stage 08 — Observation and alerts (pump)
+# Stage 8 — Observation and alerts
 
-**Intent.** Condition, due day, overdue days, failed state, next tool and water service disclosed.
+**Stage verdict:** Partial
+**Findings:** F-04
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Status tool | `get_infrastructure_status` (59.94, *): fields + overdue/daysUntilDue/enablingTool/serviceFactor + `waterServiceAvailable` for pump | Pass |
-| Enabling logic | failed -> repair; overdue -> inspect; else null | Pass |
-| Notice map | `noticeEnablingTool` maps base `INFRASTRUCTURE_FAILED` only; due/kind codes undefined | F-04 |
-| Observation view | `projectInfrastructureView` has no asset array | F-04 |
+| Observation view | `observe-views.ts#projectInfrastructureView 1270-1368` | source-verified |
+| Notice enabling map | `observe-alerts.ts#NOTICE_TOOL_BY_CODE 2214-2316` | source-verified |
+| Kind-specific codes | `infrastructure-service.ts#infrastructureFailureCode 245-248` | source-verified |
 
-**Evidence matrix:** status disclosure [source-verified Pass]; enabling logic [source-verified Pass]; due-notice unmapped [source-verified F-04]; observation omits assets [source-verified F-04].
+## Complete trace
 
-**Findings:** F-04 (Medium). **Regression:** + due notice offers inspection, failed notice offers repair, observation includes pump/water status; - healthy pump no enabling tool.
+- **Exposed:** status tool is richer than compact observation
+- **Reachable:** notices are emitted on failure/due
+- **Executed:** `noticeEnablingTool` resolves only registered references
+- **Effective:** `INFRASTRUCTURE_INSPECTION_DUE` and `INFRASTRUCTURE_FAILED_PUMP` resolve to undefined
+- **Observable:** compact `infrastructure` view has machines/structures/power but no asset array
+- **Settled:** n/a
+- **Repeatable:** notices are idempotently stamped
+
+## Fix / next step
+
+Add an assets projection to `projectInfrastructureView`; add due/`INFRASTRUCTURE_FAILED_*` map rules.

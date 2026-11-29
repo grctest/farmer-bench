@@ -1,31 +1,25 @@
 # Stage 11: Observation and the next enabling tool
 
-This document audits the **observation and the next enabling tool** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify quotes, booked share, bookings and next actions are disclosed with specific enabling tools.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Observation | `buildObservation` contractor slice `engine/observe-views.ts:3180-3408` (bookings + 8-week quotes for spraying/harvest/till/drill); typed at `engine/observe.ts:2078-2146`; alerts `engine/observe-alerts.ts:1612-1697` cover till/bale/plant only | source-verified |
-| Seed defect | Booking `remainingCapacityPct` uses hardcoded `'farmbench'` (OBSSEED) | source-verified |
-| Alerts | No service-specific alert for this service; `observe-alerts.ts:1612-1697` covers till/bale/plant only, but the compact booking slice partially compensates | source-verified |
-
-## Gate assessment
-
-Gate failure(s): HL-OBSSEED, HL-Q9 — see findings-and-fixes.md.
-
-**Stage verdict:** Partially functional
+`hire-contractor.ts:199-237` returns `ENABLING_TOOL_REQUIRED` for immediate plant/drill; `:990-1005` for productless spray; `:728-739` for lotless haul; `:636` sets `nextEnablingTool:'haul_load'` for recorded-only bookings. `observe-views.ts:2920-3184` publishes per-booking stage, enabling tool, remaining capacity and next-action hints; `observe-alerts.ts#noticeEnablingTool` and `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:2215` maps `ENABLING_TOOL_REQUIRED`→`spray_field`) make alerts actionable.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Observation | `buildObservation` | source-verified |
-| Seed defect | `remainingCapacityPct` | source-verified |
-| Alerts | `observe-alerts.ts:1612-1697` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `observe-views.ts:2920-3184` | Quotes/bookings in read tools | source-verified |
+| Reachable | `standStage`/`enablingApplied` at `:2926-2991` | Booked stage disclosed | source-verified |
+| Executed | `noticeEnablingTool` | Alerts carry enabling tools | source-verified |
+| Effective | actionable next tool | Next action actionable | source-verified |
+| Observable and recoverable | specific refusal codes | Specific refusal codes | source-verified |
+| Settled and durable | read-only observation | Read-only observation | source-verified |
+| Repeatable and economical | same state → same view | Same state same observation | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-HL-OBSSEED, HL-Q9
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

@@ -1,28 +1,42 @@
-# Stage 05 — Economic threshold and treatment — `potato_pvy` and `potato_blackleg`
+# Stage 05 — Economic threshold and treatment — Potato PVY and blackleg (provisional)
 
-**Stage verdict:** Partially functional
+**Stage verdict:** partially functional. **Entity:** `potato_pvy / potato_blackleg` on potato. **Evidence:** source-verified unless a row says otherwise.
 
-`economicThresholdPressure` is live as the vertebrate pressure floor; treatment charges come from work-order/label paths, not directly from the profile cost. 
-
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| economicThresholdPressure | `engine/wildlife.ts:332,450` | source-verified | PASS — sets vertebrate pressure floor; clamped cost/(value×loss×efficacy). |
-| Profile cost in decision | `engine/pests.ts#pestTreatmentDecision:601-637` | source-verified | PASS for advisory — uses profile cost/efficacy; optional caller overrides are advisory only. |
-| Applied charge | `engine/agronomy.ts#weedCompletionCharges:412-439 / crop-protection work orders` | source-verified | PARTIAL — spray/weed charges come from label and weed ladders, not the profile band. |
-| Label/REI/buffer/calibration | `engine/application-constraints.ts / engine/crop-interventions.ts` | source-verified | PASS — `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `REI` gates on the spray path. |
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
 ## Complete trace
 
-1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `potato_pvy` and `potato_blackleg`.
-2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
-3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
-4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
-5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
-6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
-7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
+| Trace field | Current source reality |
+|---|---|
+| Public tool/action + exact schema | `spray_field` (field_work, action `spray`, phase `M/A/E`; required `field_id`/`fieldId` + `product_id`/`productId` + `rate_l_ac`/`rateLPerAc` per `registry.ts:281-285`; optional setup/ticket args; **no efficacy or cost argument**). |
+| Registration / availability | `field-work.ts:210-274`; requires product inventory, machine/operator (else `QUEUED` -> `activate_work_order`), certifications `sprayer_applicator`+`wps_handler` and `spray_hand` specialty. |
+| Handler | Gates in order: `closedWindowBlock:222`, `sprayThresholdBlock:226`, `labelRateExceeded:234`, `duplicateSprayForField:251`, then `createSprayWorkOrder:270`. |
+| Engine mutation | Posts inventory/chemical and labour; stamps growth stage/rate/tank mix used later by `fieldMoaResistance:377-397`. |
+| Scheduler/Night caller | Work order completion on scheduler ticks; `agronomy.ts#weedCompletionCharges:411-438` for weed passes. |
+| Persisted state / invariants | `workOrders`, ledger postings with order-id memo dedupe; `invariants.ts:602-604` checks factor in 0..1. |
+| Observation / alert | `pestObservationAlerts` enables `spray_field`; `scout_field` returns `treat`, `economicThreshold`, `advice`. |
+| Ledger / NAV settlement | Cash from product/rate and weed ladder; **not** from `PEST_PROFILES.*.treatmentCostCentsPerAcre`. |
+| Exact source symbols | `pests.ts#economicThresholdPressure:642`, `#pestTreatmentDecision:583`, `field-work-resistance.ts#sprayThresholdBlock:102`, `application-constraints.ts#WEED_TOOL_ECONOMICS:1428`. |
 
-## Stage findings
+## Evidence matrix
 
-Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.
+| Claim | Status | Evidence class | Source |
+|---|---|---|---|
+| Economic threshold is live | PASS | source-verified | pests.ts:616; field-work.ts:626; wildlife.ts:318 |
+| Spray gates are state-derived | PASS | source-verified | field-work.ts:222-269; field-work-resistance.ts:102-221 |
+| Published 3800¢/acre is the posted charge | FAIL | source-verified | PEST_PROFILES consumers are advisory only; spray/weed charges from product/rate ladder |
+| Caller-supplied efficacy/cost admitted | PASS (not admitted) | source-verified | spray_field schema registry.ts:281-285 |
+
+## Findings raised by this stage
+
+- **F02 (High)** — Published per-acre treatment cost is advisory, not the posted charge (full entry in `findings-and-fixes.md`).
+- **F04 (Medium)** — Fixed 100,000¢/acre proxy prices alerts and booked economics (full entry in `findings-and-fixes.md`).
+
+## Resolved / now-fixed items relevant to this stage
+
+- **Advisory-helper status corrected (source-verified + committed-artifact).** Prior reports called `pestLossBand`, `pestTreatmentDecision`, `projectResistanceTrajectory` and `economicThresholdPressure` dead advisory helpers. Current source gives them live callers: `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075`; `pests.ts#pestObservationAlerts:389` -> `observe-views.ts:2693`; `agronomy.ts#fieldMoaResistance:332`; `wildlife.ts#economicThresholdForSpecies:318`. Only `pestDegreeDayPressure:543` and `pestDailyGrowth:682` remain caller-free. `lat.md/precision-agronomy.md:45-47` and `CHANGELOG.md:5` already state this; treat the prompt's "all five advisory" premise as stale reference, not a source defect.
+- **Single profile authority (source-verified).** `pests.ts#profileForCropState:264-311` is used by scouting (`field-work-advisory.ts#pestProfileForCrop:88`), crop zones (`crop-zones.ts:1494`), harvest (`crop-completion-harvest.ts:931,1062`) and agronomy (`agronomy.ts:611`); it excludes `provisional` profiles, honours `susceptibleStages` and uses insertion order as the deterministic tie-break. The former separate insertion-order `.find` scan is gone.
+
+## Entity note
+
+Two distinct provisional profiles: advisory visibility is honest; no live settlement is claimed.

@@ -1,27 +1,17 @@
-# Stage 5 — Lean grading — minimum-input flower farmer
+# Stage 5 — Lean grading (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+A no-line grading path exists: the cut completion grades and mints a positive-quantity bunch lot without requiring a built postharvest line.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `process_harvest_lot`, `build_postharvest_line` | `engine/postharvest.ts#processHarvestLot`, `#buildPostharvestLine` | generic lot/line tools; flower grade is minted at harvest | source-verified |
-| Reachable | no-line path | `engine/postharvest.ts` | generic path exists; flower lots need not pass a flower-specific line | source-verified |
-| Effective | downgrade for skipped inputs | `engine/flower-quality.ts#flowerHarvestGrade`, `GRADE_DISCOUNTS` | lower quality maps to florist_b/c/cull with haircuts | source-verified |
-| Settled | positive-quantity lot | `crop-completion.ts:1367` | `bunch` lot with positive quantity and state-derived value | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| grade ladder / discounts | `engine/flower-quality.ts#flowerHarvestGrade` (`:53`), `engine/grade-discounts.ts#GRADE_DISCOUNTS` | source-verified | supported |
+| no-line path | `engine/crop-completion.ts#applyFlowerHarvestCompletion` grades via `storageQuality.flowerQuality`, no `buildPostharvestLine` prerequisite | source-verified | supported |
+| skipped-input downgrade | quality overlay (`cumulativeQuality`, `dailyQualityProduct`) feeds grade; heat branch absent (AUD-02) | source-verified | partial |
+| positive graded lot | `FL-${order.id}` lot, `unit:'bunch'`, grade from ladder (`crop-completion.ts:1305-1324`) | source-verified | supported |
+| grading line optional | `engine/postharvest.ts#processHarvestLot`, `buildPostharvestLine` (optional enhancement) | source-verified | supported |
 
-## Trace
+**Trace:** completion → `flowerHarvestGrade` → `GRADE_DISCOUNTS` value factor → `harvestToInventory` positive lot → observation → NAV inventory bucket. No caller-controlled grade/price alias is honored; value derives from persisted quality. No cull-grade sale blocker at this stage (see stage 7).
 
-- **Exposed / reachable:** a cut produces a graded flower lot without a dedicated flower line.
-- **Executed / effective:** skipped inputs degrade grade through accumulated quality; caller cannot regrade by label.
-- **Settled:** positive-quantity graded lot is minted; cull lots have no outlet (MI-06).
-- **Repeatable:** no runtime replay.
-
-## Gaps
-
-- MI-06 (High): cull lots unsellable — the low-grade strategy's output cannot all be liquidated.
-
-## Verdict rationale
-
-Lean grading produces a sellable lower-grade lot for florist_a/b/c, but the cull tail has no market.
+**Verdict: supported, with AUD-02 carried from stage 3.** Economics not verifiable from source.

@@ -1,29 +1,24 @@
-# Stage 8 — Harvest execution and product grading
+# Stage 8 — Harvest execution and product grading (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: harvest requires an active work order, creates an integer `fish` stock lot with persisted grade from pond health; A≥85%/B≥70%/C with 1.1/1.0/0.85 multipliers. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Harvest work order binds resources; `harvestFishPond` creates integer `fish` stock | `animal-enterprises.ts:409-449`, harvest handler | source-verified |
-| Grade A ≥85% health, B ≥70%, else C; multipliers 1.1/1.0/0.85 | `animal-enterprises.ts:101-107`, `fishGrade` | source-verified |
-| Health at harvest is persisted pond truth, not caller label | `animal-enterprises.ts:819-838` | source-verified |
-| Rejected/incomplete work order rolls back rather than minting fish | `animal-enterprises.ts` guard checks | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Work order binding | `createFishHarvestWorkOrder` → `createWorkOrder` | source-verified | pass |
+| Integer fish lot | `harvestFishPond` creates `productId:'fish'` stock | source-verified | pass |
+| Grade thresholds | `fishGrade` (A/B/C from health) + `FISH_GRADE_HEALTH_THRESHOLDS` | source-verified | pass |
+| Multipliers | `FISH_GRADE_MULTIPLIER=1.1/1.0/0.85` (+ plural alias) | source-verified | pass (FP-03 naming) |
+| Persisted health truth | grade from pond health, not caller label | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `create_fish_harvest_work_order`, `harvest_fish_pond`.
-- **Registration/availability:** harvest requires active work order + season.
-- **Handler:** `createFishHarvestWorkOrder` (`:409`) builds proposed order; `harvestFishPond` creates fish lot with grade from persisted health/growth.
-- **Engine mutation:** integer `fish` inventory lot with grade.
-- **Scheduler/Night:** Night settlement (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** fish lot grade/quantity; `state/invariants.ts:104`.
-- **Observation/alert:** harvest readiness in `buildObservation`.
-- **Ledger/NAV:** lot value at graded price; no double count.
-- **Exact symbols:** `createFishHarvestWorkOrder` `animal-enterprises.ts:409`; `FISH_GRADE_MULTIPLIER` `:101`; `fishGrade`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `create_fish_harvest_work_order`, `harvest_fish_pond`.
+- **Handler:** work-order activation prerequisite; grade computed once and carried to lot.
+- **Ledger/invariants:** integer stock; rejected/incomplete order rolls back without minting fish.
 
-## §3 checks
+## Findings / now-fixed
 
-Real fish inventory lot with integer quantity (pass). Grade from persisted health (pass). No mint on rejected work order (pass). Multipliers match brief (pass).
+- FP-03 (Low): doc symbol names (`FISH_GRADE_MULTIPLIERS` vs `FISH_GRADE_MULTIPLIER`).
+- Now-fixed: no grade label accepted from caller; no work-order bypass.

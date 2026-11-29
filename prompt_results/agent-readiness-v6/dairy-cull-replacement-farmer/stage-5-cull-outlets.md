@@ -1,24 +1,25 @@
-# Stage 5 — Cull outlets (Fully functional)
+# Stage 5 — Cull outlets (dairy-cull farmer)
 
-`cull_livestock`, `sell|auction|processor_delivery`, `send_to_processing`, `process_livestock`, `sell_product` share the sale gate and settle once.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `livestockToolEntries`, `animalCareToolEntries`, `marketsToolEntries`, `manageLivestockDepth` |
-| Effective | Pass | source-verified | `auctionFeeSchedule`, `AUCTION_BID_SPREAD_FRACTION`, `processorDeliverySlots`, `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`, `processorPickupFromSale` (`engine/livestock-processing.ts`) |
-| Settled | Pass | source-verified | receivables, inventory lots, cash and ledger post once; `settleDueProcessing` has live Night caller (`market-system.ts:324`) |
-
-## Trace
-
-All live-animal, auction, processor, product-lot and carcass outlets call `livestockSaleGate`, so standstill/quarantine/withdrawal/certificate/deadstock rules are identical. Engine-derived fees and finite slots prevent caller minting. No parity gap found in current source.
+**Stage verdict: Fully functional.** All cull outlets share one authoritative sale gate, with engine-derived fees, finite slots, pickup receivables and caller economics ignored.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| All-outlet gate parity | source-verified | `livestockSaleGate` callers under `tools/` |
-| Settlement single-post | source-verified | `market-system.ts#settleDueProcessing:862`, `ledger.ts#postLedgerEntry` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| All-outlet gate parity | `livestockSaleGate` (`livestock-sale-gate.ts`), `saleGateForHerd` (`livestock-cohorts.ts`), `checkLivestockSaleAllowed:92` | source-verified | pass |
+| Auction fee/bid spread, processor slots/capacity | `livestock-processing.ts#auctionFeeSchedule:335`, `AUCTION_BID_SPREAD_FRACTION:36`, `processorDeliverySlots:601`, `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD:45` | source-verified | pass |
+| Pickup receivables / cash settlement | `processorPickupFromSale:283`, `settleDueProcessing` (caller `market-system.ts:324`) | source-verified | pass |
+| Inventory lots from processing | `manageLivestockDepth:163`; `sellLivestockProduct:357` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `cull_livestock`, `manage_livestock action=sell|auction|processor_delivery`, `send_to_processing` (`markets.ts:1089`), `process_livestock`, `sell_product`.
+- **Registration / availability predicate:** `livestockToolEntries:81`, `marketsToolEntries:223`; `availableToolsForState:715`.
+- **Handler → engine:** gate check at each outlet; engine-derived fees; receivables booked.
+- **Scheduler / Night caller:** `settleDueProcessing` `market-system.ts:324` clears pickups.
+- **Persisted state / invariants:** head/value removal, lots, receivables; `assertStateInvariants:115`.
+- **Observation / alert:** gate rejection codes with enabling tool.
+- **Ledger / NAV:** fee and proceeds post once; NAV via `scoreFarmRun:968`.
+- **Repeatability:** multiple outlet cycles.
+
+No open finding at this stage.

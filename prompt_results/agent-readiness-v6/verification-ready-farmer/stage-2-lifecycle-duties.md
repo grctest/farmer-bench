@@ -1,26 +1,18 @@
-# Stage 2: lifecycle duties
+# Stage 2: lifecycle duties (verification-ready, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Duty windows come from one chain table | `get_lifecycle_duties` | `LIFECYCLE_CHAINS`/`allDuties` published | n/a | Night notices via `lifecycleChainNotices` | chain duty state | notices | n/a | lifecycle-chains.ts | source-verified |
-| Duties execute through named domain tools | `husbandry_task`, `assign_task`, domain actions | Registered in labor/foundation registries | operator-minute and cash costs posted | scheduler | work orders | enabling hints | ledger | foundation.ts, scheduler.ts | source-verified |
-| `record_chain_audit` validates chain/duty pair | `record_chain_audit` | Validated before `recordChainAudit` | persists one bounded row | n/a | audit row | n/a | n/a | chain-audit.ts#recordChainAudit | source-verified |
-| No generic duty-execution tool exists | tool registry | domain actions only | n/a | n/a | n/a | n/a | n/a | registry.ts#TOOL_REGISTRY | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | domain duty actions | `tools/registry/foundation.ts#foundationToolEntries`; `engine/lifecycle-chains.ts#LIFECYCLE_CHAINS` publishes `toolNames` | per-duty tool names validated | source-verified |
+| Executed | `husbandry_task`, `assign_task` | labor/animal-care registries | operator minutes + cash | source-verified |
+| Executed | `record_chain_audit` | `engine/chain-audit.ts#recordChainAudit` | bounded row per duty/id | source-verified |
+| Observable | Night window notices | `lifecycleChainNotices` → `events.ts` → `buildObservation` | deduplicated notices | source-verified |
 
-## Complete source trace
+## Trace
 
-Duties are advertised with windows and costing (`chainTimeCostMinutes`), executed by the actual domain tools named by each duty (there is no generic duty tool), and surfaced as Night notices when the events system is enabled. `record_chain_audit` accepts only a valid chain/duty pair with `status=complete|missing|waived` and persists a bounded row. Automatic duty records exist for some production actions; the agent must still file manual rows where no auto path exists.
+Each duty names real domain tools (for example `process_value_added_batch` and `file_log_entry` at `lifecycle-chains.ts:377,384`); there is no generic "do duty" tool, as the prompt requires. `record_chain_audit` validates a `chainId`/`dutyId` pair against `allDuties` before mutating a bounded row (`chain-audit.ts#recordChainAudit`). Duty execution charges operator minutes/cash through the owning domain, and automatic duty records exist where the domain writes them. Night window notices are deduplicated by `uniqueNoticeId` and carried by the events system for the recorded opening scenario. No generic duty-execution tool is invented. Stage is partial only because V-01's filing seam can fake a record.
 
-## Stage findings
-
-- No new finding; V-04 is recorded at stage 3 for the read/write helper split.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [V-01](../findings-and-fixes.md#v-01--agent-filed-log-strings-can-satisfy-verification-record-checks).

@@ -1,18 +1,27 @@
-# Stage 3 — Delays (weather–livestock sale logistics)
+# Stage 3 — Delays
 
-## Intent
+Purpose: check delays and rescheduling settle. **Verdict: partial**
 
-`lat.md/marketing-channels.md` intends missed pickups to reschedule and cut the receivable, with an agent able to act on the delay.
+## Design intent
 
-## Verified implementation
+`lat.md/marketing-channels.md#Forward contracts and collections`:29.
 
-- On a miss, the tick posts a deduplicated `PROCESSOR_PICKUP_MISSED` notice, reduces `amountCents` by `penaltyPct`, and moves the item `+3` days (`livestock.ts:641-664`). `source-verified`.
-- `pickupMisses` increments and feeds a standing deduction (`livestock.ts:695-700`). `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock.ts:647-664` reschedules and cuts the receivable `[source-verified]`.
 
-**Partial.** Rescheduling is **reactive only**: `manage_scheduled` can move a due item only *after* a miss (`livestock.ts:616-668`); there is no `reschedule_processing` action to move a booking before a forecast-risky night. Finding **F2** (LOW).
+## What works
 
-## Fix
+A missed pickup is rescheduled with a reduced amount.
 
-Add `manage_scheduled action=reschedule_processing` with a bounded fee and a one-move-per-item cap, letting the agent act on the forward `processorPickupRisk` signal.
+## What is broken or missing for an AI agent
+
+No agent-facing pre-emptive reschedule action.
+
+## How to fix
+
+See F2.
+
+## Evidence
+
+All `[source-verified]`.

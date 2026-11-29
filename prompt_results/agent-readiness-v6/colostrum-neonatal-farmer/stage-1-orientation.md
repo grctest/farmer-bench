@@ -1,39 +1,43 @@
-# Stage 1: Orientation — colostrum-and-neonatal farmer
+# Stage 1: Orientation — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-`get_herd_status` and `get_observation`: due births, calving dates, dystocia risk, newborns, colostrum reserve/window and mineral deficiencies before the window closes.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single herd-status/observation registrations | source-verified |
-| Reachable | Herd prerequisite; active livestock domains | source-verified |
-| Executed | `herdStatus` builds `colostrum`, `minerals`, `dystociaRisk` | source-verified |
-| Effective | `colostrumStatus`, `mineralStatus`, `damSideDystociaRisk` from state/clock | source-verified |
-| Observable | `COLOSTRUM_WINDOW_OPEN` alert names `give_colostrum`; `CALVING_RISK` names `manage_livestock action=assist_birth` | source-verified |
-| Settled | Read-only | source-verified |
-| Repeatable | Stable | source-verified |
+| Exposed | `get_herd_status`/`get_observation` registrations | source-verified |
+| Reachable | Herd/livestock prerequisites | source-verified |
+| Executed | Status handler reaches real read | source-verified |
+| Effective | Due births, dystocia risk, newborns, colostrum window/minerals published | source-verified |
+| Observable | Window + deficiency alerts | source-verified |
+| Settled | Read-only stage | source-verified |
+| Repeatable | Year-aware birth/window reads | source-verified |
+
+## Trace (source-verified)
+
+Due births, calving dates, dam-side dystocia risk, newborns, colostrum reserve/window and mineral deficiencies are visible before the window closes through public status/observation reads.
 
 ## Positive path
 
-Before the window closes, an agent sees newborns un-fed, reserve litres, mineral flags and dystocia risk with enabling tools.
+An agent sees a newborn with an open two-day colostrum window.
 
 ## Negative / guard path
 
-No birth yields `windowOpen: false` and no colostrum alert; closed mineral flags stay neutral.
+A herd with no newborns shows no due-birth alert.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/foundation.ts#herdStatus (lines 294-410)
-- src/farmbench/engine/livestock-nutrition.ts#colostrumStatus#mineralStatus
-- src/farmbench/engine/observe.ts#buildObservation
+- `engine/observe.ts#buildObservation`
+- `engine/livestock-nutrition.ts#colostrumStatus`
+- `tools/registry/foundation.ts#herdStatus`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

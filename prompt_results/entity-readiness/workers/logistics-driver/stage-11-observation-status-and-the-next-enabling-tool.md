@@ -1,32 +1,37 @@
-# Stage 11 — Observation Status And The Next Enabling Tool
+# Stage 11 — Observation, status and the next enabling tool
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | read tools once |
-| Reachable | PASS | reachable |
-| Executed | PASS | buildObservation runs |
-| Effective | PARTIAL | some readouts indirect |
-| Observable/recoverable | PASS | queue/fuel visible |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify observation discloses driver skill, CDL/exemption, hours, fuel, load weight, queue wait and next enabling tool with gate-specific alerts. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Unified farm+NPC elevator queue and idle cost consumed by logistics tool | `src/farmbench/engine/elevator.ts:1211-1240; src/farmbench/tools/registry/logistics.ts:548-574` | source-verified |
-| Fuel reserve `FUEL_TANK_RESERVE_L`, `fuelBurnAgainstReserve`, `FUEL_RESERVE_LOW` alert | `src/farmbench/engine/machinery.ts:1186-1234` | source-verified |
-| Observation exposes CDL/exempt miles/queue/load gate | `src/farmbench/tools/registry/logistics.ts; src/farmbench/engine/observe-views.ts:2597,2643` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| CDL/exempt miles/payload verdict | `observe-views.ts` logistics slices | source-verified | published |
+| Queue/fuel | `FUEL_RESERVE_LOW`/`FUEL_RESERVE_INSUFFICIENT` alerts, unified queue readout | source-verified | visible, some indirect |
+| Load/hours | logistics readiness view, `get_action_capacity` | source-verified | hours/load disclosed |
+| Next enabling tool | `noticeEnablingTool` (`observe-alerts.ts`) | source-verified | certify/reduce load/refuel/reassign/wait queue |
+| Gate-specific alerts | compliance verdict failures surfaced through observation | source-verified | exact gate named |
 
-## Full trace
+## Complete trace
 
-- **Observation / alert.** CDL/exempt miles and payload verdict in `src/farmbench/engine/observe-views.ts:2597,2643`; `FUEL_RESERVE_LOW` alert (src/farmbench/engine/machinery.ts:1186). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `get_observation`, logistics status tools, `get_action_capacity` |
+| Registration / availability | read-only tools in their phases |
+| Handler | handlers project persisted state |
+| Engine mutation | none |
+| Scheduler/Night caller | `runTick` refresh |
+| Persisted state / invariants | no mutation |
+| Observation / alert | blocked haul has visible reason and enabling tool |
+| Ledger/NAV settlement | n/a for read-only tools |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Most driver gates are observable; some readouts are indirect rather than pre-commit numbers.
+None open (some readouts indirect rather than pre-commit numbers). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: observation shows a driver missing CDL beyond 150 miles and names `manage_workforce certify`.
+- Negative: qualified driver with fuel reserve shows no blocked-haul alert.
+- Probe status: **not run**.

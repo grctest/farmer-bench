@@ -1,33 +1,36 @@
-# Stage 10: Interaction with the crop and enterprise served
+# Stage 10: Interaction with the crop and enterprise served — Potato harvester (2-row trailed) (re-audit)
 
-Entity: `potato_harvester_2row` (Potato harvester (2-row trailed)). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
+Stage gate assessment for `potato_harvester_2row` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-## Gate verdicts
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | source-only | source-verified |
-| Effective | Partial | source-verified |
-| Observable/recoverable | Partial | source-verified |
-| Settled/durable | Pass | source-verified |
-| Repeatable/economical | Not re-probed | runtime-probed (none) |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
-| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
+|---|---|---|---|---|
+| Cure/blight quality from persisted state | `engine/crop-quality.ts#potatoCureOutcome:123, #potatoBlightQuality:93; #sugarBeetQuality:307` | source-verified | pass | — |
+| Lift/damage booking | `engine/crop-completion.ts#applyCropWorkOrderCompletion; engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | pass | — |
+| Grade haircut and observation | `engine/observe.ts#buildObservation; engine/crop-quality.ts:805,831` | source-verified | pass | — |
 
 ## Complete trace
 
-- `potatoCureOutcome` (crop-quality.ts:123-190) and `potatoBlightQuality` (93-96) consume persisted stone/bruise/blight state at settlement; `stoneBruiseDockagePct` and `stoneDamageProbability` are applied in crop-completion.ts:1735-1740, 2447.
-- `applyCropWorkOrderCompletion` books the graded lot; `storageCapacityAvailable` gates lot intake (crop-completion.ts:1544) but not the lift itself (HARV-02).
-- `CROP_SCOPE_MISMATCH` enforces [potato] at activation (machine-capability.ts:392-430).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/crop-quality.ts#potatoCureOutcome:123, #potatoBlightQuality:93; #sugarBeetQuality:307`; `engine/crop-completion.ts#applyCropWorkOrderCompletion; engine/crop-operations.ts#applyFieldOperationCompletion`; `engine/observe.ts#buildObservation; engine/crop-quality.ts:805,831`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-## Findings touching this stage
+## Stage verdict
 
-- HARV-01 [Medium] — Custom hire is generic `combine_harvest`, not a potato-lifting service (see `findings-and-fixes.md`).
-- HARV-02 [Medium] — Storage capacity gates lot intake, not the lift itself (see `findings-and-fixes.md`).
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

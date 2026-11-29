@@ -1,40 +1,41 @@
-# Stage 5 — Sale gates
+# Stage 5 — Sale gates (food-safety farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-`manage_livestock action=sell`, `sell_product`, `send_to_processing`, processor queues, direct/finished-good sales, grain inspection; withdrawal, quarantine, standstill, movement certificate, traceability, failed-test parity.
+`manage_livestock action=sell`, `sell_product`, `send_to_processing`, processor queues, direct/finished-good sales, grain inspection: withdrawal, quarantine, standstill, movement-certificate, traceability and failed-test parity.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | sale tools registered once across market/livestock groups. | source-verified |
-| Reachable | each outlet checks live lot/herd state. | source-verified |
-| Executed | gates run before inventory removal at each outlet. | source-verified |
-| Effective | `finishedGoodSaleGate` now called at four outlets; raw-lot species fallback remains. | source-verified — H-37-1 |
-| Observable/recoverable | specific block codes; non-destructive rejection. | source-verified |
-| Settled/durable | cash/receivables once per completed sale. | source-verified |
-| Repeatable/economical | parity across outlets largely holds. | source-verified — partial |
+| Exposed | Sale entries at `registry-livestock.ts:2202`, `registry-livestock-sales.ts:357`, `markets.ts:674,695`. | source-verified |
+| Reachable | Gate prerequisites enforced before mutation; enabling tools returned in rejection data. | source-verified |
+| Executed | `livestockSaleGate:290`, `lotFoodSafetyBlock:112`, `residueTestAcrossLots:233`, finished-good gates at four outlets. | source-verified |
+| Effective | One shared gate prevents caller-forged codes; H-37-1 species-wide withdrawal scalar. | source-verified |
+| Observable/recoverable | Structured `LivSaleGateResult` with `enablingTool`; non-destructive rejection. | source-verified |
+| Settled/durable | Cash, inventory removal and fine markers post once; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Retry after withdrawal expiry succeeds; guard paths fail safely; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `manage_livestock action=sell`, `sell_product`, `send_to_processing`, direct/finished-good sales.
-- **Handler:** `registry-livestock-sales.ts#sellLivestockProduct`, `registry-livestock.ts#sellLivestock`, `registry/markets.ts#marketsToolEntries`.
-- **Engine mutation:** `livestock-sale-gate.ts#livestockSaleGate` and `value-added-processing.ts#finishedGoodSaleGate` gate removal.
-- **Scheduler/Night caller:** `market-system.ts#settleDueProcessing` / `#applyDeliveryWindowMisses`.
-- **Persisted state/invariants:** `assertStateInvariants` on inventory/head counts.
-- **Observation/alert:** `buyer-standing.ts` gates blacklisted buyers.
-- **Ledger/NAV:** cash posted once per sale.
-- Exact symbols: src/farmbench/engine/food-safety.ts#finishedGoodSaleBlock:342; src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate:417 / #gradedLotSaleGate:332; src/farmbench/engine/market-system.ts:1180; src/farmbench/tools/registry/markets.ts:171; src/farmbench/tools/registry/market-channels.ts:638,675; src/farmbench/tools/registry/markets-specialty.ts:995.
+- **Tool/action/schema:** `manage_livestock action=sell`, `sell_product`, `send_to_processing`, `sell_finished_good_lot`, direct and elevator channels.
+- **Registration/availability:** sales entries in livestock/markets/market-channels registries; `TOOL_REGISTRY:579`.
+- **Handler:** `registry-livestock.ts#sellLivestock:2202`; `registry-livestock-sales.ts#sellLivestockProduct:357`; `registry/markets.ts#sellFinishedGoodLot:116`.
+- **Engine mutation:** `livestock-sale-gate.ts#livestockSaleGate:290`, `#lotFoodSafetyBlock:112`, `#livestockResidueTest:133`; traceability block at `registry-livestock-sales.ts:599-611`; finished-good gates `market-system.ts:1185`, `market-channels.ts:638,675`, `markets-specialty.ts:995`, `markets.ts:178`.
+- **Scheduler/Night caller:** inspection defect reveal `elevator.ts:743`; delivery/receivable settlement in `market-system.ts`.
+- **Persisted state/invariants:** lot removal, cash/receivable posts, fine markers; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702` surfaces holds and next enabling tool; `get_market_prices`/`get_food_safety_status`.
+- **Ledger/NAV:** `postLedgerEntry:141`; `scoreFarmRun:968`.
+- **Exact symbols:** as listed above; all current at HEAD `b170effb`.
 
 ## Positive path
-Sell a clean raw lot and a clean finished good; assert both settle with lineage intact.
+Sell a traceable lot after withdrawal expiry; assert cash posts once and inventory is removed.
 
 ## Negative / guard path
-Sell a blocked processed lot at every outlet; assert all refuse (parity now source-supported) and a raw lot with a treated same-species herd does not wrongly pass (H-37-1).
+Sell during withdrawal or with an untraceable lot; assert a specific block with an enabling tool and no cash/inventory mutation. Known gap: H-37-1 lets a treated same-species herd block a clean lot through the shared scalar.
 
 ## Findings raised in this stage
-H-37-1 (High). M-37-3 fixed (outlet parity).
+H-37-1 (High, execution order/all-outlet effect). M-37-3 parity is fixed; no other sale-gate defect reproduces.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

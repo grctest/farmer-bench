@@ -1,11 +1,18 @@
-# Stage 1 — Orientation (smoke and bees)
+# Stage 1 — Orientation (smoke-and-bees farmer)
 
-**Intent.** The agent must see smoke days, work-window flags and any forage restriction at the hives (`lat.md/weather.md#Work windows`, `lat.md/livestock.md#Apiary`).
+**Purpose.** Can the agent see smoke days, work-window flags and any forage restriction at the hives?
 
-**Source-verified [S].** Observation exposes work-window/smoke views with `enablingTool` hints (`work-windows.ts:122-193`); `bees.ts:919-921` derives the smoke index from `state.extendedSystems.workWindow.today.smokeIndex` or the `wildfire_smoke` event. `get_apiary_quality` is registered but omits smoke taint.
+## What works
 
-**Findings.**
-- **Medium (F40-02) [S]** — `get_apiary_quality` (`foundation.ts:609-663`) omits `smokeTaintPct`, so the primary tool hides accumulated taint even though a taint alert exists (`bees.ts:776-783`). **Fix:** add the field.
-- **Medium (F40-03) [S]** — food-safety honey view (`observe.ts:543-557`) reads stale field names, reporting default grade. **Fix:** read persisted `honey*`/`smokeTaintPct` fields.
+`observedWorkWindow` / `workWindowAlerts` (`work-windows.ts:237-282`) publish `smokeIndex`, `lightningWindow`, `restartDelayHours` and high-severity smoke alerts with `enablingTool: 'manage_work_windows'`. `projectWeatherView` publishes `workWindow` statuses and smoke index (`observe-views.ts:1243-1260`). `ApiaryObservation` publishes `smokeTaintPct`, `forageIndex` (with smoke) and `sitingHazardFactor` (`observe.ts:1005-1046`; `observe-views.ts:2032-2034,2072-2085`). `apiaryAlerts` reports taint with a cool-storage enabling tool (`bees.ts:781-789`). `source-verified`; `lat.md/weather.md#Work windows` and `lat.md/events-markets.md#Events`.
 
-**Resolved:** smoke/work-window observations are reachable before the agent acts — confirmed live.
+## What is broken / missing
+
+**OPEN F40-02 (MEDIUM) — `get_apiary_quality` omits smoke taint.** `foundation.ts:609-663` has no `smokeTaintPct`, though `ApiaryObservation` carries it and taint drives grade (`apiary-quality.ts:141-158`). An agent using the primary quality tool cannot read the taint it is meant to manage. `source-verified`.
+
+**OPEN F40-03 (MEDIUM) — stale moisture/purity in food-safety grade read.** `observe.ts:558-572` reads `view.moisturePct`/`view.floralPurityPct` via unsafe cast; persisted names are `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`). Refinement: `view.smokeTaintPct` **is** a real `ApiaryState` field (`bees.ts:214`), so that read is correct — two of three reads are stale, not three. `source-verified`.
+
+## How to fix
+
+- Add `smokeTaintPct` to the `apiaryQuality` row in `foundation.ts:634-662`.
+- In `observe.ts:558-572`, read `honeyMoisturePct`/`honeyFloralPurityPct` directly; keep `smokeTaintPct`.

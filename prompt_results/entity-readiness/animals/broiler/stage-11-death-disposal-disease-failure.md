@@ -1,7 +1,12 @@
 # Stage 11 — Death, disposal and disease failure
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified); B-F2.** Routine mortality and depopulation are live; natural HPAI absent; withdrawn/diseased batch cannot bypass the processing gate.
 
-Routine mortality 0.0007/day settles integer head loss through `settleMortality` and death movements; `assertStateInvariants` prevents a dead bird being sold or counted twice with specific codes. Predation is live (`predation.ts:364,628`) with disposal-method multipliers feeding disease exposure (`:111-113` of `lat.md/livestock-systems.md`). Disease quarantines through `advanceHerdDisease:151`.
+| Claim | Evidence | Source |
+|---|---|---|
+| Mortality removes birds | source-verified | `livestock-tick-helpers.ts#settleMortality` |
+| Depopulation / zone / indemnity | **partial** | operator-only HPAI (B-F2) |
+| No double sale / dead bird sale | source-verified | `state/invariants.ts#assertStateInvariants`, sale gate |
+| No live-outlet bypass | source-verified | `livestockSaleGate` applied at all outlets |
 
-HPAI depopulation is operator-ordered only (B-F2): `orderStandstill`/`depopulateFollowup` remove the batch, apply the 6.2-mile zone and pay once; a control-zone bird cannot be rerouted to a live-sale outlet because the sale gate checks `insideControlZone` and quarantine. No runtime probe confirmed the unassisted/assisted outcome path.
+No runtime probe.

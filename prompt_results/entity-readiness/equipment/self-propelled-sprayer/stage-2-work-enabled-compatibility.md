@@ -5,12 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: `spray` and `transport_machine` capabilities in catalog | `catalog/data/equipment.json` |
-| source-verified: configuration binds spray-capable work | `engine/machinery.ts#checkMachineConfigure:701` |
-| source-verified: applicator certification and label/PHI/REI/bee gates | `engine/compliance-trade.ts`; `engine/crop-operations.ts:577` |
-| source-verified: spray pass changes crop_protection state | `engine/machinery-system.ts:1011-1062` |
+| --- | --- |
+| source-verified: `spray` + `transport_machine` capabilities | `equipment.json:188` |
+| source-verified: spray work requires applicator + WPS-handler certification before binding | scheduler/capability gates; `entity-readiness-implementation.md:41` |
+| source-verified: `checkMachineConfigure` binds only spray-capable work | `machinery.ts#checkMachineConfigure:701` |
+| source-verified: label/PHI/REI/bee-hazard conditions consumed in settlement | compliance-trade spray gates |
+| source-verified: spray pass changes `crop_protection`, no qualified applicator → actionable queue | `entity-readiness-implementation.md:41` |
 
-## Trace
+## Full implementation trace
 
-`configure_machine` binds the sprayer only to spray-capable work via `checkMachineConfigure`; a spray work order requires the operator certification gates (`sprayer_applicator` plus `wps_handler`) before binding, and an order without a qualified applicator queues with an actionable path. Label/PHI/REI and bee-hazard conditions are consumed from persisted compliance state rather than ignored, and a spray pass changes `crop_protection`. A blocked pass fails safe with no chemical applied. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** Spray work-order tools, `configure_machine` (`machinery-configure.ts:31`).
+
+**Registration/availability.** Work orders bind a qualified applicator and spray-capable machine or queue with an actionable path; certification is a capacity gate.
+
+**Handler → engine mutation.** `checkMachineConfigure` binds spray-capable work; the spray pass changes crop-protection state and consumes label/PHI/REI/bee conditions rather than ignoring them.
+
+**Scheduler/Night.** An unqualified applicator queues the order; calibration consequences post at Night (`machinery-system.ts:972`).
+
+**Persisted state/invariants.** Bound machine/applicator, crop_protection state, order status persist.
+
+**Observation/alert.** Status and work-order codes disclose certification/queue reasons.
+
+**Ledger/NAV/settlement.** Spray settlement consumes persisted chemical/protection state, not a notice.
+
+## Conclusion
+
+Spray work is bound to certified capacity and changes real crop-protection state. Evidence class: **source-verified**; no dispatcher probe.

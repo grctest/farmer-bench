@@ -1,12 +1,14 @@
 # Stage 4: Alarms — farm-security farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Partially functional**.
@@ -14,26 +16,20 @@ Technical support: **Partially functional**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| raise/investigate schema + seeded ids | `tools/registry/farm-security.ts:18` | source-verified | pass |
-| High-severity alerts / paid response | `engine/farm-security.ts#securityAlerts:503+` | source-verified | pass |
-| One-time resolution / cap recovery | `engine/farm-security.ts:341-385,294` | source-verified | fail: cap never frees (F4) |
-| Alarm alert enablingTool | `engine/farm-security.ts:516-520` | source-verified | fail (F5) |
+| raise/investigate tools + bounded records | `tools/registry/farm-security.ts` | source-verified | pass |
+| 12-alarm cap frees after investigation | `farm-security.ts:312-330` | source-verified | pass — F4 resolved |
+| seeded/monotonic ids | `farm-security.ts:334-337` | source-verified | pass |
+| alarm alert enablingTool | `farm-security.ts:563-581` | source-verified | fail — F5 |
 
 ## Complete trace
-- **Public tool/schema**: `raise_security_alarm` (`siteId`), `investigate_security_alarm` (`alarmId`/`alarm_id`); operations `M/A/E`.
-- **Registration/availability**: Real site / existing alarm; `MAX_SECURITY_ALARMS=12`.
-- **Handler**: Handlers → `raiseSecurityAlarm` / `investigateSecurityAlarm`.
-- **Engine mutation**: Appends alarm record; investigation flips flag only (F4).
-- **Scheduler/Night caller**: Alerts projected each tick.
-- **Persisted state/invariants**: Ids seeded/unique; cap counts all records (F4).
-- **Observation/alert**: Alarm alerts lack enabling tool (F5).
-- **Ledger/NAV settlement**: Response wage posts to ledger.
-- **Exact symbols/evidence**: Source-verified.
+- **Public tools**: `raise_security_alarm`, `investigate_security_alarm`; investigated records pruned to free the cap; ids use `nextSequenceAfter` (resolved F4).
+- **Alerts**: high severity but no enabling tool (F5).
+- **Evidence**: source-verified.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: Executed pass; Settled/Observable partial (F4/F5).
+- **Gate result for this stage**: Observable fails on missing enabling tool (F5); cap recovery now passes.
 
 ## Findings
-F4 (High), F5 (Low). Source-verified.
+F5 (Low). F4 resolved at this re-run.

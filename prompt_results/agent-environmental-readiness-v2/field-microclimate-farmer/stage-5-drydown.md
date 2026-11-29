@@ -1,30 +1,20 @@
-# Stage 5 — Drydown: does drydown rate drive a real moisture trajectory?
+# Stage 5 — Drydown
 
-Purpose: verify grain moisture falls toward equilibrium at a field-specific rate. **Verdict: the mechanism is real but lives in a different module than the prompt cites, and settlement reads the raw seam.**
+**Verdict: Drydown is real; the prompt-cited symbol is the wrong mechanism.**
 
 ## Design intent
 
-`lat.md/crops.md#Yield and harvest`:27; `lat.md/weather.md#Field weather`:19-24.
-
-## Source verification
-
-- `harvest-moisture.ts:30-54` `estimateFieldHarvestMoisturePct` and its humidity variant (`:136-174`) multiply `input.drydownRatePctPerDay` by temperature/VPD factors — the real drydown driver `[source-verified]`.
-- `drying.ts:642-657` `aerationEquilibriumMoisturePct` takes only air temperature and RH (M1) `[source-verified]`.
-- `crop-completion.ts:1592-1602` passes `field.microclimate?.drydownRatePctPerDay` directly rather than a resolved profile default (M2) `[source-verified]`.
+`lat.md/crops.md#Yield and harvest` expects drydown rate to change how fast grain moisture falls toward equilibrium after rain.
 
 ## What works
 
-A profiled field's grain moisture genuinely declines faster or slower toward equilibrium after rain; the trajectory is seeded and field-specific.
+- [source-verified] `estimateFieldHarvestMoisturePct` and `estimateFieldHarvestMoistureWithHumidityPct` (`harvest-moisture.ts:30-54,136-174`) multiply `drydownRatePctPerDay` by temperature/VPD factors; `estimateHarvestMoisture` (`crop-completion.ts:491-565`) uses a catalog base rate plus a calibrated rate and an optional override.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M1:** the prompt/doc citation points at the aeration equilibrium helper, not the drydown driver, so an auditor or agent may inspect the wrong authority `[source-verified]`.
-- **M2:** unprofiled fields get no drydown in harvest settlement even though the resolution helper supplies a default `[source-verified]`.
+- [source-verified] `aerationEquilibriumMoisturePct` (`drying.ts:642-657`) takes only air temperature and RH — it never reads `drydownRatePctPerDay`; its caller is aeration equilibrium (M1). The prompt cites this symbol as the drydown authority, which is a citation error.
+- [source-verified] `crop-completion-harvest.ts:466-481` passes only the explicit `field.microclimate?.drydownRatePctPerDay` as the override; `fieldWeatherProfileForField` resolves a default of 0 (`weather.ts:810`), so a field without the seam gets no field drydown (M2).
 
 ## How to fix
 
-Cite `harvest-moisture.ts`; resolve the profile in `crop-completion.ts#estimateHarvestMoisture` inputs. See `findings-and-fixes.md` M1, M2.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Cite `harvest-moisture.ts` in the prompt/doc set; if `drying.ts` is meant to be the single authority, add a `drydownRatePctPerDay` parameter and have `harvest-moisture.ts` delegate to it. Pass the resolved profile rate in harvest settlement with explicit override precedence.

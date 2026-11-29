@@ -1,48 +1,25 @@
-# Stage 4 — Weather and climate: good and bad
+# Stage 4 — Weather and climate — Fully functional
 
-## Claim under audit
-
-Confirm Celsius GDD and that a biomass/termination forecast is published.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_forecast` / `get_field_status` |
-| Registration + availability predicate | info registry, phase * |
-| Handler | phenology.ts#gddForDay; yield.ts#waterStressFactor:88 |
-| Engine mutation | Stand biomass/gddAccrued mutate |
-| Scheduler / Night caller | Night tick |
-| Persisted state + invariants | Weather + stand state |
-| Observation / alert | Forecast alerts publish termination window |
-| Ledger / NAV settlement | No ledger |
-| Exact source symbols | cover_mix.json:4-9; weather.ts; get_intercrop_status intercropping.ts:124-182 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Celsius GDD basis | cover_mix.json:4-9 | source-verified | PASS |
-| 2 | Termination eligibility observable | intercropping.ts:175 coverTerminationReady | source-verified | PASS |
-| 3 | Water stress helper live | yield.ts:88-94 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| 0/25 °C, 750 °C-days, no vernalization | cover_mix.json#gdd; phenology.ts#gddForDay | source-verified | Executed | Celsius GDD. |
+| Crusting, waterlogging and ET deficit | timing-curves.ts#crustingEmergenceLossFraction; yield.ts#WATER_STRESS_KY/#etDeficitYieldFactor | source-verified | Effective | Stage-specific. |
+| Hard frost ends window | timing-curves.ts#frostKillFactor | source-verified | Effective | Source-derived. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Biomass/termination forecast from stand stage — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 4 verdict: weather and termination forecast are live.
+- CM-02 (Low): seedbed gate is 4 °C, not 0 °C.

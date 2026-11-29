@@ -1,34 +1,28 @@
-# Stage 4 — Shared Capacity Elevator Slots And Fatigue Of Capacity
+# Stage 4: Shared capacity, elevator slots and fatigue of capacity — Neighbour farmer
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | logistics tools once |
-| Reachable | PASS | queue reachable |
-| Executed | PASS | contested queue priced |
-| Effective | PASS | booking-order access |
-| Observable/recoverable | PASS | capacity observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `npc-hansen`: 640 ac, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `src/farmbench/catalog/data/competitors/competitors.json:4-15` | source-verified |
-| Unified farm+NPC elevator queue with idle cost consumed by a public logistics tool | `src/farmbench/engine/elevator.ts:1211-1240; src/farmbench/tools/registry/logistics.ts:548-574` | source-verified |
-| `buildSettlementTicket` uses persisted truth; get_community/get_reputation reflect state | `src/farmbench/engine/elevator.ts:871; src/farmbench/tools/registry/community.ts:294-362` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Unified queue | `elevator.ts:1211-1240` `unifiedElevatorQueueBu`/`unifiedQueueIdleCostCents` combine farm bookings with NPC arena slots; `tools/registry/logistics.ts:548-574` exposes the queue tool. | source-verified | pass |
+| NPC capacity | `competitor-arena.ts:104-137` publishes shared slots with capacity and booked units; `npc-hansen` 35% contractor capacity and 6 machines are catalog capacity limits. | source-verified | pass |
+| Slot integrity | Bookings are persisted and first-come; a slot cannot be forged by caller (`logistics.ts#bookElevatorSlot`). Standing does not grant priority. | source-verified | pass / doc drift |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `unifiedReceivingQueue` combines farm+NPC bookings (src/farmbench/tools/registry/logistics.ts:548-574). _[source-verified]_
-- **Settlement.** `buildSettlementTicket` (src/farmbench/engine/elevator.ts:871). _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Slot contention is now consumed by a public tool (NF-01 resolved); standing is not a slot priority.
+Capacity exhaustion queues rather than personal fatigue; standing-based slot priority is not implemented — document actual first-come policy.

@@ -1,20 +1,20 @@
-# Stage 5 — Wear and fuel
+# Stage 5 — Wear and fuel (trafficability farmer)
 
-Question: does muddy or frozen work add real wear and fuel burn?
+Verdict: **Real effects, external uplift** (`F-04`).
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` states that working wet or frozen soil accelerates wear and fuel use.
-
-## What works (source-verified + runtime-probed)
-
-- `machinery.ts#weatherWearMultiplier` (`:152-175`) applies 2.5 muddy / 1.6 frozen / ×1.5 forced; `#terrainFuelUplift` (`:178-197`) applies 0.15 / 0.05 / +0.1. `applyMachineWear` (`:232`) writes condition/resale via `withRecomputedResale`.
-- **Runtime-probed:** muddy wear 2.5 / fuel 0.15; frozen wear 1.6 / fuel 0.05.
+- **[S]** `machinery.ts#applyMachineWear:232` mutates condition with a weather multiplier from `#weatherWearMultiplier:152-175`; `weatherWearMultiplier` gives muddy 2.5, frozen 1.6 and forced-muddy 3.75 — **[R]** confirmed by probe.
+- **[S]** `terrainFuelUplift:178` returns muddy 0.15 / frozen 0.05 — **[R]** confirmed — and `machinery-system.ts:333` applies it to fuel burn with real resale/ledger effects.
 
 ## What is broken / missing for an AI agent
 
-- **F-04:** `machineFuelBurnL` (`:1280-1304`) has no weather term; the uplift is applied externally (`machinery-system.ts:333`) and is not returned in the tool result, so the agent cannot see the weather cost it just paid.
+- **[S]** `machineFuelBurnL:1280-1304` has no weather term; every caller must remember to add `terrainFuelUplift` externally, and work-order results do not publish the applied uplift (`F-04`).
 
-## How to fix
+## Fix
 
-Fold `terrainFuelUplift` into a weather-aware fuel helper and publish `appliedFuelUplift`/`appliedWearMultiplier` in work-order results.
+Fold the weather term into a single fuel wrapper and publish `appliedFuelUplift`/`appliedWearMultiplier` per work order.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:1280-1304,178,232,136-175`, `src/farmbench/engine/machinery-system.ts:333`. [R] Node TS-strip probes of `weatherWearMultiplier` and `terrainFuelUplift`.

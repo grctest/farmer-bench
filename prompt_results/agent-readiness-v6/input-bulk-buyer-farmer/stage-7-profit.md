@@ -1,39 +1,43 @@
-# Stage 7: Profit — input bulk-buyer farmer
+# Stage 7: Profit — input-bulk-buyer-farmer
 
 ## Stage verdict
 
-Not verifiable from source (no fixed-seed 365-day persona run).
+Not verifiable
 
-## Scope
+## Scope and gates
 
-Compare bulk, just-in-time, shocked and overbought strategies through input consumption, work completion, crop sale gates, cash, inventory and NAV.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Quote/discount/cost values published | source-verified |
-| Reachable | Purchase paths live | source-verified |
-| Executed | Cash/inventory postings wired | source-verified |
-| Effective | Consumption/work completion consume persisted stock | source-verified |
-| Observable | Stock/tank/quotes disclosed | source-verified |
-| Settled | `postLedgerEntry`, `computeDetailedNav`, invariants live | source-verified |
-| Repeatable | No purchase-timing lens | source-verified / not re-probed |
+| Exposed | Sale/outlet + NAV tools present | source-verified |
+| Reachable | Sale gates from persisted quality | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Consumption/work completion traced | source-verified |
+| Observable | Ledger/NAV reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No purchase-timing lens | committed-artifact |
 
-## Positive path (proposed, not executed)
+## Trace (source-verified)
 
-A bulk-timing arm shows a positive NAV delta over just-in-time on a profitable fixed seed with shocks enabled.
+Bulk/just-in-time/shocked/overbought strategies were traced through consumption, work completion, sale gates, cash and NAV but not measured; the only persona lens covers tiering, not timing, and the baseline is a committed artifact.
+
+## Positive path
+
+A paired timing lens shows a positive NAV delta on a reviewed seed.
 
 ## Negative / guard path
 
-**IB-01/IB-02** remove both the timing signal and the holding cost, so the persona edge cannot be measured; **IB-06** leaves no counterfactual. Reference baseline is **committed-artifact** only.
+An overbuying arm shows a non-positive delta and fails closed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeDetailedNav
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState
-- docs/reference/scripted-year-baseline.json (committed-artifact)
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#computeDetailedNav`
+- `engine/state/invariants.ts#assertStateInvariants`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

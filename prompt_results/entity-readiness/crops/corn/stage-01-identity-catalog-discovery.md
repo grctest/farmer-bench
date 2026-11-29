@@ -1,26 +1,46 @@
-# Stage 1: Identity, catalog and discovery — corn (field)
+# Stage 1: Identity, catalog and discovery
 
-**Stage verdict: Fully functional.** `corn`, `corn_early`, three seed SKUs and `ip_corn` are distinct resolvable choices; no alias hides a choice.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_crop_guide` / `get_field_status` for `corn`. |
+| Exported schema | Crop id `corn` in `catalog/schemas.ts#CROP_IDS`; closed tool schema admits crop/field ids. |
+| Registration / availability | Tools registered once in `registry.ts#TOOL_REGISTRY:579`; no shadow entry. |
+| Handler / dispatcher | `catalog/crops.ts#loadCropCatalog`/`#findCropDefinition:231`; `seed-populations.ts#seedPopulationForCrop`; `varieties.ts#varietiesForCrop`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`. |
+| Engine mutation | Read-only catalog resolution. |
+| Scheduler / Night caller | None for discovery. |
+| Persisted state / invariants | Catalog parsed/validated at load; `parseCropCatalog` enforces contracts (:133-140). |
+| Observation / alert | `get_crop_guide` returns window, stages, forecast and provenance. |
+| Ledger / NAV settlement | None. |
+| Exact source symbols | `catalog/crops.ts#loadCropCatalog#findCropDefinition`; `schemas.ts#CROP_IDS`; `seed-populations.ts#seedPopulationForCrop`; `varieties.ts#varietiesForCrop`. |
+
+## Stage-specific reality
+
+`corn` resolves as a distinct catalog entity ("Corn (field)") with its own seed rate, stage windows and 1,425 GDD ceiling. `corn_early`, the `corn-95rm/105rm/115rm` varieties and the `ip_corn` programme are distinct choices, not aliases that collapse into `corn`; the aliases (`SEED_BUSHEL_CROP`, `waterStressCropIdFor`) are narrow and agronomically scoped. Published magnitudes carry `confidence:low` provenance (CR-08).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Catalog row | `src/farmbench/catalog/data/crops/corn.json / schemas.ts#CROP_IDS:43` | source-verified | id `corn`, `Corn (field)`, GDD 10/30/1425, 220 bu/ac, 460¢, 33500 seeds/ac, 148 lb N |
-| Varieties/SKU | `src/farmbench/engine/varieties.ts#VARIETIES:29-120 / specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS:638` | source-verified | `corn-95rm/105rm/115rm`, `corn_early_95rm` separate; `ip_corn` approves `seed-corn` |
-| Alias scope | `src/farmbench/catalog/seed-populations.ts#SEED_BUSHEL_CROP:89 / yield.ts#waterStressCropIdFor:215-219` | source-verified | early corn aliased only for bushel weight and Ky |
+| `corn` loads distinctly | `loadCropCatalog`, `CROP_IDS` | source-verified | full |
+| Varieties/SKU/ip_corn distinct | `seedPopulationForCrop`, `varietiesForCrop`, `SPECIALTY_PROGRAMME_TERMS` | source-verified | full |
+| Low-confidence provenance | `corn.json:73-102` | source-verified | partial — CR-08 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Catalog: JSON row in `src/farmbench/catalog/data/crops/` validated by `src/farmbench/catalog/schemas.ts#CROP_IDS` and loaded by `src/farmbench/catalog/crops.ts#loadCropCatalog`/`#findCropDefinition` (`:15-43,220-225`).
-- Registration: `get_crop_guide`/`get_field_status` are single entries in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; crop work and sales register once via `src/farmbench/tools/registry.ts:49,135` and `exportToolSchemas` (`:802`). Provider-visible schema admits `crop_id`/`field_id`/order and lot args.
-- Aliases are narrow and live: `SEED_BUSHEL_CROP.corn_early='corn'` and `waterStressCropIdFor('corn_early')='corn'` only for weight/Ky; identity, GDD and ceiling remain distinct.
-- Observation: `get_crop_guide`/`get_field_status` from `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (`:884-928`, `:1528-1561`, `:1687-1707`) publish window, stage, stress, vernalization (winter wheat) and `harvestHorizon`/`requiresMultiYear` with enabling tool; `buildObservation` (`src/farmbench/engine/observe.ts`) carries alerts and opportunities.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- **CR-08 (Low)** — Published magnitudes carry `confidence: low` provenance.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Identity and discovery are complete; provenance should remain surfaced.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

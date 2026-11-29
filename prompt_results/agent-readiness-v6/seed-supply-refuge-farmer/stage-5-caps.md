@@ -1,38 +1,41 @@
-# Stage 5: Caps — seed-supply and refuge farmer
+# Stage 5: Caps — seed-supply-refuge-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-Category stock caps, positive safe-integer quantities, on-hand plus incoming inventory and honest buffer/hoarding limits.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Stock caps and quantity validation in input orders | source-verified |
-| Reachable | Order/cancel registrations | source-verified |
-| Executed | `placeInputOrder` enforces `INPUT_STOCK_CAPS` and integer quantities | source-verified |
-| Effective | On-hand plus incoming tracked without caller override | source-verified |
-| Observable | Stock readouts published | source-verified |
-| Settled | Ledger/cash invariant on quantities | source-verified |
-| Repeatable | Cap guards repeat orders | source-verified |
+| Exposed | Stock caps + quantity validation | source-verified |
+| Reachable | Safe-integer quantities | source-verified |
+| Executed | `INPUT_STOCK_CAPS` enforced at order | source-verified |
+| Effective | On-hand + incoming counted; no caller override | source-verified |
+| Observable | Stock/displays published | source-verified |
+| Settled | Ledger agreement | source-verified |
+| Repeatable | Buffer/hoarding bounded | source-verified |
+
+## Trace (source-verified)
+
+Category stock caps, positive safe-integer quantities and on-hand-plus-incoming accounting are enforced; caller-supplied stock overrides are ignored (SS-04 closed).
 
 ## Positive path
 
-An agent holds buffer stock up to the published category cap; incoming deliveries count toward the cap.
+An order within cap is accepted and counted once.
 
 ## Negative / guard path
 
-Fractional/negative quantities or over-cap orders are refused with unchanged state.
+An over-cap or negative quantity is refused without charge.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS#placeInputOrder#deliverDueInputOrders
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants
+- `engine/input-market.ts#INPUT_STOCK_CAPS#supplierOrderFill`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,14 +1,18 @@
-# Stage 5 — Clawback and NAV
+# Stage 5 — Clawback and NAV (`eco-carbon-cover`)
 
-Verifies reversal debits, NAV bucket and deadline visibility.
+**Bottom line: PARTIAL (EC-03).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| Clawback authority | `ecosystemPermanenceClawback:586-625`: permanence breach pays 2×; reversal pays `round(paid × reversalPct/100)` | source-verified |
-| Live clawback tool | `tools/registry/programs.ts#cancel_ecosystem_enrollment:905-1015` posts `fines` debit / `cash` credit and `recordProcessorStanding` hit (`:960-995`) | source-verified |
-| NAV once | `ecosystemCreditsNavCents:391-409` counts only verified, unsettled records; `scoring.ts:154` includes the bucket | source-verified |
-| Fee netting | `ecosystemNavCents:574-583` subtracts registry fee from credit value | source-verified |
-| Deadline/visible verification | `expireEcosystemRecordsForState` posts `ECOSYSTEM_RECORD_EXPIRED`/`SETTLED`; `verify` tool returns `accepted`/`reasons` | source-verified |
+| Exposed | PASS | `cancel_ecosystem_enrollment` (`programs.ts:905-914`) dispatches `action=cancel`; `ecosystemPermanenceClawback` (`ecosystem-markets.ts:590-629`) and `ecosystemPendingClawbackCents` (`:641-653`) are live helpers. |
+| Reachable | PASS | Resolves record and catalog program; `NOT_FOUND`/`ALREADY_SETTLED`/`UNKNOWN_PROGRAM` guards (`:916-935`). |
+| Executed | PASS | Calls `cancelEcosystemEnrollmentRecord` (`:940-945`), posts a `fines` debit / `cash` credit (`:960-985`) and reduces processor standing (`:986-995`). |
+| Effective | PARTIAL | `ecosystemPermanenceClawback` debits `paid × 2` when `yearsHeld < permanenceYears` (`:599-612`); because the season program keeps `permanenceYears = 10` (EC-03), the debit does not match the advertised one-season term. |
+| Observable | PASS | Response discloses `yearsHeld`, `clawbackCents`, `reason`, and standing before/after (`:996-1011`); `ecosystemPendingClawbackCents` projects liability without mutation. |
+| Settled | PASS | One ledger entry per cancellation; record status set to `cancelled` and `creditsIssued` zeroed (`ecosystem-markets.ts:421-430`). |
+| NAV | PASS | `ecosystemCreditsNavCents` (`ecosystem-markets.ts:390-409`) adds verified, unsettled credits net of registry fee; `scoring.ts:154` merges the bucket into detailed NAV; a cancellation zeroes `creditsIssued` so the NAV bucket drops. |
+| Repeatable | NOT PROBED | A second cancel returns `ALREADY_SETTLED` by source (`:923-925`). |
 
-**Trace:** verify → NAV bucket → Night expiry → cash → bucket cleared by `note`; cancel → clawback → fines + standing. No double count of asset and proceeds found.
-**Verdict:** PASS.
+**Verification deadline.** `get_programs`/observation publish dated deadlines generally (`observe.ts:1313-1329` for FSA); no ecosystem-specific clawback deadline is published for this entity — recorded as an observability limitation, not a separate severity finding because `ecosystemPendingClawbackCents` exists for projection.
+
+Runtime **not re-probed**.

@@ -1,13 +1,25 @@
-# Stage 05 — Interaction with the enterprise (lime)
+# Stage 5 — Interaction with the enterprise
 
-**Intent.** pH effect reaches yield/quality at the right stage; dependent reads consume persisted soil truth.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Soil -> quality | `phQualityFactor` (`soil.ts` 690-697): 1 in [6,7], down to 0.7 at pH 5/8 | Pass |
-| Yield | `yield.ts`/crop valuation consume persisted pH-derived factor | Pass |
-| Non-destructive labels | reads use persisted soil, not caller's claimed pH | Pass |
+| Soil → yield | `soil.ts#applyNutrients / #applyLime + yield.ts` | source-verified |
 
-**Evidence matrix:** phQualityFactor [source-verified Pass]; yield channel [source-verified Pass]; state-derived reads [source-verified Pass].
+## Complete trace
 
-**Findings:** none. **Regression:** + limed acidic field raises quality/yield; - unlimed field keeps lower factor.
+- **Exposed:** n/a
+- **Reachable:** correct crop/window
+- **Executed:** nutrient/pH pools updated
+- **Effective:** yield/quality reads persisted soil
+- **Observable:** scouting/soil status
+- **Settled:** no separate posting
+- **Repeatable:** state persists
+
+## Fix / next step
+
+No fix required.

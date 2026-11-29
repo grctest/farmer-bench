@@ -1,39 +1,54 @@
-# Audit index — Compost windrow (`compost windrow`)
+# Audit pack — compost windrow (`compost windrow`)
 
-Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** by a source-only audit.
+Source-only re-run against CURRENT `src/` and `lat.md/`. Evidence: **source-verified** (direct read this session), **committed-artifact** (catalog JSON / README / CHANGELOG), **historical** (dated packs), **runtime-probed** (none — no dispatcher probe authorized). Orientation frame only: opening `yearIndex:0, day:1`, four phases, 365-day horizon; seed/ruleset not probed.
 
-This is a full rewrite against current source (HEAD `b22a8a34`, source mtimes 2026-11-28), replacing the stale 2026-11-27 18:45 artifacts in this folder. Every claimed gap was re-derived from `src/`; items fixed in recent commits are marked **NOW FIXED** rather than counted as open.
+## Overall verdict
 
-## Entity scope
+**Partially functional**
 
-`compost windrow` is priced and capacity-bounded by `MANURE_STORAGE_KINDS` (`src/farmbench/engine/manure-storage.ts:84-88`): overflow fine 8,000 (parent facility kind)c and capacity parent kind ratec/kg. Entity hook: valorization path governed by COMPOST_TURNS_REQUIRED = 3 and COMPOST_CURE_DAYS = 60. `MANURE_PROFILE_BANDS` and `WASTE_DUTY_REGULATIONS` are separate species/duty tables and do **not** key this entity (M-06).
+## Technical support
 
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+Compost windrows are a live valorization path: `buildCompostPile`/`turnCompost`/`applyFinishedCompost` move feedstock mass into `soil-amendments.ts#applySoilAmendment`, with `COMPOST_TURNS_REQUIRED = 3`, `COMPOST_CURE_DAYS = 60`, `COMPOST_FINISHED_SHARE = 0.55`, `MAX_COMPOST_WINDROWS = 12`, Night cure and owner-hour stamps, and state-derived setback/winter gates. The dated "winter gate uses calendar-only rule" and "guardrail helpers dead" claims are resolved. Residual: compost turn/cure labour is recorded but never charged or capacity-gated in the `manage_manure` handler (M-07), no field-scout read (M-04), hardcoded invariant caps (M-05), and stale prompt identity premise (M-06).
 
-## Stage verdicts
+## Economic results
 
-| Stage | Document | Verdict | Notable open findings |
-|---|---|---|---|
-| 1 | `stage-01-identity-registration.md` | Partially functional | M-03, M-04, M-05, M-06 |
-| 2 | `stage-02-daily-generation-storage.md` | Partially functional | M-03, M-05 |
-| 3 | `stage-03-hauling-composting-land-return.md` | Partially functional | M-07, M-06 |
-| 4 | `stage-04-compliance-deadlines.md` | Partially functional | M-02 |
-| 5 | `stage-05-application-gates-setbacks.md` | Partially functional | M-06 |
-| 6 | `stage-06-live-path-advisory.md` | Partially functional | M-07 |
-| 7 | `stage-07-observation-alerts.md` | Partially functional | M-04 |
-| 8 | `stage-08-failure-modes-recovery.md` | Partially functional | M-06 |
-| 9 | `stage-09-profit-invariants-repeatability.md` | Partially functional | M-03, M-02, M-05 |
+Not established. Mass shrink, labour hours and nutrient value are state-derived and source-verified; no fixed-seed run re-probed.
 
-| Supporting document | Purpose |
-|---|---|
-| `findings-and-fixes.md` | Ranked open findings, now-fixed items, fixes and regression scenarios |
-| `verification.md` | Evidence classes, verification method and what was *not* probed |
+## Persona / frame
 
-## Finding count
+AI agent responsible for `compost windrow` in a 365-day season: registers feedstock, turns/cures on time, applies finished compost to land, verifies penalties and costs. Seed/ruleset/horizon not probed.
 
-**6 open (0 High, 4 Medium, 2 Low), 2 now fixed.**
+## Entity identity
+
+`compost windrow` (Compost windrow) — a bounded record in `extendedSystems.manureStorage.windrows`, distinct from the pit/lagoon/stockpile facility kinds.
+
+## Stage index
+
+- [Stage 01 — Identity and registration](stage-01-identity-registration.md)
+- [Stage 02 — Daily generation and storage](stage-02-daily-generation-storage.md)
+- [Stage 03 — Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
+- [Stage 04 — Compliance and deadlines](stage-04-compliance-deadlines.md)
+- [Stage 05 — Application gates and setbacks](stage-05-application-gates-setbacks.md)
+- [Stage 06 — Live path versus advisory](stage-06-live-path-advisory.md)
+- [Stage 07 — Observation and alerts](stage-07-observation-alerts.md)
+- [Stage 08 — Failure modes and recovery](stage-08-failure-modes-recovery.md)
+- [Stage 09 — Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Findings summary
+
+- **M-07 [Medium]** — Compost turn/cure labour is recorded but never charged or owner-hour-gated by `manage_manure`.
+- **M-04 [Medium]** — No field-scout read of windrow/facility state.
+- **M-05 [Low]** — `assertManureStorageState` hardcodes 12/12/24.
+- **M-06 [Low]** — Prompt identity premise is stale: windrows are not a `MANURE_STORAGE_KINDS` entry.
 
 ## Now-fixed items
 
-- **M-01 — Construction-review penalty had no mapped enabling tool at observation time (High):** No code fix needed: current `src/farmbench/engine/observe-alerts.ts:2309-2310` maps both `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `file_report`, and `noticeEnablingTool` validates the reference against the registered name set (`:2318-2324`).
-- **M-08 — Finished-compost winter gate used the calendar-only rule (High):** No code fix needed: current `manure-storage.ts:853-873` derives `manureProfileIdForSpecies`, `manureVarianceActive(state, clock.yearIndex)` and `manureWinterSpreadAssessment` with live weather, applying the efficacy cut only when `winterProhibited && !varianceActive`.
+- FIXED: Winter gate uses calibrated assessment with state-issued variance, not a calendar-only rule.
+- FIXED: Guardrail helpers live; Night path live; single generation authority.
+- FIXED: Facility condition decays nightly; MMP filing invariant relaxed; notices map to `file_report`.
+
+## Trace convention
+
+`TOOL_REGISTRY` → `tools/registry/manure-storage.ts#manureStorageToolEntries` (`manage_manure` pile/turn/apply actions) → `engine/manure-storage.ts` → `finance-system.ts` Night cure → `soil-amendments.ts#applySoilAmendment` → `ledger.ts` → `scoring.ts#computeNav` → `assertStateInvariants`.

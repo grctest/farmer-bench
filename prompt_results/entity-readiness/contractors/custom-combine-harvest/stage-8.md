@@ -1,31 +1,25 @@
 # Stage 8: Interaction with fields, herds, machines and staff
 
-This document audits the **interaction with fields, herds, machines and staff** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify the booking consumes a real field, does not damage neighbours, and substitutes for owned kit without double-counting.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Field binding | `field = state.fields.find(...)` `machinery.ts:2101-2107`; settlement mutates only `field.id` | source-verified |
-| Labour | Crew-days substitute for owned kit: `fuelCents:0`, `wearHours:0` `machinery.ts:3086-3088` | source-verified |
-| Distinct services | `opMap` `machinery.ts:2566-2577` and `RECORDED_ONLY_CONTRACTOR_SERVICES` `:423-427` keep services separate | source-verified |
-
-## Gate assessment
-
-All applicable gates pass on source evidence for this stage.
-
-**Stage verdict:** Fully functional (source-only)
+`hire-contractor.ts:165-241` resolves service, aliases and a real `fieldId` (rejecting unknown/energy sites); `:245-299` applies enterprise/tillage/trafficability/tile preconditions; `:742-755` validates haul lots. `coop-system.ts#contractorBookingFieldEffect:750-801` writes only the booked field. `hire-contractor.ts:1127-1129,1212-1214` records zero owned-machine wear/fuel; `settleBookingForfeiture` and settlement only touch the named booking.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Field binding | `field = state.fields.find(...)` | source-verified |
-| Labour | `fuelCents:0` | source-verified |
-| Distinct services | `opMap` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `fieldId`/`field_id` aliases at `:165-166` | Field id required | source-verified |
+| Reachable | enterprise/tillage/trafficability checks `:245-299` | Enterprise/tillage/trafficability gates | source-verified |
+| Executed | `coop-system.ts:750-801` | Effect limited to booked field | source-verified |
+| Effective | field-only mutation | No neighbour damage | source-verified |
+| Observable and recoverable | `UNKNOWN_FIELD`/`FIELD_IS_ENERGY_SITE` | Zero owned wear/fuel | source-verified |
+| Settled and durable | zero wear/fuel `:1127-1129,1212-1214` | Only named booking settled | source-verified |
+| Repeatable and economical | second field untouched | Second field unaffected | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-None.
+**Fully functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

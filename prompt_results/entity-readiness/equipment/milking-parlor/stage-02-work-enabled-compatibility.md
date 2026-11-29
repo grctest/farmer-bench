@@ -1,34 +1,22 @@
-# Stage 2 — Work enabled and compatibility (milking parlor)
+# Stage 02 — Work enabled and compatibility — Milking parlor
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).** Prior "defaults to one cow" finding now fixed.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Work order | source-verified | `collect` herd work (`registry-livestock.ts`) binds the parlor, an operator and the herd; `parlorStalls` caps concurrency at 6 (`registry-livestock.ts:946-968` returns `PARLOR_OVER_CAPACITY`/`PARLOR_BUSY`). |
-| Throughput | source-verified | `parlorMilkingHours` (`machinery.ts:310-317`) derives 2.5 h/40 cows/cadence from persisted `milkingsPerDay`. |
+| Exactly one milking work-order entry, schema admits cow IDs/stalls/frequency | `TOOL_REGISTRY`; `livestock/registry-livestock.ts` | source-verified |
+| `checkMachineConfigure` binds parlor, operator skill, herd | `machinery.ts#checkMachineConfigure:701`; `registry-livestock.ts:943-951` | source-verified |
+| 6 stalls cap concurrent cows; over-capacity queues/rejects | `scheduler/machine-capability.ts`; `registry-livestock.ts:1544-1545` | source-verified |
+| Default collect milks ALL clean cows, not one (prior finding fixed) | `registry-livestock.ts:952-969` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `configure_machine`, milk collect work order (`collect_livestock_product`), `sell`.
+- **Registration/availability:** one entry per action; parlor gate requires delivered machine.
+- **Handler:** `milkedCowIds = explicitIds ?? cleanIds` where `cleanIds` filters by `checkAnimalSaleAllowed` (`:962-969`).
+- **Engine mutation:** per-cow milk/components written only to milked IDs; stall-hours charged via `parlorMilkingHours`.
+- **Scheduler/Night:** milk settlement at tick.
+- **Persisted state/invariants:** per-cow fields persist; no phantom herd-wide mint.
+- **Observation/alert:** specific codes; status publishes parlor state.
+- **Ledger/NAV:** milk valued from persisted lot.
+- **Evidence class:** source-verified; `parlor-cow` resolved.

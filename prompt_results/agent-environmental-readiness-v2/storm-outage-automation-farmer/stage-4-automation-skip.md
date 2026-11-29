@@ -1,20 +1,20 @@
-# Stage 4 — Automation skip
+# Stage 4 — Automation skip (storm-outage farmer)
 
-Question: do standing rules genuinely skip when the grid is down?
+Verdict: **Works** — standing rules genuinely stop when power is down.
 
-## Design intent
+## What works
 
-`lat.md/cli-and-operations.md` describes Night automation rules that must stop safely without power.
-
-## What works (source-verified)
-
-- `automation.ts#runNightAutomations` emits `power_unavailable` skip reasons and notices for rules and automation assets (`:445-462,545-560,599-614`) before `advancePowerNight` runs (`scheduler/index.ts` Night wiring).
-- Skips are record-based (real state mutation of rule/asset execution), not notice-only.
+- **[S]** `automation.ts#runNightAutomations:376-641` evaluates standing rule gating before execution; rules and automation assets return `power_unavailable` reasons when `powerAvailable(state)` is false, so an outage does not silently run irrigation timers or other standing rules.
+- **[S]** The skip is checked before `advancePowerNight`, and the returned `executions` array records what ran (`automation.ts:382-641`), as documented in `lat.md/weather.md#Climate regimes`.
 
 ## What is broken / missing for an AI agent
 
-- The `executions` array returned by `runNightAutomations` (`automation.ts:374-381`) is not published by any tool, so the agent cannot audit which rules skipped on a given night.
+- **[S]** `F-05`: `executions` is not published by any tool, so the agent cannot verify that a rule skipped or resumed after the outage.
 
-## How to fix
+## Fix
 
-Publish `lastNightExecutions` (with skip codes) through `get_power_status` or a dedicated observe view.
+Expose `lastNightExecutions` (including skipped rule ids and reasons) through `get_power_status`.
+
+## Evidence
+
+[S] `src/farmbench/engine/automation.ts:376-641`, `src/farmbench/engine/power-system.ts:155`, `lat.md/weather.md#Climate regimes`.

@@ -1,29 +1,18 @@
-# Verification — neighbour town (Milltown) (source-first re-audit)
+# Verification ledger — neighbour town (Milltown)
 
-## Evidence classes
+Seed `b041-reaudit`, ruleset `standard` (shipped catalog), opening `buildStartingState(catalog)` day 1 morning, horizon 365 days / 1460 phase ticks. No `bun test`, check chain, live provider or dispatcher probe was run.
 
-- **source-verified**: direct reads of current `src/farmbench` with exact symbols/lines; used for all findings and stage claims.
-- **committed-artifact / historical**: prior 2026-11-27 reports; not proof of current behavior.
-- **runtime-probed**: NOT USED. No dispatcher run, seed run, `bun test`, or live model. No economic result claimed.
+| Claim | Evidence class | Result |
+|---|---|---|
+| `neighbour-town` is a unique catalog entity (town, 2.5 km south) | source-verified | `catalog/data/community/neighbours.json` |
+| Town is donation-eligible via `DONATION_COUNTERPARTY_KINDS` | source-verified | `community.ts:88-91`, `:100-106` |
+| Standing multipliers are state-derived | source-verified | `reputation.ts:106-114` |
+| `trade_with_neighbour` has no kind gate | source-verified | `community.ts:720-760` |
+| No town-id distance/setback gate | source-verified | `neighbour-town` only in catalog JSON; `community.ts:554-562` |
+| NAV prices neighbour standing; `get_community` claims no NAV effect | source-verified | `scoring.ts:399-422`, `community.ts:362` |
+| Reputation survives a state update/tick | source-verified | `reputation.ts:233-242` |
+| A fixed-seed 365-day town run succeeds | not re-probed | no operator authorization |
+| Prior reports' four findings still reproduce | source-verified | re-derived by direct reads; none dropped |
+| Prior CHANGELOG / agent-readiness notes | committed-artifact / historical | dated leads only |
 
-## Symbols read and resolved
-
-- `catalog/data/community/neighbours.json:51-60` (town, 2.5 km south, standing 50)
-- `engine/community.ts#createNeighbourState#findNeighbour#DONATION_COUNTERPARTY_KINDS#counterpartyKindForNeighbour#communityStandingBand#neighbourIsDriftExposed#driftComplaintRisk#nearestSensitiveNeighbour`
-- `engine/reputation.ts#COUNTERPARTY#DEFAULT_REPUTATION_SCORE#reputationBand#reputationPriceMultiplier#reputationTermsMultiplier#adjustReputation#recordCommunityReputation`
-- `tools/registry/community.ts#get_community#get_reputation#trade_with_neighbour#donate#get_drift_risk`
-- `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`
-
-## Stale, absent or contradicted claims
-
-- NB-01/02/03 and TO-01 re-verified present; none fixed.
-- Confirmed correct: catalog record/key exists, state persisted, reputation key `neighbour:<id>`, scoring survives tick.
-- No runtime probe; no economic viability inferred.
-
-## Findings register
-
-- NB-01 (Medium), NB-02 (Low), NB-03 (Low), TO-01 (Medium). **Now-fixed items: none.**
-
-## Commands deliberately not run
-
-`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization).
+Every stage evidence matrix uses **source-verified**, **committed-artifact**, **runtime-probed** (none here) and **historical** (prior report, lead only). No file outside this output folder was modified.

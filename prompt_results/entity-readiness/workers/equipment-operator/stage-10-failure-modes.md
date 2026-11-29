@@ -1,41 +1,37 @@
-# Stage 10: Failure modes — no-show, injury, quit, failed review, gate rejection
+# Stage 10 — Failure modes: no-show, injury, quit, exhaustion, gate rejection
 
-## Auditor stance
-
-Seed `farmbench-audit-049-operator`, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
+Scope: verify absence/exhaustion/gate failures are specific, non-destructive and recoverable without cash mint or crash. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Failure | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| No-show | `noShowProbFor` (`task-assignments.ts:422`) with 0–0.4 band (`tools/registry/labor.ts:523-534`), `reliability` 0.6–0.98 (`:499-514`) | source-verified | seam/reliability-derived absence |
-| Injury | `rollInjury` private (`labor-system.ts:184`), `workerAvailable` (`labor.ts:270`) | source-verified | injured operator dropped |
-| Quit | `resignationRisk` (`crew-morale.ts:13`), `resignedDay` on `WorkerState` | source-verified | real attrition |
-| Exhaustion | `OPERATOR_EXHAUSTED` (`field-work.ts:813`, `labor.ts:1139-1150`, `delegation.ts:620`) | source-verified | specific code at fatigue ≥90 |
-| Gate rejection | missing cert, low skill, over-cap hours (`scheduler/index.ts:270-393`) | source-verified | specific, non-destructive |
+| No-show | `noShowProbFor` (`task-assignments.ts`), hire bounds no-show 0–0.4, reliability 0.6–0.98 | source-verified | seam/reliability-derived absence |
+| Injury | private `rollInjury` (`labor-system.ts:184`), `workerAvailable` (`labor.ts:418`) | source-verified | injured operator dropped |
+| Quit | `resignationRisk` (`crew-morale.ts`), `resignedDay` on `WorkerState` | source-verified | real attrition |
+| Exhaustion | `OPERATOR_EXHAUSTED` (field-work, labor, delegation paths) | source-verified | specific code at fatigue ≥90 |
+| Gate rejection | missing cert, low skill, over-cap hours (`scheduler/index.ts:280-393`) | source-verified | specific, non-destructive |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | All codes returned by registered work-order/field-work/delegation tools. |
-| Reachable | Public args + persisted state only; no caller-forged availability. |
-| Executed | Guards precede mutation; dispatcher rejects before state commit. |
-| Effective | Blocked/queued work recoverable via certify/train/rest/reassign; no cash mint. |
-| Observable/recoverable | Alerts name exact gate and enabling tool; `get_task_queue` shows queued work. |
-| Settled/durable | Seams persist; runtime year-boundary proof absent. |
-| Repeatable/economical | Deterministic guards; no run executed. |
+| Public tool/action + schema | work-order/field-work/delegation tools |
+| Registration / availability | public args + persisted state; no caller-forged availability |
+| Handler | guards precede mutation; dispatcher rejects before commit |
+| Engine mutation | blocked/queued work recoverable via certify/train/rest/reassign |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | seams persist; year-boundary proof absent |
+| Observation / alert | alerts name exact gate and enabling tool |
+| Ledger/NAV settlement | no cash mint on rejection |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
-
-`noShowProbFor` reads `workerSeams.noShowProb` or `1 − reliability`, clamped 0–1 (`task-assignments.ts:422-428`); hire validation bounds no-show to 0–0.4 and reliability to 0.6–0.98. `OPERATOR_EXHAUSTED` is emitted by several tool paths at fatigue ≥90 (OPE-05 private helper citation aside). None of these paths mint cash or crash; over-cap hours are rejected via `withinOperatorDailyShiftCap` (`labor.ts:337-348`).
-
-## Stage findings and fixes
+## Findings
 
 OPE-05 (Low). See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: a no-show or injured operator leaves work queued for owner/other hand with a specific code.
+- Positive: no-show/injured operator leaves work queued for owner/other hand with a specific code.
 - Negative: over-cap hours, missing cert and exhaustion reject without consuming hours or cash.
 - Probe status: **not run**.

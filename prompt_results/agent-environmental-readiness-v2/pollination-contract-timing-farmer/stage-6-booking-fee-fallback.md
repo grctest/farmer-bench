@@ -1,7 +1,15 @@
-# Stage 6 — Booking-fee fallback (pollination-contract timing)
+# Stage 6 — Booking-fee fallback (pollination-contract-timing farmer)
 
-**Intent.** Misalignment should collapse settlement to a booking fee (`lat.md/events-markets.md`).
+**Purpose.** Does misalignment really collapse settlement to a booking fee?
 
-**Source-verified [S].** `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts`, with `// @lat:` backlink). `bees.ts:1530-1538`: when `fulfilledColonies === 0`, settlement is `round(feeCentsPerHive × colonyIds.length × 0.25)` and `settlementKind: 'booking'`; the `deliveryBasis` explains "no flowering overlap during the rental window" or "no live delivered colony". The constant is invariant-checked at settlement (`:1539-1542`).
+## What works
 
-**Findings.** No open finding specific to the fallback — the 25 % booking-fee branch is live and applied on misalignment, confirmed this run (previously reported resolved; verified).
+`POLLINATION_BOOKING_FEE_SHARE = 0.25` lives in its own dependency-free module (`apiary-booking-fee.ts:2`) and is re-exported from `bees.ts:375`. Runtime probe: 0.25. When `fulfilledColonies === 0`, settlement is `round(feeCentsPerHive * contract.colonyIds.length * 0.25)` with kind `booking` (`bees.ts:1537-1547`); the basis text explains why ("no flowering overlap" / "no live delivered colony" / bloom-spray breach, `:1559-1566`). The invariant `state/invariants-livestock.ts` re-derives `settlementCents` from kind/fee factor so the share cannot drift. `source-verified` + `runtime-probed`; `lat.md/livestock.md#Pollination booking-fee fallback`.
+
+## What is broken / missing
+
+No open finding. **OPEN F38-03 (MEDIUM)** is about offer identity rather than the fallback itself: `offerId` embeds `startDay`/`endDay` (`registry-apiary-contracts.ts:186,204`), which are GDD-derived and shift as the season accrues; a retry yields `STALE_OFFER` (`:330-348`) or `POLLINATION_WINDOW_ELAPSED` (`:369-383`) instead of a stable field-year offer with an updated window. `source-verified`.
+
+## How to fix
+
+Make `offerId` a stable field-year key (e.g. `POLL-<year>-<fieldId>`) and keep the mutable `startDay`/`endDay` in the payload; use `pollinationOfferKey` for stale detection as already scaffolded at `:46-64`.

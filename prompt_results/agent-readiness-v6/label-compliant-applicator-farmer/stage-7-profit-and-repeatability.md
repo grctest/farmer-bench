@@ -1,26 +1,35 @@
-# Stage 7: profit and repeatability
+# Stage 7: Profit and repeatability — label-compliant applicator farmer
 
-**Verdict:** Not verifiable.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
+
+## Verdict
+Technical support: **Not verifiable**.
 
 ## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| legal/rejected cycles + recovery/rebooking | `work-order-label-checks.ts, registry-work-orders.ts` | source-verified | structurally present |
+| mode rotation within horizon | `engine/application-constraints.ts#resistanceFactorAfterSpray` | source-verified | pass |
+| label discipline changes yield/cost/standing/penalties | `crop-interventions.ts, community.ts, ledger.ts` | source-verified | partial — L-02/L-04 |
+| 365-day terminal state | `n/a` | not re-probed | not claimed |
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Non-blocking label cuts reach cash via violations | `spray_field` | `applySprayLabelChecks` records violations | priced spray standing / compliance | Night inspection | violation seam | warnings | ledger / NAV effect | recordViolation, scoreFarmRun | source-verified |
-| PHI/REI handling changes harvest timing and stand | `spray_field`, harvest tools | REI stamp blocks entry; PHI blocks harvest booking | harvest gate + REI consequence | scheduler completion | `field.rei`, plant-back stamps | deadline alerts | graded lot value | checkStandardSprayBlocks, harvest.ts | source-verified |
-| Second cycle / year boundary persists stamps | tool surface | persisted stamps read across ticks | n/a | Night passes | invariants validate stamps | n/a | n/a | assertStateInvariants, invariants-foundation.ts | source-verified |
-| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
+## Complete trace
+- Technical support for legal/rejected cycles and a second mode rotation is source-verified.
+- Economic viability needs a fixed-seed season; none was run.
+- Evidence: source-verified for structure; economics **Not verifiable**.
 
-## Complete source trace
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-The label gate has live economic consequences: priced standing after complaints, compliance violations, REI/PHI booking blocks, and harvest-timing effects all reach cash and NAV through the normal ledger/scoring path. Stamps persist across ticks and year boundaries under the invariants hub. However, no fixed-seed, persona-pure run isolates label discipline from the scripted reference, and the committed reference reports seeds 1–3 unprofitable. Technical support and economic viability are reported separately: the gate is technically live, but persona profitability is **not verifiable** from a source-only audit.
+- **Gate result for this stage**: Repeatable structurally; economical not verifiable.
 
-## Stage findings
-
-- No new finding: economic viability is explicitly not verifiable without a persona-pure fixed-seed A/B.
-
-## Evidence class note
-
-Source rows are **source-verified**; the reference figure is a **committed-artifact** (dated evidence, not proof of today's runtime). No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+## Findings
+None open; L-02/L-03/L-04/L-05 affect fidelity; economics not verifiable.

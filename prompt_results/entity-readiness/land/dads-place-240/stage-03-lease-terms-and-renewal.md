@@ -1,44 +1,35 @@
-# Stage 03 — Lease terms and renewal (dad's place 240 (`dads_place_240`))
+# Stage — Lease terms and renewal — Dad's place 240 — Fully functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify lease creation, installment days, notice-day renewal, crop-share settlement and actionable renegotiation.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `lease-engine.ts#createLeaseAgreement`, `LEASE_NOTICE_DAY=185`, `LEASE_INSTALLMENT_DAYS=[1,215]`, `#flexLeaseRentCents` (501), `#splitLeaseRent` (229), `#leaseRentDueToday` are live (source-verified).
-- `#settleDueCropShare`/`#leaseStructureSettlement` are live (`lease-engine.ts:1023,1050`; `lending-night.ts:128`); `#renewLeasesOnNoticeDay` (1189) and `#expireRentRenegotiations` (1358, via `financial-lifecycle.ts:343`) run at the right day (source-verified).
-- A missed notice rolls forward via `leases.ts#missedNoticeRecurrenceDay` (52) with renegotiation via `land-auctions.ts#request_rent_renegotiation` (582-634), 14-day expiry (source-verified).
-
-## Now-fixed vs dated audits
-- **FIXED (source-verified):** Lease notice/renewal/renegotiation chain is live, not silent.
+Audited against current `src/` for entity `dads_place_240`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Lease helpers live | engine/lease-engine.ts#createLeaseAgreement/#flexLeaseRentCents/#settleDueCropShare | source-verified | yes |
-| Notice/renewal/renegotiation | engine/lease-engine.ts#renewLeasesOnNoticeDay:1189/#expireRentRenegotiations:1358; tools/registry/land-auctions.ts:582 | source-verified | yes |
+| NOTICE_DAY=185, INSTALLMENTS=[1,215] | SV | `lease-engine.ts:27,30` | PASS |
+| createLeaseAgreement / splitLeaseRent / flexLeaseRent live | SV | `lease-engine.ts; parcel-transfers.ts#flexLeaseRentWithTriggerCents` | PASS |
+| Crop share and structure settlement live | SV | `leases.ts#cropShareSettlementCents → registry/leases.ts:1363` | PASS (FIXED) |
+| Renewal + missed notice + renegotiation live | SV | `lease-engine.ts:1193,1240,1358; land-auctions.ts:582; financial-lifecycle.ts:343` | PASS (FIXED) |
+| 14-day pending→expired transition | SV | `lease-engine.ts#expireRentRenegotiations` | PASS — not dead/advisory |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify lease creation, installment days, notice-day renewal, crop-share settlement and actionable renegotiation.
+- **Tool**: `request_rent_renegotiation` (registry/land-auctions.ts:582) plus lease actions in registry/leases.ts.
+- **Schema**: parcelId and rent/notice arguments admitted; pending requests carry a 14-day deadline.
+- **Availability**: Available when a lease exists; notice day and installment days gate the deadline in `availableToolsForState`.
+- **Handler**: `renewLeasesOnNoticeDay` and missed-notice rollover in lease-engine.ts; `expireRentRenegotiations` transitions pending→expired via financial-lifecycle.ts:343.
+- **Mutation**: Lease agreements and scheduled rent installments mutate on notice/renewal; failed notice is a real deadline loss with `request_rent_renegotiation` as the enabling tool.
+- **Night**: `settleDueCropShare`/`renewLeasesOnNoticeDay` called from lending-night.ts:128-129; rent settlement from financial-lifecycle.ts.
+- **State**: Lease agreement state and scheduled items persist; id uniqueness checked by invariants.
+- **Observation**: Deadline and next enabling tool disclosed through alerts built by observe-alerts.ts/observe.ts.
+- **Ledger**: Rent installments and crop-share settlement post cash once per due day through the Night settlement path.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- `L-02` (see `findings-and-fixes.md`)
+- `L-01` (see `findings-and-fixes.md`)
 
-## Conclusion
-dad's place 240 (`dads_place_240`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

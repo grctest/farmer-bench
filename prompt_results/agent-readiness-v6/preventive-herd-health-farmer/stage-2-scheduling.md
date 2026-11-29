@@ -1,17 +1,15 @@
 # Stage 2 — Scheduling — preventive herd-health farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `schedule_health_programme kind=...` | kind, interval, herd | herdHealthToolEntries | `scheduleHealthProgramme` persists task ids and intervals with record caps | due dates cross year boundaries | free scheduling; reschedule identity | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Gates | Evidence class |
+|---|---|---|---|---|
+| `schedule_health_programme kind=...` | `tools/registry/herd-health.ts#herdHealthToolEntries` | `engine/herd-health-programme.ts#scheduleHealthProgramme:97` | task IDs, intervals, reschedule identity, caps, due-date/year boundaries, free scheduling | source-verified |
 
 ## Complete trace
 
-Task ids, intervals, reschedule identity, due-date arithmetic and record caps are enforced; `taskIsDue` gates diagnostics with a specific `TASK_NOT_DUE` result, so early runs are rejected rather than silently accepted. No finding.
+Interval/due arithmetic, reschedule identity and record caps are state-derived. Diagnostics are gated by `taskIsDue` (`TASK_NOT_DUE` result) rather than running early. No stage-2 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

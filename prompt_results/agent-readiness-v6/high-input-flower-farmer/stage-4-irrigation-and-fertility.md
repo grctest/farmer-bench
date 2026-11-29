@@ -1,27 +1,18 @@
-# Stage 4 — Irrigation and fertility — high-input flower farmer
+# Stage 4 — Irrigation and fertility (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Irrigation/fertigation work orders charge water/fert and change live quality/yield factors; flower heat response remains generic (AUD-02).
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `schedule_irrigation`, `schedule_fertigation` | `tools/registry-work-orders.ts#createIrrigateWorkOrder`, `#createFertilizerWorkOrder`, `#maybeActivateCropWorkOrder` | work orders live | source-verified |
-| Executed | scheduler | `engine/scheduler/index.ts#runScheduler` | binds completion to `recordCompletedWorkOrder` | source-verified |
-| Effective | crop completion | `engine/crop-completion.ts#applyCropWorkOrderCompletion` | paid water/fert change stand quality/yield factors | source-verified |
-| Reachable | gates | label/REI and weather windows | generic application gates, not flower-specific | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| work-order creation/activation | `tools/registry-work-orders.ts#createIrrigateWorkOrder`, `createFertilizerWorkOrder`, `maybeActivateCropWorkOrder` | source-verified | supported |
+| scheduler execution | `engine/scheduler/index.ts#runScheduler` | source-verified | supported |
+| completion mutation | `engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | supported |
+| label/REI + weather windows | work-order label checks, `work-windows.ts` | source-verified | supported |
+| paid input changes live factor | `engine/agronomy.ts#createAgronomySystem` → quality accumulator → `dailyQualityProduct` | source-verified | supported |
+| flower heat calibration | no flower key (AUD-02) | source-verified | **AUD-02 (open)** |
 
-## Trace
+**Trace:** `schedule_irrigation`/`schedule_fertigation` → work order → activation → scheduler → completion → nutrient/soil/water mutation → quality factor → ledger charge → observation. Guard paths (missing label, REI, bad weather window) reject before mutation.
 
-- **Exposed / reachable:** irrigation/fertigation work orders bind qualified resources and queue with activation.
-- **Executed / effective:** paid inputs change live quality/yield, not just a log.
-- **Observable:** generic alerts; no runtime replay.
-- **Settled:** settlement faults recorded as `CROP_SETTLEMENT_FAILED` (v6 wiring).
-
-## Gaps
-
-- AUD-02 (Medium): heat/fert interaction with flowering quality uses generic weights for flowers.
-
-## Verdict rationale
-
-Paid irrigation/fertigation is consequential; partial only for the flower heat-rule gap and unprobed runtime.
+**Verdict: supported, with AUD-02 carried.** Economics not verifiable from source.

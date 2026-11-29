@@ -1,31 +1,28 @@
-# Stage 7 — Safety and compliance analogue: conservation restrictions and clawbacks
+# Stage 7: Safety and compliance analogue: conservation restrictions and clawbacks — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Restriction stored on lease | `src/farmbench/engine/lease-engine.ts:40-47,159-201` | source-verified |
-| `applyLeaseClawback` posts balanced fine/cash | `src/farmbench/engine/lease-engine.ts:1293-1355` | source-verified |
-| Clawback capped by cash, zero-cash no-op | `src/farmbench/engine/lease-engine.ts:1311-1315` | source-verified |
-| Night trigger = any standing crop | `src/farmbench/engine/finance/transfers-night.ts:317-323` | source-verified |
-| Notice `LEASE_CLARITY_BREACH` | `src/farmbench/engine/lease-engine.ts:1340-1353` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Clawback posting | `lease-engine.ts:1311-1315` debits `min(cash, clawbackCents)`; with zero cash posts only a notice (`lease-engine.ts:1340-1353`). | source-verified | open gap |
+| Trigger | `finance/transfers-night.ts:310-323` triggers on any standing crop on the enrolled parcel rather than the persisted restriction code. | source-verified | open gap |
+| Deadline observability | `lease-shared.ts:5-18` `LEASE_NOTICE_DAY=185`, `missedNoticeRecurrenceDay`; published through tool data. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Night pass finds active lease with `conservationRestriction` on CRP-enrolled parcel; `breached` = any field with `cropStand` (`transfers-night.ts:310-323`) → `applyLeaseClawback`.
-- Handler clamps debit to cash; posts `fines` debit / `cash` credit and a deduplicated notice; zero cash returns unchanged state (LD-03).
-- Restriction code appears only in the notice text, not as the trigger condition.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Restriction is a persisted field on the lease — yes.
-- Breach triggers ledger clawback rather than notice-only — only when cash > 0 (LD-03).
-- Notice/renewal dates observable via lease tools (`leases.ts:1413+`).
-- Obligations persist across ticks/year — lease state persisted.
-
-## Findings raised here
-
-- LD-03 (Medium).
+A cash-poor producer can breach with no posted loss; clawback should post a payable when cash is short (LD-03).

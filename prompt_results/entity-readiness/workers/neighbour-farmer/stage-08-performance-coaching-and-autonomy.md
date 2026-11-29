@@ -1,33 +1,28 @@
-# Stage 8 — Performance Coaching And Autonomy
+# Stage 8: Performance, coaching and autonomy — Neighbour farmer
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | read tools once |
-| Reachable | PASS | band reachable |
-| Executed | PASS | good dealing raises standing |
-| Effective | PARTIAL | repair path partly |
-| Observable/recoverable | PASS | observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `communityStandingBand` maps standing to visible band | `src/farmbench/engine/community.ts:119` | source-verified |
-| `communityTermsMultiplier` bounded formula published in `get_reputation` and used by `trade_with_neighbour` | `src/farmbench/engine/community.ts:137; src/farmbench/tools/registry/community.ts:322,751-858` | source-verified |
-| `file_complaint`/`respond_to_complaint`/`donate`/lend-borrow tools expose specific codes | `src/farmbench/tools/registry/community.ts:1378,1521,214,1106,1315` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Observability | `tools/registry/community.ts:357` `get_community` reports standing and band; `get_reputation` (`:289`) reports band/multiplier/complaints. | source-verified | pass |
+| Repair action | `respond_to_complaint` (`:1516`) and `donate` (`:1195`) restore standing through persisted deltas. | source-verified | pass |
+| No silent recovery | Standing only moves through attributed tools; no Night auto-reset of neighbour state. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Observation.** `communityStandingBand`/`termsMultiplier` published (src/farmbench/tools/registry/community.ts:322). _[source-verified]_
-- **Recovery.** `donate`/`respond_to_complaint` raise standing (src/farmbench/tools/registry/community.ts:214,1521). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Standing and next enabling action are visible; neglected relationships do not silently recover.
+Consistent fair dealing raises standing; neglected relationships do not silently recover.

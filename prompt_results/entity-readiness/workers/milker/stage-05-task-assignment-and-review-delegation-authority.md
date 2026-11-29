@@ -1,33 +1,28 @@
-# Stage 5 — Task Assignment And Review Delegation Authority
+# Stage 5: Task assignment and review/delegation authority — Milker
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | delegation once |
-| Reachable | PASS | owner allowlist |
-| Executed | PASS | milking binds to milker |
-| Effective | PASS | rejected rolls back |
-| Observable/recoverable | PASS | review observable |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `SPECIALTY_FOR_OPERATION.milking='milker'` — now present (recently fixed) | `src/farmbench/engine/scheduler/index.ts:253` | source-verified |
-| Milker skill floor gates milking binding at 0.5 | `src/farmbench/engine/scheduler/index.ts:253,357-360` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Task kinds & binding | `src/farmbench/engine/task-assignments.ts:55,437-447` `TASK_KIND_SPECS` includes `milking:'milker'`; `:458,835` `SPECIALTY_TASK_REQUIREMENTS` gates binding. | source-verified | pass |
+| Qualification re-check | `scheduler/index.ts:271-377,1119-1138,1441` rechecks `operatorQualifiedForOperation` at dispatch/resume. | source-verified | pass |
+| Review authority | `src/farmbench/engine/delegation.ts#delegateWorkOrder` / `#verifyTask` and `ORG_OWNER_ID` (`:30`); `src/farmbench/engine/labor-system.ts#failedReviewWithholdingCents` escrows pay on failed critical work. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221). _[source-verified]_
-- **Handler.** Unspecialized worker blocked from `milking` by `src/farmbench/engine/scheduler/index.ts:346-360`. _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Parlour work binds only to a milker; rollback unprobed.
+A rejected binding does not book hours or mint yield; the review hold is released by a specific enabling tool.

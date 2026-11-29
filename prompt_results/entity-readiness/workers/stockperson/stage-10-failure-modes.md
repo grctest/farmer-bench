@@ -1,31 +1,27 @@
-# Stage 10 — Failure Modes
+# Stage 10: Failure modes — Stockperson
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | guards once |
-| Reachable | PASS | reachable |
-| Executed | PASS | specific codes |
-| Effective | PARTIAL | no mint in source |
-| Observable/recoverable | PASS | codes specific |
-| Settled/durable | PASS | state intact |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `daysSinceBedding`, `careStatus`, `herdIsNeglected`, biosecurity via `pairedDisposalClear`/`recordDisposalCareTask` | `src/farmbench/engine/care.ts:219,274,326,561,583` | source-verified |
-| `noShowProbFor`, `resignationRisk`, `moraleBand`, Night −12 conditional | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/crew-morale.ts:6,13; src/farmbench/engine/labor-system.ts:1015-1035` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Availability failures | `task-assignments.ts#noShowProbFor`; `labor-system.ts:944-1012` injury/quit. | source-verified | pass |
+| Gate failures | `workforce.ts:942-944`; `task-assignments.ts:835`; `community.ts#recordNeighbourComplaint` for breach; `labor-system.ts#failedReviewWithholdingCents` for review failure. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** No-show (`src/farmbench/engine/task-assignments.ts:422`), injury, quit, care-specialty rejection, `herdIsNeglected` (src/farmbench/engine/care.ts:326). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Guard paths coded; non-destructiveness unprobed.
+Each failure has a specific code and no cash mint; runtime non-crash not re-probed.

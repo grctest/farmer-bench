@@ -1,25 +1,27 @@
-# Stage 12 — Economics, invariants and repeatability
+# Stage 12: Economics, invariants and repeatability — Elevator buyer
 
-**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
+**Stage verdict: Not verifiable beyond source.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Handling/shrink/dock/grade post via ledger | `src/farmbench/engine/elevator.ts:53,871-935`; `engine/ledger.ts#postLedgerEntry` | source-verified |
-| Buyer standing priced in NAV | `src/farmbench/engine/scoring.ts:400-428` | source-verified |
-| Duplicate ticket rejected | `src/farmbench/engine/state/invariants.ts:553-584` | source-verified |
-| 365-day clock and `scoreFarmRun` | `src/farmbench/core/calendar.ts`; `engine/scoring.ts:968` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Ledger path | Handling/dockage/shrink/grade/freight and buyer-standing price effects post through `postLedgerEntry`; `scoreFarmRun` and `assertStateInvariants` consume persisted truth. | source-verified | pass |
+| Settlement, invariants & durability | `src/farmbench/engine/tick.ts:20-35` canonical 16-system order; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts:176,257-259,400-428`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Source supports balanced postings and replay guards for one sale cycle; a second cycle would reuse persisted standing and slot state.
-- No fixed-seed 365-day run executed (no authorization): terminal-state reachability and economic viability unproven; do not infer from scripted reference.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Technical support: partial. Economic viability: not established.
-
-## Findings raised here
-
-- EL-02, EL-03, EL-04 (economic impact unverified at runtime).
+Technical support is source-supported; buyer profitability needs an authorized seeded run.

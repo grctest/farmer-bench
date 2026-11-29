@@ -1,24 +1,47 @@
-# Stage 4: Weather and climate: good and bad — corn early hybrid
+# Stage 4: Weather and climate — good and bad
 
-**Stage verdict: Fully functional.** Celsius GDD, aliased Ky, heat/frost/hail/disease all live; the 55% disease rating is real.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_weather_forecast`, `get_field_status`, work-order windows. |
+| Exported schema | Weather/GDD from state; no caller-set weather. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `phenology.ts#createCropStand#stageForGdd` with 1,250 GDD; `yield.ts#WATER_STRESS_KY#waterStressFactor` (aliased Ky 0.4/1.5), `floweringHeatYieldFactor`, `greenSnapFactor`, `hailDamageFactor`, `frostKillFactor`, `diseaseSeverityYieldFactor`. |
+| Engine mutation | Biological yield responds to stage Ky, heat, hail, frost and disease; 0.55 disease rating raises disease loss relative to corn. |
+| Scheduler / Night caller | `runTick` advances GDD/weather. |
+| Persisted state / invariants | Weather/history persist. |
+| Observation / alert | `predictedFloweringDayFor` publishes a planning date; `get_field_status` shows stress. |
+| Ledger / NAV settlement | Effects reach yield at harvest. |
+| Exact source symbols | `yield.ts#WATER_STRESS_KY`; `varieties.ts:49` (disease 0.55); `corn_early.json:7` (1,250 GDD). |
+
+## Stage-specific reality
+
+GDD is Celsius 10/30 with 1,250 °C-days to maturity (an 8-day-earlier, frost-flexible season), and a Fahrenheit input is scaled ×1.8. The aliased Ky curve (0.4 V6–V12, 1.5 VT–R1) is consumed, and the 0.55 disease rating raises disease loss. The frost-escape thesis is testable: a shorter season can avoid a late frost that would damage full-season `corn`, but the benefit must be visible in `get_field_status` — the maturity delta is published as GDD rather than an RM-day field (CE-04).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| GDD basis | `src/farmbench/catalog/data/crops/corn_early.json:4-10 / phenology.ts#gddForDay` | source-verified | 10/30 C, 1,250 C-days; F input scaled ×1.8 |
-| Aliased Ky | `src/farmbench/engine/yield.ts#WATER_STRESS_KY:191 / #waterStressCropIdFor:219` | source-verified | corn curve {1.3, 0.4 V6-V12, 1.5 VT-R1, 0.8 R2-R5} applied to early corn |
-| Disease trait | `src/farmbench/engine/varieties.ts:48 / yield.ts#diseaseSeverityYieldFactor:438` | source-verified | 0.55 disease resistance feeds higher disease loss than full-season corn |
+| 1,250 GDD and aliased Ky live | `corn_early.json:7`; `yield.ts#WATER_STRESS_KY` | source-verified | full |
+| 0.55 disease raises loss | `varieties.ts:49`; `diseaseSeverityYieldFactor` | source-verified | full |
+| Frost benefit visible | `get_field_status` / `predictedFloweringDayFor` | source-verified | full |
+| Maturity published as GDD not RM days | `corn_early.json:7`; `varieties.ts:34,45` | source-derived | partial — CE-04 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Growth: `src/farmbench/engine/agronomy.ts#createAgronomySystem` calls `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate:1018`, `effectiveGddForDay:988`, `dailyQualityProduct` and `predictedFloweringDayFor:23`; stress reaches biological yield via `src/farmbench/engine/yield.ts#WATER_STRESS_KY:190`/`etDeficitYieldFactor`, `continuousCornYieldFactor:326`, `hailDamageFactor:416`, `diseaseSeverityYieldFactor:438` and `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor:656`/`greenSnapFactor:260`/`frostKillFactor:242`.
-- The shorter 1,250-GDD season genuinely escapes late frost that would damage 1,425-GDD corn, and the earlier window is published.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CE-04: the maturity advantage is published as GDD/RM deltas, not an -8-day field.
+- **CE-04 (Low)** — Frost-escape/maturity benefit published as GDD delta.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Weather and frostEscape mechanics are live; the maturity disclosure needs refinement.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

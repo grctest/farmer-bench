@@ -1,16 +1,16 @@
-# Body-condition and reserve farmer — agent readiness v6 (current-source snapshot)
+# Body-condition and reserve farmer — agent readiness v6 (current-source re-audit)
+
+Re-audited 2026-11-29 against current `src/` and `lat.md/`. Every claimed gap was re-derived from source; no source, test, config, prompt, golden artifact or `lat.md/` file was modified.
 
 **Overall verdict: Partially functional.** Technical support is partial (2 Medium, 1 Low); economic viability is not verifiable from source.
 
-The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
-
 ## Recorded persona context (intent, not executed)
 
-Seed 1 (prompt example), ruleset `standard`, canonical opening with livestock/animal-care/forage domains, `standard` herd detail (with `realism_v1` cohort/individual detail noted where relevant), 365-day horizon. No run performed.
+Seed 1 (prompt example), ruleset `standard`, canonical opening with livestock/animal-care/forage domains, `standard` herd detail (with `realism_v1` cohort/individual detail noted where relevant), 365-day horizon. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**. The committed scripted-year baseline is dated **committed-artifact** evidence and seed 1 is unprofitable.
 
 ## Technical support (source-verified)
 
-Body-condition scoring/trend, reserve-cover days, quality reports, freeze effects, sequential allocation and Night mortality are live, and `get_herd_status` publishes the key readouts; the previously advertised-but-unregistered `feed_livestock` enabling tool is now `manage_livestock` (BC-01 closed). Gaps remain: worst hunger/thirst tier and affected-head counts are visible only in realism cohort detail, cull/auction book value ignores condition, and no persona counterfactual is published.
+Body-condition scoring/trend, reserve-cover days, quality reports, freeze effects, sequential allocation and Night mortality are live, and `get_herd_status` publishes the key readouts; the previously advertised-but-unregistered `feed_livestock` enabling tool is gone (BC-01 closed — no `feed_livestock` registration or reference remains). Gaps remain: worst hunger/thirst tier and affected-head counts are visible only in realism per-head detail (`hungerTierForShare`/`thirstTierForShare` are not consumed by standard `herdStatus`), cull/auction book value prices weight and genetics only (`auctionBookValueCentsPerHead`) so condition vigilance is not rewarded at sale, and no persona counterfactual is published.
 
 ## Economic viability (not verifiable from source)
 
@@ -34,8 +34,12 @@ Critical 0; High 0; Medium 2; Low 1. Total open findings: 3.
 
 ## Top open issues
 
-- **BC-02 (Medium):** hunger/thirst tiers and affected heads visible only in realism cohort detail.
+- **BC-02 (Medium):** hunger/thirst tiers and affected heads visible only in realism cohort detail; standard `herdStatus` has no worst-tier view.
 - **BC-03 (Medium):** cull/auction value prices weight and genetics only, so condition vigilance is not rewarded at sale.
 - **BC-04 (Low):** no condition/reserve counterfactual or profitability floor.
+
+## Now-fixed items (verified closed in current source)
+
+- **BC-01 (phantom `feed_livestock` tool):** no `feed_livestock` registration or reference remains in `src/farmbench`; `herdStatus` alerts name real enabling tools (`manage_livestock`/`give_colostrum`/`get_observation`).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,26 +1,18 @@
-# Stage 5: penalties
+# Stage 5: penalties (rotation-planner, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Tight-rotation pathogen/weed factors price quality | agronomy daily pass | `refinedRotationQualityFactor`, pressure helpers live | quality factor applied daily | n/a | stand quality | n/a | graded lot value | crop-quality.ts | source-verified |
-| Root-crop interval and continuous-corn factors exist | read/engine helpers | `rotationAcceptance`, `continuousCornFactorForHistory` live | advisory / conditional | n/a | n/a | reasons | n/a | field-history.ts, yield.ts | source-verified |
-| Harvest drops the continuous-corn ceiling | harvest completion | `harvestedYield` called with 3 args | ceiling not applied | scheduler completion | lot yield | n/a | unadjusted lot value | crop-completion.ts:1662 | source-verified |
-| Zone path applies penalty exactly once | `realism_v1` zones | `zonedRotationPenaltyFactor` live | single quality factor | n/a | zone quality | n/a | graded lot | agronomy.ts:1525 | source-verified |
+| Gate | Symbol | Current source | Effect | Evidence |
+|---|---|---|---|---|
+| Effective | `ROTATION_INTERVAL_YEARS`, `refinedRotationQualityFactor`, `rotationPathogenPressure`, `rotationWeedPressure` | `engine/crop-quality.ts` | daily quality, 0.72–1.05 clamp | source-verified |
+| Effective | `zonedRotationPenaltyFactor` | `engine/field-history.ts:474`, consumed by `agronomy.ts:1507` | zone penalties reach live quality once | source-verified |
+| Reachable (gap) | `continuousCornFactorForHistory` | `engine/yield.ts:62-86`, applied only when a 4th `rotation` arg is supplied | never passed at harvest | source-verified |
+| Dormant | `rotationPenaltyForZone`, `plantingRotationQuality`, `withPlantingHistoryQuality` | `crop-zones.ts:1109`, `field-history.ts:567,589` | no external caller | source-verified |
 
-## Complete source trace
+## Trace
 
-Pathogen and weed pressure feed `refinedRotationQualityFactor` into daily quality; zone penalties reach quality once through `zonedRotationPenaltyFactor` (R-05 now live for the main zone helpers). The separate continuous-corn harvest ceiling is implemented in `harvestedYield` as an optional fourth argument but is not passed by the live harvest completion path (R-02), so a fourth consecutive corn harvest does not pay the documented ceiling. Field and zone paths otherwise agree on the quality penalty.
+Tight-rotation pathogen/weed factors, root-crop intervals and acre-weighted zone penalties reach daily quality through `refinedRotationQualityFactor` and the live `zonedRotationPenaltyFactor` (`agronomy.ts:1507`). Field and zone paths agree through the shared `rotationAcceptance` thresholds (`:420`, `:578`). The separate continuous-corn **harvest ceiling** is not applied: `harvestedYield` (`yield.ts:75-86`) calls `continuousCornFactorForHistory` only when the optional fourth `rotation: HarvestRotationContext` is supplied, and the live harvest caller passes three arguments (`crop-completion-harvest.ts:539-543`) — R-02 (High). No double-count was found on the live path.
 
-## Stage findings
-
-- R-02: continuous-corn ceiling dropped at harvest.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [R-02](../findings-and-fixes.md#r-02--the-live-harvest-path-drops-the-continuous-corn-ceiling-context).

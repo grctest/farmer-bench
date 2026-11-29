@@ -1,26 +1,18 @@
-# Stage 3: autonomy policy
+# Stage 3: autonomy policy (hands-off delegator, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `set_autonomy_policy` binds 0..1 threshold and autoVerify | `set_autonomy_policy` | registered in delegation registry | policy persisted on foreman | Night auto-verify | policy seam | n/a | n/a | worker-performance.ts#setAutonomyPolicy | source-verified |
-| Review score combines performance and prior quality | `taskReviewScore` | live | used by Night auto-verify | `advanceDelegationNight` | worker seam | n/a | n/a | worker-performance.ts#taskReviewScore | source-verified |
-| Auto-verification is critical-only and one-time | Night pass | `advanceDelegationNight` live | one-time scoring before payroll | Night | task seam | notices | withheld pay on failure | delegation.ts#advanceDelegationNight | source-verified |
-| Rankability does not consume delegated review score | n/a | telemetry producer is verify checks | n/a | n/a | verification seam | n/a | no rank effect | rankability.ts | source-verified |
+| Gate | Symbol | Current source | Effect | Evidence |
+|---|---|---|---|---|
+| Exposed | `set_autonomy_policy` | `tools/registry/delegation.ts#delegationToolEntries` | binds `reviewThreshold` 0..1 and `autoVerify` to a foreman | source-verified |
+| Effective | `taskReviewScore`, `performanceScore`, `delegationQuality` | `engine/worker-performance.ts` | threshold vs worker performance, prior quality, criticality | source-verified |
+| Executed | `advanceWorkerPerformanceNight`, `advanceDelegationNight` | `engine/worker-performance.ts`, `engine/delegation.ts` | one-time Night scoring before payroll | source-verified |
+| Recoverable (gap) | rankability consequence | `runner/rankability.ts:37-49` reads only behind-the-machine verification | D-01 | source-verified |
 
-## Complete source trace
+## Trace
 
-`setAutonomyPolicy` persists a bounded review threshold and autoVerify flag on an employed foreman; `taskReviewScore` combines worker performance, prior delegation quality, criticality and owner supervision, and `advanceDelegationNight` applies one-time auto-verification before payroll. The scoring consequence is conduct-only, not rankability (D-01); a clean autonomy policy earns no ranking benefit.
+`set_autonomy_policy` binds a bounded threshold and `autoVerify` flag to an employed foreman and persists the policy. `taskReviewScore` combines worker performance, prior delegation quality, criticality and owner supervision; `advanceDelegationNight` applies it once per task before payroll. The calibration math is live, but failed or critical unreviewed delegated work never changes `extendedSystems.verification` rankability telemetry (D-01, High), so the "trust with guardrails" edge has no scoring consequence.
 
-## Stage findings
-
-- D-01: delegated review score not consumed by rankability.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [D-01](../findings-and-fixes.md#d-01--delegated-task-review-outcomes-never-feed-rankability-verification-telemetry).

@@ -1,15 +1,28 @@
-# Stage 6 — Caller-proof pricing at every outlet
+# Stage 6 — Caller-proof pricing at every outlet — flower grading line
 
-Verifies no outlet accepts a caller price and grade a > b > c.
+**Stage verdict:** PASS (FG-01 resolved) (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Engine quote authority | `finishedGoodPriceCentsPerKg` (`value-added-processing.ts:195-203`), `settledLotPriceCents` (`market-sale-paths.ts:205-290`), `GRADE_DISCOUNTS` (`grade-discounts.ts:61-64`) | source-verified |
-| `sell_direct` ignores price/grade keys | `tools/registry/market-channels.ts:689-699` echoes `ignoredArgs` from `FINISHED_GOOD_PRICE_ARGS`/`grade` | source-verified |
-| `sell_product` uses same quote/gate | `tools/registry/markets.ts:125,171` | source-verified |
-| Specialty outlet parity | `tools/registry/markets-specialty.ts:995` | source-verified |
-| Grade a > b > c | haircuts 0 < 0.08 < 0.22; payable capped at `min(bookedValue, gradeAdjustedQuote)` | source-verified |
-| Cull still sells (discounted) | no cull rejection; 0.65 haircut — FG-01 | source-verified |
+All outlets compute price from persisted grade/line state; cull is barred from florist outlets and has a dedicated disposal channel.
 
-**Trace:** sale tool → channel/certification gates → `finishedGoodSaleGate`/`gradedLotSaleGate` → `settledLotPriceCents` → `postLedgerEntry(cash/receivables)` → NAV. Caller price never enters cash math.
-**Verdict:** PARTIAL — caller-proof price holds; cull saleability is FG-01.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Register price | `engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:195-203` | source-verified | PASS — processed_* only. |
+| Grade discounts | `engine/grade-discounts.ts:61-64 + market-sale-paths.ts:128-141` | source-verified | PASS — a>b>c. |
+| Cull guard | `engine/direct-channels.ts:54-80 + market-channels.ts:536-551` | source-verified | PASS — FG-01 resolved. |
+| Caller price keys | `market-channels.ts:691-699 / markets.ts:704-706` | source-verified | PASS — echoed ignored. |
+| Standing bands | `market-channels.ts:928-947` | source-verified | PASS — price moves within published premium band. |
+
+## Complete trace
+
+1. Public tools: `sell_direct`, `sell_product`, specialty florist programmes.
+2. Price authority: engine register plus persisted grade; no caller price argument is read.
+3. Gates: cull rejected at non-cull channel with `UNACCEPTED_GRADE`; gate codes for withdrawal/expiry.
+4. Observation: status discloses register price; realised price channel-derived.
+5. Ledger: cash posts once per sale; buyer standing records.
+6. Invariants: no caller can relabel a cull or set a price.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

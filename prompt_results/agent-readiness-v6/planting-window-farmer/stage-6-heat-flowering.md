@@ -1,30 +1,34 @@
-# Stage 6 — Heat at flowering (planting-window farmer)
+# Stage 6 — Heat at flowering
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-Predicted and actual flowering flow through GDD, vernalization and photoperiod into stage-specific heat loss and final grade/yield; the effect is persisted and consumed by settlement rather than being cosmetic.
+## Trace and evidence matrix
 
-## Evidence matrix
-
-| Item | Current source | Evidence class |
-|---|---|---|
-| GDD / stage / flowering | `phenology.ts#gddForDay/#stageForGdd/#vernalizationProgress/#photoperiodFactor` | source-verified |
-| Daily quality product | `phenology.ts#dailyQualityProduct` | source-verified |
-| Heat-at-flowering factor | `timing-curves.ts#floweringHeatYieldFactor` | source-verified |
-| Stand creation | `phenology.ts#createCropStand` | source-verified |
-| Agronomy quarterly GDD | `agronomy.ts#quarterlyCropGdd/#createAgronomySystem` | source-verified |
-| Settlement consumption | `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Predicted/actual flowering via GDD/vernalization/photoperiod feeds `floweringHeatYieldFactor` and the same persisted grade reaching every sale outlet. | src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor; src/farmbench/engine/phenology.ts#dailyQualityProduct | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool/action & schema:** observed through `get_field_status`/`get_weather_forecast` (stage 1); no dedicated heat tool is required.
-- **Registration & availability:** observation reads are `phase:'*'`.
-- **Handler:** n/a (engine-internal phenology).
-- **Engine mutation:** `createCropStand` initializes stand GDD/quality; Night advances `dailyQualityProduct` and heat exposure at flowering stage.
-- **Scheduler/Night caller:** `agronomy.ts#createAgronomySystem` and `quarterlyCropGdd` drive stage advancement.
-- **Persisted state/invariants:** stand quality/GDD persist on `field.cropStand`.
-- **Observation/alert:** flowering stage exposed through field status observations (`buildObservation`).
-- **Ledger/NAV settlement:** `floweringHeatYieldFactor` reaches yield/grade in `applyCropWorkOrderCompletion`, so the same persisted quality reaches sale valuation.
-- **Exact source symbols:** `phenology.ts#createCropStand/#gddForDay/#stageForGdd/#vernalizationProgress/#photoperiodFactor/#dailyQualityProduct`, `timing-curves.ts#floweringHeatYieldFactor`, `agronomy.ts#createAgronomySystem`.
+- **Public tool/action + schema** — No dedicated tool; flowering effects flow through planting/development reads and harvest.
+- **Registration and availability predicate** — Dev effects require a live planted stand.
+- **Handler** — `gddForDay`, `stageForGdd`, `vernalizationProgress`, `photoperiodFactor`, `dailyQualityProduct` compute persisted quality.
+- **Engine mutation / Night caller** — Night development advances stand and quality.
+- **Persisted state and invariants** — Quality persisted on stand/lot at commit.
+- **Observation/alert** — `buildObservation` exposes predicted flowering.
+- **Ledger/NAV settlement** — Grade reaches sale via lot.
+- **Exact source symbol / evidence class** — engine/phenology.ts#dailyQualityProduct, engine/timing-curves.ts#floweringHeatYieldFactor — source-verified
 
-**No finding.** Source-only: runtime success and persona effect magnitude are not claimed.
+## Stage verdict
+
+Fully functional: heat loss is persisted quality, not a cosmetic advisory.
+
+## Findings touching this stage
+
+None reproduce in current source.

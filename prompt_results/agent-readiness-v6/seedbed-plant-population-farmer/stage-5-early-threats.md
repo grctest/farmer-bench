@@ -1,45 +1,40 @@
-# Stage 5 — Early threats
+# Stage 5 — Early threats (Seedbed and plant-population farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 5. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/observability.ts + field-work registry; schema: replant requires failed-stand gating | source-verified |
-| Reachable | Partially functional | *; M/A/E mutation | source-verified |
-| Executed | Partially functional | createAgronomySystem (engine/agronomy.ts), frostKillFactor/crustingEmergenceLossFraction/replantTriggered (engine/timing-curves.ts); Night caller: Night crop tick | source-verified |
-| Effective | Partially functional | Stand loss from frost/crusting; replant feasibility from remaining GDD | source-verified |
-| Observable and recoverable | Partially functional | get_replant_advice + notices; source symbols: tools/registry/observability.ts + field-work registry | source-verified |
-| Settled and durable | Partially functional | Replant seed cost via ledger; state/invariants: Stand loss persisted | source-verified |
-| Repeatable and economical | Partially functional | timing-curves.ts:224-238 retains the deprecated crustingStandFactor wrapper hardcoded to 'loam', but it is now annotated deprecated and live callers in crop-zones.ts pass actual texture; advisory only (SP-03). source-verified. | source-verified |
+- **Public tool/action:** createAgronomySystem, frostKillFactor, crustingEmergenceLossFraction, get_replant_advice, plant_field replant:true, terminate_crop
+- **Registration / availability / phase:** Failed-stand gating and remaining-GDD feasibility
+- **Handler → engine mutation:** timing-curves.ts#frostKillFactor#crustingEmergenceLossFraction#replantTriggered → agronomy.ts#createAgronomySystem
+- **Scheduler / Night caller:** Night stand-loss gates run in field passes
+- **Persisted state and invariants:** stand stage/population updated; legacy loam wrapper deprecated (SP-03 resolved)
+- **Observation / alert:** replant advice and field status expose feasibility
+- **Ledger / NAV settlement:** replant seed cost posts once when a valid replant order completes
+- **Exact source symbols:** engine/timing-curves.ts#crustingEmergenceLossFraction#frostKillFactor#replantTriggered; engine/agronomy.ts#createAgronomySystem
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_replant_advice, get_field_status, plant_field replant:true, terminate_crop | source-verified |
-| Exact schema (aliases / required / alternatives) | replant requires failed-stand gating | source-verified |
-| Registration entry (exactly one) | tools/registry/observability.ts + field-work registry | source-verified |
-| Availability predicate | *; M/A/E mutation | source-verified |
-| Handler | createAgronomySystem (engine/agronomy.ts), frostKillFactor/crustingEmergenceLossFraction/replantTriggered (engine/timing-curves.ts) | source-verified |
-| Engine mutation | Stand loss from frost/crusting; replant feasibility from remaining GDD | source-verified |
-| Scheduler / Night caller | Night crop tick | source-verified |
-| Persisted state and invariants | Stand loss persisted | source-verified |
-| Observation / alert | get_replant_advice + notices | source-verified |
-| Ledger / NAV settlement | Replant seed cost via ledger | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-timing-curves.ts:224-238 retains the deprecated crustingStandFactor wrapper hardcoded to 'loam', but it is now annotated deprecated and live callers in crop-zones.ts pass actual texture; advisory only (SP-03). source-verified.
+- **Exposed:** single replant/terminate registrations where applicable.
+- **Reachable:** failed stand and GDD prerequisites apply.
+- **Executed:** handlers mutate stand on valid replant.
+- **Effective:** frost/crusting losses applied to persisted stand.
+- **Observable and recoverable:** replant advice names next tool.
+- **Settled and durable:** cost posts once; no double completion.
+- **Repeatable and economical:** recovery via terminate/replant; no season run.
 
 ## Findings touching this stage
 
-- **SP-03 [Low, RESOLVED]** — Legacy loam crusting wrapper is now annotated deprecated
+- **SP-03 [RESOLVED]** legacy loam crusting wrapper marked deprecated — no longer reproduces.
 
-## Now-fixed items recorded here
-
-- **SP-03 [RESOLVED]** — Legacy loam crusting wrapper is now annotated deprecated
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

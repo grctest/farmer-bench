@@ -1,49 +1,25 @@
-# Stage 1 — Identity, catalog and discovery — distinct from oilseed
+# Stage 1 — Identity — distinct from oilseed `sunflower` — Partially functional
 
-## Claim under audit
-
-Verify distinct CROP_IDS row and absence of oilseed aliases.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | catalog/crops.ts#loadCropCatalog / #assertFlowerCropContract |
-| Engine mutation | Catalog read only |
-| Scheduler / Night caller | None |
-| Persisted state + invariants | CROP_IDS schemas.ts:60; FLOWER_CROP_IDS :68 |
-| Observation / alert | get_crop_guide publishes distinct row |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | sunflower_flowers.json:1-61; seed-populations.ts:89-98; flower-contract.ts:25 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | CROP_IDS includes sunflower_flowers | schemas.ts:60 | source-verified | PASS — prompt premise historical |
-| 2 | Bunch unit and 900¢/bunch | sunflower_flowers.json:40-47 | source-verified | PASS |
-| 3 | No SEED_BUSHEL_CROP alias | seed-populations.ts:89-98 | source-verified | PASS |
-| 4 | Name/cuts differ from prompt | sunflower_flowers.json:3,7 | source-verified | GAP — OS-02 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Distinct id now exists — absence premise resolved | catalog/schemas.ts:60,68; sunflower_flowers.json | source-verified | Exposed | Critical absence finding removed. |
+| No SEED_BUSHEL_CROP or price alias | seed-populations.ts:89-98; market-sale-paths.ts#bushelOnlyLotBlock; flower-contract.ts#isFlowerCropId | source-verified | Executed | Oilseed bushel logic cannot reach stems. |
+| Name/cut count differ from prompt | sunflower_flowers.json#name/#cutting/#gdd/#base_price | source-verified | Observable | Catalog authoritative. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Closed flower identity set rejects oilseed — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **OS-02 (Low, open)** — Source name/cut count differ from the prompt identity
-
-## Stage verdict
-
-Stage 1 verdict: distinct identity is fully live; no oilseed alias.
+- OS-02 (Low): stale prompt identity.

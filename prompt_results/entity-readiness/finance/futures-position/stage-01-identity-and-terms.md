@@ -1,26 +1,30 @@
-# Stage 01 — Identity and terms
+# Stage 1 — Identity and terms — futures position
 
-Verify the instrument's terms are catalog/state-derived and exposed by `get_futures_positions`. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. The published margin/carry/convergence constants are single-sourced; the prompt-cited underscore names are aliases, not stale tables. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Constants | engine/markets.ts:88,95,98,101 — initial 0.08, maintenance 0.06, carry 0.6bps/day, convergence 120d | source-verified | published |
-| Aliases | markets.ts:109-111 `_MAINTENANCE_MARGIN_RATE` etc. forward to canonical names | source-verified | no second table |
-| Read tool | tools/registry/quotes.ts:589-636 `get_futures_positions`, phase '*', readOnly | source-verified | single entry |
-| State-derived | mark from `futuresMarkPriceCents(market, position, year, day)` | source-verified | engine truth |
+| `FUTURES_INITIAL_MARGIN_RATE = 0.08` | source-verified | `engine/markets.ts:88-101` | present |
+| Maintenance/carry/convergence constants | source-verified | `markets.ts:88-111` | present |
+| Alias names resolve to canonical values | source-verified | `markets.ts:109-111` | FUT-03 informational |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: one provider-visible read tool; no placeholder
-- **Reachable**: phase '*'; requires a market seam
-- **Executed**: reads persisted positions
-- **Effective**: values computed from state, not caller labels
-- **Observable**: marks, P&L, margins and expiry published
-- **Settled / durable**: read-only; no posting
-- **Repeatable**: stable across ticks
+| Gate | Trace |
+|---|---|
+| Public tool/action | `open_futures`, `get_futures_positions`, `close_position` |
+| Exact schema | market domain aliases admitted |
+| Registration / availability | markets domain |
+| Handler | uses catalog/market price, quantity bushels |
+| Engine mutation | position with mark, entry price, notional |
+| Scheduler/Night caller | market-system Night pass marks and enforces margin |
+| Persisted state / invariants | `state.market.positions[]` |
+| Observation / alert | `get_futures_positions`, futures_expiry |
+| Ledger / NAV settlement | margin and P&L post once |
+| Exact source symbols | `FUTURES_INITIAL_MARGIN_RATE`, `market-system.ts#futuresSettlementEntries` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional; alias duplication is informational. Finding: FUT-03 (Low, informational, open).
+## Findings raised here
+FUT-03 (Low, informational, source-verified): underscore constants are aliases; no divergent table.

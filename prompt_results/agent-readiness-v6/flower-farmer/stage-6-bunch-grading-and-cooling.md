@@ -1,29 +1,19 @@
-# Stage 6 — Bunch grading and cooling — cut-flower farmer
+# Stage 6 — Bunch grading and cooling — cut-flower farmer (v6 re-run)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime behavior **not runtime-probed**. Audit control: seed 1 (not executed), ruleset `standard`, opening scenario `standard`, horizon 365 days / 1460 ticks.
+**Verdict:** Functional (source-only); FF-04 resolved. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
 |---|---|---|---|---|
-| Exposed | `build_postharvest_line`, `process_harvest_lot` | `engine/postharvest.ts#buildPostharvestLine`, `#processHarvestLot`, `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | generic lines/lots; flower lots carry grade at harvest | source-verified |
-| Effective | flower grade | `engine/flower-contract.ts#FLOWER_GRADES`, `engine/grade-discounts.ts#GRADE_DISCOUNTS`, `engine/flower-quality.ts#flowerHarvestGrade` | florist_a/b/c/cull with 0/0.08/0.22/0.65 haircuts | source-verified |
-| Exposed | holding | `tools/registry/storage.ts#holdFlowers` (`hold_flowers`) | accepts only ornamental bunch lots; catalog defaults | source-verified |
-| Effective | Night decay | `engine/flower-quality.ts#advanceFlowerQuality` | default 12C/70% RH, vase-life and damage downgrades | source-verified |
-| Settled | line capital | `engine/value-added-processing.ts#PROCESSING_LINES` | bouquet/wreath/dried kinds; no dedicated flower cooler line | source-verified |
+| Exposed | `build_postharvest_line`, `process_harvest_lot`, `hold_flowers` | `tools/registry/value-added-processing.ts`, `tools/registry/storage.ts#holdFlowers` | M/A/E | source-verified |
+| Effective | grade + vase life | `engine/flower-quality.ts#flowerHarvestGrade`, `GRADE_DISCOUNTS`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS` | state-derived grade | source-verified |
+| Effective | cooler asset and gates | `engine/infrastructure-assets.ts#flowerCoolingGate:305`, `flowerCoolerCapacityGate:379`, `buildFlowerCoolerStructure:423` | `COOLING_REQUIRED`/`COOLER_FULL` | source-verified |
+| Executed | `holdFlowers` | `tools/registry/storage.ts:1039-1137`: calls `flowerCoolingGate` at `:1073`, writes `holdingSource:'cooler'` at `:1137` | caller temp/grade/price ignored | source-verified |
+| Durable | invariants | `invariants.ts:999`, `invariants-sensing-marketing-water.ts:195` | cut ledger + flower quality snapshot | source-verified |
 
 ## Trace
 
-- **Exposed / reachable:** postharvest tools are single-registered; `hold_flowers` rejects non-ornamental or non-bunch lots (`storage.ts:1057`).
-- **Executed / effective:** grade is minted at harvest from stand health and cannot be regraded by caller label; Night decay is state-derived.
-- **Settled / durable:** value lives on the lot; no flower-specific storage invariant (FF-04).
-- **Repeatable:** holding/decay applies each Night; no runtime replay.
+Graded-lot minting, stem-to-bunch conversion, grade table, daily capacity, grade shelf life and one-time spoilage are live through the postharvest and flower-quality helpers. The prior FF-04 gap is closed: a buildable `flower_cooler` asset gates holding (`COOLING_REQUIRED` when absent, `COOLER_FULL` over capacity), `holdFlowers` writes the cooler's setpoints and structure onto the lot, and flower cut/quality invariants survive ticks and year boundaries. `lat.md/flowers.md:41-47` documents the cooler asset (**committed-artifact**). No open finding at this stage.
 
-## Gaps
-
-- FF-04 (Medium): no dedicated cooler asset / capacity / holding invariant.
-- No flower-specific postharvest line or grade table beyond `FLOWER_GRADES` + generic `GRADE_DISCOUNTS` (adequate but minimal).
-
-## Verdict rationale
-
-Grading and shelf-life are live; the missing cooler asset/invariant and the unprobed runtime keep this below "fully functional".
+Finding link: none (FF-04 resolved — see [findings-and-fixes.md](../findings-and-fixes.md#resolved-in-current-source-do-not-re-report)).

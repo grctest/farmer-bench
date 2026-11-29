@@ -1,27 +1,22 @@
-# Stage 4 — Night execution and advisory trap (`auto_scraper`)
+# Stage 4 — Night execution and the advisory trap (auto scraper, rerun3)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+Verified current: `runNightAutomations` executes only when a serviced, powered, rule-bound asset exists; otherwise advisory/power/unbound notices and no state change. Verdict: fully functional at this stage.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| Night caller is live in standard systems | systems.ts#createStandardSystems, scheduler/index.ts#createSchedulerSystem | source-verified | pass |
-| default seed farmbench; context seed forwarded | automation.ts#runNightAutomations (lines 376-383), scheduler/index.ts (lines 1857-1862) | source-verified | pass |
-| no asset → no_execution_seam, advisory notice | automation.ts#runNightAutomations (lines 531-545) | source-verified | pass |
-| one execution per asset per night | automation.ts#runNightAutomations wornAssets set | source-verified | pass |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Advisory when no asset | `automation.ts` `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | source-verified | pass |
+| Power gate | `power_unavailable` notice + no state change | source-verified | pass |
+| Unbound asset idle | `boundAssetIdsForRules` → `no_enabled_rule` | source-verified | pass |
+| No op note handling | `NO_OP_EFFECT_CODES` + `didWork` in `executeAutomationAsset` | source-verified | pass |
 
-## Complete trace
+## Full trace
 
-- **Caller chain:** `runTick` → standard `scheduler` system → `createSchedulerSystem.run` → on `completedClock.phase === "night"`, `runNightAutomations(state, completedClock, context.seed)`. [source-verified]
-- **Seed:** default `'farmbench' (engine default; standard scheduler passes the run seed)`. [source-verified]
-- **Guard:** with no bound serviced asset for `overnight_work_continuation`, the rule is advisory only (`no_execution_seam`); with a bound asset but no power, `power_unavailable`; an unbound installed asset records `no_enabled_rule`. [source-verified]
-- **Execution:** `automation-effects.ts#autoScraping (lines 250-277)` is reached through `executeAutomationAsset` only for a bound, powered, serviced asset; notes are published as `AUTOMATION_EXECUTED` notices. [source-verified]
-- **Advisory is not counted as a working loop:** the execution log records `applied:false` and an explicit reason. [source-verified]
+- **Tool/action:** Night phase.
+- **Handler:** `executeAutomationAsset` computes `didWork`; wear only on real work.
+- **Observation:** advisory/power notices; no wear or cash on no-op.
 
-## Evidence accounting
+## Findings / now-fixed
 
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- No current finding at this stage. (The shared `applied` note-count issue is tracked for the feeder/milker; the scraper's 0.6 effect always changes state when a target has manure, so no no-op log issue arises here.)

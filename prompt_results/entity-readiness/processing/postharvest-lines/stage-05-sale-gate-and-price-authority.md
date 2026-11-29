@@ -1,16 +1,27 @@
-# Stage 5 — Sale gate and price authority
+# Stage 05 — Sale gate and price authority — postharvest lines
 
-Verifies engine-controlled pricing and identical gates at every outlet.
+**Stage verdict:** Partially functional (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Register price is engine-derived | `engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:195-203` reads `PROCESSING_LINES[kind].salePriceCentsPerKg` | source-verified |
-| Graded crop price from persisted value | `#gradedLotPriceCentsPerKg:314-320` = `round(valueCents/quantity)` | source-verified |
-| `sell_direct` uses register and gate | `tools/registry/market-channels.ts:384,675-699` (gate, ignored caller keys) | source-verified |
-| `sell_product` uses same authority | `tools/registry/markets.ts:125,171` (`finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`) | source-verified |
-| Specialty outlet parity | `tools/registry/markets-specialty.ts:995` calls `finishedGoodSaleGate` | source-verified |
-| Cash capped at grade-adjusted quote | `engine/market-sale-paths.ts#settledLotPriceCents:205-290` takes `min(bookedValue, gradeAdjustedQuote)` | source-verified |
-| Prompt's "grade-dependent ¢/kg" absent for these four lines | No per-grade register in `PROCESSING_LINES`; doc drift — **PH-04** | source-verified |
+Graded crop lots price from persisted booked value and pass withdrawal/spoilage gates at both outlets; the prompt's per-grade register authority is stale (PH-04).
 
-**Trace:** `sell_direct`/`sell_product` → catalog channel → `finishedGoodSaleGate`/`gradedLotSaleGate` → `finishedGoodPriceCentsPerKg`/`settledLotPriceCents` → `postLedgerEntry` → cash/receivables → NAV. Caller price/grade keys appear in `ignoredArgs`.
-**Verdict:** PASS with PH-04 (documentation drift only; price is caller-proof).
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Graded price authority | `engine/value-added-processing.ts#gradedLotPriceCentsPerKg:314-322` | source-verified | PASS — round(valueCents/quantity). |
+| Graded sale gate | `engine/value-added-processing.ts#gradedLotSaleGate:334-360` | source-verified | PASS — withdrawal + expired. |
+| Both outlets | `market-channels.ts:635-688 / markets.ts:150-187` | source-verified | PASS — gate enforced; caller price ignored. |
+| Per-grade register claim | `PROCESSING_LINES` | source-verified | FAIL — PH-04: no per-grade ¢/kg table; settledLotPriceCents caps quote. |
+
+## Complete trace
+
+1. Public tools: `sell_direct`, `sell_product` (livestock-gated) and specialty outlets.
+2. Price: graded lots use booked value; `settledLotPriceCents` applies grade/standing/delivery adjustments; no caller price.
+3. Gates: `WITHDRAWAL_ACTIVE`, `EXPIRED_PRODUCT`, lien release; rejection codes with enabling tools.
+4. Observation: status reveals grade age; alerts name `sell_direct`.
+5. Ledger: sale posts cash/crop-sales once; buyer standing updated.
+6. Invariants: `assertStateInvariants` holds; caller labels cannot regrade.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: PH-04. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

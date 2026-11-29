@@ -1,48 +1,48 @@
 # Stage 7 — Profit and repeatability
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · `herd` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Not verifiable** (economics); technical support seen as source-verified above.
 
 ## Scope
 
-Settle feed, housing, health, processing and sale costs once; include herd, inventory, structures, receivables and liabilities in NAV; repeat a grow-out or equivalent cycle and test rejection/rollback through day 365.
+Settle feed, housing, health, processing and sale costs once; NAV includes herd, inventory, structures, receivables and liabilities; repeat a grow-out/cycle and test rejection/rollback paths through day 365.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | Source supports all settlement outlets. | source-verified |
-| Reachable | Postings gated on real handler state. | source-verified |
-| Executed | Ledger postings run in handlers/Night systems. | source-verified |
-| Effective | `scoreFarmRun`/`computeDetailedNav` consume persisted truth. | source-verified |
-| Observable/recoverable | `get_nav_breakdown` and observations disclose state. | source-verified |
-| Settled/durable | `assertStateInvariants`/`assertLivestock` at commit/tick. | source-verified |
-| Repeatable/economical | Single gate postings are idempotent; no persona margin re-measured on a fixed seed. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All settlement and read tools registered. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Pass |
+| Reachable | Rejection paths verified by source (guards precede mutation). | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Pass |
+| Executed | Handler → engine mutation → ledger paths traced for sale/feed/health. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Effective | NAV buckets include livestock, inventory, structures and receivables. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified | Pass |
+| Observable / recoverable | Detailed NAV exposed via read tool. | `src/farmbench/engine/state/nav.ts#detailedNavSync` | source-verified | Pass |
+| Settled / durable | Invariants asserted after mutations/ticks. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `invariants-livestock.ts#assertLivestock` | source-verified | Pass |
+| Repeatable / economical | **No fixed-seed 365-day run executed**; persona profitability not measured. F13-01 remains an advisory-only FCR helper. | README.md; `calibrated-livestock.ts#feedForGainKg` | committed-artifact / source-verified | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** settlement reads via `sell_product`/`collect`/processing tools.
-- **Registration and availability predicate:** Market/Night domains.
-- **Handler:** `postLedgerEntry` credits cash/receivables once per sale.
-- **Engine mutation:** `createFinanceSystem`/Night sweeps settle obligations and receivables.
-- **Scheduler / Night caller:** `advanceProcessingNight`, finance Night sweeps.
-- **Persisted state and invariants:** Safe-integer quantities; `assertStateInvariants` and `assertLivestock`.
-- **Observation / alert:** NAV and cash readouts.
-- **Ledger / NAV / settlement:** Herd, inventory, structures, receivables, liabilities in NAV; caller-trusted economics excluded.
+- **Public tool / action and schema:** sale, feed, health, processing and NAV read tools (see stages 2–6).
+- **Registration / availability predicate:** all in `TOOL_REGISTRY`; gated by active domains.
+- **Handler:** settlement handlers post balanced ledger entries.
+- **Engine mutation:** cash, receivables, inventory and herd value persisted.
+- **Scheduler / Night caller:** Night settlement advances processing and livestock systems.
+- **Persisted state / invariants:** snapshots survive next tick/phase/year boundary by construction; no runtime confirmation.
+- **Observation / alert:** terminal observation includes NAV breakdown.
+- **Ledger / NAV / settlement:** `scoreFarmRun`/`computeDetailedNav` include relevant buckets; exactly-once posting by construction.
 
-Exact source symbols: src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun / #computeDetailedNav; src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock.
+## Positive path (proposed, not executed)
 
-## Positive path
+Fixed-seed run: buy swine, feed to processor weight across one season, cure and sell, assert positive NAV and no invariant fault through day 365.
 
-Repeat a grow-out cycle; assert NAV includes herd, inventory, structures and receivables with no duplicate posting.
+## Negative / guard path (proposed, not executed)
 
-## Negative / guard path
+Repeat the sale twice and assert the second is rejected with unchanged cash/ledger.
 
-Replay a sale or use a caller-supplied price; assert idempotent settlement and rejection with unchanged ledger.
+## Findings touching this stage
 
-## Findings raised in this stage
-
-None; economic viability is not verifiable from source alone. See `findings-and-fixes.md`.
+- **F13-01 (Low)** — FCR helper advisory-only; feed-conversion economics cannot be validated from published helper.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no fixed-seed 365-day margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`. No dispatcher run; terminal state, invariants and profitability **not runtime-probed**. Generic reference profitability is not assumed to prove persona profitability.

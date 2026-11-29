@@ -1,24 +1,24 @@
-# Stage 3 — Components (Fully functional)
+# Stage 3 — Components (milk-quality farmer)
 
-Fat/protein derivation, component pricing and worker skill now feed realized milk value.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `deriveMilkComponents:577`, `milkComponentPricing:727`, `milkSettlementValueCents:674`, `milkSccDiscountFactor:568` (`dairy-operations.ts`) |
-| Effective | Pass | source-verified | collect calls `milkComponentPricing({...components,scc,antibioticScreenPositive,skillFactor:workerSkillFactor(state,boundMilker)})` (`registry-livestock.ts:1343-1348`) |
-| Settled | Pass | source-verified | `netMultiplier` folds into collect/settlement value; ledger posted once |
-
-## Trace
-
-`milkComponentPricing` clamps `skillFactor` to 0.5..1.25 (`:755-757`) and folds it into `netMultiplier` (`:766`). Prior MC-02 (no live caller) is resolved. Component bases and premiums/penalties are legacy-calibrated but live; `CALIBRATED_DAIRY`/`woodLactationYieldLbPerDay` are advisory calibration references, not the settlement path.
+**Stage verdict: Fully functional.** Fat/protein derivation, Class III bases, premiums/penalties and grade thresholds feed lot value and cash; worker skill reaches price.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Skill reaches price | source-verified | `registry-livestock.ts:1347`; `dairy-operations.ts:755-766` |
-| Component pricing live | source-verified | `dairy-operations.ts#milkComponentPricing:727` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Component derivation and pricing | `deriveMilkComponents:577`, `milkComponentPricing:727`, `milkSettlementValueCents:674` (`engine/dairy-operations.ts`) | source-verified | pass |
+| Calibrated dairy baselines / Wood curve | `calibrated-livestock.ts#CALIBRATED_DAIRY`, `#woodLactationYieldLbPerDay`, `#sccPriceAdjustmentCentsPerCwt`, `#dairyDryOffDue` | source-verified | pass |
+| Worker skill reaches realized price | `skillFactor: workerSkillFactor(state, boundMilker)` `tools/livestock/registry-livestock.ts:1405` | source-verified | pass (resolves MC-02) |
 
-Finding MC-02 resolved. No runtime probe.
+## Complete trace
+
+- **Public tools:** `manage_livestock action=collect`, `sell_product product=milk`.
+- **Registration / availability:** `livestockToolEntries:81`; `sellLivestockProduct:357`.
+- **Handler → engine:** collect → `milkComponentPricing:727` with skill factor clamped 0.5–1.25 (`dairy-operations.ts:755-757`).
+- **Scheduler / Night caller:** Night dairy accrual.
+- **Persisted state / invariants:** lot component/seam values; `assertLivestock`.
+- **Observation / alert:** component readouts.
+- **Ledger / NAV:** settlement value via `milkSettlementValueCents:674`; `postLedgerEntry:141`.
+- **Repeatability:** repeat pricing.
+
+No open finding at this stage.

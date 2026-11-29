@@ -1,25 +1,31 @@
-# Stage 07 — Observation and alerts
+# Stage 7 — Observation and alerts — collateral and lien
 
-Verify status disclosure and caller-influence in the readout. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. `get_lender_status` discloses pledged lots, lien release/payoff flags and next check day; residual ambiguity is LIEN-02 and the alias-schema gap LIEN-04. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Collateral disclosure | recent commit adds id lists and enforcement flags | source-verified | improved |
-| rateBps | finance.ts:1186-1190 computed from `rating` overwritten by caller at :1087-1094 | source-verified | LIEN-02 |
-| Mitigation | `persistedLineLimitCents`/`persistedSpreadPts` at :1156-1163 | source-verified | partial |
+| Pledged collateral disclosed | source-verified | `finance.ts:1166-1175` (`pledgedCollateral`) | present |
+| Payoff/release ids disclosed | source-verified | `payoffReadyIds`, `releasedLienIds` | present |
+| Next covenant check day | source-verified | `nextCovenantCheckDay` | present |
+| whatIf rate ambiguity | source-verified | `rateBps` at `:1219` | LIEN-02 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `get_lender_status`
-- **Reachable**: phase '*'
-- **Executed**: reads state plus whatIf inputs
-- **Effective**: top-level `rateBps` can reflect a caller rating
-- **Observable**: `whatIf:true` is the only marker
-- **Settled / durable**: n/a
-- **Repeatable**: stable
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_lender_status` |
+| Exact schema | read-only, lender aliases |
+| Registration / availability | finance domain |
+| Handler | reduces state into lender readout |
+| Engine mutation | none |
+| Scheduler/Night caller | observation refresh |
+| Persisted state / invariants | applications/funds |
+| Observation / alert | breach notices with enabling tool |
+| Ledger / NAV settlement | read-only |
+| Exact source symbols | `get_lender_status`, `lenderReadoutExtras` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: LIEN-02 (Low, open).
+## Findings raised here
+LIEN-02, LIEN-04 (both recur here).

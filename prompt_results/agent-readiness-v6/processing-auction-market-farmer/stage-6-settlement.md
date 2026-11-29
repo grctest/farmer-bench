@@ -1,24 +1,25 @@
-# Stage 6 — Settlement (Fully functional)
+# Stage 6 — Settlement (processing/auction farmer)
 
-Auction/cull cash, processor receivables and inventory lots post once; pickups clear once; NAV includes herds, inventory and receivables without double counting.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Settled | Pass | source-verified | `postLedgerEntry`, `settleDueProcessing` (live caller `market-system.ts:324`), `cullSettlementCents`, `processorTransportSettlement` |
-| Durable | Pass | source-verified | `assertStateInvariants` scheduled-item/ledger/livestock invariants; `liveStockNavValueCents` (`zone-observability.ts`) |
-| Effective | Pass | source-verified | inventory/head/value change consistently; cash matches ledger |
-
-## Trace
-
-`settleDueProcessing` handles same-year and cross-year due dates and removes each scheduled receivable exactly once. `scoreFarmRun` and zone NAV include surviving herds, inventory and receivables. No double-counting or double-posting found.
+**Stage verdict: Fully functional.** Auction/cull cash, processor receivables and `process_livestock` lots settle once; pickups clear once; cash matches the ledger; NAV has no double counting.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Pickups clear once | source-verified | `market-system.ts#settleDueProcessing:862`, caller :324 |
-| NAV includes all buckets | source-verified | `scoring.ts#scoreFarmRun`, `zone-observability.ts` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Live Night pickup settlement | `settleDueProcessing` `market-system.ts:862`, caller `:324` | source-verified | pass (refutes prior concern) |
+| Fees/POST once, receivable removal once | `postLedgerEntry:141`, `processorPickupFromSale:283` | source-verified | pass |
+| Inventory lots and NAV, no double count | `scoreFarmRun:968`, `livestockNavValueCents` (`zone-observability.ts`) | source-verified | pass |
+| Scheduled-item/ledger invariants | `assertStateInvariants:115` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `manage_livestock action=auction|processor_delivery`, `send_to_processing`, `process_livestock`, `sell_product`.
+- **Registration / availability:** as above.
+- **Handler → engine:** auction cash immediate; receivable booked for processor; lot minted at processing.
+- **Scheduler / Night caller:** `createMarketSystem:198` calls `settleDueProcessing` at `:324` (same-year and cross-year due dates handled, each scheduled receivable removed once).
+- **Persisted state / invariants:** scheduled items, receivables, lots; `assertStateInvariants:115`.
+- **Observation / alert:** pickup risk in observation.
+- **Ledger / NAV:** one posting each; `scoreFarmRun:968`.
+- **Repeatability:** two cycles settle cleanly.
+
+No open finding at this stage.

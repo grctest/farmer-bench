@@ -1,26 +1,9 @@
-# Stage 09 — NAV, write-down and scoring
+# Stage 9 — NAV, write-down and scoring (`lane`)
 
-Verify a single-authority write-down and correct NAV treatment. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+**Verdict: Partially functional** (one dead pricer). Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**: live pricer `scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48` called at `scoring.ts:557`: Pass. Single write-down condition × 100,000c minus one `repairCostCents` step when failed: Pass. Divergent helper `infrastructure-service.ts#infrastructureAssetNavCents:306-312`: Fail (LANE-08). Repair restores bucket: Pass.
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Aggregator | scoring.ts:557 `infrastructureAssetNavValueCents(state)`; :564,:626,:725 | source-verified | single live path |
-| Pricer | scoring-nav-helpers.ts:35-48 condition x basis minus repairCost when failed | source-verified | live |
-| Divergent pricer | infrastructure-service.ts:299-305 `infrastructureAssetNavCents` (failed -> condition 0) re-exported, uncalled | source-verified | gap |
-| Spoilage | `FAILED_BIN_SPOILAGE_STEP=0.25` (:691) reaches the sale side for bin/silo | source-verified | live |
+**Complete trace**: read-only NAV tools → no mutation → scoring reads persisted assets at night close/terminal → `assertNavBreakdownReconciles`/`assertStateInvariants` validate → `get_nav_breakdown` publishes the signed bucket in both bases → cash/debt unaffected by the mark; failed asset reduces NAV once, repair restores it. Exact symbols: `infrastructureAssetNavValueCents`, `computeNav`, `computeDetailedNav`, `infrastructureAssetNavCents`, `scoring.ts:555-564,626,725`. Registration asymmetry is LANE-06; power bucket has no producer and is not credited.
 
-## End-to-end trace
-
-- **Exposed**: NAV read via scoring/observation
-- **Reachable**: n/a (derived)
-- **Executed**: computeNav consumes persisted assets
-- **Effective**: failed asset reduces NAV once; repair restores once
-- **Observable**: NAV buckets reported
-- **Settled / durable**: survives tick and year boundary
-- **Repeatable**: no double count
-
-## Verdict
-
-Partially functional — single live aggregator, one dead divergent pricer. Finding: LANE-05 (Low, open).
+**Finding**: LANE-08 (Low).

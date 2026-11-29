@@ -1,49 +1,55 @@
-# Flower bunch grading / cooling / packing line — current-source audit
+# Flower bunch grading / cooling / packing line — re-run against current source
 
 ## Verdicts
 
 | Dimension | Verdict |
 |---|---|
 | Overall | **Partially functional** |
-| Technical support | **Partially functional** — a `flower_grading` postharvest line, the florist a/b/c/cull ladder, a wired bouquet line, caller-proof pricing, catalog-safe cooling and nightly decay all exist in current source; three gaps remain (cull saleability, cool/pack not bound to line, doc/id drift). |
+| Technical support | **Partially functional** — a `flower_grading` postharvest line, the florist a/b/c/cull ladder, a wired bouquet line, caller-proof pricing, catalog-safe cooling and nightly decay are all present in current source; three gaps remain (cool/pack not bound to the line, an unreachable packaging helper, and id/authority drift). |
 | Economic viability | **Not verifiable** — no fixed-seed dispatcher probe authorized; source arithmetic only. |
 
-## Frame / evidence labels
-
-- Seed **7**, ruleset `standard`, opening scenario: shipped default farm with cut flowers harvestable but no grading line, horizon 365 days / 1460 ticks. **No dispatcher, `bun test`, check chain or live provider.** Runtime **not re-probed**.
-- **source-verified** = direct current `src/farmbench/**` read; **committed-artifact** = `lat.md/*.md`, README, CHANGELOG; **runtime-probed** = none; **historical** = prior reports, used only to identify now-fixed items.
+Source-only re-run against current `src/farmbench` and `lat.md` (no `bun test`, no full check chain, no live provider, no dispatcher probe — no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario; seed **7**, horizon 365 days, recorded for documentation only. Runtime behavior is **not re-probed**.
+Evidence labels: **source-verified** = direct read of current source; **committed-artifact** = checked-in dated doc/test, not proof of today's runtime; **runtime-probed** = none in this pack; **historical** = prior audit material, used only to identify now-fixed items. A source-only audit can establish a defect or an impossibility; it never claims dispatcher success.
 
 ## Current identity (source-verified)
 
-`POSTHARVEST_LINES.flower_grading` (`engine/postharvest.ts:81-91`): 350,000¢ capital, 300 kg/day, `valuePremiumPct 15`, grade `florist_a`; built by `build_postharvest_line`, processed by `process_harvest_lot` (rejects non-flower lots with `NON_ORNAMENTAL_LOT`, `:417-420`). Value-added ornamental lines `bouquet`/`wreath`/`dried_flowers` are in `PROCESSING_LINES` (`engine/value-added-processing.ts:141-185`) and built by `build_processing_line`. Florist grades and discounts live in `engine/flower-quality.ts#flowerHarvestGrade:53-65`, `#advanceFlowerQuality:134-179` and `engine/grade-discounts.ts:61-64`.
+`POSTHARVEST_LINES.flower_grading` (`engine/postharvest.ts:82-92`): 350,000¢ capital, 300 kg/day, `valuePremiumPct 15`, grade `florist_a`; built by `build_postharvest_line` and processed by `process_harvest_lot`, which rejects non-flower lots with `NON_ORNAMENTAL_LOT` (`:418-421`). Ornamental value-added lines `bouquet`/`wreath`/`dried_flowers` are in `PROCESSING_LINES` (`engine/value-added-processing.ts:141-185`). Florist grades and discounts live in `engine/flower-quality.ts#flowerHarvestGrade:53-65` and `engine/grade-discounts.ts:61-64` (`florist_a:0, florist_b:0.08, florist_c:0.22, cull:0.65`).
 
-## Top findings
+## Top findings (count: 3)
 
 | ID | Sev | Summary |
 |---|---|---|
-| FG-01 | High | Cull bunches are not blocked from florist sale; 0.65 haircut only discounts them |
 | FG-02 | Medium | Cooling/packing is a separate `hold_flowers` tool, not bound to the grading line |
-| FG-03 | Low | Prompt ids (`flower_grading_line`, `PROCESSING_LINES`) stale vs current `flower_grading`/`POSTHARVEST_LINES` |
+| FG-03 | Low | Prompt ids (`flower_grading_line`, `PROCESSING_LINES`) stale vs `flower_grading`/`POSTHARVEST_LINES` |
+| FG-04 | Medium | `processValueAddedBatch(packaged=true)` shelf-life/packaging helper has no live caller |
 
-## Now-fixed (prompt premise stale)
+All findings are `source-verified`; none is `runtime-probed`.
 
-Line exists; florist a/b/c/cull grades exist; no caller price argument at outlets; bouquet line wired; nightly decay via `advanceFlowerQuality`; cooling via `hold_flowers` with catalog temp/RH.
+## Now-fixed / resolved items (prompt premise stale — verified against current source)
+
+- **Line exists**: `POSTHARVEST_LINES.flower_grading` with intake guard (`postharvest.ts:82-92,418-421`); the prompt's "no such line" premise is RESOLVED, not a Critical finding.
+- **Florist grades exist**: `flowerHarvestGrade` a/b/c/cull (`flower-quality.ts:53-65`), preserved through grading (`postharvest.ts:495-497`) and value-added (`value-added-processing.ts:771-779`).
+- **Cull is not sellable as a premium grade (FG-01 RESOLVED)**: `sell_direct` rejects a cull at a non-cull channel (`CULL_GRADE`/`channelAcceptsGrade`, `engine/direct-channels.ts:54-80`; `market-channels.ts:536-551`); the `florist_direct` channel accepts only `florist_a/b/c` and the shipped `flower_cull` channel is a dedicated disposal outlet (`catalog/data/markets/markets.json:91-120`); specialty florist programmes filter out cull (`markets-specialty.ts:1151-1173`). The 0.65 discount only prices the dedicated cull outlet; it is not a florist-grade sale.
+- **No caller price at any outlet**: caller price/grade keys are echoed as ignored (`market-channels.ts:689-699`; `markets.ts:704-706`); price comes from engine helpers.
+- **Bouquet wired**: `PROCESSING_LINES.bouquet` reachable via `build_processing_line`/`process_value_added_batch`.
+- **Nightly decay live**: `advanceFlowerQuality` called from `crop-quality.ts#advanceStoredCropQuality:1040-1049`, live via `agronomy.ts:1581`.
+- **Cooling tool live**: `hold_flowers` stamps catalog temp/RH from a cooler structure and ignores caller setpoints (`storage.ts:1039-1134`).
 
 ## Stage index
 
 | # | File | Bottom line |
 |---|---|---|
-| 1 | [stage-1-identity-catalog-discovery.md](stage-1-identity-catalog-discovery.md) | PASS (FG-03) |
-| 2 | [stage-2-intake-capacity.md](stage-2-intake-capacity.md) | PASS |
-| 3 | [stage-3-florist-grading.md](stage-3-florist-grading.md) | PASS |
-| 4 | [stage-4-cooling-packing-preservation.md](stage-4-cooling-packing-preservation.md) | PARTIAL (FG-02) |
-| 5 | [stage-5-bouquet-option.md](stage-5-bouquet-option.md) | PASS |
-| 6 | [stage-6-caller-proof-pricing.md](stage-6-caller-proof-pricing.md) | PARTIAL (FG-01) |
-| 7 | [stage-7-nightly-decay-shelf-life.md](stage-7-nightly-decay-shelf-life.md) | PASS |
-| 8 | [stage-8-labour-energy-packaging.md](stage-8-labour-energy-packaging.md) | PASS w/ note |
-| 9 | [stage-9-observation-enabling-tool.md](stage-9-observation-enabling-tool.md) | PASS |
-| 10 | [stage-10-nav-resale.md](stage-10-nav-resale.md) | PASS |
-| 11 | [stage-11-failure-recovery.md](stage-11-failure-recovery.md) | PARTIAL (FG-01) |
-| 12 | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | NOT VERIFIABLE |
+| 1 | `stage-1-identity-catalog-discovery.md` | PASS (FG-03) |
+| 2 | `stage-2-intake-capacity.md` | PASS |
+| 3 | `stage-3-florist-grading.md` | PASS |
+| 4 | `stage-4-cooling-packing-preservation.md` | PARTIAL (FG-02, FG-04) |
+| 5 | `stage-5-bouquet-option.md` | PASS |
+| 6 | `stage-6-caller-proof-pricing.md` | PASS (FG-01 resolved) |
+| 7 | `stage-7-nightly-decay-shelf-life.md` | PASS |
+| 8 | `stage-8-labour-energy-packaging.md` | PARTIAL (FG-04) |
+| 9 | `stage-9-observation-enabling-tool.md` | PASS |
+| 10 | `stage-10-nav-resale.md` | PASS |
+| 11 | `stage-11-failure-recovery.md` | PASS (FG-01 resolved) |
+| 12 | `stage-12-profit-invariants-repeatability.md` | NOT VERIFIABLE |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+Supporting: `findings-and-fixes.md`, `verification.md`. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.

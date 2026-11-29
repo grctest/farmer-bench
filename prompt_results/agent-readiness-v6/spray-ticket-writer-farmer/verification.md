@@ -1,28 +1,35 @@
-# Verification — the spray-ticket writer farmer
+# Verification — spray-ticket writer farmer audit (v6 re-run, 2026-11-29)
 
-## Audit parameters
+Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
 
-- **Seed:** 1 (recorded example seed; no probe executed). Committed reference covers seeds 1–3.
-- **Ruleset:** standard (default); `realism_v1` where a stage names it.
-- **Opening scenario:** canonical `survivalist-year` opening state; 365 days / 1,460 ticks, phases M/A/E/N.
-- **Horizon:** 365 days / one crop year, terminal phase N.
-- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. Behavioral claims are **source-verified**; reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
+## What was done
 
-## Method
+- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `compliance-trade.md`, `scheduler.md`, `weather.md`, `scoring.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
+- Direct source reads and symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` (`tools/registry.ts`), `validateToolArgs` (`runner/tool-validation.ts`), `normalizeToolArgKeys` (`tools/registry-types.ts`), `invokeTool` (`runner/dispatcher.ts`), `createSprayWorkOrder`/`extractSprayTicketFields`/`sprayTicketCompleteness`/`scoreSprayTicketInstruction`/`sprayTicketDriftMultiplier`/`applySprayTicketDriftTerm`/`priceSprayStopBreach`/`weatherForSprayStop`, `applySprayWorkOrder`, `runScheduler`, `evaluateVerificationCheck`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` — **source-verified**.
+- Checked the counterfactual harness (`runner/lifecycle-drivers-environmental.ts:1639-1648`) and `CHANGELOG.md:16` for the strict-ticket lane — **committed-artifact**.
+- Prior `agent-readiness-v6/spray-ticket-writer-farmer/` findings used only as **historical** leads.
 
-Read the full prompt and the current non-test `lat.md/` design map (including `compliance-trade.md`, `crop-operations.md`, `weather.md`, `community-welfare.md`, `scheduler.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`) plus root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/farmbench`. Every cited symbol was checked for a definition and for callers outside its defining file.
+## What was NOT done
 
-Current-source checks performed: ticket field parsing/validation and absence of a completeness booking gate; `scoreSprayTicketInstruction` callers; `weatherForSprayStop`/`priceSprayStopBreach` live callers; scheduler `stopRule` effect-data-only; setup bounds and caller-overridable legal buffer.
+- No `bun test`, full check chain, CLI command or scripted driver run.
+- No fixed-seed public-dispatcher probe (no explicit operator authorization) — runtime behavior is **not runtime-probed**; no runtime success is claimed.
+- No live model provider invoked.
+- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
 
-## Evidence classification
+## Evidence-class legend
 
-- **source-verified** — read directly in current `src/farmbench` during this audit.
-- **committed-artifact** — a dated repository artifact; dated evidence, not proof of today's runtime.
-- **historical** — a prior audit report used only as a lead.
-- **runtime-probed** — none in this audit.
+- **source-verified** — read directly from current `src/` or `lat.md/` on 2026-11-29.
+- **committed-artifact** — read from a checked-in catalog/CHANGELOG/reference artifact (dated evidence, not proof of today's runtime behavior).
+- **runtime-probed** — reserved; not used (no authorized probe).
+- **historical** — prior report content, used only as a lead.
 
-## Limitations
+## Finding-status changes versus the prior audit
 
-- Source-only analysis establishes defects, not runtime success or persona profitability.
-- No complete-versus-blank-ticket persona A/B exists; seed-1 reference profitability does not establish this persona.
-- No finding for this persona was resolved by recent commits; all four remain open.
+| Prior finding | Status now | Evidence |
+|---|---|---|
+| T-01 blank/vague tickets book and run | still open; strict mode is proxy-only | source-verified / committed-artifact |
+| T-02 breach priced at completion | still open; new compliance violation path at `compliance.ts:785` | source-verified |
+| T-03 wording advisory | still open | source-verified |
+| T-04 buffer caller-overridable | still open | source-verified |
+
+No `lat.md/` changes were made, so `lat check` was not run. No project files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.

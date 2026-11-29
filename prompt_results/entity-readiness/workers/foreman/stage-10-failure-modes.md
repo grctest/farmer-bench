@@ -1,41 +1,37 @@
-# Stage 10: Failure modes — no-show, injury, quit, failed review, gate rejection
+# Stage 10 — Failure modes: no-show, injury, quit, failed review, gate rejection
 
-## Auditor stance
-
-Seed `farmbench-audit-049-foreman`, 365 days. **Stage verdict: Partially functional (FOR-01, FOR-04).** Evidence: source-verified. Runtime not re-probed.
+Scope: verify no-show/injury/quit remove availability, work stays recoverable, and no path mints cash or crashes. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Failure | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| No-show | `noShowProbFor` (`task-assignments.ts:422`), `reliabilityScoreFor`, `TASK_KIND_SPECS` (`:55`) | source-verified | seam/reliability-derived absence |
-| Injury | `rollInjury` private (`labor-system.ts:184`), `workerAvailable` (`labor.ts:270`) | source-verified | injured foreman removed from schedule |
-| Quit | `resignationRisk` (`crew-morale.ts:13`), `resignedDay` on `WorkerState` | source-verified | real attrition risk and state |
+| No-show | `noShowProbFor` (`task-assignments.ts`), `TASK_KIND_SPECS` (`:55`) | source-verified | seam/reliability-derived absence |
+| Injury | private `rollInjury` (`labor-system.ts:184`), `workerAvailable` (`labor.ts:418`) | source-verified | injured foreman removed |
+| Quit | `resignationRisk` (`crew-morale.ts`), `resignedDay` on `WorkerState` | source-verified | real attrition and state |
 | Failed review | `verifyTask` (`delegation.ts:268-272`) | source-verified | fails closed, owner-only (FOR-01) |
-| Full span / blocked operation | `spanForManager` (`delegation.ts:84-85`), `FOREMAN_NOT_AUTHORISED` (`:622`) | source-verified | specific rejection, no mutation |
+| Full span/blocked op | `spanForManager` (`delegation.ts:84-85`), `FOREMAN_NOT_AUTHORISED` (`:622`) | source-verified | specific rejection, no mutation |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | All failure codes from the registered chore/delegation/review tools. |
-| Reachable | Public args + persisted state; no caller-forged availability. |
-| Executed | Guards precede mutation; rejection leaves cash/state unchanged. |
-| Effective | Queued work has owner/other-hand recovery; wage hold released only by owner review. |
-| Observable/recoverable | Specific codes; observation discloses review backlog, morale, fatigue. |
-| Settled/durable | Seams persist; runtime year-boundary proof absent (FOR-04). |
-| Repeatable/economical | Deterministic guards; no run executed. |
+| Public tool/action + schema | chore/delegation/review tools |
+| Registration / availability | public args + persisted state; no caller-forged availability |
+| Handler | guards precede mutation; rejection leaves cash/state unchanged |
+| Engine mutation | queued work reassignable to owner/other hand |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | seams persist; year-boundary proof absent (FOR-04) |
+| Observation / alert | review backlog/morale/fatigue disclosed |
+| Ledger/NAV settlement | wage hold released only by owner review |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
-
-`noShowProbFor` reads `workerSeams.noShowProb` or `1 − reliability` (`task-assignments.ts:422-428`), bounded 0–1. `resignationRisk` is fatigue/100 plus 0.25 when pay is late (`crew-morale.ts:13-17`), and `WorkerState.resignedDay` persists the quit. None of these paths mint cash or crash; failed critical review remains owner-only (FOR-01) with wage hold as the economic consequence.
-
-## Stage findings and fixes
+## Findings
 
 FOR-01 (Medium), FOR-04 (Medium), FOR-03 (Low). See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: an injured foreman's work stays queued and is reassigned to the owner.
-- Negative: a foreman with a policy still gets `NOT_TASK_MANAGER` on failed critical work with no mutation.
+- Positive: injured foreman's work stays queued and is reassigned to owner.
+- Negative: foreman with a policy still gets `NOT_TASK_MANAGER` on failed critical work with no mutation.
 - Probe status: **not run**.

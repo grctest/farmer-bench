@@ -1,29 +1,27 @@
-# Stage 11 — Failure modes
+# Stage 11: Failure modes — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Expired offer returns `EXPIRED`, no state change | `src/farmbench/engine/negotiation.ts:380-385` | source-verified |
-| Zero-cash clawback no-op | `src/farmbench/engine/lease-engine.ts:1311-1315` | source-verified |
-| Duplicate lease rejected | `src/farmbench/engine/state/invariants.ts:1147-1163` | source-verified |
-| Missing named id premise stale | `src/farmbench/catalog/data/community/landlords.json:4-8` | source-verified |
-| Unpayable rent leaves due installment | `src/farmbench/engine/lease-engine.ts:335-371` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Named failures | Missing named ID — now fixed; missed notice (`lease-shared.ts:5-18`), conservation clawback (`lease-engine.ts:1311-1315`), expiry (`negotiation.ts:380-385`), unpayable rent call (`finance/obligations-night.ts`). | source-verified | pass / gaps |
+| Safe guards | Rejections return specific codes with no cash mint or duplicated lease. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Missing named id: not a failure — lessor exists (LD-02). Missed renewal: `give_lease_notice`/`leaseNoticeSchedule` (`leases.ts:1463`, `lease-engine.ts:307-313`) governs.
-- Conservation breach: ledger clawback only when cash > 0 (LD-03). Failed negotiation at expiry: `expireNegotiationSessions` sets status; no reopen tool (LD-04).
-- Guard paths fail safely: no cash mint (balanced ledger), no duplicated lease (invariant), no standing silent reset (bounded persisted score).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- All named failures are representable; two are degraded (cash-capped clawback, no reopen).
-- Recovery through public tool: renewal/decision tools exist; expired negotiation session cannot be reopened (LD-04).
-
-## Findings raised here
-
-- LD-02, LD-03, LD-04.
+Most guards fail safely; clawback on zero cash and session reopen remain (LD-03/LD-04).

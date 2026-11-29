@@ -1,36 +1,37 @@
 # Verification — `biochar`
 
-All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
+All rows re-derived from current `src/` during this re-run (2026-11-28). No runtime command, dispatcher probe, test suite or live provider was run.
 
 ## Symbol / live-caller verification
 
 | Symbol (exact) | Location | Live caller / status | Class |
 |---|---|---|---|
-| AMENDMENT_PROFILES | soil-amendments.ts:25-62 | read by applySoilAmendment and factor helpers | source-verified |
-| applySoilAmendment | soil-amendments.ts:142 | apply_soil_amendment handler | source-verified |
-| amendmentUptakeFactor / amendmentWaterFactor | soil-amendments.ts:342,358 | agronomy.ts:1271,1506; status tool | source-verified |
-| amendmentNitrogenCreditPerTick | crop-nutrients.ts:38 | agronomy → applyNutrientFlux | source-verified |
-| amendmentAlerts | soil-amendments.ts:251 | observe-views.ts | source-verified |
-| ProductCatalogSchema / loadProductCatalog | products.ts:177,211 | catalog load | source-verified |
-| TOOL_REGISTRY / providerVisibleTools / exportToolSchemas | registry.ts:578,736,802 | dispatcher/export | source-verified |
-| availableToolsForState | registry.ts:714 | dispatcher.ts:496 | source-verified |
-| invokeTool | dispatcher.ts:835 | public dispatcher | source-verified |
-| runTick | tick.ts:80 | per-tick settlement | source-verified |
-| postLedgerEntry / accountBalanceCents | ledger.ts:141,203 | all amendment charges | source-verified |
-| assertStateInvariants | state/invariants.ts:106 | commit boundary | source-verified |
-| scoreFarmRun / computeNav | scoring.ts:968,757 | NAV/scoring | source-verified |
-| buildObservation | observe.ts:2377 | alerts/opportunities | source-verified |
+| `AMENDMENT_PROFILES.biochar` | engine/soil-amendments.ts:35-43 | `applySoilAmendment` + factors | source-verified |
+| `amendmentDurationDays` / `amendmentEndOrdinal` / `isActiveAmendment` | soil-amendments.ts:100,112,121 | apply, alerts, factors | source-verified |
+| `applySoilAmendment` | soil-amendments.ts:142 | `apply_soil_amendment` handler | source-verified |
+| `amendmentUptakeFactor` / `amendmentWaterFactor` | soil-amendments.ts:342,358 | agronomy.ts:1253,1488 | source-verified |
+| `amendmentNitrogenCreditPerTick` | crop-nutrients.ts:38 | agronomy.ts:894 (no-op for biochar) | source-verified |
+| `amendmentAlerts` | soil-amendments.ts:251 | observe-views | source-verified |
+| `recordPrepaidAmendment` | soil-amendments.ts:303 | crop-completion.ts | source-verified |
+| `ProductCatalogSchema` / `loadProductCatalog` | catalog/products.ts:177,211 | catalog load | source-verified |
+| `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` | tools/registry.ts:579,741,807,715 | dispatcher/export | source-verified |
+| `invokeTool` | runner/dispatcher.ts:901 | public dispatcher | source-verified |
+| `runTick` | engine/tick.ts:80 | per-tick settlement | source-verified |
+| `postLedgerEntry` / `accountBalanceCents` | engine/ledger.ts:141,208 | charges | source-verified |
+| `assertStateInvariants` | engine/state/invariants.ts:115 | commit boundary | source-verified |
+| `scoreFarmRun` / `computeNav` | engine/scoring.ts:968,757 | NAV/scoring | source-verified |
+| `buildObservation` | engine/observe.ts:2702 | alerts/opportunities | source-verified |
 
 ## Claim classification summary
 
-- **source-verified:** all stage facts, findings and line citations in this folder.
+- **source-verified:** all stage facts, findings and citations.
 - **committed-artifact:** none relied on as proof of current behavior.
-- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
-- **historical:** prior audit content treated as unverified and rewritten from source.
+- **runtime-probed:** none (no operator authorization).
+- **historical:** prior audit content rewritten from source; long-duration expiry finding marked resolved.
 
 ## Explicit non-claims
 
-- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
-- No claim of biochar-attributable profitability for seed 1001 or any other seed.
-- No claim that catalog purchase is consumable by the application work order (it is not).
-- No claim that a timing/window contrast exists beyond stacking and expiry.
+- No fixed-seed 365-day dispatcher run success claimed.
+- No biochar-attributable profitability claimed for any seed.
+- No claim that a catalog purchase is consumable by the application work order.
+- No claim of an out-of-window efficacy contrast.

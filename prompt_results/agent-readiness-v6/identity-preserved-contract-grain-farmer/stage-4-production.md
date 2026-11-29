@@ -1,18 +1,29 @@
 # Stage 4 — Production
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `plant_field`, `fertilise_field`, `get_malting_n_guidance`, `spray_field`, `manage_sprayer` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Planting requires bound seed inventory and machine/operator; sprayer hygiene has register/clean/status actions. | src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries | source-verified | Pass |
-| Executed | `applyCropWorkOrderCompletion` settles plant/spray/fertilize; `applySprayWorkOrder` enforces label gates. | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | Pass |
-| Effective | `barleyProteinPctFromNitrogen` derives protein from staged N; cleanout evidence persists on field/lot. | src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen | source-verified | Pass |
-| Observable / recoverable | `get_malting_n_guidance` publishes protein timing; hygiene status exposes cleanout. | src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries | source-verified | Pass |
-| Settled / durable | Work-order completion persists once; field seams validated at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Second production cycle available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `barleyProteinPctFromNitrogen`, `get_malting_n_guidance`, label gates and `manage_sprayer` cleanout evidence feed stage-N and hygiene. | src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen; src/farmbench/engine/crop-operations.ts#applySprayWorkOrder | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `plant_field` (*) with `contractId`, real `seedLotId`, machine/operator; `fertilise_field`; `get_malting_n_guidance`; `spray_field`, `manage_sprayer register|clean|status`.
+- **Registration and availability predicate** — Planting/spray work orders bind qualified resources or queue.
+- **Handler** — Completion consumes bound seed inventory and writes protein inputs and cleanout evidence.
+- **Engine mutation / Night caller** — Work orders settle via scheduler completion.
+- **Persisted state and invariants** — Seed/chemical postings balanced; field seams validated.
+- **Observation/alert** — Guidance and enabling tools published.
+- **Ledger/NAV settlement** — Input costs posted once.
+- **Exact source symbol / evidence class** — tools/registry-work-order-planting.ts#createPlantingWorkOrder, tools/registry-work-orders.ts#createSprayWorkOrder, engine/crop-completion.ts#applyCropWorkOrderCompletion — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

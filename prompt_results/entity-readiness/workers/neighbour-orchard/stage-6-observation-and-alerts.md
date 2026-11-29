@@ -1,26 +1,33 @@
 # Stage 6 — Observation and alerts
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do status tools and `buildObservation` disclose the orchard's band, distance/bearing and the next enabling tool?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `communityReport` discloses band/distance/bearing/flags | `src/farmbench/engine/community.ts:382-458` | source-verified |
-| `communityAlerts` enabling tool | `src/farmbench/engine/community.ts:1182-1213` | source-verified |
-| `get_drift_risk` observation | `src/farmbench/tools/registry/community.ts:1629-1665` | source-verified |
-| Priced-vs-donated standing split not disclosed | `community.ts:357-368`; `scoring.ts:400-422` | source-verified |
+| `community.ts#communityReport:382-428` | source-verified | standing, band, distanceKm, bearing, sensitiveCrop, waterBody, complaints |
+| `engine/observe-views.ts:754-763` | source-verified | generic counterparty slice with score, band, priceMultiplier, enablingTool |
+| `tools/registry/community.ts:362` | source-verified | NAV description still wrong (NB-03) |
 
-## Complete trace
+## End-to-end trace
 
-- Agent sees standing band, distance/bearing, sensitive flag, complaints and next tool (`respond_to_complaint`, `spray_field`).
-- NAV effect of standing is not disclosed in status (NB-03).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Observable | `get_community` | always on | read-only | n/a | — | geometry + band | — | `communityReport:382-428` | source-verified |
+| Observable | observation counterparties | rhythm-gated slice | read-only | n/a | — | band + multiplier | — | `observe-views.ts:754-763` | source-verified |
+| Gap | priced/donated split | absent | — | n/a | — | not disclosed | NAV line inconsistent | `community.ts:362` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Standing band/distance/next tool visible — yes. Hidden NAV effect — NB-03.
+**Mostly functional.** Standing and geometry are observable; the priced/donated split is not (**NB-03**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-03 (Low).
+Positive: observation shows the orchard band and 1.2 km east bearing. Negative: a hidden standing change must appear in the next observation; test must fail before the fix.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

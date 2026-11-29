@@ -1,52 +1,51 @@
-# Audit: Sunflowers (`sunflower`) entity readiness
+# sunflower — Sunflowers
 
-**Overall verdict: Partially functional.** Technical support: Partially functional — pound-denominated identity, live pollination and Sclerotinia memory, but an oilseed grade-ceiling fallback, absent Ky and corn-centric grade ladder remain.  Economic result: Not verifiable — no fixed-seed dispatcher probe; 2,200 lb/ac x 25¢/lb and paid-hive ROI were not measured.
+Individual-entity agentic-readiness audit, fully re-run against current `src/` and `lat.md/`.
 
-## Auditor persona and evidence boundary
+| Field | Value |
+|---|---|
+| Overall verdict | **Partially functional** |
+| Technical support | **Partially functional** |
+| Economic viability | **Not verifiable** |
+| Evidence | source-verified (direct reads); runtime not re-probed |
+| Current finding count | 4 |
+| Prompt | `prompts/plan-prompt/` (persona record below) |
 
-- Fixed seed `farmbench-crop-audit-sunflower`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
-- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
-- Labels used: **source-verified**, **committed-artifact**, **historical**; **runtime-probed** appears only as `NOT RUN` rows.
+## Stage documents
 
-## Entity facts verified at source
+- [Stage 1 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 2 — Site and soil: best and worst ground](stage-02-site-and-soil.md)
+- [Stage 3 — Nutrition: good and bad](stage-03-nutrition.md)
+- [Stage 4 — Weather and climate: good and bad](stage-04-weather-and-climate.md)
+- [Stage 5 — Management practices: best and worst](stage-05-management-practices.md)
+- [Stage 6 — Planting calendar: right, too early, too late](stage-06-planting-calendar.md)
+- [Stage 7 — Growth and monitoring](stage-07-growth-and-monitoring.md)
+- [Stage 8 — Harvest timing: right, too early, too late](stage-08-harvest-timing.md)
+- [Stage 9 — Harvest execution and quality grading](stage-09-harvest-execution-grading.md)
+- [Stage 10 — Sale economics by quality grade](stage-10-sale-economics.md)
+- [Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price](stage-11-storage-spoilage-price.md)
+- [Stage 12 — Unsellable and failed output](stage-12-unsellable-failed-output.md)
+- [Stage 13 — Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md)
 
-- Catalog `sunflower`/`Sunflowers`; `CROP_IDS` includes `sunflower`; `catalog/data/crops/sunflower.json`.
-- Seed 22,000 seeds/ac; stand 0.9; GDD 6.7/38 C, 1,200 C-days, no vernalization.
-- Planting May 1-Jun 15 (opt May 10-30); `FINAL_PLANTING_DAYS.sunflower`=165; harvest Oct 1-Nov 10.
-- Oilseed profile: 28-32 lb/bu; ideal 8-10%; safe 8-10%; severe/gate 10%; yield 2,200 lb/ac at 25¢/lb.
-- N 50 lb/ac; flags row_crop/stubble_crop/pollination_dependent/storage_sensitive; `pollination_effect`=fs25_boosted; programme `sunflower_oil`.
-- Shared Sclerotinia with dry_bean via ROTATION_PATHOGEN_HOST_GROUPS; rotation interval 2.
+## Consolidated results
 
-## Stage index
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
+- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
 
-| Stage | Subject | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | Fully functional | stage-01-identity-catalog-discovery.md |
-| 2 | Site and soil - best and worst ground | Partially functional | stage-02-site-and-soil.md |
-| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
-| 4 | Weather and climate - good and bad | Partially functional | stage-04-weather-and-climate.md |
-| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
-| 6 | Planting calendar - right, too early, too late | Fully functional | stage-06-planting-calendar.md |
-| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
-| 8 | Harvest timing - right, too early, too late | Partially functional | stage-08-harvest-timing.md |
-| 9 | Harvest execution and quality grading | Partially functional | stage-09-harvest-execution-grading.md |
-| 10 | Sale economics by quality grade | Partially functional | stage-10-sale-economics.md |
-| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
-| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
-| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
+## Top findings (current, source-verified)
 
-## Current findings (4)
+- F-SUN-01 (Medium): oilseed grade ceiling uses 15.5% grain default
+- F-SUN-02 (Medium): no sunflower Ky mapping; drought passes through unchanged
+- F-SUN-03 (Medium): top oilseed lot at 32 lb/bu can only grade US No.2
 
-- **F-SUN-01 (Medium)**: Oilseed harvest grade ceiling falls back to the grain default
-- **F-SUN-02 (Medium)**: No sunflower Ky entry means no ET-deficit drought overlay
-- **F-SUN-03 (Medium)**: US No.1 grade unreachable at the 28-32 lb/bu oilseed band
-- **F-SUN-04 (Low)**: Pounds-denominated price not runtime-probed
+## Now-fixed items (previously reported, still resolved)
 
-## Now-fixed items (not counted as current findings)
+- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
+- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
+- The prompt's `MULCH_BONUS_CROPS` caution is resolved: the set is in `timing-curves.ts:1066-1075` and consumed at `crop-completion.ts:834`.
+- Pollination is `fs25_boosted` with live callers: `bees.ts#POLLINATION_EFFECT_SENSITIVITY:500` / `#CROP_POLLINATION.sunflower:517`, `agronomy-field-weather.ts#canonicalPollinationFactor`, `crop-completion-harvest.ts:1004`.
+- Shared Sclerotinia with dry_bean is explicit in `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1311` with a 2-year interval (`:1320`).
+- 28-32 lb/bu oilseed profile and 2,200 lb/ac / 25¢/lb pound units are persisted and settled (`grain-handling.json`, `crop-completion-harvest.ts:408-414,1311`).
+- `sunflower_oil` identity-preserved programme resolves to an approved SKU (`specialty-contracts.ts:785`).
 
-- Pollination is fs25_boosted with live callers (bees.ts#POLLINATION_EFFECT_SENSITIVITY / #canonicalPollinationFactor, crop-completion.ts#harvestCompletion).
-- Shared Sclerotinia with dry_bean is explicit in ROTATION_PATHOGEN_HOST_GROUPS with a 2-year interval.
-- 28-32 lb/bu oilseed profile and 2,200 lb/ac / 25¢/lb pound units are persisted and settled, not converted to bushels.
-- `sunflower_oil` identity-preserved programme resolves to an approved SKU.
-
-See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

@@ -1,29 +1,18 @@
-# Stage 2 — Cheap establishment — minimum-input flower farmer
+# Stage 2 — Cheap establishment (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Lowest-cost eligible seed is orderable; direct seeding is the same plant path as plugs; deposits and short fills are modeled.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `order_input` | `engine/input-market.ts#placeInputOrder`, `#seedOrderDepositCents`, `#supplierOrderFill` | deposit, short-fill and next-morning delivery mechanics live | source-verified |
-| Reachable | cheapest eligible seed | `catalog/data/products/seed.json` | `seed-cut_flowers` / `seed-sunflower_flowers` exist | committed-artifact |
-| Executed | `plant_field` | `tools/registry-work-order-planting.ts#createPlantingWorkOrder` | work order, not silent helper planting | source-verified |
-| Effective | direct-seed path | `catalog/seed-populations.ts#seedRateSeedsPerAcre`, `engine/crop-completion.ts#applyCropWorkOrderCompletion` | direct-seed is a real path; plug path also exists (now-fixed HI-04) | source-verified |
-| Settled | stand creation | `engine/flower-contract.ts#createFlowerCuttingState` | annual stand + cut plan | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| cheapest seed lots discoverable | `tools/registry/inputs.ts#inputsToolEntries`, `engine/input-market.ts#placeInputOrder` | source-verified | supported |
+| deposit + short fill modeled | `engine/input-market.ts#seedOrderDepositCents`, `supplierOrderFill` | source-verified | supported |
+| canonical seed units/rate | `catalog/schemas.ts#CROP_IDS`, `catalog/seed-populations.ts#seedRateSeedsPerAcre` | source-verified | supported |
+| direct-seed plant path | `tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | supported |
+| seed inventory requirement | `requireSeedInventoryForPlantOrder` gate on planting | source-verified | supported |
+| skipping plugs is a real path | flower ids in `TRANSPLANT_CROPS` (`HI-04` fixed); direct seed uses the same work-order path without a transplant batch | source-verified | supported |
 
-## Trace
+**Trace:** `invokeTool` → `inputsToolEntries` handler → `placeInputOrder` (deposit, fill, inventory) → ledger cash posting → observation of new seed lot. Planting work order binds field/acres and is activated/completed through `applyCropWorkOrderCompletion`; `assertHistoryAndGradedLots` and inventory invariants hold after the tick. No flower-specific low-input preset exists; the lowest-cost seed is chosen from generic catalog rows, which is sufficient for the min/max persona.
 
-- **Exposed / reachable:** both seed purchase and direct seeding are real; skipping plugs is supported, not a convenience.
-- **Executed:** order deposit/fill and planting work-order settlement are source-verified.
-- **Effective:** valid cut plan required; no runtime replay.
-- **Settled / repeatable:** no runtime probe.
-
-## Gaps / now-fixed
-
-- **Now-fixed HI-04:** flower plugs are available (`TRANSPLANT_CROPS`); do not re-report.
-- No flower-specific low-input seed preset (prices are provisional single SKUs).
-
-## Verdict rationale
-
-Direct seeding is a live path; "partially" reflects missing low-input preset and unprobed runtime.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

@@ -1,31 +1,28 @@
-# Stage 02 — Right acquisition and cost
+# Right acquisition and cost — Frost protection, winterisation and burst pipe — current-source re-audit
 
-**Gate bottom line:** PASS except for a caller-controlled acres exploit
-
-dated hazards are seeded, priced, physically gating and recoverable — never advisory notices.
-
-## Trace
-
-- **Exposed** — `buy_water_right` is registered once; price is handler-derived from the catalog source, years and acres.
-- **Reachable** — `acres` is bounded `0 < acres <= field.acres`, `years >= 1` is capped by `MAX_WATER_RIGHT_YEARS`, cash is checked, a drought-unavailable source is rejected with `SOURCE_UNAVAILABLE_DROUGHT`, and a capacity regression is guarded (`water.ts:229-324`).
-- **Executed** — Price `annual_limit_ml×2,500×years + max_flow_lpm×100×years + acres×1,000` is computed at `water.ts:251-255`; a caller tariff is echoed in `ignoredArgs` (`:378-381`).
-- **Effective** — The persisted right stores full `annualLimitMl`, expiry and the catalog tariff; entitlement acres remain `field.acres`.
-- **Observable** — The result reports `costCents`, `parityBasisLpm`, `droughtSeverity`, `availabilityFactor` and `droughtAdjustedCapacityLpm`.
-- **Settled** — Cash is debited once and one ledger pair is posted; no receivable is created.
-- **Repeatable** — A repeated buy replaces the same-id right/well. The understated-acres exploit is WF-01; no dispatcher season was run.
+**Stage bottom line: PARTIAL (WF-01, WF-06).** Entity: the irrigation hazard chain (`frostPlantingGate`, `frostProtectionOutcome`, day 280, `burstPipeOutcome`). Findings carried into this stage: WF-01, WF-06.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Published price formula is handler-derived | `water.ts:251-255` | source-verified | PASS |
-| Years/acres/funds/drought guards | `water.ts:229-324` | source-verified | PASS |
-| Caller tariff cannot set economics | `water.ts:334-343,378-381` | source-verified | PASS |
-| Entitlement acres ignore paid acres | `water.ts:229 vs water-rights.ts:232` | source-verified | FAIL — WF-01 |
+| Exposed | covered by trace fact 1 | tools/registry/water.ts:208-399, engine/water-rights.ts:209-261, expiresYearIndex = year + max(1, years), :236, :241-242 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | :251-255, :256-275, :344-362 | source-verified (structure) |
+| Executed | covered by trace fact 3 | :378-381, :308-324, :292-305 | source-verified (structure) |
+| Effective | covered by trace fact 4 | water-rights.ts:232, water.ts:334-337 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | water-rights.ts:232, water.ts:334-337 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | water-rights.ts:232, water.ts:334-337 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | water-rights.ts:232, water.ts:334-337 | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-01 (High)** — discounted full-field entitlement. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `buy_water_right` (`tools/registry/water.ts:208-399`) is a single water-domain tool (phase M/A/E); `acquireWaterRight` (`engine/water-rights.ts:209-261`) persists `WR-<fieldId>` / `WELL-<fieldId>`, `expiresYearIndex = year + max(1, years)` (`:236`) and catalog capacity at 0.65 pump efficiency (`:241-242`).
+2. Price is handler-derived from catalog rows: `annual_limit_ml×2,500×years + max_flow_lpm×100×years + acres×1,000` (`:251-255`), with safe-integer and cash checks before a single ledger/cash posting (`:256-275`, `:344-362`).
+3. Caller-forged economics are refused: tariff overrides are echoed in `ignoredArgs` (`:378-381`) and capacity regressions are rejected or warned (`:308-324`); a zero-deliverable-capacity source is rejected with `SOURCE_UNAVAILABLE_DROUGHT` (`:292-305`).
+4. WF-01 reproduces: caller `acres` prices the purchase while the right stores `field.acres` (`water-rights.ts:232`). WF-06 reproduces: tariff is frozen at purchase (`water.ts:334-337`).
+
+## Verdict for this stage
+
+PARTIAL (WF-01, WF-06). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

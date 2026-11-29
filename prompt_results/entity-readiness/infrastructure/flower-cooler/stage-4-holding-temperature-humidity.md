@@ -1,13 +1,26 @@
-# Stage 4 — Holding temperature and relative humidity (flower cooler)
+# Stage 4 — Holding temperature and relative humidity
 
-**Intent.** Persisted cooler setpoints; a `coolBunches`-equivalent entry gate; no reuse of grain-moisture logic.
+**Stage verdict:** Functional
+**Findings:** F-C5
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Setpoints | `holdFlowers` derives `holdingTempC`/`holdingRhPct` from catalog grain-handling profile (`holdingSource:'catalog'`) and ignores caller overrides | Partial (lot-level, F-C5) |
-| Storage location | values written on `lot.storageQuality`, not on a cooler asset | Fail (F-C5) |
-| Wrong-logic check | grain-bin moisture/silo heating/root-cellar humidity are not misapplied to flower lots — correct scoping | Pass |
+| Setpoints on cooler | `infrastructure-assets.ts#flowerCoolingGate 305-354` | source-verified |
+| Caller keys ignored | `tools/registry/storage.ts 1091-1098` | source-verified |
 
-**Evidence matrix:** derivation from catalog (storage.ts 1069-1083) [source-verified Pass]; ignored caller args (1084-1091) [source-verified Pass]; lot-level storage [source-verified F-C5].
+## Complete trace
 
-**Findings:** F-C5 (Medium). Setpoints are state/catalog-derived, but there is no cooler asset to hold or correct them. **Regression:** + (post-fix) warmer-than-target hold visible and correctable on the cooler; - caller `holdingTempC` override ignored.
+- **Exposed:** `hold_flowers`
+- **Reachable:** serviceable cooler
+- **Executed:** setpoints read from structure with spec defaults
+- **Effective:** stamped to lot `storageQuality` with `holdingSource:'cooler'`
+- **Observable:** setpoints returned
+- **Settled:** no cash posting
+- **Repeatable:** warm hold can be corrected by re-holding to a cooler
+
+## Fix / next step
+
+Nightly decay still reads stamped lot values rather than live cooler condition (F-C5).

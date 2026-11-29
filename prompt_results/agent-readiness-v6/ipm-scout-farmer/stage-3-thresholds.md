@@ -1,40 +1,41 @@
-# Stage 3 — Thresholds
+# Stage 3 — Thresholds (IPM scout farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-Degree-day, leaf-wetness, disease-infection and economic-threshold calculations into treat/wait advice using persisted crop value, stage susceptibility, pressure and recent-control suppression.
+Degree-day, leaf-wetness, disease-infection and economic-threshold calculations into treat/wait advice using crop value, stage susceptibility, current pressure and recent-control suppression from persisted state.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | advisory tool registered once. | source-verified |
-| Reachable | requires profile, stand, weather, catalog. | source-verified |
-| Executed | `pestEpidemiologyAdvice` computes display values and decision. | source-verified |
-| Effective | decision uses quality proxy, not degree-day model. | source-verified — H-40-1/M-40-2 |
-| Observable/recoverable | advice discloses degree-days/wetness/threshold. | source-verified |
-| Settled/durable | read-only; no cash. | source-verified |
-| Repeatable/economical | stable advice at same state. | source-verified |
+| Exposed | `get_field_status`, advisory info tools registered once. | source-verified |
+| Reachable | Advisory requires profile/weather/stand inputs from state. | source-verified |
+| Executed | `pestEpidemiologyAdvice:107` computes degree-days (`:145-150`) and leaf wetness (`:137-144`) for display. | source-verified |
+| Effective | Advice feeds `stand.infectionPressure ?? (1-quality)` to `pestTreatmentDecision:583`; advertised degree-day model has no caller (H-40-1, M-40-2). | source-verified |
+| Observable/recoverable | Advisory discloses today/accumulated degree-days, wetness and threshold. | source-verified |
+| Settled/durable | Infection pressure persisted by Night pass; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Advisory is read-only; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** field-work advisory tool.
-- **Handler:** `field-work-advisory.ts#pestEpidemiologyAdvice:107`.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** Night infection pass writes `stand.infectionPressure` when present.
-- **Persisted state/invariants:** infection pressure persisted on stand.
-- **Observation/alert:** advice surfaced.
+- **Tool/action/schema:** `get_field_status`, advisory reads (`pestEpidemiologyAdvice` in `field-work-advisory.ts:107`).
+- **Registration/availability:** field-work-advisory/info registry; `TOOL_REGISTRY:579`.
+- **Handler:** advisory handlers.
+- **Engine mutation:** none in advisory; Night writes `stand.infectionPressure` via `diseaseInfectionPressure:504`.
+- **Scheduler/Night caller:** Night disease pass is live; `pestDegreeDayPressure:543` is **not** called anywhere.
+- **Persisted state/invariants:** stand pressure/GDD; `assertStateInvariants:115`.
+- **Observation/alert:** `buildObservation:2702`.
 - **Ledger/NAV:** none.
-- Exact symbols: src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:130-163; src/farmbench/engine/pests.ts#pestDegreeDayPressure:543 / #diseaseInfectionPressure:504 / #pestTreatmentDecision:583.
+- **Exact symbols:** `src/farmbench/tools/registry/field-work-advisory.ts:107,137,145,153,157,163`; `src/farmbench/engine/pests.ts:504,543,583`; `src/farmbench/engine/application-constraints.ts:1527`.
 
 ## Positive path
-With persisted infection pressure, assert treat/wait follows it.
+Night writes infection pressure; assert advice uses the persisted pressure and flips to treat above threshold.
 
 ## Negative / guard path
-With no infection pressure, assert degree-days drive advice (currently fails: H-40-1/M-40-2).
+No pressure written: advice falls back to `(1-quality)`. Current behavior fails the IPM claim that degree-days drive treatment (H-40-1/M-40-2).
 
 ## Findings raised in this stage
 H-40-1 (High), M-40-2 (Medium).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

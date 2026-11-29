@@ -1,19 +1,15 @@
 # Stage 2 — Mix design — ration-and-FCR farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `order_input` | product, quantity | inputsToolEntries | lots with integer quantities and cost | storage persistence | lot ids observable | source-verified |
-| `mix_tmr` | components, rationId | inputsToolEntries with livestock-only gate | creates `tmr-ration` lot from at least two feed lots | none | mixed lot observable | source-verified |
-| `manage_livestock action=feed` | components, rationId, quantityKg, phase, transitionDays, bunkCmPerHead | manageLivestock | `feedLivestock` debits each component lot with integer shares | gain via `evaluateRation` → `herdDiscipline` → `advanceHerdForTick` | rejects short lots without partial debit | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Cost / gates | Evidence class |
+|---|---|---|---|---|
+| `order_input`, `mix_tmr` (livestock-gated), `manage_livestock action=feed` (components, rationId, quantityKg, phase, transitionDays, bunkCmPerHead) | `tools/registry/inputs.ts`, `tools/livestock/livestock.ts`, `tools/livestock/registry-livestock.ts` | `engine/livestock-ration.ts#evaluateRation/#TMR_COMPONENTS/#SPECIES_RATIONS` | real lots debited by integer share; `mix_tmr` creates `tmr-ration` from ≥2 feed lots; no standalone public scoring tool | source-verified |
 
 ## Complete trace
 
-`mix_tmr` is livestock-gated in `availableToolsForState` (`LIVESTOCK_ONLY_TOOLS`); feed calls debit real lots with integer-share allocation and reject short lots without partial inventory consumption. `evaluateRation` results reach gain through `herdDiscipline`, so scoring is not purely response text. No blocker.
+`evaluateRation` results reach gain through `herdDiscipline`; the separate `manage_water` wrapper is registered. The prior RF-01 lot-debit gap is **FIXED**. No stage-2 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

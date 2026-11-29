@@ -1,41 +1,40 @@
-# Stage 4 — Outbreak
+# Stage 4 — Outbreak (Biosecurity and reportable-disease farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 4. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/livestock/registry-livestock-followups.ts; schema: pathogen/severity/duration validated against REPORTABLE_PATHOGENS closed set | source-verified |
-| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
-| Executed | Partially functional | advanceHerdDisease (livestock-disease.ts), advanceAnimalsSeir (livestock-cohorts.ts), orderStandstill/depopulationPlan (livestock-reportable.ts); Night caller: advanceHerdForTick / advanceHerdDetail (livestock-tick.ts, livestock-detail-tick.ts) | source-verified |
-| Effective | Partially functional | Seeded infection pressure, severity, quarantine, mortality | source-verified |
-| Observable and recoverable | Partially functional | herdDecisionProjection + namedDeadlines; source symbols: tools/livestock/registry-livestock-followups.ts | source-verified |
-| Settled and durable | Partially functional | No direct cash; state/invariants: Herd disease + standstill persisted | source-verified |
-| Repeatable and economical | Partially functional | Reportable closed set REPORTABLE_PATHOGENS, REPORTABLE_STANDSTILL_DAYS and orderStandstill exist (engine/livestock-reportable.ts); caller severity/duration values are validated. A live outbreak is distinguished from a caller-created order. source-verified. | source-verified |
+- **Public tool/action:** manage_livestock action=report_disease/reportable_disease/disease_order (M/A/E); Night advanceHerdDisease / advanceAnimalsSeir
+- **Registration / availability / phase:** Reportable-pathogen closed set; caller severity/duration validated
+- **Handler → engine mutation:** registry-livestock-followups.ts report handlers → livestock-reportable.ts#orderStandstill; livestock-disease.ts#advanceHerdDisease; livestock-cohorts.ts#advanceAnimalsSeir
+- **Scheduler / Night caller:** advanceHerdForTick and advanceHerdDetail run Night disease/seir passes
+- **Persisted state and invariants:** herd.disease severity/days/quarantine and cohort infection persisted
+- **Observation / alert:** herdDecisionProjection and named deadlines expose standstill
+- **Ledger / NAV settlement:** mortality/write-down via livestock-value.ts#removeHeadAndValue
+- **Exact source symbols:** engine/livestock-disease.ts#HERD_PATHOGENS#advanceHerdDisease; engine/livestock-cohorts.ts#advanceAnimalsSeir; engine/livestock-reportable.ts#REPORTABLE_PATHOGENS#orderStandstill
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | manage_livestock action=report_disease/reportable_disease/disease_order (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | pathogen/severity/duration validated against REPORTABLE_PATHOGENS closed set | source-verified |
-| Registration entry (exactly one) | tools/livestock/registry-livestock-followups.ts | source-verified |
-| Availability predicate | livestock domain; M/A/E | source-verified |
-| Handler | advanceHerdDisease (livestock-disease.ts), advanceAnimalsSeir (livestock-cohorts.ts), orderStandstill/depopulationPlan (livestock-reportable.ts) | source-verified |
-| Engine mutation | Seeded infection pressure, severity, quarantine, mortality | source-verified |
-| Scheduler / Night caller | advanceHerdForTick / advanceHerdDetail (livestock-tick.ts, livestock-detail-tick.ts) | source-verified |
-| Persisted state and invariants | Herd disease + standstill persisted | source-verified |
-| Observation / alert | herdDecisionProjection + namedDeadlines | source-verified |
-| Ledger / NAV settlement | No direct cash | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Reportable closed set REPORTABLE_PATHOGENS, REPORTABLE_STANDSTILL_DAYS and orderStandstill exist (engine/livestock-reportable.ts); caller severity/duration values are validated. A live outbreak is distinguished from a caller-created order. source-verified.
+- **Exposed:** single reportable-action registration.
+- **Reachable:** closed pathogen set; state-derived standstill.
+- **Executed:** live outbreak distinct from caller order; real engine mutation.
+- **Effective:** seeded infection, severity, quarantine and mortality change state.
+- **Observable and recoverable:** standstill status and deadlines observable.
+- **Settled and durable:** head/value write-down posts once; invariants hold.
+- **Repeatable and economical:** recovery after quarantine works; no fixed-seed run.
 
 ## Findings touching this stage
 
-- **BF-02 [Medium, OPEN]** — Unreported HPAI evasion fine is deferred to a later sale
+- No open or resolved finding is scoped to this stage.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

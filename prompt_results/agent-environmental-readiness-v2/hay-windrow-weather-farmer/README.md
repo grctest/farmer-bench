@@ -1,33 +1,37 @@
-# Audit: hay-windrow-weather farmer (v2, re-run against current source)
+# Hay-windrow-weather farmer — agentic readiness audit (v2, current-source re-run)
 
-**Verdict: works end-to-end for the exposed forage seam; findings are exposure and evidence gaps.** Cut moisture derives from seeded weather, Night curing/spoilage/combustion run on real ticks, the bale gate refuses wet hay, respects capacity and mints one provenance `hay` lot, and a fixed-seed year produces real feed/cash/loss deltas. Forged moisture labels cannot enter.
+## Verdict
 
-**Lens:** rain, humidity and heat during cutting and curing; windrow drying, bale moisture, storage spoilage and wet-bale combustion. Out of scope: home life/succession and unrelated tech trees; no constants changed.
+**Weather-derived cut moisture, real Night cure with rain/heat, state-derived storage spoilage and capped combustion with ledger settlement, the wet-hay/severe-moisture refusal, capacity gate, canonical provenance `hay` lot and bounded quality factor, alerts and the exposed `manage_forage` tool are all live; five gaps remain (2 Medium, 3 Low).** Forged moisture/quality labels cannot enter these paths. The two Medium gaps are a tool/engine crop-id mismatch and the absence of a dedicated forage counterfactual. No prior finding was resolved this pass.
 
-**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads. Evidence: **[source-verified]**, **[runtime-probed]** (Node 26 `--experimental-strip-types`), **[committed-artifact]**. No live provider, no full CLI run (`bun` unavailable).
+Evidence labels: **source-verified** (current `src/` / `lat.md` reads). No live provider; no files outside the assigned folder modified.
+
+## Lens
+
+Rain, humidity and heat during cutting/curing only: do they drive windrow drying, bale moisture, storage spoilage and wet-bale combustion, and does a fixed-seed year show a real delta? Out of scope: unrelated tech trees except where this lens depends on them; no weather/physics/scoring constants changed.
+
+## Design docs read first
+
+`lat.md/crops.md#Forage enterprise`, `lat.md/weather.md#Daily weather`, `lat.md/weather.md#Forecasts`, `lat.md/crops.md#Yield and harvest`, `lat.md/environmental-systems.md#Environmental readiness integration`, root `README.md`.
+
+## Key source symbols (source-verified)
+
+- `forage.ts#FORAGE_CROPS` (`:51-74`, alfalfa + cover_mix), `#isForageCropId` (`:86`), `#FORAGE_COMPATIBLE_STANDS` (`:91-96`, adds clover/vetch/cereal_rye), `#cutForage` (~`:319-360`, `dailyWeather`-derived moisture), `#advanceForageNight` (`:408`), `#baleForage` (~`:662-760`, `moistureFactor` at `:675-676`), `#forageAlerts` (`:1126`), `#applyForageWorkOrderCompletion` (`:941`).
+- `forage-constants.ts#FORAGE_STORAGE` (`:7`), `#FORAGE_STORAGE_CAPACITY_KG` (`:22`).
+- `tools/registry-work-order-forage.ts#forageToolEntries` (`:56` validates with `isForageCropId`; per-lot status at `:140-165` shows `combustionRiskPct` but no expected loss).
+- `weather.ts#dailyWeather` (`:322`).
+- `runner/lifecycle-drivers-environmental.ts:1429` has only the `58-forage-seed-byproduct-farmer` forage lens.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Cut window](stage-2-cut-window.md)
-3. [Night cure](stage-3-night-cure.md)
-4. [Baling gate](stage-4-baling-gate.md)
-5. [Outcome](stage-5-outcome.md)
-6. [Findings and fixes](findings-and-fixes.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Cut window](stage-2-cut-window.md) · 3. [Night cure](stage-3-night-cure.md) · 4. [Baling gate](stage-4-baling-gate.md) · 5. [Outcome](stage-5-outcome.md)
 
-## Key design docs
+## Finding count: 5 (2 Medium, 3 Low); 0 resolved this pass
 
-- `lat.md/crops.md#Forage enterprise` — cutting, baling and storage choices.
-- `lat.md/weather.md#Daily weather` / `#Forecasts` — seeded rain/humidity/heat and pre-cut forecast.
-- `lat.md/crops.md#Yield and harvest` — field loss and quality reaching the lot.
-- `lat.md/environmental-systems.md#Environmental readiness integration` — environmental quality reaching scoring.
+1. **Medium** — exposed crop ids narrower than cuttable stands (`:51-96` vs tool `:56`).
+2. **Medium** — no dedicated forage counterfactual (`:1429`).
+3. **Low** — `cover_mix` cut moisture band is provisional (`:51-74`, `:319-360`).
+4. **Low** — over-dry hay not docked at baling (`:675-676`).
+5. **Low** — combustion risk opaque in status (`registry-work-order-forage.ts:140-165`).
 
-## Key source symbols (current line numbers)
-
-`forage.ts#FORAGE_CROPS` (51), `#FORAGE_COMPATIBLE_STANDS` (85), `#FORAGE_STORAGE` (101), `#FORAGE_STORAGE_CAPACITY_KG` (115), `#FORAGE_COMBUSTION_MAX_LOSS_SHARE` (125), `#cutForage` (~340-393), `#advanceCuring` (396), `#advanceForageNight` (427), `#baleForage` (651), `#applyForageWorkOrderCompletion` (948), `#forageAlerts` (1145); `tools/registry-work-order-forage.ts#forageToolEntries` (31); `labor-system.ts:693` Night caller; `runner/lifecycle-drivers-environmental.ts:1426` (unrelated forage lens).
-
-## Bottom line
-
-- **Works:** all five stages exposed, reachable and consequential; weather-derived moisture, state-derived quality, bounded combustion loss; capacity refusal leaves the windrow intact; forged labels rejected.
-- **Broken/missing for an agent:** tool exposes only `alfalfa`/`cover_mix` although the engine accepts clover/vetch/cereal_rye stands; no dedicated forage counterfactual; provisional cut-moisture bands; over-dry hay not docked; combustion risk opaque in status.
-- **Resolved since prior run:** none of the five formal findings were fixed.
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

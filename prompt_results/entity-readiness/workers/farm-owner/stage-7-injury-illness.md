@@ -1,41 +1,37 @@
-# Stage 7: Safety, PPE, injury and illness
+# Stage 7 — Safety, PPE, injury and illness (owner)
 
-## Auditor stance
-
-Seed `farmbench-audit-049-owner`, owner-only farm, 365 days. **Stage verdict: Functional.** Evidence: source-verified; gating partly committed-artifact. Runtime not re-probed.
+Scope: verify `rollInjury` can injure the owner and `isOwnerUnavailable` gates work during recovery/immobility. `source-verified`; work-gating fix reproduced; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Owner injury roll | `rollOwnerInjury` (`labor-system.ts:338`), `rollInjury` private (`:184`) | source-verified | injury seam created with recovery days |
-| Unavailability gate | `isOwnerUnavailable` (`wellbeing-system.ts:420-425`) → `isOwnerAvailableForWork` (`owner-health.ts:21-35`) | source-verified + committed-artifact | blocks retired/deceased and ill/injured with days remaining |
-| Recovery constants | `OWNER_RECOVERY_DAYS`/`OWNER_IMMOBILE_DAYS` (`wellbeing-system.ts:368-375`) | source-verified | severity-keyed day counts |
-| Capacity impact | `ownerCapacityMultiplier`, `ownerWorkOutcome` (`labor.ts:425-439`) | source-verified | ill owners work at lifecycle factor; retired/deceased 0 |
-| Scheduler gate | `operatorQualifiedForOperation` (`scheduler/index.ts:271-289`) | source-verified | unavailable owner cannot be booked |
+| Owner injury roll | `rollOwnerInjury` (`labor-system.ts` near `:380-490`), private `rollInjury` (`:184`) | source-verified | injury seam with recovery days |
+| Unavailability gate | `isOwnerUnavailable` (`wellbeing-system.ts:420-425`) → `isOwnerAvailableForWork` (`owner-health.ts:21-35`) | source-verified | retired/deceased, ill-with-days, injured block work |
+| Recovery constants | `OWNER_RECOVERY_DAYS` / `OWNER_IMMOBILE_DAYS` (`wellbeing-system.ts:368,375`) | source-verified | 7/21/45 and 4/14/30 by severity |
+| Capacity impact | `ownerCapacityMultiplier` (`:389-401`), `ownerWorkOutcome` (`labor.ts:573-586`) | source-verified | ill work at lifecycle factor; terminal 0 |
+| Scheduler gate | `operatorQualifiedForOperation` (`scheduler/index.ts:280-289`) | source-verified | unavailable owner cannot be booked |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | `rest_until_fit` tool is dispatcher-owned; safety/PPE notices flow through observation. |
-| Reachable | Injury is seeded at Night, not caller-forged; recovery is observable and time-bounded. |
-| Executed | `rollOwnerInjury` writes the seam; `isOwnerUnavailable` is consulted by booking and status. |
-| Effective | Unavailable owner frees no silent no-op: work queues/gates and `coverageHint` suggests hired cover (`observe.ts:2734-2738`). |
-| Observable/recoverable | `get_owner_status` publishes condition, `recoveryDaysRemaining`, `blockedCapabilities`; `rest_until_fit` enables recovery. |
-| Settled/durable | Injury/wellbeing seams persist through Night (`labor-system.ts:386` etc.). |
-| Repeatable/economical | Deterministic injury draw; no run executed. |
+| Public tool/action + schema | `rest_until_fit` (dispatcher-owned) |
+| Registration / availability | dispatcher/observe registries |
+| Handler | dispatcher action; injury seeded at Night |
+| Engine mutation | injury/wellbeing seams written in Night pass |
+| Scheduler/Night caller | `advanceOwnerWellbeingTick` (`labor-system.ts:1259`) |
+| Persisted state / invariants | injury seam persists across ticks |
+| Observation / alert | `ownerStatusPayload` publishes condition/recovery/blockedCapabilities; alert names recovery |
+| Ledger/NAV settlement | disability sick pay posted at Night when covered |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
+## Findings
 
-The Nov-28 change (`d65e9624`, **committed-artifact**) replaced the old two-line `isOwnerUnavailable` with a delegation to `isOwnerAvailableForWork`, which returns false for `retired`/`deceased`, for `ill` with `illnessDaysRemaining > 0`, and for injury `unavailable === true` with recovery days remaining. This strengthens the work gate; the observation-side gap (OWN-02) remains because `ownerStatusPayload` has no lifecycle input.
+No injury-gate finding; `rollInjury` privacy is OWN-06 citation drift. See `findings-and-fixes.md`.
 
-## Stage findings and fixes
+## Regression scenarios
 
-No injury-gate finding; `rollInjury` privacy is OWN-06/FOR-03 citation drift. See `findings-and-fixes.md`.
-
-## Positive / negative regression scenarios
-
-- Positive: an injured owner with 3 recovery days is blocked from booking and reports `recovering`.
-- Negative: an owner with no injury seam and no illness is available; a safe draw applies no injury.
+- Positive: injured owner with 3 recovery days is unbookable and reports `recovering`.
+- Negative: no injury seam → available; safe draw applies no injury.
 - Probe status: **not run**.

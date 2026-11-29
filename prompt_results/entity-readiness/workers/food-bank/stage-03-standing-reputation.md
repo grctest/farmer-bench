@@ -1,29 +1,33 @@
 # Stage 3 — Standing as the gating credential, and reputation
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do `COUNTERPARTY`/`get_reputation` expose the neighbour key, does `adjustNeighbourStanding` move a bounded persisted delta, and are donated points observable?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `neighbour:<id>` reputation key | `src/farmbench/engine/community.ts:631-633`; `reputation.ts:341-348` | source-verified |
-| `get_reputation` reports neighbour/food-bank key | `src/farmbench/tools/registry/community.ts:303-329` | source-verified |
-| `adjustNeighbourStanding` bounded delta | `src/farmbench/engine/community.ts:461-484` | source-verified |
-| `recordCommunityReputation` bounded delta | `src/farmbench/engine/reputation.ts:341-348,199-242` | source-verified |
-| Donated points tracked separately | `src/farmbench/tools/registry/community.ts:231-242` | source-verified |
-| Donated vs priced split not disclosed | `src/farmbench/tools/registry/community.ts:357-368` | source-verified |
+| `engine/community.ts#adjustNeighbourStanding` (clamped 0..100) | source-verified | bounded persisted delta |
+| `engine/scoring.ts:399-422`, `#STANDING_CENTS_PER_POINT:259` | source-verified | prices standing net of donated points |
+| `tools/registry/community.ts#get_community:357-368`, `engine/community.ts#communityReport:382-428` | source-verified | reports standing/band but no priced/donated split; description claims no NAV effect |
+| `engine/reputation.ts#COUNTERPARTY:18-42` | source-verified | `neighbour:<id>` keys written by `#recordCommunityReputation:382-389` |
 
-## Complete trace
+## End-to-end trace
 
-- `commitDonation` mirrors neighbour standing and reputation together (`community.ts:255-266`), persists `donationStandingPoints` for NAV neutralization.
-- Replay-stable transfer id (`community.ts:253-259`) prevents a second standing gain for the same donor/day/source.
-- NAV prices standing net of donated points (`scoring.ts:400-422`), but status reads do not disclose the split (NB-03).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `donate` | state-derived gain (8 product; ≤12 cash) | `commitDonation` + `adjustReputation` | n/a | `donationStandingPoints` + reputation | band in `get_community` | NAV neutralizes donated points | `community.ts:231-249`, `scoring.ts:410-420` | source-verified |
+| Observable | `get_community` | always available | read-only | n/a | — | no donated-point disclosure | description wrong | `community.ts:362` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Standing bounded/persisted/observable — yes. Caller cannot inject standing — yes. Gain disclosure — NB-03.
+**Partially functional.** Standing moves and persists, but the priced/donated split is undisclosed and the NAV description is misleading (**NB-03**). No caller can inject an arbitrary band; rejection paths are non-destructive. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-03 (Low).
+Positive: a neighbour raised by sales shows higher priced standing and NAV line. Negative: a donation-only gain must show the same band, flat NAV line, and disclosed donated points after NB-03.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

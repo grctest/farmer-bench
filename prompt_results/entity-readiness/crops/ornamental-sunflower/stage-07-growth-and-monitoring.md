@@ -1,48 +1,25 @@
-# Stage 7 — Growth and monitoring
+# Stage 7 — Growth and monitoring — Partially functional
 
-## Claim under audit
-
-Verify phenology, pollination and observation seams.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | phenology.ts#stageForGdd / #predictedFloweringDayFor; bees.ts:892+; crop-quality.ts:1358 |
-| Engine mutation | Stand stage/quality mutate |
-| Scheduler / Night caller | Night tick |
-| Persisted state + invariants | Stand + pollination state |
-| Observation / alert | get_field_status publishes bloom/pollination/stress |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | phenology.ts:292-320; bees.ts:892-909; crop-zones.ts (720 target) |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Stand advances to bloom | phenology.ts#stageForGdd | source-verified | PASS |
-| 2 | Pollination status observable | bees.ts hive contracts | source-verified | PASS |
-| 3 | Sclerotinia pressure from shared hosts | crop-quality.ts:1310-1312,1358 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Stand advance to bloom | phenology.ts#createCropStand,#gddForDay,#stageForGdd | source-verified | Executed | Per-cut cycle. |
+| Pollination and bloom status observation | observe.ts#buildObservation; flower-quality.ts#evaluateFlowerQuality | source-verified | Observable | Lot-level flower quality published. |
+| Cut counter not in field status | flower-contract.ts:162-185; crop-completion.ts:1325; observability.ts:877 | source-verified | Observable | Alfalfa cutIndex only. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — Bloom forecast and flower lot quality visible; stand cut counter is not — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 7 verdict: growth and pollination observation are live.
+- OS-04 (Medium): cut-counter observation gap.

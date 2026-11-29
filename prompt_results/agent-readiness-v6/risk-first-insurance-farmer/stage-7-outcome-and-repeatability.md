@@ -1,48 +1,48 @@
 # Stage 7 — Outcome and repeatability
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Not verifiable** (economics); technical support partially functional (F16-02).
 
 ## Scope
 
-Run the defensive loop through day 365 including a denied/late claim and an unmitigated incident; verify solvency, result-code reachability, invariant durability and a second policy/claim cycle.
+Defensive loop through day 365 including a denied/late claim and an unmitigated incident; solvency, result-code reachability, invariant durability, second policy/claim cycle. Survival reported separately from technical support.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | source supports claim/incident/settlement loops. | source-verified |
-| Reachable | Gates on real policy/event/incident state. | source-verified |
-| Executed | Handlers and Night systems run. | source-verified |
-| Effective | State-derived indemnities; bounded incident loss (F16-02). | source-verified |
-| Observable/recoverable | `TOOL_RESULT_CODES` and notices disclose outcomes. | source-verified |
-| Settled/durable | `assertStateInvariants` across ticks/year boundary. | source-verified |
-| Repeatable/economical | Second cycle proposed but not re-probed; economic survival not measured. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All defensive tools registered. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Pass |
+| Reachable | Typed validation precedes harness faults; enabling tools named. | `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`; `runner/dispatcher.ts#invokeTool` | source-verified | Pass |
+| Executed | Claim/incident/settlement handlers traced to engine mutations. | `emergency-response.ts`; `insurance-engine.ts`; `finance/` | source-verified | Partial |
+| Effective | Late/denied claims and incidents change state, but unmitigated incident stops accruing (F16-02). | `emergency-response.ts#advanceIncidentsNight:451-506` | source-verified | Partial |
+| Observable / recoverable | Alerts with deadlines and enabling tools. | `observe-alerts.ts#noticeEnablingTool`; `observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Invariants asserted after mutation/tick/year boundary by construction. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; **no fixed-seed 365-day run**, so survival not measured. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** claim/incident/finance tools.
-- **Registration and availability predicate:** Policy/event prerequisites.
-- **Handler:** Claim/incident handlers mutate state and post ledger entries.
-- **Engine mutation:** Insurance/incident/finance Night systems settle.
-- **Scheduler / Night caller:** Canonical runTick Night composer.
-- **Persisted state and invariants:** Dedupe keys; `assertStateInvariants`.
-- **Observation / alert:** Result codes and enabling tools via `TOOL_RESULT_CODES`.
-- **Ledger / NAV / settlement:** One posting per event; NAV includes receivables/liabilities.
+- **Public tool / action and schema:** see stages 1–6.
+- **Registration / availability predicate:** policy/incident/payable state.
+- **Handler:** verified per stage.
+- **Engine mutation:** coverage, claims, incidents, settlements persisted.
+- **Scheduler / Night caller:** canonical Night passes for insurance, obligations, incidents.
+- **Persisted state / invariants:** invariant-bound records; no runtime confirmation.
+- **Observation / alert:** typed codes and enabling tools.
+- **Ledger / NAV / settlement:** single postings; terminal payout gated.
 
-Exact source symbols: src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES; src/farmbench/engine/scoring.ts#bankruptcyReason; src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/observe.ts#buildObservation.
+## Positive path (proposed, not executed)
 
-## Positive path
+Fixed-seed defensive run: enroll, keep payables, file timely claims, respond to incidents, end solvent with positive small profit.
 
-Run two policy/claim cycles; assert solvency, deduplicated postings and durable invariants.
+## Negative / guard path (proposed, not executed)
 
-## Negative / guard path
+Miss a claim deadline and an incident; assert denial code and bounded loss accrual (currently single charge per F16-02).
 
-Miss an incident deadline twice; assert bounded loss behavior is disclosed (F16-02).
+## Findings touching this stage
 
-## Findings raised in this stage
-
-None; economic survival not verifiable from source alone. See `findings-and-fixes.md`.
+- **F16-02 (Low)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no solvency margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; no dispatcher run; terminal state/invariants/solvency **not runtime-probed**.

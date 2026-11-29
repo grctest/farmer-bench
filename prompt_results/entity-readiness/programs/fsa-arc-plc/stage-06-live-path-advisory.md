@@ -1,13 +1,26 @@
-# Stage 6 — Live path versus advisory
+# Stage 06 — Live path versus advisory — FSA ARC/PLC
 
-Checks the prompt's advisory/CRP-helper boundary claims against current source.
+**Stage verdict:** PASS (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `crpEnrollmentEffects` has a production caller | `tools/registry/leases.ts#enroll_crp:1719` calls it in the handler result — prompt premise false | source-verified |
-| `allocateExtendedPrograms` exported but not the ARC/PLC path | `engine/programs.ts:463`; ARC/PLC settlement uses `postFsaArcPlc`, not this allocator | source-verified |
-| CRP payment does not route through `postFsaArcPlc` | filter only `arc_plc:` keys (`programs.ts:1222-1225`); CRP paid by `finance/transfers-night.ts:285-414` | source-verified |
-| Doc claim resolved | prompt's "no production caller" is now-fixed | source-verified |
+`crpEnrollmentEffects` has a live caller despite the prompt's stale-doc claim; FSA payment uses `postFsaArcPlc` directly.
 
-**Trace:** `enroll_crp` → `crpEnrollmentEffects` (disclosure) → `crp:*` applications → Night CRP sweep (separate authority).
-**Verdict:** PASS — both prompt premises about absent callers are stale.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| CRP helper caller | `tools/registry/leases.ts:1739` | source-verified | PASS — live, prompt claim false. |
+| FSA settlement | `engine/finance/lending-night.ts:127` | source-verified | PASS — postFsaArcPlc. |
+| allocateExtendedPrograms | `lat.md/information-programs.md` | source-verified | PASS — documented advisory boundary. |
+
+## Complete trace
+
+1. Public tools: `enroll_crp` (live parcel path), `apply_grant` (FSA election).
+2. Handler: leases tool calls `crpEnrollmentEffects` for disclosure.
+3. Engine: FSA payment does not route through `allocateExtendedPrograms`.
+4. Night: CRP rental via transfers-night, FSA via lending-night.
+5. Observation: readouts derive from the same calibrated tables.
+6. Ledger: separate once markers per program.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

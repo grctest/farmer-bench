@@ -1,42 +1,31 @@
 # Verification — Lady beetle (`lady_beetle`)
 
-## Frame
+## Method
 
-- Seed: 'farmbench' (engine default; standard scheduler passes the run seed)
-- Ruleset: standard systems (createStandardSystems), ruleset default
-- Opening: late-game opening with the target enterprise already at/above min scale, cash >= capital
-- Horizon: 365 days / 1 crop year; a second season is described but not re-run
-- Order of work: design docs → persona → source-first trace → stale-claim re-check. No `bun test`, no full check chain, no live model provider.
+Direct reads of current `src/` and non-test `lat.md/`. No `bun test`, full check chain, live provider, or dispatcher probe (none authorized). Source findings formed before consulting prior reports.
 
-## Evidence classes used
+## Evidence classification
 
-- **source-verified:** direct reads of `beneficials.ts`, `agronomy.ts`, `observe-alerts.ts`, `field-work.ts`, `input-schema-fallbacks.json`, `registry.ts`, `tick.ts`, `state/invariants.ts`, `lat.md/precision-agronomy.md`.
-- **committed-artifact:** `CHANGELOG.md` remediation entries (dated).
-- **runtime-probed:** none. No fixed-seed public-dispatcher probe was authorized; runtime behaviour is **not re-probed**.
-- **historical:** stale prior-audit claims, listed below as resolved.
+| Class | Used for |
+| --- | --- |
+| source-verified | All 8 stage gates, all 4 current findings, all resolved items |
+| committed-artifact | `CHANGELOG.md` remediation entry; provisional/source register rows |
+| runtime-probed | None — runtime **not re-probed** |
+| historical | Prior claims that no longer reproduce (resolved section only) |
 
-## Now-fixed items (removed from the current finding set)
+## Cross-checks performed
 
-- The stale claim that `beneficialFieldFactor` is only a read-only scouting helper and that the live suppression path is dead is **resolved**: `agronomy.ts#fieldPestSuppression` (line 441) calls `cropRelevantBeneficialSuppression` → `beneficialSuppression`, and the agronomy tick passes that factor into `fieldPestQuality` at line 1166, which drives harvest quality/settlement. [source-verified]
-- Provider-facing schema for `release_beneficials` is **no longer an empty closed object**: `registry.ts` injects a generated closed schema and `input-schema-fallbacks.json` lists `beneficialId`/`beneficial_id`/`fieldId`/`field_id` for the tool. The stale B-F01 "schema hides every argument" claim is resolved. [source-verified]
-- Active releases are disclosed to the agent: `activeBeneficialReleaseView` is called live from `observe-alerts.ts` (line 2079), exposing id, targets, days remaining and settlement suppression. [source-verified]
-- CHANGELOG.md (committed artifact) records the biological-control remediation wave that wired suppression into settlement and refreshed provider schemas. [committed-artifact]
+- Profile (25–32): efficacy 0.35, 1,800¢/acre, 30 days, `['soybean_aphid']` confirmed → B-F1.
+- `releaseBeneficials` cost math, cap, dated record, lot handling (119–206) confirmed.
+- Live settlement path traced: `fieldPestSuppression` (440–452) → `cropRelevantBeneficialSuppression` (320–342) → `beneficialSuppression` (345–368) → `fieldPestQuality` (586–587, 1148). Stale "dead path" claim refuted.
+- `beneficialFieldFactor` live in scouting (`field-work.ts:511`) and result view (260).
+- `MIN_SUPPRESSION` private (66) → B-F3; `lat.md` line 55 → B-F4; handler drops `lotId` → B-F2.
+- `activeBeneficialReleaseView` caller (`observe-alerts.ts:2079`) confirmed.
 
-## Source-defined constants consumed
+## Gate summary
 
-- efficacy 0.35, costCentsPerAcre 1800, persistenceDays 30, target soybean_aphid.
-- MAX_BENEFICIAL_RELEASES_PER_FIELD = 6, MIN_SUPPRESSION = 0.4, floor = max(0.4, 1 - efficacy) = 0.65 for lady beetle.
-- Cap counts active releases only; `uniqueBeneficialReleaseId` is global across fields.
+Exposed/Reachable/Executed/Effective/Observable/Settled/Repeatable: Pass with B-F1–B-F4 caveats. Economics: not verifiable.
 
-## Trace completeness checklist
+## Bottom line
 
-- [x] registry entry / phase / domain / provider visibility / generated schema
-- [x] handler → engine mutation → agronomy settlement → observation → ledger → invariants
-- [x] success and rejection paths; profile-derived economics; units; expiry and cap
-- [x] second-season reasoning (source-only)
-- [ ] fixed-seed 365-day runtime harvest run — **not re-probed** (no authorization)
-
-## Verdict
-
-Technical: Partial — B-F1, B-F2, B-F3, B-F4 remain; the live suppression seam itself is functional.
-Economics: not verifiable from source alone; per-acre cost is source-derived, yield/grade benefit was not exercised at runtime.
+Technical support: **yes**, with four Low gaps. Economic viability: **not verifiable**. Overall verdict: **Partially functional**.

@@ -1,27 +1,33 @@
 # Stage 3 — Standing and effect
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do the published standing multipliers change real price/terms from the town's persisted standing?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `DEFAULT_REPUTATION_SCORE = 50` | `src/farmbench/engine/reputation.ts:71` | source-verified |
-| Bands/price/terms multipliers | `src/farmbench/engine/reputation.ts:96-114` | source-verified |
-| Bounded `adjustReputation` | `src/farmbench/engine/reputation.ts:199-242` | source-verified |
-| Neighbour standing into trade price | `src/farmbench/tools/registry/community.ts:750-755` | source-verified |
-| NAV standing line | `src/farmbench/engine/scoring.ts:400-422` | source-verified |
+| `reputation.ts#reputationPriceMultiplier:106-109`, `#reputationTermsMultiplier:112-114` | source-verified | 50 → 1.000 on both; bounded 0..100 |
+| `buyer-standing.ts#getBuyerStanding:81-124` | source-verified | state-derived price/terms |
+| `community.ts#communityStandingMultiplier:130` | source-verified | 0.95 + standing/1000 for neighbour trade |
+| `scoring.ts:399-422` | source-verified | neighbour standing priced in NAV (NB-03) |
 
-## Complete trace
+## End-to-end trace
 
-- Standing persisted on neighbour record and mirrored to `neighbour:<id>`; trade price from persisted standing.
-- NAV effect undisclosed in status (NB-03).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `trade_with_neighbour` / `donate` | price from standing | gift/trade, standing delta | n/a | reputation persisted | data | NAV priced standing | `community.ts:130`, `:750-756` | source-verified |
+| Disclosure | NAV split | absent | — | n/a | — | not disclosed | wrong description | `community.ts:362` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Real price/terms effect from persisted standing — yes. No caller injection — yes.
+**Mostly functional.** Multipliers are real and state-derived; caller cannot forge a band. **NB-03** remains. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-03 (Low).
+Positive: lower town standing lowers a neighbour-sale price. Negative: a caller-supplied `standing`/`band` is ignored.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

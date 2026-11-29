@@ -1,27 +1,17 @@
-# Stage 4 — Night execution and advisory trap (`grain_dryer_controller`)
+# Stage 4 — Night execution and the advisory trap (`grain_dryer_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| Night caller is live in standard systems | systems.ts#createStandardSystems, scheduler/index.ts#createSchedulerSystem | source-verified | pass |
-| default seed farmbench; context seed forwarded | automation.ts#runNightAutomations (lines 376-383), scheduler/index.ts (lines 1857-1862) | source-verified | pass |
-| no asset → no_execution_seam, advisory notice | automation.ts#runNightAutomations (lines 531-545) | source-verified | pass |
-| one execution per asset per night | automation.ts#runNightAutomations wornAssets set | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Scheduler Night caller | `scheduler/index.ts#createSchedulerSystem` (1869–1876) | source-verified |
+| Rule-bound asset executes once | `automation.ts` (522–581), asset loop (588–626) | source-verified |
+| Advisory-only rule no-ops | `automation.ts` (531–545) | source-verified |
 
 ## Complete trace
 
-- **Caller chain:** `runTick` → standard `scheduler` system → `createSchedulerSystem.run` → on `completedClock.phase === "night"`, `runNightAutomations(state, completedClock, context.seed)`. [source-verified]
-- **Seed:** default `'farmbench' (engine default; standard scheduler passes the run seed)`. [source-verified]
-- **Guard:** with no bound serviced asset for `overnight_work_continuation`, the rule is advisory only (`no_execution_seam`); with a bound asset but no power, `power_unavailable`; an unbound installed asset records `no_enabled_rule`. [source-verified]
-- **Execution:** `automation-effects.ts#autoGrainDrying (lines 382-503)` is reached through `executeAutomationAsset` only for a bound, powered, serviced asset; notes are published as `AUTOMATION_EXECUTED` notices. [source-verified]
-- **Advisory is not counted as a working loop:** the execution log records `applied:false` and an explicit reason. [source-verified]
+At Night, a non-irrigation `overnight_work_continuation` rule resolves its asset via `assetForRule`. Missing asset → `no_execution_seam` + advisory notice (no mutation); no power/backup → `power_unavailable` + notice (547–562); otherwise `executeAutomationAsset` runs and `wornAssets` prevents a second execution. The asset loop skips unbound assets (`no_enabled_rule`). `advancePowerNight` runs after evaluation (640). Control case (no asset, no power, no rule) leaves state unchanged. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

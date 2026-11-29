@@ -1,31 +1,28 @@
-# Stage 11 — Observation Status And The Next Enabling Tool
+# Stage 11: Observation, status and the next enabling tool — Milker
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | read tools once |
-| Reachable | PASS | reachable |
-| Executed | PASS | buildObservation runs |
-| Effective | PARTIAL | parlour view missing |
-| Observable/recoverable | PASS | crew ramp surfaced |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Bulk-tank temp dynamics, `tankDumpShare`, `bulkTankServiceable`, SCC price adjustment | `src/farmbench/engine/dairy-operations.ts:110-339,568` | source-verified |
-| `milkingOutcome` blocks sale on WITHDRAWAL/TEMPERATURE/SCC and dumps milk | `src/farmbench/engine/dairy-operations.ts:458-515` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Observation & next enabling tool | `src/farmbench/engine/observe-views.ts:2222-2384` crew view publishes specialty, skill, fatigue, morale, performance, cert attempts/nextAttemptDay, duty status, `parlorQualified`, `noShowProb`, hours and `enablingTool`. | source-verified | pass |
+| Herd-level gates | `observe-views.ts:1972-2030` publishes `dumpShare`, `tankTempC`, `withdrawalActive`; `:2432` withdrawal ticks remaining. | source-verified | pass |
+| Next enabling tool | `observe-views.ts:2367,2580-2715` attaches `enablingTool` to duties, notices and blocked work. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Observation / alert.** Crew ramp via `src/farmbench/engine/observe-alerts.ts:2201`; dairy/herd views; no single parlour readout (MK-02). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Crew ramp is observable; parlour-specific cadence/tank/SCC/withdrawal consolidated view is MK-02.
+The agent can see specialty, skill, fatigue, hours, tank temperature, SCC and withdrawal; a dedicated milkings-done counter is not consolidated in the crew view.

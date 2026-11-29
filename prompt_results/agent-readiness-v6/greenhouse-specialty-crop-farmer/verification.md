@@ -1,26 +1,20 @@
-# Verification — greenhouse / protected high-value crop farmer
+# Verification record — greenhouse specialty crop farmer (current-source re-run)
 
-**Audit date:** 2026-11-28. **Method:** source-first re-derivation from current `src/farmbench/**`, current non-test `lat.md/*.md`, `README.md` and `CHANGELOG.md`; prior reports used only after current findings were formed.
+## Parameters recorded
+- **Seed:** 1–3 (published reference only). **Ruleset:** `standard`. **Opening scenario:** scripted crop-and-layer. **Horizon:** 365 days. No protected-cultivation driver run.
+- **Dispatcher probe:** none (not authorized). Runtime marked **not re-probed**.
 
 ## Evidence classes
-- **source-verified** — direct current-source read with cited symbol.
-- **committed-artifact** — dated published reference.
-- **runtime-probed** — none (no operator authorization).
-- **historical** — prior audit only.
+- **source-verified** — every finding and verified-working claim re-derived from current `src/`/`lat.md/` this re-run.
+- **committed-artifact** — `docs/reference/scripted-year-baseline.json`, `README.md` NAVs.
+- **runtime-probed** — none. **historical** — prior GRH ids retained as leads only.
 
-## Recorded settings
-Seed 1, `standard` ruleset, crop-enabled opening state with protected structure, 365-day horizon.
+## Re-verification log
+- GRH-01 economics → no protected-cultivation driver/payback band; still open.
+- GRH-02 Night owner → `advanceProtectedNight` at `automation.ts:636`; `advanceGreenhouseNight` at `labor-system.ts:698`; capability live, citation stale; still open (Low, drift).
+- GRH-03 sticky advisory → `diseaseFactor` projected at `observe-views.ts:1941-1951`; sticky rows unlabeled (`advisory` at `:1346` is bin dust risk); still open (partial).
+- GRH-04 postharvest → no `pendingRawLb`/`confirmLotId` in `postharvest.ts:398` status; still open.
+- GRH-05 transplant expiry → `transplantAlerts` at `greenhouse.ts:227`; no `expiryDay`/`cellsRemaining`/`compatibleCrops` in field status; still open (partial).
 
-## Verified this run
-- Climate: `greenhouse-climate.ts#enableGreenhouseClimate/#setGreenhouseClimate/#advanceGreenhouseNight/#scoutGreenhouse/#greenhouseDiseaseFactor`, `tools/registry/greenhouse.ts#greenhouseToolEntries`, `labor-system.ts:698`.
-- Structure: `protected-cultivation.ts#buildProtectedStructure/#advanceProtectedNight/#protectedYieldFactor/#frostBufferC`, `automation.ts:636`, `scheduler/index.ts#runScheduler`, `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`.
-- Transplants: `transplants.ts#raiseTransplants/#useTransplantBatch/#transplantAlerts`, `registry-work-order-planting.ts#createPlantingWorkOrder`, `crop-completion.ts#applyCropWorkOrderCompletion`, `registry/greenhouse.ts:227`.
-- Postharvest/sale: `postharvest.ts#buildPostharvestLine/#processHarvestLot`, `market-sale-paths.ts#settledLotPriceCents`, `tools/registry/market-channels.ts#marketChannelsToolEntries`, `tools/registry/markets-specialty.ts#specialtyMarketToolEntries`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`.
-- Invariants: `state/invariants-extra.ts#assertGreenhouseState`, `observe.ts#buildObservation`, `observe-views.ts:1941–1951`.
-- GRH-03/GRH-05 partially resolved; GRH-01/02/04 remain.
-
-## Not run
-No `bun test`, full check chain, live model, or dispatcher run. No runtime-probed claims.
-
-## Scope guardrails honoured
-Livestock/apiary/generic grain marketing/land expansion excluded except as input/capital sources; home life and succession excluded.
+## Not claimed
+No runtime success, no dispatcher path proof, no persona profitability. Climate/structure/transplant/postharvest mechanics are source-proven; settlement success is not.

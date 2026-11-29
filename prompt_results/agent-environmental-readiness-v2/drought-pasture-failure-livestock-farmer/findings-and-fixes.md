@@ -1,44 +1,54 @@
-# Findings and fixes — drought-pasture-failure livestock farmer (re-run)
+# Findings and fixes — drought-pasture-failure livestock farmer (re-run against current source)
 
-Severity-ranked, current source at commit `b22a8a34`. Claims are `source-verified` by direct read; the committed counterfactual is additionally `committed-artifact`. **No runtime probe re-executed**; no live model provider invoked.
+Severity-ranked against working tree `b170effb`. Every claim is `source-verified` by direct read unless additionally labeled `runtime-probed` or `committed-artifact`. **A finding is listed as open only if it still reproduces against current source; resolved items are moved to the table at the bottom.**
+
+**Verdict:** Drought authority is unified in live paths and the 1.5x water multiplier is real, but one read tool still uses regime-only drought, the water-shortfall notice ignores the multiplier, and outcomes are opaque. 4 open findings (2 medium, 2 low); three prior items resolved.
 
 ## Open findings (4)
 
 | ID | Severity | Finding | Evidence | Location |
 |---|---|---|---|---|
-| F1 | **MEDIUM** | `get_herd_status` still uses regime-only drought authority | `source-verified` | `tools/registry/foundation.ts:531-533` vs `events.ts:117`, `observe-views.ts:2260` |
-| F2 | **MEDIUM** | Stock-water notice ignores the 1.5× drought multiplier | `source-verified` | `engine/livestock-tick.ts:372` vs `livestock-tick-helpers.ts:330` |
-| F3 | LOW | Disaster-aid validation errors lose structured field reasons | `source-verified` | `tools/registry/disaster-aid.ts:157-162` |
-| F4 | LOW | No realized drought-mortality readout | `source-verified` | `engine/observe.ts:907-944`; `observe-views.ts` |
+| F1 | **MEDIUM** | `get_herd_status` still uses regime-only drought authority | [source-verified] | `tools/registry/foundation.ts:531-533; engine/events.ts:304; engine/observe-views.ts:1990-1991` |
+| F2 | **MEDIUM** | Stock-water notice ignores the 1.5x drought multiplier | [source-verified] | `engine/livestock-tick.ts:365-412; engine/livestock-tick-helpers.ts:330` |
+| F3 | **LOW** | Disaster-aid validation errors lose structured field reasons | [source-verified] | `tools/registry/disaster-aid.ts:157-162` |
+| F4 | **LOW** | No realized drought-mortality readout | [source-verified] | `engine/observe.ts; engine/observe-views.ts` |
 
-### F1 — MEDIUM — stale drought authority in `get_herd_status`
+### F1 — MEDIUM — `get_herd_status` still uses regime-only drought authority
 
-`foundation.ts:531-533` reads `state.climate?.regime?.kind === 'drought'` only, while the authoritative `droughtActiveForState` (`events.ts:117-125`) is used by the herd tick, `buildObservation`, forage and bees. A declared drought event under a neutral regime withers pasture and raises water demand while this read tool reports `droughtForageFactor = 1`.
-**Fix:** call `droughtActiveForState(state, state.clock)` at `foundation.ts:531` (and route `foundation.ts` projections through `observe-views.ts` helpers generally).
+`foundation.ts:531-533` reads `state.climate?.regime?.kind === 'drought'` only, while `droughtActiveForState` (`events.ts:304`) is the authority used by the tick (`livestock.ts:354`), observation (`observe-views.ts:1990-1991`), forage and bees. A declared drought under a neutral regime withers pasture and raises water demand while this read reports `droughtForageFactor = 1`.
 
-### F2 — MEDIUM — water-shortfall notice ignores the multiplier
+**Fix:** Call `droughtActiveForState(state, state.clock)` at `foundation.ts:531` and route its projections through `observe-views.ts` helpers.
 
-`herdHasTickReserves` (`livestock-tick.ts:365-412`) computes `waterNeedL` at `:372` with no drought multiplier, while `herdSufficiency` charges `waterNeedPerHead = base × (drought ? 1.5 : 1)` (`livestock-tick-helpers.ts:330`). The notice gate can read `waterOk` when the real need is 50% higher, suppressing `STOCK_WATER_*` warnings.
-**Fix:** pass `drought` into `herdHasTickReserves` and scale `waterNeedL` with the same shared helper.
+### F2 — MEDIUM — Stock-water notice ignores the 1.5x drought multiplier
 
-### F3 — LOW — disaster-aid validation hides field path
+`herdHasTickReserves` computes `waterNeedL` at `livestock-tick.ts:372` with no drought multiplier, while `herdSufficiency` charges `waterNeedPerHead = base * (drought ? 1.5 : 1)` (`livestock-tick-helpers.ts:330`). The notice gate can read `waterOk` when real need is 50% higher, suppressing `STOCK_WATER_*` warnings.
 
-`tools/registry/disaster-aid.ts:157-162` collapses any `RangeError` from `evaluateDisasterAid` into generic `VALIDATION_ERROR` with only `errorMessage`.
-**Fix:** validate `lossDay`/`reportedDay` bounds in the tool first and echo the field path in `data.field`.
+**Fix:** Pass `drought` into `herdHasTickReserves` and scale `waterNeedL` with the same shared helper.
 
-### F4 — LOW — no realized drought-mortality readout
+### F3 — LOW — Disaster-aid validation errors lose structured field reasons
 
-Losses are posted but not attributed to drought in observation; no `droughtMortalityCents` field exists (grep: zero matches).
-**Fix:** add `droughtMortalityCents` to the herd view from the unified drought helper.
+The `catch` at `:157-162` collapses any `RangeError` from `evaluateDisasterAid` into generic `VALIDATION_ERROR` with only `errorMessage`, hiding `lossDay`/`reportedDay` field paths.
 
-## Previously reported, now fixed
+**Fix:** Validate bounds in the tool first and echo the field path in `data.field`.
 
-| Prior finding | Current status | Evidence |
+### F4 — LOW — No realized drought-mortality readout
+
+Losses are posted but not attributed to drought in observation; no `droughtMortalityCents` field exists `[source-verified]`.
+
+**Fix:** Add `droughtMortalityCents` to the herd view from the unified drought helper.
+
+## Previously reported — re-verified status
+
+| Prior item | Current status | Evidence |
 |---|---|---|
-| Drought authority split tick/observation/forage/bees — HIGH | **RESOLVED in the live paths.** `droughtActiveForState` at `events.ts:117`; consumers `livestock.ts:354`, `observe-views.ts:2260`, `forage.ts:593`, `bees.ts:908`. Residual only in `foundation.ts` (F1). | `source-verified` |
-| No realized drought readout (factor half) | **RESOLVED.** `droughtForageFactor` published at `observe.ts:930`, `observe-views.ts:2259-2261`. | `source-verified` |
-| No committed drought counterfactual | **RESOLVED.** Lens at `lifecycle-drivers-environmental.ts:831`, present in committed reference. | `committed-artifact` + `source-verified` |
+| Drought authority split across tick/observation/forage/bees — HIGH | RESOLVED IN LIVE PATHS — `droughtActiveForState` at `events.ts:304`; consumers `livestock.ts:354`, `observe-views.ts:1990`, `forage.ts:574`, `bees.ts:913`. Residual only in `foundation.ts` (F1). | [source-verified] |
+| No realized drought factor readout | RESOLVED — `droughtForageFactor` published at `observe.ts:968`, `observe-views.ts:1990`. | [source-verified] |
+| No committed drought counterfactual | RESOLVED — lens at `lifecycle-drivers-environmental.ts:834`, present in committed reference. | [committed-artifact] + [source-verified] |
 
 ## Working mechanics (no fix needed)
 
-`isEventActive` wired into the herd tick (`livestock.ts:354`); 1.5× water need (`livestock-tick-helpers.ts:330`); `isPastureGrowingSeason`/`paddockGrowthKgHa` with 0.1× drought growth (`grazing.ts:133,151,111,172`); `reserveCoverageDays`/`conditionDrift`/`dailyMortality` (`livestock-reserves.ts:272,136,194`) with explicit head-loss settlement (`livestock-tick.ts`); `FORAGE_DISASTER_EVENTS` + `evaluateDisasterAid` (`disaster-aid.ts:12,147`) and settled `claim_disaster_aid` with enabling tools (`registry/disaster-aid.ts:43,141`); schema args merged by `input-schema-fallbacks.ts#fallbackArgKeysFor:881-896`.
+- `isEventActive`/`droughtActiveForState` wired into herd creation (`livestock.ts:354`).
+- 1.5x water need (`livestock-tick-helpers.ts:330`).
+- `isPastureGrowingSeason`/`paddockGrowthKgHa` with drought growth (`grazing.ts:133,151,111,172`).
+- `reserveCoverageDays`/`conditionDrift`/`dailyMortality` with head-loss settlement (`livestock-reserves.ts`, `livestock-tick.ts`).
+- `FORAGE_DISASTER_EVENTS` + `evaluateDisasterAid` (`disaster-aid.ts:12,147`) and settled `claim_disaster_aid` with enabling tools (`tools/registry/disaster-aid.ts:43+`).

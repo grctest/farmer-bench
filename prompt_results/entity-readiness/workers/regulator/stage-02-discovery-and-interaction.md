@@ -2,36 +2,32 @@
 
 ## Claim under audit
 
-Can an agent discover the regulator interaction and initiate a compliance event through a public tool with an exact schema and a live handler?
+Can the agent discover regulator consequences and initiate a compliance interaction through public tools?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `tools/registry/compliance.ts` | source-verified | compliance filing tools expose the documented filings with alias-tolerant args |
-| `engine/compliance.ts#sweepComplianceFilings:245` | source-verified | live handler applies late-filing penalties and one regulator hit (`:369-373`) |
-| `engine/compliance.ts:489` | source-verified | audit finding posts `recordViolationReputation(...,'application_records',true)` |
-| `engine/finance/compliance-night.ts:119` | source-verified | inspection Night applies `recordViolationReputation(next,'inspection',caught>1)` |
-| `tools/registry.ts#providerVisibleTools/#availableToolsForState/#exportToolSchemas` | source-verified | `:736-737,714,802` — exposure and phase filters |
-| `runner/dispatcher.ts#invokeTool`/`tool-validation.ts#validateToolArgs` | source-verified | `dispatcher.ts:835,1221`; `tool-validation.ts:39` |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `compliance.ts#sweepComplianceFilings` | source-verified | Night filing sweep with notices |
+| `compliance.ts:369,489` | source-verified | violation reputation on late filing / application records |
+| `observe-views.ts:754-763` | source-verified | generic counterparty slice (no regulator row — R-02) |
+| `buyer-standing.ts#regulatorComplianceFactor:60-72` | source-verified | regulator score influences every buyer quote |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Exposed | compliance filing actions | one provider-visible entry per filing | `asRecord`/string arg normalization | n/a | n/a | n/a | n/a | `tools/registry/compliance.ts` | source-verified |
-| Reachable | filings available by phase/opening | `availableToolsForState` | late evaluation → penalty + hit | `sweepComplianceFilings` Night | `applications` markers | `COMPLIANCE_PENALTY` notice | cash penalty + regulator hit | `compliance.ts:245-378` | source-verified |
-| Executed | invoke real handler | dispatcher routes | mutation of cash/score | Night compliance pass | `state.reputation`, `state.finance` | notices with reason | ledger penalty | `compliance.ts:369-374`, `compliance-night.ts:119` | source-verified |
+| Reachable | compliance/filing tools | obligations present | filing or violation | Night sweep | reputation + notices | notice | price factor shifts | `compliance.ts:369` | source-verified |
+| Gap | regulator dashboard | no regulator slice | read-only | n/a | — | notice only | — | `observe-views.ts:754-763` | source-verified (gap) |
 
 ## Verdict
 
-**Fully functional (source)** for exposure/reach/execution of compliance events. Runtime not re-probed.
+**Mostly functional.** Interaction and consequences are live; no regulator-specific discovery row (**R-02**). Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: filing a late obligation posts one `COMPLIANCE_PENALTY` and one regulator hit. Negative: a duplicate filing on the same day posts two hits (currently possible — R-01).
+Positive: a late filing lowers regulator score and subsequent buyer quotes. Negative: after R-02, observation surfaces a regulator row with next enabling tool.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

@@ -1,46 +1,47 @@
 # Findings and fixes — `biochar`
 
-Severity: **Critical** core-loop/money-mint/harness crash; **High** advertised capability dead or materially misleading; **Medium** partial mechanic/hidden state/agent friction; **Low** localized drift. Every finding has an exact fix and a positive/negative regression pair.
+Severity: **Critical** core-loop/money-mint/harness crash; **High** advertised capability dead or materially misleading; **Medium** partial mechanic/hidden state/agent friction; **Low** localized drift. Every finding was re-checked against current source on this re-run.
 
 ## F-01 — Duplicated price authority (Medium)
 
-Engine profile `AMENDMENT_PROFILES.<id>.costCentsPerAcre` and the catalog `soil_amendment.json` `base_price.amount_cents` are independent sources of the same price. `applySoilAmendment` (soil-amendments.ts:183-185) reads only the engine constant, so the catalog price can drift silently.
-- **Fix.** Derive one authority from the other: have `applySoilAmendment` resolve the validated catalog product price (or generate the catalog JSON from `AMENDMENT_PROFILES`); update `catalog/products.ts#InputProductSchema` provenance note.
-- **Positive regression.** Apply on a known field: charge equals catalog `base_price.amount_cents × acres` plus any published penalty.
-- **Negative regression.** Change only the catalog price: the application charge must change with it, not stay at the stale engine constant.
+Engine `AMENDMENT_PROFILES.biochar.costCentsPerAcre = 9800` (engine/soil-amendments.ts:38) and catalog `soil_amendment.json` `base_price.amount_cents = 9800` are independent copies; `applySoilAmendment` (:183-185) reads only the engine constant. **Evidence: source-verified.**
+- **Fix.** Resolve the validated catalog price in `applySoilAmendment`, or generate the catalog JSON from `AMENDMENT_PROFILES`.
+- **Positive regression.** Apply on 1 acre: charge equals catalog price plus penalty.
+- **Negative regression.** Change only the catalog price: charge follows it.
 
 ## F-02 — Catalog SKU has no inventory-consuming application path (Medium)
 
-`order_input` can buy the SKU into `state.inventory` via `placeInputOrder`/`deliverDueInputOrders` (input-market.ts:532,976), but `applySoilAmendment` (soil-amendments.ts:142-240) never reads inventory. The prompt's purchase→inventory→application premise does not exist for this input.
-- **Fix.** Add an inventory-consuming application work order that prices from the lot (`consumeFertilizerInventory`-style) or remove the SKU so there is one truthful path.
-- **Positive regression.** Order 1 acre, wait for delivery, apply: lot quantity falls and no second cash debit occurs.
-- **Negative regression.** Apply with no lot: specific missing-inventory code, not a silent cash charge.
+`order_input` buys the SKU into inventory (`placeInputOrder` input-market.ts:534, `deliverDueInputOrders` :985) but `applySoilAmendment` (soil-amendments.ts:142-240) never reads `state.inventory`. **Evidence: source-verified.**
+- **Fix.** Add an inventory-consuming application work order priced from the lot, or remove the SKU.
+- **Positive regression.** Order, take delivery, apply: lot falls with no second debit.
+- **Negative regression.** Apply with no lot: specific missing-inventory code.
 
 ## F-03 — No application-window/timing gate (Medium)
 
-`applySoilAmendment` (soil-amendments.ts:148-188) validates only field, product id, record cap, cash, duplicate stamp and stacking; it accepts any M/A/E day and any crop. The documented correct-window-improves / out-of-window-wastes contrast is not implemented beyond stacking/expiry.
-- **Fix.** Add a growth-stage/window check in `applySoilAmendment` with a distinct `OUT_OF_WINDOW` code and an efficacy haircut consumed by `amendmentUptakeFactor` / `amendmentWaterFactor`.
-- **Positive regression.** Apply in the published window: full uptake multiplier.
-- **Negative regression.** Apply out of window: distinct code plus reduced, observable effect via `get_amendment_status`.
+`applySoilAmendment` (:148-188) has no rate, growth-stage or calendar-window validation; any M/A/E day and any crop receive full factors. **Evidence: source-verified.**
+- **Fix.** Add a window check with `OUT_OF_WINDOW` code and efficacy haircut consumed by factor helpers.
+- **Positive regression.** In-window application: full multiplier.
+- **Negative regression.** Out-of-window: distinct code and reduced observable effect.
 
 ## F-04 — Alert enabling-tool name drift (Low)
 
-`amendmentAlerts` emits `enablingTool: 'apply_amendment'` (soil-amendments.ts:279,288) but the registered tool is `apply_soil_amendment` (registry/soil-amendments.ts:21). `findTool(alert.enablingTool)` fails.
-- **Fix.** Emit the registered name `apply_soil_amendment` in both alert branches.
-- **Positive regression.** Every amendment alert's `enablingTool` resolves via `findTool`.
-- **Negative regression.** No alert advertises an unregistered tool name.
+`amendmentAlerts` emits `enablingTool: 'apply_amendment'` (:279,:288); only `apply_soil_amendment` is registered (registry/soil-amendments.ts:21). `findTool(alert.enablingTool)` fails. **Evidence: source-verified.**
+- **Fix.** Emit `apply_soil_amendment` in both branches.
+- **Positive regression.** Every alert's enabling tool resolves via `findTool`.
+- **Negative regression.** No alert advertises an unregistered name.
 
-## F-05 — N-amortization window uses capped `untilDay` (Low, latent)
+## F-05 — N-amortization window uses capped `untilDay` (Low, not material for biochar)
 
-`crop-nutrients.ts#amendmentNitrogenCreditPerTick` (line 48) ends at `record.appliedYearIndex*365 + record.untilDay`; `untilDay` is capped at 730 by the persisted invariant, while `windowTicks` uses the authored `persistenceDays`. Harmless for within-year N profiles and zero-N biochar, latent for any future long-duration N-bearing profile.
+`crop-nutrients.ts#amendmentNitrogenCreditPerTick` line 48 ends at `appliedYearIndex*365 + record.untilDay` while `windowTicks` uses `persistenceDays`; biochar carries `nitrogenCreditKgHa: 0`, so no credit leaks for this entity. **Evidence: source-verified; latent only.**
 - **Fix.** Use `amendmentEndOrdinal(record)` / `amendmentDurationDays(record)` for both bounds.
-- **Positive regression.** A 730-day N-bearing profile applied on day 100 delivers its full published credit.
-- **Negative regression.** No credit leaks past the authored end or double-counts across the year boundary.
+- **Positive regression.** A 730-day N-bearing profile delivers its full credit.
+- **Negative regression.** No credit past the authored end.
 
 ## Resolved / now-fixed (verified this re-run)
 
-**Confirmed already fixed (source-verified pass):** full 730-day persistence is implemented via `durationDays`/`untilYearIndex`/`amendmentDurationDays`/`amendmentEndOrdinal` (soil-amendments.ts:94-130,192-204), so a late-year biochar is not silently truncated. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+- **Long-duration expiry: RESOLVED.** `durationDays`, `untilYearIndex`, `amendmentDurationDays`, `amendmentEndOrdinal` (soil-amendments.ts:94-130,192-204) keep a 730-day record intact despite the 730-capped `untilDay`; the historical "record shrinks to 630 days" finding no longer reproduces.
+- F-01 through F-04 reproduce; F-05 is confirmed latent for this entity.
 
 ## Non-findings (source-verified PASS)
 
-Single registry entry, duplicate-name guard, closed schemas, phase gating, at-most-once ledger posting, non-destructive rejections, live Night effect, wired alerts, invariant hub. No money-mint or harness-crash path was found in the audited seam.
+Single registry entry, closed schemas, phase gating, at-most-once posting, non-destructive rejections, idempotent repeats, live Night effect, wired alerts, invariant coverage; no money-mint or harness-crash path.

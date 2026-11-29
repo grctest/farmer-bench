@@ -1,22 +1,19 @@
-# Resilient-power and automation farmer — agent readiness v6
+# Resilient-power and automation farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Re-audited 2026-11-29 from direct reads at HEAD `b170effb` (prior snapshot `b22a8a34`). `power-system.ts`, `automation-assets.ts`, `operations.ts` and `infrastructure-assets.ts` (252 lines changed since prior) were re-opened in current owners. Prior text is **historical** only.
 
 ## Overall verdict: Partially functional
 
-Technical support: outage reporting, generator fuel arithmetic, automation rules/assets, Night automations, carry-over resume and capital/NAV accounting are source-supported. Three defects remain: `generatorUsable` still gates on a live installed transfer-switch asset when the automation seam exists (M-39-1, now partially disclosed by `get_power_status`), asset ids derive from array length (M-39-3, latent), and `reportGridOutage` persists caller `cause` verbatim (L-39-2).
+Technical support (**source-verified**): outage reporting, generator fuel/load arithmetic, Night automations, carry-over resume/cancel, asset purchase/service, failure gates and residual NAV are wired through the public surface. Three findings persist: `generatorUsable` ignores a fuelled power record once any `automationAssets` record exists without a live generator (M-39-1); asset ids use array length rather than a monotonic sequence (M-39-3, latent); `reportGridOutage` persists a caller `cause` verbatim (L-39-2). The observability half of M-39-1 is fixed — `get_power_status` now discloses installed switch condition and the purchase-install note.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
+Economic viability: **Not verifiable from source alone**; no fixed-seed persona run (no probe authorization).
 
 ## Persona parameters and evidence policy
-
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
+- Seed `--seed 1` recorded, **not executed**; ruleset `standard`; default opening; 365-day horizon (1,460 ticks).
+- Evidence: **source-verified**, **committed-artifact**, **historical**; **no runtime-probed** claim (no dispatcher probe, `bun test`, check chain, script, live provider).
 
 ## Scope
-
-Uptime engineer: generator fuel and transfer, irrigation timers and standing Night rules, carry-over resilience, failure drills. No land expansion, breeding or energy-sales audit.
+Uptime engineer: grid power backed by fuelled generator, irrigation timers and standing Night rules, preserved automation across carry-over. Land expansion, breeding and energy sales out of scope.
 
 ## Severity counts
 
@@ -24,9 +21,9 @@ Uptime engineer: generator fuel and transfer, irrigation timers and standing Nig
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 1 |
-| Low | 2 |
-| Economic (not verifiable) | 1 |
+| Medium | 1 (M-39-1) |
+| Low | 2 (M-39-3, L-39-2) |
+| Economic (not verifiable) | 1 (E-39-1) |
 
 ## Stage documents
 
@@ -41,13 +38,11 @@ Uptime engineer: generator fuel and transfer, irrigation timers and standing Nig
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
+1. **M-39-1 (Medium)** — `generatorUsable` (`power-system.ts:124-141`) requires a live asset whenever `automationAssets` exists; a fuelled switch record without the asset cannot carry load. Status now names the enabling tool.
+2. **M-39-3 (Low, latent)** — asset ids `AUTO-ASSET-${assets.length+1}` (`automation-assets.ts:172`); duplicate guard at `:154-161` and no removal path keep ids unique today.
+3. **L-39-2 (Low)** — `reportGridOutage` persists caller `cause` verbatim (`power-system.ts:191`).
 
-1. M-39-1 (**Medium**) — `generatorUsable` (`power-system.ts:135-140`) returns false whenever `automationAssets` exists without a live `generator_auto_transfer` asset; `get_power_status` now discloses `installedSwitchConditionPct` and a purchase-install note, so the observability half of the finding is resolved but the helper gate remains.
-2. M-39-3 (**Low**) — `buyAutomationAsset` ids are `AUTO-ASSET-${assets.length + 1}` (`automation-assets.ts:172`); a duplicate guard now exists and no removal path exists, so this is latent.
-3. L-39-2 (**Low**) — `reportGridOutage` persists caller `cause` verbatim (`power-system.ts:191`).
-
-## Now-fixed / re-verified fixed items
-
-- **M-39-1 (observability half) — FIXED (re-verified).** `get_power_status` now emits `installedSwitchConditionPct` plus an explicit note that the transfer switch is installed at purchase (`operations.ts:1018-1043`). The hidden-prerequisite complaint no longer holds; the helper gate itself is unchanged. **source-verified.**
+## Now-fixed / resolved item
+- **M-39-1 observability half — FIXED.** `get_power_status` emits `installedSwitchConditionPct` and a purchase-install note (`operations.ts:1026-1037`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -2,10 +2,14 @@
 
 Tillage policy and residue cover set the erosion baseline for the season.
 
-**Design intent:** `lat.md/crops.md#Tillage strategy and field plans` states whole-field tillage strategy is additive and never decides work for the agent; `lat.md/tool-catalog.md#Field and animals` lists work orders.
+## What works
+`TILLAGE_POLICIES` (`src/farmbench/engine/tillage-policy.ts:23`) publishes per-system fuel, erosion, residue and compaction multipliers; `set_tillage_system` and work-order operations are reachable tools. `tillagePolicySettlement(field)` supplies residue, and `crop-operations.ts#applyFieldOperationCompletion` retains residue on till passes. `agronomy.ts:983-990` multiplies the erosion rate by `tillagePolicyFor(field).erosionMultiplier`, so the choice reaches settlement. `lat.md/crops.md#Tillage strategy and field plans` is the design authority.
 
-**What works (source-verified):** `TILLAGE_POLICIES` (`tillage-policy.ts:23`) defines the systems and `tillagePolicyFor` (`:70`) resolves field policy; `tillagePolicySettlement` feeds `settledTillage.residueKgHa` into cover (`agronomy-field-weather.ts:249-251`) and into `erosionLossKgHaPerYear` through `erosionMultiplier` (`agronomy.ts:1006-1012`). Work orders reach the systems through the standard registry path.
+## What is broken or missing for an agent
+The agent cannot see a pre-season comparison of erosion by tillage system — the multiplier is applied only after the season is running.
 
-**No new finding:** the choice is reachable and mutation-backed. The only weakness is that the agent-facing erosion number used to price the choice comes from the proxy tool of Stage 1 (F-1 in `findings-and-fixes.md`).
+## Fix
+Add a bounded `tillageErosionPreview` to the field-status read using `TILLAGE_POLICIES` and the field's slope/cover, without mutating state.
 
-**Verdict:** tillage/residue levers are live and reachable.
+## Evidence
+[S] source-verified; no provider invoked.

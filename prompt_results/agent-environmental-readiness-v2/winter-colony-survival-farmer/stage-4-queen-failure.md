@@ -1,10 +1,15 @@
-# Stage 4 — Queen failure (winter colony survival)
+# Stage 4 — Queen failure (winter-colony-survival farmer)
 
-**Intent.** A failed/queenless colony should lose population and `manage_bees requeen` should recover it (`lat.md/livestock.md#Apiary`).
+**Purpose.** Does queenless population loss and `manage_bees requeen` actually recover a failed queen?
 
-**Source-verified [S].** `queenCheckpointDays = [1,120,240]` with per-checkpoint probability `1-(1-0.175)^(1/3)` (`bees.ts:951-973`; `apiary.json:24`). Queenless colonies lose population at `queenlessMortalityRate = 1-(1-0.075)^(1/(7*4))` (`:974-975`). `manageBeesRequeue` (`registry-livestock-bees-actions.ts:726`) starts a recovery period (`requeening_recovery_days=25`, `apiary.json:26`); `bees.ts:944-950` flips `recovering → queenright` once `requeenUntilTick` passes.
+## What works
 
-**Findings.**
-- **Medium (F37-03) [S]** — the day-1 checkpoint can make a colony queenless before the agent can act on its first observation. **Fix:** move first checkpoint to day 30.
+Catalog `annual_queen_failure_probability=0.175`, `queenless_population_loss_per_week=0.075`, `requeening_recovery_days=25`, `queen_population_recovery_rate_per_day=0.02` (`apiary.json:24-27`). The tick runs three seeded checkpoints (`[1,120,240]`) with per-checkpoint probability `1-(1-0.175)^(1/3) ≈ 0.062`, transitions queenright→queenless, applies `queenlessMortalityRate = 1-(1-0.075)^(1/(7*4))` (`bees.ts:956-980,1124-1127`), and recovers `recovering → queenright` after `requeenUntilTick` with population rising toward a cap (`:948-955,1192-1206`). `manageBeesRequeue` (`registry-livestock-bees-actions.ts:726-835`) consumes a `requeening` dose, sets `queenStatus='recovering'`, `requeenUntilTick`, `queenPopulationRecoveryCap`, and posts the cost; the alert advertises it (`bees.ts:799-806`). `source-verified`.
 
-**Resolved:** queen failure, queenless population loss and requeening recovery are live and calibrated — confirmed.
+## What is broken / missing
+
+**OPEN F37-03 (MEDIUM) — day-1 checkpoint preempts orientation.** `queenCheckpointDays = [1,120,240]` (`bees.ts:956`) includes day 1, so a fresh colony can go queenless on the first day before the agent has observed or fed it. With ~6% per checkpoint this is a small but real chance of an unpreventable early failure. `source-verified`.
+
+## How to fix
+
+Move the first checkpoint past the first observable briefing (e.g. day 30), or gate the day-1 checkpoint on an observation/husbandry action so the agent has a fair chance to respond.

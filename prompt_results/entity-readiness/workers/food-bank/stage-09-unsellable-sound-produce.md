@@ -1,27 +1,33 @@
 # Stage 9 — Specific duty: unsellable but sound produce
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is the outlet specifically for sound unsellable produce (not a premium channel), can a grade-rejected lot still be donated, and is the standing effect distinct from a sale price?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Lot rejected by buyer can still be donated | `src/farmbench/tools/registry/community.ts:1228-1280` | source-verified |
-| Safety constraints still apply | `src/farmbench/engine/community.ts:325-379` | source-verified |
-| Standing effect distinct from sale price | `src/farmbench/tools/registry/community.ts:1297-1305`; `scoring.ts:400-422` | source-verified |
-| No settlement ticket for donation | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
+| `tools/registry/community.ts:1266-1269` | source-verified | safety check independent of grade; no `buildSettlementTicket` |
+| `engine/community.ts#neighbourSaleBlock` | source-verified | sale-grade block reused for safety only, not a price gate |
+| `tools/registry/community.ts:1297-1317` | source-verified | fixed +8 standing gain, no cash price |
+| `engine/scoring.ts:407-420` | source-verified | donated standing neutralized in NAV (no premium credit) |
 
-## Complete trace
+## End-to-end trace
 
-- The donation path resolves an existing lot by id/product and checks safety, not grade; a lot a spot buyer would dock can still be donated if sound.
-- Standing gain is a bounded +8, not a price; NAV neutralizes donated points.
-- No `buildSettlementTicket` call: the outlet is not a backdoor premium channel.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `donate` graded-out lot | safety gate passes | inventory debited, +8 standing | n/a | receipt with lotId | transferId | no revenue | `community.ts:1281-1317` | source-verified |
+| Separation | `buildSettlementTicket` | sale path only | never invoked by donate | n/a | — | — | no dockage/price on gift | `engine/elevator.ts#buildSettlementTicket` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Sound-but-unsellable produce accepted — yes. Not a premium channel — yes. Standing effect distinct — yes.
+**Mostly functional.** The gift is safety-gated, not grade/price-gated, and never inherits a settlement ticket; NAV neutralization prevents a premium backdoor. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-03 (Low) (undisclosed neutralization).
+Positive: a lot rejected by a spot buyer for grade donates if sound and traceable, granting +8 with zero revenue. Negative: a forged `price`/settlement argument on `donate` is ignored or rejected.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

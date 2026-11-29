@@ -1,25 +1,25 @@
 # Equipment operator — verification record (re-run 2026-11-28)
 
-## What was verified
+## Verified directly from current source
 
-- Direct reads at HEAD `b22a8a34` of `labor.ts`, `labor-system.ts`, `labour-management.ts`, `labour-ramp.ts`, `workforce.ts`, `crew-morale.ts`, `worker-performance.ts`, `task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `machinery-system.ts`, `observe.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `tools/registry/labor.ts`, `labor-payroll.ts`, `labor-performance.ts`, `workforce.ts`, `delegation.ts`, `field-work.ts`, `machinery-configure.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `lat.md/machinery-labor.md`, `lat.md/tools.md`, `README.md`, `CHANGELOG.md`.
-- Exact symbols/lines for `WorkerState`, `workerAvailable`, `updateWorkerDay`, `settleWorkerPay`, `OWNER_OPERATOR_BANDS`, `withinOperatorDailyShiftCap`, `ROLE_WAGE_BAND`, `hireWorker`, `hireMarketCandidate`, `trainWorker`, `WORKER_SPECIALTIES.machine_operator.minSkill = 0.6`, `CERT_EXAM_IDS`, `attemptCertification`, `operatorQualifiedForOperation`, `SPRAY_REQUIRED_CERTIFICATION`, `WPS_REQUIRED_CERTIFICATION`, `HAUL_MIN_SKILL`, `OPERATOR_EXHAUSTED`, `noShowProbFor`, `moraleBand`, `resignationRisk`, and single tool registrations.
-- Git diffs for commits `d65e9624` and `b22a8a34` confirming the OPE-02/OPE-03 fixes.
+- `HEAD = b170effb` (prior audit used `b22a8a34`); `labor.ts`, `labor-system.ts`, `labour-management.ts`, `labour-ramp.ts`, `workforce.ts`, `task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `machinery-system.ts`, `scheduler/machine-capability.ts`, `observe.ts`, and tool registries re-read.
+- Symbols confirmed: `workerAvailable` (`labor.ts:418-425`), `updateWorkerDay` (`:144-164`), `settleWorkerPay` (`:317-359`), `OWNER_OPERATOR_BANDS` (`:437-440`), `withinOperatorDailyShiftCap` (`:485-496`), `recordOperatorHoursWorked` (`:503-534`), `NIGHT_FATIGUE_RECOVERY_POINTS` (`:289`), `ROLE_WAGE_BAND.operator='machinery'` (`labour-management.ts:139-145`), `WORKER_SPECIALTIES` (`workforce.ts:29`), `attemptCertification` and `CERT_EXAM_IDS` (`workforce.ts`), `operatorQualifiedForOperation` (`scheduler/index.ts:280-393`), `cdlGateForHaul`/`FARM_CDL_EXEMPT_MILES` (`task-assignments.ts:202,302`), `coldStartFailureRisk` (`machinery-system.ts:1307`, `scheduler/machine-capability.ts:235`), `calibrationOverdue` (`calibration.ts:302`), private Night pass (`labor-system.ts:678`) and `rollInjury` (`:184`), public `createLaborSystem` (`:719`).
+- Fix states: hire description at `tools/registry/labor.ts:317`; overtime at `tools/registry/field-work.ts:826`.
 
-## What was NOT verified
+## Not verified
 
-- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
-- No runtime proof that the fixed overtime/description paths behave as intended through the dispatcher; no runtime proof of cert exams, haul gates or year-boundary persistence.
-- Prior audit folders are **historical** only.
+- No `bun test`, no full check chain, no live model provider, no public-dispatcher invocation, no fixed-seed 365-day run.
+- No runtime proof of cert exams, haul gates, overtime settlement or year-boundary persistence.
+- Prior audit folders are `historical`; they did not establish current status.
 
 ## Evidence classification
 
 | Class | Used for |
 |---|---|
-| source-verified | All stage claims and symbol citations (direct reads, 2026-11-28) |
-| committed-artifact | Commits `d65e9624` / `b22a8a34` as dated evidence of OPE-02/OPE-03 fixes, not runtime proof |
-| runtime-probed | None |
-| historical | Pre-existing `prompt_results/entity-readiness/**`, not used for status |
+| `source-verified` | All three open findings, both resolved fix states, and every symbol citation |
+| `runtime-probed` | None |
+| `committed-artifact` | Earlier fix commits as dated evidence only |
+| `historical` | Pre-existing `prompt_results/entity-readiness/**`, excluded from status |
 
 ## Verdict reconciliation
 

@@ -1,38 +1,17 @@
-# Stage 4: Crew operability, qualification and per-cut labour — `flower_cutter`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 4 — Crew operability, qualification and per-cut labour
 
-Per-cut crew, hours and cash are published as booked custom-crew capacity in `HAND_HARVEST_LABOUR`; the worker-skill/stemCutRate path the prompt describes is not implemented.
-## Gate classification
+**Entity:** `flower_cutter` · **Verdict: Partial (FC-03)**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | partial | source-verified | See trace/evidence matrix. |
-| Reachable | partial | source-verified | See trace/evidence matrix. |
-| Executed | partial | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** FC-03.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public action | `start_work_order` / `manage_harvest` crew-window booking. |
-| Handler | `registry-work-order-harvest.ts#handHarvestCrewCovers:48-61,485-510` queues when no crew window covers the day. |
-| Engine mutation | `scheduler/capacity.ts#HAND_HARVEST_LABOUR` publishes cut_flowers 4 crew / 12 h/ac / 48,000¢/ac and sunflower_flowers 3 / 8 / 32,000¢; posted as booked crew cost. |
-| Scheduler / Night | Queued orders activate with an actionable path; `runScheduledMaintenance`-style wage posting is not keyed to a stemCutRate. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Cut binds crew with hours/cash | `scheduler/capacity.ts:101-114` (4/12/48000¢; 3/8/32000¢) | source-verified | Effective | PASS |
+| No crew → `QUEUED`, no grade/cash | `registry-work-order-harvest.ts#handHarvestCrewCovers` | source-verified | Recoverable | PASS |
+| Worker-skill wage hours per cut | `labor.ts#workerSkillFactor`, `#fatigueGainForHours`, `#settleWorkerPay` | source-verified | Effective | FAIL (FC-03) |
+| Specialty maps flower cut to crew role | `index.ts#SPECIALTY_FOR_OPERATION:235-255` | source-verified | Reachable | FAIL (FC-01) |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Published per-cut crew/hours/cost seam | source-verified | scheduler/capacity.ts#HAND_HARVEST_LABOUR:87-115 | present |
-| No-crew queue gate | source-verified | tools/registry-work-order-harvest.ts:48-61,485-510 | present |
-| `workerSkillFactor`/`fatigueGainForHours`/`settleWorkerPay` keyed to the flower cut | source-verified | engine grep | absent (FC-03) |
-| `stemCutRate`-derived hours | source-verified | engine grep | absent (FC-02/FC-03) |
-## Stage verdict
+**Full trace:** `start_work_order` → crew capacity gate → Night → wage posting. **Gates:** Effective PARTIAL. **Findings:** FC-03 (Medium), FC-01 (High).
 
-**Partially functional** — technical support and economics reported separately; source-only audit makes no runtime-success claim.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

@@ -1,34 +1,36 @@
-# Audit: nuisance-complaint farmer (v2, re-run against current source)
+# Nuisance-complaint farmer — agentic readiness audit (v2, current-source re-run)
 
-**Verdict: works end-to-end; the remaining gaps are scope and granularity of an otherwise live system.** The full six-kind taxonomy is live, complaints are recorded causally and by events, standing mutates within bounds, and standing feeds a spot-sale price multiplier plus a 400-cent-per-point NAV book adjustment. Per-neighbour standing and complaint history are now observable.
+## Verdict
 
-**Lens:** neighbour nuisance complaints (odour, runoff, noise, trespass, drift, crop damage) and community standing. Out of scope: spray chemistry, nutrient math, herd output, home life/succession.
+**Full six-kind taxonomy, tool-boundary validation, real complaint recording with bounded standing mutation, Night-event and causal-signal wiring, wildlife alerts, NAV book adjustment, per-neighbour observation and a standing-priced lens are live; three Low gaps remain.** The economic reach of standing is narrow: `communityStandingMultiplier` is applied only when a neighbour is selected for a bushel spot sale (`community.ts` tool `:858`), and the generic spot/elevator outlet in `markets.ts` ignores standing. The prior "no per-neighbour history in observation" item remains resolved.
 
-**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads. Evidence: **[source-verified]**, **[runtime-probed]** (Node 26 `--experimental-strip-types`), **[committed-artifact]**. No live provider, no full CLI run (`bun` unavailable).
+Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **runtime-probed** (prior read-only multiplier probe, source-reverified), **committed-artifact** (lens registration). No live provider; no files outside the assigned folder modified.
+
+## Lens
+
+Neighbour nuisance complaints only: does the full taxonomy have real economic consequences or is it advisory? Out of scope: spray chemistry, nutrient math and herd output except where a nuisance decision changes them.
+
+## Design docs read first
+
+`lat.md/community-welfare.md`, `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+
+## Key source symbols (source-verified)
+
+- `community.ts#COMMUNITY_COMPLAINT_KINDS` (`:109`), `#applyCommunityComplaintEvents` (`:1100-1150`, first-neighbour fallback ~`:1110`, 7-day dedup ~`:1141`), `#recordNeighbourComplaint`, `#adjustNeighbourStanding`, `#communityStandingMultiplier` (`:129`), `#communityTermsMultiplier` (`:137`), `#averageCommunityStanding` (`:298`), `#nearestSensitiveNeighbour` (`:612`), `#communityStandingNavHint` (`:1223`).
+- `tools/registry/community.ts:123` (terms multiplier), `:858` (neighbour-gated spot sale), `:1388-1393` (kind validation).
+- `wildlife.ts#wildlifeAlerts` (`:749`); `engine/markets.ts` has no community-standing multiplier.
+- `observe-views.ts:1125-1135` publishes a neighbours array with `lastInteractionDay` and complaint chain (resolved item).
+- `runner/lifecycle-drivers-environmental.ts:1025-1027` registers `neighbourLens('nuisance-complaint-farmer', 'neighbour standing', 95, 15, …)`.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Taxonomy](stage-2-taxonomy.md)
-3. [Recording](stage-3-recording.md)
-4. [Standing](stage-4-standing.md)
-5. [Proximity](stage-5-proximity.md)
-6. [Price and terms](stage-6-price-and-terms.md)
-7. [Profit](stage-7-profit.md)
-8. [Findings and fixes](findings-and-fixes.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Taxonomy](stage-2-taxonomy.md) · 3. [Recording](stage-3-recording.md) · 4. [Standing](stage-4-standing.md) · 5. [Proximity](stage-5-proximity.md) · 6. [Price and terms](stage-6-price-and-terms.md) · 7. [Profit](stage-7-profit.md)
 
-## Key design docs
+## Finding count: 3 (all Low); 1 prior item remains resolved
 
-- `lat.md/community-welfare.md#Community standing` — standing, bands, multipliers and complaint taxonomy.
-- `lat.md/environmental-systems.md` — waste handling and nuisance sources.
-- `lat.md/compliance-trade.md` — complaint consequences and market terms; `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`.
+1. **Low** — standing price lever only on neighbour-gated spot sales (`community.ts` tool `:858`; `markets.ts` ignores standing).
+2. **Low** — odour/noise/trespass target the first neighbour (`community.ts:1110`).
+3. **Low** — 7-day causal dedup collapses repeat nuisances (`:1141`).
+- **Resolved:** no per-neighbour history in observation (`observe-views.ts:1125-1135`).
 
-## Key source symbols (current line numbers)
-
-`community.ts#COMMUNITY_COMPLAINT_KINDS` (109), `#communityStandingMultiplier` (129), `#communityTermsMultiplier` (137), `#adjustNeighbourStanding` (461), `#recordNeighbourComplaint` (516), `#nearestSensitiveNeighbour` (612), `#complaintChain` (~905-947), `#communityObservationBlock` (950), `#applyCommunityComplaintEvents` (1081); `wildlife.ts#wildlifeAlerts` (710); `observe-views.ts:1387-1404` (community + neighbours views); `scoring.ts` standing Cents (~399-423); `tools/registry/community.ts` sale-price use (854-860); `runner/lifecycle-drivers-environmental.ts` neighbourLens (~1022).
-
-## Bottom line
-
-- **Works:** six live complaint kinds, event and causal-night recording, bounded standing mutation, spatial neighbour selection, complaint notices with `respond_to_complaint`, a real spot-price effect and a real NAV book adjustment, plus per-neighbour observation.
-- **Broken/missing for an agent:** the price lever is mild and only on neighbour-gated spot sales; odour/noise/trespass target the first neighbour; a fixed 7-day dedup collapses repeat nuisances.
-- **Resolved since prior run:** the "no per-neighbour history in observation" finding no longer reproduces — `observe-views.ts:1394-1404` publishes a neighbours array with standing and `community.complaintChain` carries `neighbourId`.
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

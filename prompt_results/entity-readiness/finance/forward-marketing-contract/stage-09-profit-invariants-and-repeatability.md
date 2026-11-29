@@ -1,25 +1,30 @@
-# Stage 09 — Profit, invariants and repeatability
+# Stage 9 — Profit, invariants and repeatability — forward marketing contract
 
-Reconcile a fixed-seed year and second year; separate technical support from economics. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Not evidenced**. Ledger/NAV invariants are source-verified; no fixed-seed forward-specific driver publishes delivery settlement cash or two-year continuity. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Ledger/NAV | postLedgerEntry; scoring.ts computeNav | source-verified | live |
-| Invariants | assertStateInvariants | source-verified | enforced |
-| Runtime | no fixed-seed run | not re-probed | unestablished |
+| Balanced postings, tick durability | source-verified | `postLedgerEntry`, `assertStateInvariants` | present |
+| No forward economics driver | source-verified | `runner/lifecycle-drivers*.ts` grep | gap |
+| Scripted artifact scope | committed-artifact | deliverable README | dated evidence |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: n/a
-- **Reachable**: n/a
-- **Executed**: source trace only
-- **Effective**: no runtime confirmation
-- **Observable**: fields present
-- **Settled / durable**: source-verified only
-- **Repeatable**: **not verifiable**; technical partial, economics unestablished
+| Gate | Trace |
+|---|---|
+| Public tool/action | full-season replay (not run) |
+| Exact schema | n/a |
+| Registration / availability | n/a |
+| Handler | n/a |
+| Engine mutation | n/a |
+| Scheduler/Night caller | source-verified only |
+| Persisted state / invariants | ledger/NAV |
+| Observation / alert | n/a |
+| Ledger / NAV settlement | balanced by construction |
+| Exact source symbols | `postLedgerEntry`, `computeNav`, `assertStateInvariants` |
+| Evidence class | source-verified / committed-artifact |
 
-## Verdict
-
-Not verifiable at runtime. Finding: open findings above.
+## Findings raised here
+Economics-evidence gap (no published forward entity cash figure); source-verified.

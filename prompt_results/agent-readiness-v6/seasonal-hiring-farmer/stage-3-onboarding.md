@@ -1,25 +1,18 @@
-# Stage 3: onboarding
+# Stage 3: onboarding (seasonal-hiring, v6 re-run)
 
-**Verdict:** Fully functional.
+**Verdict:** Functional (source-only); H-03 resolved. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Ramp days are computed from skill and phase | `hire_worker` | `onboardingRampDays` published | affects attendance/planning | task system | worker ramp seam | n/a | n/a | labour-ramp.ts#onboardingRampDays | source-verified |
-| Remaining days are observable and complete | `get_worker_performance`, observation | `rampDaysRemaining` published | elapsed-day helper used by attendance | task system | ramp seam | observe-alerts | n/a | labour-ramp.ts#onboardingRampDaysRemaining | source-verified |
-| Hired hands create real scheduler slots | `assign_task`, `capacityResourcesForState` | live | attendance/availability gating | scheduler | crew state | n/a | n/a | labor.ts#workerAvailable, scheduler/capacity.ts | source-verified |
+| Gate | Symbol | Current source | Consumer | Evidence |
+|---|---|---|---|---|
+| Effective | `onboardingRampDays` | `engine/labour-ramp.ts` | ramp input to planning | source-verified |
+| Observable | `onboardingRampDaysRemaining` | `labour-ramp.ts:67` with elapsed-day logic at `:92` | published as `rampDaysRemaining` at `tools/registry/labor.ts:703` | source-verified |
+| Executed | `planChore`, `rollTaskAttendance`, `workerAvailable` | `engine/task-assignments.ts:911` (imports the ramp helper), `engine/labor.ts` | attendance/fatigue/hours | source-verified |
+| Effective | `capacityResourcesForState` | `engine/scheduler/capacity.ts` | hired hands create scheduler slots | source-verified |
 
-## Complete source trace
+## Trace
 
-`onboardingRampDays` feeds task planning and attendance; `onboardingRampDaysRemaining` is now published as `rampDaysRemaining` by the hire tool and consumed by observation and `planChore`, so the ramp shrinks with elapsed days and has a completion path (H-03 resolved). `planChore`, `rollTaskAttendance`, `workerAvailable` and `capacityResourcesForState` are live, so hired hands create real scheduler slots rather than a cosmetic count.
+A low-skill hire's onboarding ramp now shrinks with elapsed days and is published as `rampDaysRemaining` in the hire result (`labor.ts:703`), observed in `observe-alerts.ts:2206`, and consumed by task planning (`task-assignments.ts:911`). Once elapsed days exceed the ramp, the worker is no longer penalised (`labour-ramp.ts:92`). This closes the prior H-03 agent-friction gap: a constant remaining-days read with no completion path is no longer the current behaviour. A `rampComplete` boolean would sharpen the terminal signal but is not required.
 
-## Stage findings
-
-- H-03 resolved: ramp remaining-days readout published and live.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+No open finding at this stage. See [H-03 (resolved)](../findings-and-fixes.md#h-03--onboarding-ramp-remaining-days-readout-resolved).

@@ -1,37 +1,38 @@
-# Stage 7: Failure modes and recovery
+# Stage 7 — Failure modes and recovery (`pollinator_friendly` re-run)
 
-This document audits the **failure modes and recovery** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+**Stage verdict:** Partially functional — codes are specific and non-destructive; forged premium and duplicate enrolment are prevented.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Persona / evidence record.** Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
 
-## End-to-end trace (current source)
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
-| Trace field | Current source value | Evidence |
+## Complete trace (tool → handler → engine → settlement)
+
+| Gate | Current reality | Evidence class |
 |---|---|---|
-| Ineligible practice | `FIELD_PRACTICE_INELIGIBLE` `certification.ts:143-149` — state-derived reason, no fee | source-verified |
-| Duplicate enrolment | `ALREADY_ENROLLED` `certification.ts:85-99` — unchanged state | source-verified |
-| Bad record | `VALIDATION_ERROR` `certification.ts:264-293` — unknown field/herd or uncorroborated evidence | source-verified |
-| Withheld premium | `CERTIFICATION_PREMIUM_WITHHELD` notice `certifications.ts:1007-1029`, zero premium, non-destructive | source-verified |
-| Suspension / recovery | `suspendCertification` `certifications.ts:775-797`, `certificationReinstatementFeeCents:799-812`, `reinstateCertification:819-860` | source-verified |
-| No mint | Fee/premium/fine all use `postLedgerEntry` against cash; rejections return the incoming state object | source-verified |
-
-## Gate assessment
-
-Recoverable: every rejection is specific and returns unchanged state; suspension has a published reinstatement fee and tool. The withheld-premium notice names the missing records. No mint path found.
-
-**Stage verdict:** Fully functional (source-only)
+| Exposed | All codes are returned from `apply_certification`, `log_certification_record` and the sale resolver. | source-verified |
+| Reachable | Agent can trigger ineligible acres, unreachable transition, missing practice, missing cash, duplicate, bad evidence and incomplete records. | source-verified |
+| Executed | Every rejection returns untouched `state`; no fee or record post. | source-verified |
+| Effective | Codes: `UNKNOWN_CERTIFICATION`, `ALREADY_ENROLLED`, `VALIDATION_ERROR`, `CONFIRM_REQUIRED`, `FIELD_PRACTICE_INELIGIBLE`, `INSUFFICIENT_FUNDS`, `CERTIFICATION_PREMIUM_WITHHELD`. | source-verified |
+| Observable | Withheld notice names the incomplete application ids and the audit suspension (`certifications.ts:1014-1028`). | source-verified |
+| Settled | No cash is minted; fraud fines can create accounts payable (`certifications.ts:534-542`). | source-verified |
+| Repeatable | Reinstatement is a distinct fee-bearing path (`certifications.ts:819-860`). | source-verified |
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Ineligible practice | `FIELD_PRACTICE_INELIGIBLE` | source-verified |
-| Duplicate enrolment | `ALREADY_ENROLLED` | source-verified |
-| Bad record | `VALIDATION_ERROR` | source-verified |
-| Withheld premium | `CERTIFICATION_PREMIUM_WITHHELD` | source-verified |
-| Suspension / recovery | `suspendCertification` | source-verified |
-| No mint | `postLedgerEntry` | source-verified |
+| Claim | Source symbol | Class | Status |
+|---|---|---|---|
+| Ineligibility / acres / practice | `certification.ts:100-150` | source-verified | Reproduces |
+| Unreachable transition | `certification.ts:122-142` | source-verified | Reproduces |
+| Lapsed / incomplete records | `certifications.ts:442-474,1007-1013` | source-verified | Reproduces |
+| Ineligible crop/outlet | `certifications.ts:183-191,433-440; certification.ts:909-921` | source-verified | Reproduces |
+| Caller-forged premium | `certifications.ts:945-975` | source-verified | Reproduces |
+| Duplicate enrolment/payment | `certification.ts:85-99; sell paths` | source-verified | Reproduces |
 
-## Findings raised by this stage
+## Analysis
 
-None.
+Recovery is state-based: file corroborated dated records, lift a suspension with the published fee, or wait for a lapsed status. No rejection path mutates cash, ledger or applications.
+
+## Findings carried by this stage
+
+PF-N2

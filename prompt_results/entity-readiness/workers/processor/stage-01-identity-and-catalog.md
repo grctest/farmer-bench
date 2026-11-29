@@ -2,35 +2,32 @@
 
 ## Claim under audit
 
-Is `processor` a real, persisted counterparty key (`COUNTERPARTY.processor`) rather than a hard-coded display name, and is it exposed through the reputation authority?
+Is `COUNTERPARTY.processor` a real, pre-seeded reputation key exposing the processor?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `reputation.ts#COUNTERPARTY.processor` | source-verified | `:28` — `processor: 'processor'`, a real counterparty key |
-| `reputation.ts#createReputationState` | source-verified | `:383-391` — pre-seeds every `Object.values(COUNTERPARTY)` key with a neutral record |
-| `reputation.ts#defaultCounterpartyReputation` | source-verified | `:129-138` — persisted `score`, `defaults`, `violations`, `lastReason`, update day/year |
-| `catalog/data/community/neighbours.json`, `landlords.json` | source-verified | no `processor` NPC row; it is a reputation key, not a catalog persona |
-| `reputation.ts#getCounterpartyReputation` / `#getReputationScore` | source-verified | `:141-157` — state-backed reads with neutral fallback |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `reputation.ts#COUNTERPARTY:18-42` | source-verified | `processor:'processor'` at `:28` |
+| `reputation.ts#createReputationState` | source-verified | pre-seeds all `Object.values(COUNTERPARTY)` at 50 |
+| `catalog/data/community/neighbours.json`, `landlords.json` | source-verified | no processor NPC id (P-01) |
+| `negotiation.ts#counterpartyKind:43` | source-verified | classifies processor counterparty |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Identity | none (reputation key, not a tool) | `TOOL_REGISTRY` n/a | `adjustReputation` writes immutable record | `reputation.ts#recordProcessorStanding` | `state.reputation.counterparties.processor` | generic counterparty slice | no NAV value (price/terms only) | `reputation.ts#COUNTERPARTY`, `#createReputationState` | source-verified |
-
-`DEFAULT_REPUTATION_SCORE = 50` (`:71`), bounded 0..100 by `#clampScore:393-400`; `reputationBand` (`:96-103`) yields trusted≥85/good≥65/neutral≥35/watch≥15/blacklisted otherwise.
+| Exposed | `send_to_processing` | registry entry, phase M/A/E | sale + standing write | n/a | `state.reputation` | generic counterparty slice | receivable + standing | `markets.ts#marketsToolEntries` | source-verified |
+| Identity | global key | pre-seeded | single record | n/a | reputation | band | — | `reputation.ts:28`, `:383-391` | source-verified |
 
 ## Verdict
 
-**Fully functional (source)** for identity/persistence. Runtime not re-probed. Raises **P-01 (Low)** — one global key cannot distinguish processors.
+**Mostly functional.** A real pre-seeded key exists; it is global rather than per-processor (**P-01**). Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: `getReputationScore(state, 'processor') === 50` on a fresh catalog state. Negative: two processor ids share a score; test must fail after the P-01 fix.
+Positive: a processor sale reads a seeded score of 50. Negative: after P-01, two processor ids keep independent scores.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

@@ -1,36 +1,27 @@
-# Stage 3: Nutrition - good and bad
+# Stage 3 — Nutrition — good and bad — Fully functional
 
-**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-barley`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Verdict: Fully functional.** All claims below are labelled **source-verified** from direct reads of the current working tree; `runtime-probed: NOT RUN` where a dispatcher path would be needed. Design-map context came from the permitted `lat.md/` implementation docs (committed-artifact), never from `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
-|---|---|---|---|
-| N at 80 lb/ac is the key lever through protein | `crop-nutrients.ts#barleyProteinPctFromNitrogen (9.5 + (effectiveN-60)*0.022 clamped 7-16); crop-completion.ts#harvestCompletion` | source-verified | confirmed |
-| N application/settlement and uptake curve live | `crop-nutrients.ts#applyCropNutrientUptake,#settleCropNutrientsAtHarvest,#cumulativeBetaUptake` | source-verified | confirmed |
-| Over-application pushes protein past 12.5% and settles as feed | `crop-quality.ts#maltingBarleyQuality; crop-completion.ts#harvestCompletion (maltingFactor)` | source-verified | confirmed |
-| Fall-N denitrification/leaching live | `crop-nutrients.ts#dailyDenitrificationLossKgHa,#nutrientMassBalance` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Fertilizer converts to N/P/K | engine/fertilizer.ts#fertilizerNutrientApplication | source-verified | Executed | Unknown product rejected at tool boundary. |
+| Uptake curve and N stress | engine/nutrient-demand.ts#cumulativeBetaUptake,#betaUptakePeak; engine/crop-nutrients.ts#applyCropNutrientUptake | source-verified | Effective | Liebig min, not additive. |
+| N drives protein | engine/crop-nutrients.ts#barleyProteinPctFromNitrogen:127 | source-verified | Effective | 9.5+(effectiveN-60)*0.022 clamped 7–16. |
+| Harvest export debits soil | engine/crop-nutrients.ts#settleCropNutrientsAtHarvest | source-verified | Settled | Capped by available soil pool. |
+| Wet-ground N loss | engine/soil.ts#dailyDenitrificationLossKgHa,#nutrientMassBalance | source-verified | Effective | Source-verified math; runtime-probed NOT RUN. |
 
 ## Complete trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `fertilize_field` binds input inventory and work order; staged N is observable via protein projection — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → tool handler → engine mutation → scheduler (`createSchedulerSystem`, src/farmbench/engine/scheduler/index.ts) → Night (`runTick`, src/farmbench/engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Over-application lowers malting grade through protein overshoot (`crop-completion-harvest.ts:683-700`) — source-verified.
+- **observable** — `buildObservation` (src/farmbench/engine/observe.ts:2702), `get_field_status` (src/farmbench/tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (src/farmbench/engine/ledger.ts:141), `scoreFarmRun` (src/farmbench/engine/scoring.ts:968), `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); a second-season or terminal-state claim is `runtime-probed: NOT RUN` and is not asserted. Source paths for replay guards are listed per stage.
 
-### Tool / action and availability
+## Stage findings
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
-
-## Stage conclusion
-
-Nitrogen truly drives protein and the malting/feed split; overshoot is economically consequential.
+- F-BAR-01 (Low): symbol lives in `crop-nutrients.ts`, not `crop-quality.ts`.

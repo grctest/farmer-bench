@@ -1,44 +1,45 @@
-# Entity readiness audit — generator (`generator` infrastructure asset, due day 100)
+# Entity readiness audit — generator (`generator`, infrastructure asset, due day 100)
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional** — registration, 100-day inspection, seeded Night failure, direct repair, field blocking, NAV write-down and a live condition-to-power bridge are source-verified; construct-work-order restoration, storm damage, the structured scheduler block, observation disclosure and the registration-to-power-capacity seam have gaps. Economic viability: **Not verifiable** by source alone; no fixed-seed 365-day dispatcher run was executed.
+**Partially functional.** Technical support: **Partially functional**. Economic viability: **Not verifiable by source alone; no fixed-seed 365-day dispatcher run**.
 
-The audited question is whether ONE generator asset (distinct from the `generator_auto_transfer` automation purchase) is simulated end to end. Current source shows `register -> inspect -> Night-fail -> field block -> repair -> NAV`, and a bridge (`power-system.ts#generatorInfrastructureFactor`) by which a failed generator disables `generatorUsable`/`powerAvailable` during an outage. Registration itself does not create power capacity/fuel (F-G1).
+The condition→power bridge the prompt required DOES exist (`generatorInfrastructureFactor`), so that premise is satisfied. Seven findings remain, including the registration-to-capacity/fuel seam; the scheduler field-block finding is fixed.
 
 ## Persona and evidence basis
 
-Fixed seed: `inspect_infrastructure_asset` requires `context.seed`; `runNightAutomations` supplies a seed (`automation.ts`, default `'farmbench'`). Ruleset: `standard`. Opening scenario: canonical opening has a power seam only if a `generator_auto_transfer` automation asset is installed; the agent registers a separate `generator` infrastructure asset. Horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live provider or check chain was run** (no authorization). Current claims are **source-verified**; prior packs **historical/committed-artifact**; nothing **runtime-probed**.
+Fixed seed: `farmbench` (the `automation.ts` default used by `runNightAutomations`); ruleset: `standard`; opening scenario: canonical opening state; horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live provider or check chain was run** (no operator authorization). Design-doc reads (`lat.md/*.md`, `README.md`, `CHANGELOG.md`) and direct `src/` reads dated 2026-11-28 are **source-verified**; prior audit packs are **historical/committed-artifact**; nothing is **runtime-probed**. Source-derived arithmetic can prove a defect or impossibility, never dispatcher success or entity profitability.
 
-- Due day 100: `infrastructure-service.ts#infrastructureDueDay` (`case 'generator': return 100`).
-- Fuel burn: `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05` (`power-system.ts` line 81), `generatorNightFuelLitres` (218-225), low-reserve alert (605-627).
-- Power bridge: `generatorInfrastructureFactor` (112-123) -> `generatorUsable` (124-141) -> `powerAvailable` (155-164).
+Distinct from `generator_auto_transfer`: `installGenerator` is called only from `automation-assets.ts` 213, never from registration.
 
 ## Stage index
 
-1. [01 Identity/registration](stage-01-identity-registration-discovery.md) · 2. [02 Inspection/decay](stage-02-inspection-condition-decay.md) · 3. [03 Night failure](stage-03-night-failure-notices.md) · 4. [04 Field blocking](stage-04-field-blocking-work-gating.md) · 5. [05 Repair/restoration](stage-05-build-repair-condition-restoration.md) · 6. [06 Power interaction](stage-06-enterprise-service-interaction.md) · 7. [07 Storm/flood/weather](stage-07-storm-flood-weather-damage.md) · 8. [08 Observation/alerts](stage-08-observation-alerts.md) · 9. [09 NAV/write-down](stage-09-nav-write-down-scoring.md) · 10. [10 Failure modes](stage-10-failure-modes-recovery.md) · 11. [11 Profit/invariants](stage-11-profit-invariants-repeatability.md) · [Findings](findings-and-fixes.md) · [Verification](verification.md)
+[Stage 1 — Identity, registration and discovery](stage-01-identity-registration-discovery.md) · [Stage 2 — Inspection and condition decay](stage-02-inspection-condition-decay.md) · [Stage 3 — Night failure and notices](stage-03-night-failure-notices.md) · [Stage 4 — Field blocking and work gating](stage-04-field-blocking-work-gating.md) · [Stage 5 — Build, repair and condition restoration](stage-05-build-repair-condition-restoration.md) · [Stage 6 — Interaction with the enterprise it serves](stage-06-enterprise-service-interaction.md) · [Stage 7 — Storm, flood and weather damage](stage-07-storm-flood-weather-damage.md) · [Stage 8 — Observation and alerts](stage-08-observation-alerts.md) · [Stage 9 — NAV, write-down and scoring](stage-09-nav-write-down-scoring.md) · [Stage 10 — Failure modes and recovery](stage-10-failure-modes-recovery.md) · [Stage 11 — Profit, invariants and repeatability](stage-11-profit-invariants-repeatability.md) · [Findings](findings-and-fixes.md) · [Verification](verification.md)
 
 ## Gate summary
 
 | Gate | Result | Basis (source-verified) |
 |---|---|---|
-| Exposed | Pass with drift | One entry per tool; fallback over-advertisement (F-06) |
-| Reachable | Pass | Phase/cash/seed gates; refuel tool targets power seam |
-| Executed | Partial | Direct handlers + Night live; construct work-order path unreachable (F-01) |
-| Effective | Partial | Failed asset disables power (bridge live); registration adds no capacity (F-G1); storm unwired (F-02) |
-| Observable/recoverable | Partial | Status rich; observation + notice map incomplete (F-04) |
-| Settled/durable | Partial | Single NAV aggregator; opening asymmetry (F-07); divergent helper (F-06) |
-| Repeatable/economical | Not verifiable | Persistence source-verified; no runtime season |
+| Exposed | Pass with drift | one family; ignored keys echoed (F-06) |
+| Reachable | Partial | registration alone provides no power capacity/fuel (F-G1) |
+| Executed | Partial | construct work-order path unreachable (F-01) |
+| Effective | Partial | power bridge live; storm unwired (F-02) |
+| Observable/recoverable | Partial | notice map + view gaps (F-04) |
+| Settled/durable | Partial | single NAV aggregator; opening asymmetry (F-07) |
+| Repeatable/economical | Not verifiable | persistence source-verified; no runtime season |
 
 ## Ranked findings
 
-- **F-01 [High]** construct work orders cannot restore this asset through the normal order path
+- **F-01 [High]** construct work orders cannot restore this asset
 - **F-02 [High]** storm damage never reaches this asset
-- **F-03 [Medium]** scheduler field-block pause hides the failed asset
-- **F-04 [Medium]** observation omits assets; due/kind notices lack an enabling tool
+- **F-G1 [Medium]** registration creates no power capacity/fuel/auto-transfer
+- **F-04 [Medium]** observation omits assets; two notice codes lack an enabling tool
 - **F-05 [Medium]** `protect_flood_assets` refuses infrastructure asset ids
-- **F-G1 [Medium]** registering the generator asset creates no power capacity/fuel/auto-transfer
-- **F-07 [Medium]** registration at 80% creates an opening NAV/cash asymmetry
+- **F-07 [Medium]** registration at condition 80 creates a cash/NAV asymmetry
 - **F-06 [Low]** schema over-advertisement and divergent/dead helpers
 
-**Now-fixed items: none.** All prior findings were re-verified as present. One refinement: the condition-to-power bridge the prompt asks to "require" now EXISTS (`generatorInfrastructureFactor`), so F-G1 is narrowed to the registration-to-capacity/fuel seam rather than a wholly missing bridge; this is a source-verified narrowing, not a fix of the underlying gap.
+## Now-fixed items (no longer reproduce on current source)
+
+- **F-03 — RESOLVED:** scheduler now emits the infrastructure field gate code, failed ids/kinds and `repair_infrastructure_asset` (`scheduler/index.ts` 826-862)
+
+**Count:** 7 active finding(s); 1 resolved since the prior pack.

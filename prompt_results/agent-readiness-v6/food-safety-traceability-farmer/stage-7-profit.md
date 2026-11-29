@@ -1,40 +1,41 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (food-safety farmer)
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
+Stage verdict: **Not verifiable** (source-only). Evidence: **source-verified** mechanics; **committed-artifact** baseline.
 
 ## Scope
-Reconcile rejected/completed sales, fines, inventory removal, receivables, cash, NAV over clean and blocked cycles; separate gate support from persona economics.
+Reconcile rejected/completed sales, fines, inventory removal, receivables, cash and NAV over clean and deliberately blocked cycles; separate technical gate support from persona economics.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | scoring reads exposed. | source-verified |
-| Reachable | terminal state needs a full run. | source-verified |
-| Executed | no fixed-seed run executed. | not re-probed |
-| Effective | fines/cash post from persisted sale truth. | source-verified |
-| Observable/recoverable | NAV reads available. | source-verified |
-| Settled/durable | `scoreFarmRun`, `assertStateInvariants`. | source-verified |
-| Repeatable/economical | clean vs blocked cycle source-supported; NAV delta unmeasured. | source-verified / not verifiable |
+| Exposed | `get_nav_breakdown` and market/status reads registered. | source-verified |
+| Reachable | State derived from recorded sales and gates. | source-verified |
+| Executed | Sales post cash/receivables and remove inventory once; fines post once (`:631-644`). | source-verified |
+| Effective | Scoring reads inventory/cash/liabilities through `scoreFarmRun:968`; no direct audit-credit inflation. | source-verified |
+| Observable/recoverable | `get_nav_breakdown`, `get_observation`. | source-verified |
+| Settled/durable | `postLedgerEntry:141`, `assertStateInvariants:115`, `assertNavBreakdownReconciles:1084`. | source-verified |
+| Repeatable/economical | **Not established**: no authorized fixed-seed 365-day persona run; committed reference belongs to scripted driver. | committed-artifact |
 
 ## Complete trace
-- **Tool/action and schema:** terminal scoring reads.
-- **Handler:** `scoreFarmRun`, `computeNav`.
-- **Engine mutation:** none at read.
-- **Scheduler/Night caller:** Night compliance/sale settlement feeds ledger.
-- **Persisted state/invariants:** unique lot ids; `assertStateInvariants`.
-- **Observation/alert:** terminal observation.
-- **Ledger/NAV:** cash/receivables once; credit folds into NAV.
-- Exact symbols: src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun / #computeNav; src/farmbench/engine/verification.ts#cleanAuditCreditCents; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
+- **Tool/action/schema:** `get_nav_breakdown`, `get_market_prices`, `get_food_safety_status`, `get_chain_audit`.
+- **Registration/availability:** observability/w3/market registry entries; `TOOL_REGISTRY:579`.
+- **Handler:** read handlers; sale handlers described in stage 5.
+- **Engine mutation:** sale settlement, fine markers, inventory removal.
+- **Scheduler/Night caller:** receivable collection, delivery-window misses and processing settlement in `market-system.ts`; scoring at `scoreFarmRun:968`.
+- **Persisted state/invariants:** `assertStateInvariants:115`, `assertNavBreakdownReconciles:1084`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968`.
+- **Exact symbols:** as listed; `docs/reference/scripted-year-baseline.json` (committed-artifact).
 
-## Positive path
-A fixed-seed clean-saleability season ends with higher NAV than the blocked control.
+## Positive path (proposed, not executed)
+Fixed-seed clean season: all sales pass gates, no fines, NAV exceeds the blocked control.
 
-## Negative / guard path
-Seed-1 reference loss is not attributed to this persona (proposed probe required).
+## Negative / guard path (proposed, not executed)
+Deliberately blocked season: one treated same-species herd raises H-37-1 blocks; assert fines posted once and NAV loss attributed.
 
 ## Findings raised in this stage
-E-37-1 (economic, not verifiable). No runtime success claimed.
+E-37-1 (economic not verifiable). Technical gate support is source-verified; persona profitability is not claimed.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

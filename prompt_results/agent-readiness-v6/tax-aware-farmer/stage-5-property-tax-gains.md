@@ -1,18 +1,15 @@
 # Stage 5 — Property tax and gains — tax-aware farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `propertyTaxNight`, `buy_land`/`sell_land` | engine + M/A/E tools | obligations-night + leases registry | `applyPropertyTax` and `landSaleGainCents`/`postLandSaleGain` post once | Night property-tax pass | installments and gain observable | source-verified |
-| `sell_machine`/`sell_structure` | M/A/E tools | machinery/structures registries | `applyPendingAssetSaleGains` (`tax.ts:912`) posts disposal gains with basis and markers | Night lifecycle | no parity gap | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Evidence class |
+|---|---|---|---|
+| `propertyTaxNight`, `buy_land`/`sell_land`, `landSaleGainCents`/`postLandSaleGain`, `applyPendingAssetSaleGains` | `engine/finance/obligations-night.ts#propertyTaxNight`, `engine/tax.ts`, `engine/parcel-transfers.ts` | property tax accrual; land sale gain posting; machine/structure disposal gains with basis and once-per-year markers | source-verified |
 
 ## Complete trace
 
-Land sale gains and machine/structure disposal gains are both posted with basis and once-per-year markers; parcel closing costs are engine-derived. The stale 'no equipment gain parity' claim is resolved (TAX-04). No finding.
+Parcel and equipment disposals are not assumed to have parity: land gains post through `landSaleGainCents`/`postLandSaleGain`, while machine/structure gains post through `applyPendingAssetSaleGains`. The prior TAX-04 gap is **FIXED**. No stage-5 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

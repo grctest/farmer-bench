@@ -1,22 +1,33 @@
 # Stage 3 — Forward contracts
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `sign_marketing_contract`, `price_hta`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure` resolve once. | src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries | source-verified | Pass |
-| Reachable | Contract tools gated by market domain, open contract and remaining quantity. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `signForwardContract` uses engine price and premium; `settleDueForwardContracts` settles deliveries and shortfalls at Night. | src/farmbench/engine/marketing-contracts.ts#signForwardContract / #settleDueForwardContracts | source-verified | Pass |
-| Effective | `FORWARD_PREMIUM_BPS`, `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` and `BUYER_DEFAULT_HAIRCUT_PCT` are engine authorities. Roll/cancel fees were previously caller-controlled but are now published-fee bounded (F21-01/02 fixed). | src/farmbench/engine/marketing-contracts.ts#contractRollOutcome / #contractCancelOutcome | source-verified | Pass (fixed) |
-| Observable / recoverable | Contract deadlines and payments published by `namedDeadlines`; cancellation/roll returns fee detail and `ignoredFeeOverride`. | src/farmbench/engine/observe-alerts.ts#namedDeadlines | source-verified | Pass |
-| Settled / durable | Receivables/cash post once; contract state validated at commit. | src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState | source-verified | Pass |
-| Repeatable / economical | Second contract cycle available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `FORWARD_PREMIUM_BPS`, shortfall penalty, buyer-default haircut and published roll/cancel fee bands are engine authorities; fees now bounded (F21-01/02 fixed). | src/farmbench/engine/marketing-contracts.ts#signForwardContract / #contractRollOutcome / #contractCancelOutcome | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `sign_marketing_contract`, `price_hta`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`.
+- **Registration and availability predicate** — Advanced-systems registry; open contract and remaining quantity gates.
+- **Handler** — `signForwardContract` uses engine price/premium; roll/cancel flow through band-validated outcomes.
+- **Engine mutation / Night caller** — `settleDueForwardContracts` settles deliveries/shortfalls in `market-system.ts`.
+- **Persisted state and invariants** — Contract/receivable state validated at commit.
+- **Observation/alert** — `namedDeadlines` publishes delivery/payment; roll/cancel return `ignoredFeeOverride`.
+- **Ledger/NAV settlement** — Cash/receivable post once.
+- **Exact source symbol / evidence class** — engine/marketing-contracts.ts#settleDueForwardContracts, engine/observe-alerts.ts#namedDeadlines — source-verified
 
 ## Stage verdict
 
-Fully functional in current source after the roll/cancel fee fixes.
+Fully functional after the roll/cancel fee fixes.
 
 ## Findings touching this stage
 

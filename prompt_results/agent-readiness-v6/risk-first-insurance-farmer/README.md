@@ -1,32 +1,28 @@
-# Risk-first/insurance-and-survival farmer — agent readiness v6
+# Risk-first / insurance-and-survival farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were committed at `265dcc16` (2026-11-27 21:12); every claimed gap below was re-verified by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: Coverage, obligations, incident playbooks, crop/non-crop claims, appeals, grants and insolvency guards are source-supported with live Night callers. The prior self-attested-documents mint is **fixed** (F16-01): `report_crop_loss` and `appeal_insurance_denial` derive evidence from filed state. No new core-loop defect was source-verified; the residual gap is **F16-02 (Low)**: `advanceIncidentsNight` posts one unmitigated-loss charge and flips the incident to `escalated`, after which no further loss accrues.
-
-Economic viability: **Not verifiable from source alone.** Solvency through day 365 with a denied/late claim and an unmitigated incident was not measured on a fixed seed; no runtime probe was run.
+- **Technical support:** Coverage, prevention, incident response, claims/aid, settlement and solvency gates reach real handlers with state-derived evidence and typed result codes. One verified defect remains: **F16-02 (Low)** an unanswered incident stops accruing unmitigated loss after one missed deadline.
+- **Economic viability:** **Not verifiable from source alone.** No fixed-seed 365-day defensive run was measured.
 
 ## Persona parameters and evidence policy
 
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
-- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+- Seed: `--seed 1` (recorded only; **not executed**).
+- Ruleset: `standard`; opening scenario: default/base opening; horizon: 365 days (1460 ticks).
+- Evidence labels: **source-verified**, **committed-artifact**, **historical**.
+- **Runtime not re-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live provider.
 
 ## Scope
 
-Defensive insurance, claims, disaster aid, incidents, upkeep/debt and solvency. Crop/livestock production physics are out of scope except as loss triggers.
+Defensive risk loop — insurance, filings, upkeep, payables, incidents, claims/aid, solvency. Owner illness/retirement/succession narratives out of scope; no deep crop/livestock physics except insurable loss triggers.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 1 |
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 0 | 0 | 1 |
 
 ## Stage documents
 
@@ -40,12 +36,13 @@ Defensive insurance, claims, disaster aid, incidents, upkeep/debt and solvency. 
 | 6 | Settlement and solvency | Fully functional by source | [stage-6-settlement-and-solvency.md](stage-6-settlement-and-solvency.md) |
 | 7 | Outcome and repeatability | Not verifiable | [stage-7-outcome-and-repeatability.md](stage-7-outcome-and-repeatability.md) |
 
-## Top open issues
+## Top open issue
 
-1. F16-02 (**Low**) — `advanceIncidentsNight` posts one unmitigated-loss charge and sets `status: 'escalated'`; subsequent nights skip it because the guard requires `status === 'open'`, so an unanswered incident stops accruing loss after one missed deadline.
+1. **F16-02 (Low)** — `advanceIncidentsNight` posts one unmitigated loss and flips status to `escalated` (`emergency-response.ts:464-495`); subsequent nights skip it because the guard requires `status === 'open'`. An unmitigated event stops accruing loss after one missed deadline. **source-verified.**
 
-## Now-fixed / re-verified fixed items
+## Now-fixed / re-verified items
 
-- **F16-01 — FIXED (re-verified).** `report_crop_loss` derives `documentsComplete` from `claimDocumentsFiledForCrop` (insurance.ts:371) and echoes the caller flag in `ignoredArgs` (294-300); `insuranceAppealDecision` receives the same state-derived evidence (641). No regression in current source.
+- F16-01 (state-derived claim documents; caller `documentsComplete` echoed in `ignoredArgs`) — **re-verified fixed**. **source-verified.**
+- Current `emergency-response.ts` adds event linkage/severity/deadline fields but does not change the single-charge escalation behavior; F16-02 remains open. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

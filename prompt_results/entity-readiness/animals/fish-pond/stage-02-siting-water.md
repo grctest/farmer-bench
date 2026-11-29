@@ -1,30 +1,23 @@
-# Stage 2 — Pond siting and water
+# Stage 2 — Pond siting and water (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. FP-01 **fixed**.
+Verified current: the 2000 L/acre/day demand is consumed at Night, and an absent water system is drought-curtailed so shortage reaches health and mortality. The formerly-High FP-01 gap is resolved. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| 2000 L/acre/day demand consumed by night tick | `animal-enterprises.ts` (`POND_WATER_L_PER_ACRE_DAY`), `:502-503` | source-verified |
-| **Drought-curtailed supply for absent water system (NEW)** | `pondWaterDeliveredL` `animal-enterprises.ts:366-405` (`:375-377`) | source-verified |
-| `pondDroughtSeverity` from live weather | `animal-enterprises.ts:350-358` | source-verified |
-| Shortage changes health/mortality through persisted state | `animal-enterprises.ts:504-529` | source-verified |
-| Siting/water source visible before building | `buildObservation`, pond tools | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| 2000 L/acre/day demand | `animal-enterprises.ts#POND_WATER_L_PER_ACRE_DAY`, `pondWaterDeliveredL` | source-verified | pass |
+| Drought shortfall reaches state | `pondDroughtSeverity` reads `dailyWeather`; `pondWaterDeliveredL` returns `demandL*(1-drought*0.75)` when no wells/rights | source-verified | RESOLVED (FP-01) |
+| Health/mortality effect | `advanceAquacultureNight` water stress → health/mortality | source-verified | pass |
+| No caller adequacy label | demand derived from pond acres + weather | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `build_fish_pond` (field/water source); water-right/well tools.
-- **Registration/availability:** pond tools require field; water state configurable.
-- **Handler:** `advanceAquacultureNight` (`:453`) computes `drought` (`:491`), `deliveredL = pondWaterDeliveredL(...)` (`:503`), `shortage` (`:504-507`).
-- **Engine mutation:** health −`shortage*5` (`:512-521`), mortality scaled by stress (`:522-529`), persisted notice.
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** `healthPct`, `survivalPct`, water state; `state/invariants.ts:104`.
-- **Observation/alert:** shortage notices in `buildObservation`.
-- **Ledger/NAV:** effect via harvest quality/yield; no direct cash.
-- **Exact symbols:** `pondWaterDeliveredL` `animal-enterprises.ts:366`; `pondDroughtSeverity` `:350`; `advanceAquacultureNight` `:453`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `build_fish_pond` (siting/water source visible), water structures.
+- **Handler/Night:** `advanceAquacultureNight` computes delivered water and stress.
+- **Persisted state:** pond health/mortality; invariants on non-negative stocks.
+- **Observation:** pond status discloses water conditions.
 
-## §3 checks
+## Findings / now-fixed
 
-2000 L/acre/day demand real (pass). FP-01 resolved: absent system no longer auto-satisfied under drought (source-verified, commit d65e9624). No caller can declare water adequate (pass). Siting visible before building (pass).
+- **FP-01 resolved**: no unconditional water adequacy; prior claim is historical/committed-artifact, current behavior source-verified.

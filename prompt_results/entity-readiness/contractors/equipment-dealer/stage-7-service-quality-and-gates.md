@@ -1,58 +1,46 @@
 # Stage 7: Service quality and gates
 
-Re-audit of the equipment_dealer against current source for stage 7 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `infoAdviceToolEntries#get_advice` and machinery/loan/auction tools publish the dealer surface; no dedicated quote tool consumes equipmentDealerQuote (M-1 residual). |
-| Exported schema | info-advice and machinery schemas admit topic/equipment/loan actions; `registry.ts#exportToolSchemas` publishes them once; the seller conflict is discoverable via adviceSource. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `info-network.ts#PUBLISHED_ADVICE_SOURCES` carries equipment_dealer (0.65/0.20/0c/0d/0.25h, seller conflict); `equipment-advice.ts#dealerEquipmentRecommendation` picks catalog stock; `quote.ts#equipmentDealerQuote:55` composes price/repair/relist/financing and ignores caller price keys. |
-| Engine mutation | `machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays#resolveFactoryOptions` compute state-derived economics; `credit.ts#creditRateBps` prices dealer_financing at prime+rating spread over 1,095 days. |
-| Scheduler / Night caller | New-machine lead-time queues (7/14/21/28/35/42 days) advance through runTick; used machines are immediate at condition 58 / 2,000 hours. |
-| Persisted state / invariants | Machine assets and loan liabilities persist in machinery/finance state; invariant hub checks ledger and NAV. |
-| Observation / alert | buildObservation publishes advice confidence, lead-time delivery day and quote/loan terms; enabling tools named for purchase. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | engine/info-network.ts#PUBLISHED_ADVICE_SOURCES#get_advice; engine/quote.ts#equipmentDealerQuote; engine/equipment-advice.ts#dealerEquipmentRecommendation; engine/machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays; engine/credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRateBps; engine/negotiation.ts#counterpartyKind |
+| Public tool / action | `get_advice(topic=equipment)`, `buy_machine`. |
+| Exported schema | `topic=equipment` with `source=equipment_dealer`; `recommendationId` on purchase. |
+| Registration / availability | Registered once; recommendation gate live in `buy_machine`. |
+| Handler / dispatcher | `dealerEquipmentRecommendation:37-80` computes `fidelity`, `preferredNew`, quality-ranked stock and `confidence`. |
+| Engine mutation | Options and calibration kit change machine state/weight at purchase (`buy_machine:799`); calibration reaches work-order bounds via configured machine state. |
+| Scheduler / Night caller | Work orders consume configured machine capability. |
+| Persisted state / invariants | `AdviceRead.recommendation` and machine configuration persist. |
+| Observation / alert | `conflictOfInterest`, `confidence`, `enablingTool:'buy_machine'` in tool data (:646-649). |
+| Ledger / NAV settlement | Purchase and options post once. |
+| Exact source symbols | `equipment-advice.ts#dealerEquipmentRecommendation:57`; `machinery.ts:959-1004,1245-1249`. |
 
 ## Stage-specific reality
 
-0.65/0.20 draw applies to confidence, but preferredNew is a hard branch always true for the dealer (M-3); kits change machine state.
+The 0.65/0.20 draw is applied through `fidelity`/`confidence`, and factory options/calibration kits change machine state at purchase with a live work-order consumer. However, the seller conflict is a hard `bias > 0.15 && accuracy >= 0.6` branch (M-3): the biased dealer always prefers new machines, so the conflict does not behave as a graded bias draw. A poor draw changes `confidence` and the chosen new machine, but never switches to used stock for this source.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Dealer source identity and seller conflict discoverable | `info-network.ts#PUBLISHED_ADVICE_SOURCES; info-advice.ts#infoAdviceToolEntries` | source-verified | full |
-| Single caller-proof quote authority is used by tools | `engine/quote.ts#equipmentDealerQuote:55-117` | source-verified | partial — H-1 residual (no caller) |
-| 800 bps / 365-day equipment loan exists | `credit.ts#CREDIT_PRODUCT_TERM_DAYS:647#creditRateBps` | source-verified | partial — M-2 |
-| Seller conflict is a graded bias draw | `equipment-advice.ts#dealerEquipmentRecommendation:47` | source-verified | partial — M-3 |
-| Lead times exact and integer | `machinery.ts#equipmentLeadTimeDays` | source-verified | full |
-| Machine assets and loan liabilities settle once | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
-| Standing-neutral by construction | `reputation.ts#COUNTERPARTY; negotiation.ts#counterpartyKind` | source-verified | full |
+| Accuracy/bias draw applied | `equipment-advice.ts:54-76` | source-verified | full |
+| Conflict is a hard branch | `equipment-advice.ts:57` | source-verified | partial — M-3 |
+| Recommendation changes purchase | `machinery.ts:959-1004` | source-verified | full |
 
 ## Gate assessment
 
-| Gate | Status |
-|---|---|
-| Exposed | full |
-| Reachable | partial |
-| Executed | full |
-| Effective | full |
-| Observable | full |
-| Settled | partial |
-| Repeatable | partial |
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
 ## Findings
 
-- **M-3 (Medium)** — Seller conflict is a hard new/used branch, not a graded bias draw
+- **M-3 (Medium)** — Seller conflict is a hard new/used branch, not a graded bias draw.
 
 ## Stage verdict
 
-preferredNew is a hard branch always true for the dealer (M-3); kits can change machine state.
+Quality mechanics are live, but the seller-conflict behavior is deterministic rather than a draw.
 
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

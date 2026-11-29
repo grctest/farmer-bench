@@ -1,41 +1,40 @@
-# Stage 4 — Spend authority
+# Stage 4 — Spend authority (Crew-development farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 4. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/workforce.ts#workforceToolEntries, tools/registry/delegation.ts#delegationToolEntries; schema: limitCents; APPROVAL_REQUIRED flag | source-verified |
-| Reachable | Partially functional | employed-worker prerequisite | source-verified |
-| Executed | Partially functional | setSpendLimit (workforce.ts:825), withinSpendAuthority (workforce.ts, delegation.ts, scheduler/index.ts); Night caller: withinSpendAuthority enforced at delegation and scheduler activation | source-verified |
-| Effective | Partially functional | Writes spendLimitCents; no published cap or manager-authority check (:829-844) | source-verified |
-| Observable and recoverable | Partially functional | Approval-required notice; source symbols: tools/registry/workforce.ts#workforceToolEntries, tools/registry/delegation.ts#delegationToolEntries | source-verified |
-| Settled and durable | Partially functional | No direct cash; state/invariants: Spend seam persisted | source-verified |
-| Repeatable and economical | Partially functional | setSpendLimit validates only worker existence and finite non-negative limitCents (workforce.ts:829-844); no MAX_SPEND_AUTHORITY_CENTS or owner check. withinSpendAuthority has live callers in delegation.ts and scheduler/index.ts. source-verified. | source-verified |
+- **Public tool/action:** manage_workforce action=spend_limit (M/A/E), delegate_work_order (M/A/E) for APPROVAL_REQUIRED
+- **Registration / availability / phase:** withinSpendAuthority checked at delegation and activation; no public approval tool
+- **Handler → engine mutation:** registry/workforce.ts spend_limit → workforce.ts#setSpendLimit; engine/delegation.ts#delegateWorkOrder#advanceDelegationNight
+- **Scheduler / Night caller:** activation rechecks withinSpendAuthority against acres/cost units
+- **Persisted state and invariants:** spendLimitCents on worker seam; unbounded (CW-01)
+- **Observation / alert:** delegation result and alerts disclose approval requirement
+- **Ledger / NAV settlement:** no cash posting at limit set; payroll settlement separate
+- **Exact source symbols:** engine/workforce.ts#setSpendLimit#withinSpendAuthority; engine/delegation.ts#delegateWorkOrder; engine/scheduler/index.ts
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | manage_workforce action=spend_limit (M/A/E), delegate_work_order (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | limitCents; APPROVAL_REQUIRED flag | source-verified |
-| Registration entry (exactly one) | tools/registry/workforce.ts#workforceToolEntries, tools/registry/delegation.ts#delegationToolEntries | source-verified |
-| Availability predicate | employed-worker prerequisite | source-verified |
-| Handler | setSpendLimit (workforce.ts:825), withinSpendAuthority (workforce.ts, delegation.ts, scheduler/index.ts) | source-verified |
-| Engine mutation | Writes spendLimitCents; no published cap or manager-authority check (:829-844) | source-verified |
-| Scheduler / Night caller | withinSpendAuthority enforced at delegation and scheduler activation | source-verified |
-| Persisted state and invariants | Spend seam persisted | source-verified |
-| Observation / alert | Approval-required notice | source-verified |
-| Ledger / NAV settlement | No direct cash | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-setSpendLimit validates only worker existence and finite non-negative limitCents (workforce.ts:829-844); no MAX_SPEND_AUTHORITY_CENTS or owner check. withinSpendAuthority has live callers in delegation.ts and scheduler/index.ts. source-verified.
+- **Exposed:** single spend_limit and delegation registration.
+- **Reachable:** employed/manager prerequisite applies.
+- **Executed:** handler writes seam; engine delegation checks limit.
+- **Effective:** limit honored at activation; no cap or owner check (CW-01).
+- **Observable and recoverable:** APPROVAL_REQUIRED disclosed; recovery state-based.
+- **Settled and durable:** settlement uses persisted limit.
+- **Repeatable and economical:** over-limit work fails safely; no season run.
 
 ## Findings touching this stage
 
-- **CW-01 [Medium, OPEN]** — setSpendLimit accepts any finite non-negative limit with no bound or owner check
+- **CW-01 [Medium]** setSpendLimit accepts any finite non-negative limit with no bound or owner check — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

@@ -1,15 +1,9 @@
-# Stage 06 — Interaction with the enterprise it serves (gate)
+# Stage 6 — Interaction with the enterprise it serves (`gate`)
 
-**Intent.** Gate condition must change a persisted service variable, not only publish a notice.
+**Verdict: Fully functional** (live theft/access consequence). Evidence **source-verified**; runtime not re-probed.
 
-| Gate | Current source | Result |
-|---|---|---|
-| Condition-derived service | `infrastructureKindFactor` (infrastructure-service.ts 178-187); `INFRASTRUCTURE_SERVICE_DERATES.gate = 0.7` (line 155) | Pass |
-| Live consumer | `theftExposureFactor` (farm-security.ts 86-95) with `THEFT_UPLIFT_BY_ASSET.gate = 0.2` (line 78) | Pass |
-| Settlement | `theftDeterrenceFactor` (line 425) and realized loss (line 487) | Pass |
-| Perimeter ids | `failedPerimeterAssetIds` (lines 98-106) lists failed gate/fence | Pass |
-| Scope checks | `structureProvidesService` -> barn/shed; `failedStorageSpoilageFactor` -> bin/silo; neither reads gate condition (correct) | Pass (N/A) |
+**Evidence matrix**: `THEFT_UPLIFT_BY_ASSET.gate = 0.2` (`farm-security.ts:76-78`): Pass. `theftExposureFactor` (86-95) multiplies via `infrastructureKindFactor`: Pass. `theftDeterrenceFactor` consumes it (`:504`) and `theftNight` prices realized loss: Pass. Status publishes `theftExposureFactor` (`:547`): Pass. Barn/storage/drainage seams exclude gate: confirmed absent (not claimed).
 
-**Evidence matrix:** live reader (farm-security.ts 91) [source-verified Pass]; realized-loss consequence [source-verified Pass]; published derate [source-verified Pass].
+**Complete trace**: a failed/degraded gate lowers `infrastructureKindFactor(state,'gate')`, so `theftExposureFactor` rises toward the 2× cap → `theftDeterrenceFactor` multiplies this into realized theft loss, which `finance/transfers-night.ts#theftNight` debits (capped at cash) → repair restores condition, service factor and deterrence → no direct cash posting at inspection; the consequence appears at Night theft settlement → status tool discloses the factor and `failedPerimeterAssetIds` alerts name the gate → invariants bound the security seam. Exact symbols: `theftExposureFactor`, `infrastructureKindFactor`, `theftDeterrenceFactor`, `theftNight`, `failedPerimeterAssetIds`.
 
-**Findings:** none. The prompt's conditional finding ("if no live read consumes this condition") does not apply: `theftExposureFactor` is a live reader that changes realized theft loss. **Regression:** + failed gate raises theft exposure/loss; - repair restores factor 1 with no notice-only effect.
+**Finding**: none. Per the prompt, this live consumer is recorded as present rather than assumed absent. The power bucket `extendedSystems.power.availabilityFactor` has no producer and is not credited.

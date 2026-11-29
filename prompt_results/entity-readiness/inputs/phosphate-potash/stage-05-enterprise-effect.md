@@ -1,13 +1,25 @@
-# Stage 05 — Interaction with the enterprise (P2O5/K2O)
+# Stage 5 — Interaction with the enterprise
 
-**Intent.** P/K effect reaches yield/quality and runoff_loss is observable; dependent reads consume persisted soil truth.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Soil -> sufficiency | `nutrientSufficiency`/`nitrogenStress`-family helpers read persisted P/K pools | Pass |
-| Runoff consequence | `agronomy-field-weather.ts` applies `phosphorusPotassiumRunoffKgHa` to soil losses; observation tools reveal runoff | Pass |
-| Yield/quality | `yield.ts`/`scoring.ts` consume sufficiency; state-derived | Pass |
+| Soil → yield | `soil.ts#applyNutrients / #applyLime + yield.ts` | source-verified |
 
-**Evidence matrix:** sufficiency [source-verified Pass]; runoff applied [source-verified Pass]; yield channel [source-verified Pass].
+## Complete trace
 
-**Findings:** none. **Regression:** + applied P/K raises sufficiency and harvest value; - over-threshold field books runoff loss visible in observation.
+- **Exposed:** n/a
+- **Reachable:** correct crop/window
+- **Executed:** nutrient/pH pools updated
+- **Effective:** yield/quality reads persisted soil
+- **Observable:** scouting/soil status
+- **Settled:** no separate posting
+- **Repeatable:** state persists
+
+## Fix / next step
+
+No fix required.

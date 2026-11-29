@@ -1,50 +1,25 @@
-# Stage 10 — Sale economics by quality grade
+# Stage 10 — Sale economics by grade — Partially functional
 
-## Claim under audit
-
-Verify GRADE_DISCOUNTS, settledLotPriceCents and buildSettlementTicket at every outlet.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `sell_spot`, `sell_direct`, `sell_product`, contract outlets |
-| Registration + availability predicate | market registry; caller args normalized, price args ignored |
-| Handler | market-sale-paths.ts#settledLotPriceCents:205; elevator.ts#buildSettlementTicket:871 |
-| Engine mutation | Cash, receivables, inventory decrement |
-| Scheduler / Night caller | Night settlement runs sale postings |
-| Persisted state + invariants | Ledger postings; lot removed from inventory |
-| Observation / alert | Sale result reports price and grade |
-| Ledger / NAV settlement | postLedgerEntry cash/receivable; NAV cash rises once |
-| Exact source symbols | market-sale-paths.ts:128-129,205-290; grade-discounts.ts:21-65; timing-curves.ts#contractSettlementMode:1027 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Every outlet reads settledLotPriceCents | market sale registry / elevator.ts:871 | source-verified | PASS |
-| 2 | Caller price cannot override | settledLotPriceCents uses market + lot truth only | source-verified | PASS |
-| 3 | US No.2/sample earn strictly less | GRADE_DISCOUNTS US No.1=0, US No.2=0.02, sample=0.15 | source-verified | PASS |
-| 4 | Value factor 1.15 moves cash | market-sale-paths.ts:274 min() cap | source-verified | GAP — SB-01 |
-| 5 | Unsigned coop lot gets 0.8 fallback not a mint | contractSettlementMode:1027; CONTRACT_FALLBACK_FACTOR:1036 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Coop quote and canonical grade table | sugar_beet.json#base_price; grade-discounts.ts#GRADE_DISCOUNTS | source-verified | Effective | US No.1 haircut 0. |
+| Settled price caps lot value at quote | market-sale-paths.ts:205-290, cap at :274 | source-verified | Effective | Value factor >1 cannot lift cash. |
+| Every outlet shares authority | elevator.ts#buildSettlementTicket; tools/registry/markets.ts; market-channels.ts; markets-specialty.ts | source-verified | Effective | runtime-probed NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | SB-01 |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Downside value factors and grade haircuts reduce cash; upside is suppressed — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **SB-01 (High, open)** — Value-factor upside above the graded coop quote cannot reach cash
-
-## Stage verdict
-
-Stage 10 verdict: gate integrity is good; upside transmission is broken (SB-01).
+- SB-01 (High): factor upside unreachable.

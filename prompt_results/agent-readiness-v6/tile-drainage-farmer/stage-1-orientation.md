@@ -2,38 +2,42 @@
 
 ## Stage verdict
 
-Fully functional (source-verified); prior L-63-1 resolved.
+Fully functional
 
-## Scope
+## Scope and gates
 
-`get_field_status`, `get_drainage_status`, `manage_water_ops action=status`, `get_infrastructure_status`: waterlogging, outlets, blowouts, condition and inspection dues with enabling tools.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single registrations for field/drainage/infrastructure/water status | source-verified |
-| Reachable | No hidden prerequisite for reads | source-verified |
-| Executed | Read-only handlers | source-verified |
-| Effective | `get_drainage_status` publishes outlets, blowout and `enablingTool: 'repair_tile'`; observation now fills drainage fields via `projectFieldBlocks` | source-verified |
-| Observable | Alerts and enabling tools disclosed | source-verified |
-| Settled | Read-only | source-verified |
-| Repeatable | Stable | source-verified |
+| Exposed | Status registrations provider-visible | source-verified |
+| Reachable | Field/water/infrastructure seams | source-verified |
+| Executed | `get_field_status`/`get_drainage_status`/`manage_water_ops status`/`get_infrastructure_status` reach handlers | source-verified |
+| Effective | Waterlogging/outlets/blowouts/condition/dues published | source-verified |
+| Observable | `projectFieldBlocks` fills drainage fields | source-verified |
+| Settled | Read-only stage | source-verified |
+| Repeatable | Year-aware reads | source-verified |
+
+## Trace (source-verified)
+
+An agent sees waterlogging, outlets, blowouts, condition and inspection dues through public status reads; `observe-views.ts#projectFieldBlocks` fills the drainage fields (L-63-1 closed).
 
 ## Positive path
 
-An agent sees waterlogging, outlet state, blowout status, condition and the `repair_tile` enabling tool.
+A drained field shows its effective drainage and outlet state.
 
 ## Negative / guard path
 
-No drainage record yields neutral/default outlet fields; unknown field returns `UNKNOWN_FIELD`.
+An absent drainage seam shows no phantom drained status.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries (get_drainage_status, line 818)
-- src/farmbench/engine/observe-views.ts#projectFieldBlocks (drainage fields, lines 1855-1874)
-- src/farmbench/tools/registry/observability.ts#observabilityToolEntries
+- `engine/observe-views.ts#projectFieldBlocks`
+- `engine/observe.ts#buildObservation`
+- `tools/registry/observability.ts#observabilityToolEntries`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

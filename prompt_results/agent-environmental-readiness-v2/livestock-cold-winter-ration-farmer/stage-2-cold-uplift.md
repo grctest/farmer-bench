@@ -1,28 +1,19 @@
-# Stage 2 — Cold uplift: do per-species uplifts raise demand under freezing weather?
+# Stage 2 — Cold uplift
 
-Purpose: verify `RUMINANT_COLD_UPLIFT`/`MONOGASTRIC_COLD_UPLIFT` are real and reached. **Verdict: real, but only inside the winter-season guard.**
+**Verdict: Real per-species demand raise, but season-gated.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/weather.md#Daily weather`:7.
-
-## Source verification
-
-- `grazing.ts:459-499` applies `RUMINANT_COLD_UPLIFT`/`MONOGASTRIC_COLD_UPLIFT` when `tMinC < 0` in `winterRationForHousing` `[source-verified]`.
-- `livestock-tick.ts:983-1046` applies stored ration/uplift only when `winterActive = !isPastureGrowingSeason(cropYearDay)`; the `else if (tMinC < 0)` fallback at `:1033` is inside that guard (M4) `[source-verified]`.
+`lat.md/livestock-systems.md#Nutrition and growth` expects `RUMINANT_COLD_UPLIFT` / `MONOGASTRIC_COLD_UPLIFT` to raise demand under freezing weather.
 
 ## What works
 
-A winter freeze raises feed need per head through species-specific uplifts, consuming reserves in the nightly tick.
+- [source-verified] `winterRationForHousing` (`grazing.ts:459-499`) applies per-species uplifts when `tMinC < 0`; the constants exist in `grazing.ts`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M4:** a hard freeze during the growing season produces no uplift despite the inline comment promising one `[source-verified]`.
+- [source-verified] In the tick, the `else if (tMinC < 0)` uplift fallback at `livestock-tick.ts:1033` is nested under `if (winterActive && headAfterFox > 0)` (`:988`), where `winterActive = !isPastureGrowingSeason(cropYearDay)` (`:984-988`). A freeze during the growing season gets no uplift, contradicting the inline comment at `:978-982` (M4).
 
 ## How to fix
 
-Hoist the `tMinC < 0` uplift branch out of `winterActive`. See `findings-and-fixes.md` M4.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Move the `tMinC < 0` uplift branch outside the `winterActive` guard so any freezing day applies it.

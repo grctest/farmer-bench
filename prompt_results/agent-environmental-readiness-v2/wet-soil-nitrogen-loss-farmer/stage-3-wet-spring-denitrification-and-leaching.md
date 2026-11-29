@@ -2,12 +2,14 @@
 
 Saturated conditions must actually remove nitrate from the pool.
 
-**Design intent:** `lat.md/crops.md#Soil` documents mineralization/leaching; `lat.md/nutrient-herd-detail.md#Timing and retention` requires wet-spring retention to matter; `lat.md/weather.md#Daily weather` supplies saturation inputs.
+## What works
+`dailyDenitrificationLossKgHa` (`soil.ts:845-893`) uses a squared anaerobic ramp over the WFPS band 0.50–0.75 and a temperature term, bounded by the nitrate pool. `updateSoilWithFlux` computes leaching as `min(0.15, drainage/50) × (nitrate − denitrification)` and debits both losses (`:562-601`), reporting them in `waterFlux`/`nitrogenProcessFlux` (`:603-612`). Runtime probe confirmed the leaching key exists internally.
 
-**What works (source-verified):** `updateSoilWithFlux` computes denitrification from pre-drain WFPS and leaching from leachable nitrate (`soil.ts:544-610`) and returns `{ mineralizationKgHa, denitrificationKgHa, leachingKgHa }` in `nitrogenProcessFlux` (`:78-82,609`). `dailyDenitrificationLossKgHa` is also exposed by `get_nitrogen_balance` (`observability.ts:2425-2437`). N sufficiency gates growth (`agronomy.ts:1510`).
+## What is broken or missing for an agent
+Observation publishes mineralization and denitrification but not `leachingKgHa` (`observe-views.ts:1638-1661`), and `get_nitrogen_balance` reports only today's denitrification. An agent reconciling a wet spring cannot see the leaching term.
 
-**What is broken (source-verified, High):** wet-spring retention is half-wired. `registry-work-orders.ts:1295-1297` now stores `nitrogenRetentionFactor: fallNitrogen.retentionFactor` in work-order effect data, but `crop-operations.ts:261-265` calls `fertilizerNutrientApplication(productId, rateLbPerAcre, areaFraction)` with three arguments and never reads the stored factor; `fertilizer.ts:36` therefore defaults it to 1. `wetSpringRetention` (`nutrient-timing.ts:32`) remains advisory (validity/metamorphic only). A careful spring application cannot retain N against wet loss (F-1).
+## Fix
+Add `leachingKgHa` to both reads (`findings-and-fixes.md#F3`); `lat.md/crops.md#Soil` should name the flux.
 
-**What is broken (source-verified, Medium):** observation publishes mineralization and denitrification but not `leachingKgHa` (`observe-views.ts:1907-1929`), even though the flux object contains it (`soil.ts:609`) (F-3).
-
-**Verdict:** losses are real; retention and leaching visibility are incomplete.
+## Evidence
+[S] source-verified, [R] runtime-probed.

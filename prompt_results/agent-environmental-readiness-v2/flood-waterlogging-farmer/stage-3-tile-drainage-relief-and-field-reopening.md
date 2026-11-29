@@ -2,10 +2,14 @@
 
 Drainage must remove water and reopen fields for work.
 
-**Design intent:** `lat.md/land-water.md#Drainage` lists `dailyTileDrainageMm`, `drainedWaterloggingFactor`, `drainageTrafficabilityGain` and blowout repair as the recovery chain.
+## What works
+`tileDrainageForSoilWater` supplies the per-tick depth (`agronomy-field-weather.ts:257-265`), `updateSoilWithFlux` applies it as the sole writer of drainage to soil water (`:266-272`), `drainedWaterloggingFactor` improves yield conditions (`tile-drainage.ts:286`), and `tileReopensField` (`:380`) with `drainageTrafficabilityGain` reopens drained fields sooner. A once-per-night `DRAINAGE_NIGHT` notice reports the applied depth (`agronomy-field-weather.ts:276-295`).
 
-**What works (source-verified):** `tileDrainageForSoilWater` (`tile-drainage.ts`) produces a depth from `agronomy-field-weather.ts:257-265`, applied once as the sole writer of drainage to soil water via `updateSoilWithFlux` (`:266-272`) with a single `DRAINAGE_NIGHT` notice (`:276-294`). `drainedWaterloggingFactor` (`:279`), `tileReopensField` (`:373`) and `drainageTrafficabilityGain` reopen fields; `repair_tile` and blowout handling are reachable.
+## What is broken or missing for an agent
+The drainage depth is a per-day quantity applied four times a day without an `hours` argument, and storm blowout probability is rolled independently of the calibrated major-flood severity band (`findings-and-fixes.md#F2,F3`).
 
-**What is broken (source-verified, Medium):** precipitation and ET are divided by four per tick (`agronomy-field-weather.ts:252,268`) while `dailyTileDrainageMm` (`tile-drainage.ts:199-208`) is a per-day depth and no `hours` is passed into `updateSoilWithFlux`. The quarter-day drainage removal is not normalized to the per-day coefficient (F-3).
+## Fix
+Pass `hours` into `updateSoilWithFlux` and use `extremeSeverityMidpoint('major_flood','zeroTrafficabilityDays')` for flood-driven trafficability.
 
-**Verdict:** drainage physically reopens fields; hours normalization is missing.
+## Evidence
+[S] source-verified. Design basis: `lat.md/land-water#Drainage`, `lat.md/weather.md#Per-field weather and soil settlement`.

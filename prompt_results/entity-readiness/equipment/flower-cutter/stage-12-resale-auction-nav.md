@@ -1,37 +1,18 @@
-# Stage 12: Resale, auction and NAV — `flower_cutter`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 12 — Resale, auction and NAV
 
-Private sale, auction and relist consume the same persisted condition truth and post cash once.
-## Gate classification
+**Entity:** `flower_cutter` · **Verdict: Functional**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | pass | source-verified | See trace/evidence matrix. |
-| Reachable | pass | source-verified | See trace/evidence matrix. |
-| Executed | pass | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** none.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public tools | `sell_machine`, auction/relist variants; `lienSaleGuard` gate. |
-| Handler | `machinery.ts#resaleValueAtCondition`, `#auctionRealisedGrossCents`, `#auctionSettlement`; `lender.ts#lienSaleGuard`. |
-| Engine mutation | Asset removed once; cash posted once; depreciation floor/noise/relist from published constants. |
-| NAV | `scoring.ts#computeNav` counts either the asset or the proceeds, never both. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| `resaleValueAtCondition` from persisted condition/hours | `machinery.ts:400`; `realisticResaleValueCents:477` | source-verified | Effective | PASS |
+| `auctionRealisedGrossCents` fees/floor/noise/relist | `machinery.ts:1560` | source-verified | Effective | PASS |
+| Private/auction/relist share condition truth | sale handlers | source-verified | Effective | PASS |
+| Ledger posts cash/inventory once | `ledger.ts#postLedgerEntry` | source-verified | Settled | PASS |
+| NAV counts asset or proceeds, not both | `scoring.ts#computeNav` | source-verified | Settled | PASS |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Resale from persisted condition/hours | source-verified | machinery.ts#resaleValueAtCondition, #realisticResaleValueCents | present |
-| Auction fees and lien gate | source-verified | machinery.ts#auctionRealisedGrossCents; lender.ts#lienSaleGuard | present |
-| NAV counts one side only | source-verified | engine/scoring.ts#computeNav | present |
-## Stage verdict
+**Full trace:** `sell_machine` → condition-derived quote → ledger → NAV. **Gates:** all PASS. **Findings:** none.
 
-**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

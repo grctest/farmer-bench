@@ -1,40 +1,36 @@
-# Stage 7: Wear, service and breakdown
+# Stage 7: Wear, service and breakdown — Beet defoliator + lifter set (re-audit)
 
-Entity: `beet_defoliator_lifter` (Beet defoliator + lifter set). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
+Stage gate assessment for `beet_defoliator_lifter` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-## Gate verdicts
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Partial | source-verified |
-| Executed | source-only | source-verified |
-| Effective | Pass | source-verified |
-| Observable/recoverable | Pass | source-verified |
-| Settled/durable | Pass | source-verified |
-| Repeatable/economical | Not re-probed | runtime-probed (none) |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
-| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
-| Wear formula, service countdown, maintenance debit and hazard formula | `engine/machinery.ts#applyMachineWear (232), #machineHoursUntilService (213), #breakdownHazard (266); machinery-system.ts#runScheduledMaintenance (1765)` | source-verified | Pass |
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
+|---|---|---|---|---|
+| Wear formula and persistence | `engine/machinery.ts#applyMachineWear:232; engine/machinery-system.ts:521` | source-verified | pass | — |
+| Service countdown | `engine/machinery.ts#machineHoursUntilService; #runScheduledMaintenance:1765` | source-verified | pass | — |
+| Breakdown hazard on live tick | `engine/machinery.ts#breakdownHazard:266` | source-verified | pass | — |
 
 ## Complete trace
 
-- `applyMachineWear` (machinery.ts:232-255) = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier) and persists condition, engineHours and recomputed resale.
-- `machineHoursUntilService` (213-220) counts down from 100 h; 500 km odometer accumulates at machinery-system.ts:1501-1525; `runScheduledMaintenance` (1765+) debits 2% + 12,000¢ via `machineMaintenanceCostCents` (223-229).
-- `breakdownHazard` (266-276) = min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1, hours/10)); the Night system applies a separate combined cap of 0.6 with a SERVICE_DUE notice (1782-1796).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/machinery.ts#applyMachineWear:232; engine/machinery-system.ts:521`; `engine/machinery.ts#machineHoursUntilService; #runScheduledMaintenance:1765`; `engine/machinery.ts#breakdownHazard:266`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-## Findings touching this stage
+## Stage verdict
 
-- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
-- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
-- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
-- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
-- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
-- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
-- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
-- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

@@ -1,30 +1,20 @@
-# Stage 4 — Shelter mitigation: do shade/cooling actions mutate herd state?
+# Stage 4 — Shelter mitigation
 
-Purpose: verify `shelterThermalRelief`/`mitigateThermalLoad` produce real relief. **Verdict: health relief is general; intake recovery is species-limited.**
+**Verdict: Mortality relief is universal; intake recovery is not.**
 
 ## Design intent
 
-`lat.md/environmental-systems.md#Worker safety`:31; `lat.md/livestock-systems.md#Housing and grazing`:47.
-
-## Source verification
-
-- `livestock-ration.ts:861-889` `mitigateThermalLoad` cuts health/mortality for all species `[source-verified]`.
-- `livestock-husbandry.ts:222-237` recovers intake only for `dairy_cow` shelter and sheep shear relief (M3) `[source-verified]`.
-- `livestock-husbandry.ts:577` caps notices at 3, which can hide the relief/heat note (M2) `[source-verified]`.
+`lat.md/environmental-systems.md#Worker safety` / `lat.md/livestock-systems.md#Welfare and husbandry` expect shade and cooling to cut thermal load across the herd.
 
 ## What works
 
-Deploying shelter/cooling genuinely reduces thermal health and mortality load through `mitigateThermalLoad`; dairy herds additionally recover appetite.
+- [source-verified] `shelterThermalRelief` (`livestock-ration.ts:963-1004`) publishes heat/cold factors; `mitigateThermalLoad` (`:861-889`) cuts thermal health penalty and mortality for any sheltered herd.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M3:** a beef herd in a barn pays full appetite loss despite paying for shelter `[source-verified]`.
-- **M2:** the relief explanation can be truncated from the notices the agent reads `[source-verified]`.
+- [source-verified] `livestock-husbandry.ts:222-237` applies `dairyShelter.heatFactor` intake recovery only for `speciesId === 'dairy_cow'` and shear relief only for sheep (M3). A beef herd in a barn pays full appetite loss while still getting mortality relief — the two paths disagree.
+- [source-verified] Heat notices appended at `:244-248` can be dropped by `notices.slice(0, 3)` at `:577` (M2).
 
 ## How to fix
 
-Generalise intake recovery to any applied shelter relief; prioritise safety notices. See `findings-and-fixes.md` M3, M2.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Generalise intake recovery to any `shelterThermalRelief(...).applied === true` with a species-specific share; prioritise heat/cold notices before the slice or remove it.

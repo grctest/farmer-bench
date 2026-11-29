@@ -1,11 +1,15 @@
 # Stage 1 — Soil class orientation
 
-The agent must see each field's soil class and implied yield ceiling before locking the crop plan.
+The agent sees each field's soil class and implied yield ceiling.
 
-**Design intent:** `lat.md/enterprise-economics.md#Varieties and soil grading` documents class ceilings; `lat.md/crops.md#Soil` documents grading, compaction, stones and lime; `lat.md/precision-agronomy.md#Variable rate` covers lime prescriptions.
+## What works
+`SOIL_CLASS_YIELD_MULT` and `soilClassYieldMultiplier` (`src/farmbench/engine/soil-grading.ts:61,79`) publish the class ceiling, and `get_soil_report` now exposes `soilClassYieldMultiplier` with `soilClassCeilingProvenance` (`tools/registry/observe.ts:1030-1034`). `lat.md/enterprise-economics#Varieties and soil grading` and `lat.md/crops.md#Soil` document the grading model.
 
-**What works (source-verified):** `buildObservation` publishes `soilClass` (`observe-views.ts:1727`); `get_soil_report` (`tools/registry/observe.ts:1028-1060`) now publishes `soilClassYieldMultiplier`, `soilClassCeilingProvenance` and lime staleness — the provenance part of old M-2 is resolved in that tool.
+## What is broken or missing for an agent
+`buildObservation` publishes only bare `soilClass` (`observe-views.ts:1458`); a runtime probe found no multiplier or evidence flag in the field view. An agent reading the broad status surface cannot see the ceiling that will be applied at harvest.
 
-**What is broken (source-verified, Medium):** the `buildObservation` field view still exposes only the bare `soilClass`, with no `soilClassMultiplier`, `evidenceStatus` or `review` (residual of old M-2, F-3). **Fix:** add multiplier and provenance to `FieldObservation` as already done in `get_soil_report`.
+## Fix
+Add `soilClassMultiplier`, `evidenceStatus` and review state to `FieldObservation`/`get_field_status` (`findings-and-fixes.md#F1`).
 
-**Verdict:** class is visible; provenance is tool-specific, not universal.
+## Evidence
+[S] source-verified, [R] runtime-probed.

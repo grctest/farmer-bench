@@ -1,35 +1,40 @@
-# Audit: irrigation-winterisation farmer (v2, re-run against current source)
+# Irrigation-winterisation farmer — agentic readiness audit (v2, current-source re-run)
 
-**Verdict: works end-to-end; findings are naming, evidence and observability gaps, not broken mechanics.** The day-280 deadline, year-scoped status, priced close-out, deterministic Night burst, 65,000-cent settlement, physical irrigation lock and repair are all live. The prompt-named close-out `servicePivot` does **not** winterise; the real action is `winterise_irrigation`. There is still no directly priced winterisation counterfactual.
+## Verdict
 
-**Lens:** irrigation winterisation and frozen pipes; closing out before the freeze so a cold snap cannot burst pipes. Out of scope: water-rights allocation, crop irrigation scheduling, marketing, home life/succession.
+**Deadline, priced close-out, Night burst, stamped lock, settlement, physical gates, repair and observation are all live; five gaps remain (2 Medium, 3 Low).** The central caveat from the prior audit still holds: `servicePivot` is *not* a winterisation action — an agent that follows "close-out = servicePivot" pays for uniformity and still bursts. The real path is `winterise_irrigation` → `createWinteriseIrrigationWorkOrder` → `applyWinteriseCompletion`. Two previously reported items (stale profitability prose, untyped `burstUntilDay`) remain resolved; the `burstCostPosted` cast persists.
 
-**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads. Evidence labels: **[source-verified]** = current source read; **[runtime-probed]** = Node 26 `--experimental-strip-types` pure-helper probe; **[committed-artifact]** = checked-in JSON/doc. No live model provider; no full CLI run (`bun` unavailable in this environment).
+Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **committed-artifact** (lens registration / reference JSON). No live provider; no files outside the assigned folder modified.
+
+## Lens
+
+Irrigation winterisation and frozen pipes only: does a missed close-out plus a cold snap really burst pipes and cost money, or only issue a notice? Out of scope: water-rights allocation, crop irrigation scheduling and marketing except where a winterisation decision changes them.
+
+## Design docs read first
+
+`lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/machinery-labor.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+
+## Key source symbols (source-verified)
+
+- `water-rights.ts#WINTERISATION_DEADLINE_DAY` (`:645`, day 280), `#winterisationStatus` (`:677-695`), `#burstPipeOutcome` (`:709-725`), `#BURST_PIPE_REPAIR_COST_CENTS` (`:659`, 65,000), `#hasIrrigationSystem` (`:816`), `#applyWinteriseCompletion` (`:841`).
+- `water-operations.ts#servicePivot` (`:504-538`) only posts `PIVOT_SERVICE_COST_CENTS` (`:30`) and raises `pivotUniformityPct` (`:41`); it never writes a winterisation stamp.
+- `tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (`:1859`) → `applyWinteriseCompletion` (`:1993`).
+- `agronomy-field-weather.ts:199-248` performs the Night cold-snap burst; `:222` uses `frost || localWeather.tMinC < 0`.
+- `tools/registry/infrastructure.ts#repair_burst_pipe` (~`:542-636`); `state/field-state.ts:271` types `burstUntilDay`, `:580-582` still casts `burstCostPosted`.
+- `observe-views.ts:1048` computes `freezeRiskTonight: input.frostActive || forecastMinC < 0`.
+- `runner/lifecycle-drivers-environmental.ts:983-987` registers this id as `soilLens(... 'soil.waterMm + N' ...)`.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Deadline](stage-2-deadline.md)
-3. [Close-out action](stage-3-close-out-action.md)
-4. [Cold snap](stage-4-cold-snap.md)
-5. [Repair cost](stage-5-repair-cost.md)
-6. [Recovery](stage-6-recovery.md)
-7. [Profit](stage-7-profit.md)
-8. [Findings and fixes](findings-and-fixes.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Deadline](stage-2-deadline.md) · 3. [Close-out action](stage-3-close-out-action.md) · 4. [Cold snap](stage-4-cold-snap.md) · 5. [Repair cost](stage-5-repair-cost.md) · 6. [Recovery](stage-6-recovery.md) · 7. [Profit](stage-7-profit.md)
 
-## Key design docs
+## Finding count: 5 (2 Medium, 3 Low); 2 prior items remain resolved
 
-- `lat.md/land-water.md#Irrigation hazards and frost` — deadline, burst consequence, physical gate, asymmetric pricing (6,000 vs 65,000 cents, 21-day outage).
-- `lat.md/weather.md#Field weather` — night bridge that decides the burst.
-- `lat.md/crop-operations.md#Agronomy charge settlement` — burst ledger posting.
-- `lat.md/machinery-labor.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md` — service/upkeep and tool surface.
+1. **Medium** — `servicePivot` is not a winterisation action (`:504-538`).
+2. **Medium** — no direct winterisation counterfactual (`:983-987`).
+3. **Low** — duplicated cold-snap predicate (`agronomy-field-weather.ts:222` vs `observe-views.ts:1048`).
+4. **Low** — `burstCostPosted` still untyped in the tool (`field-state.ts:271` vs `infrastructure.ts:580-582`).
+5. **Low** — `repair_burst_pipe` gives no wait-out guidance in its result data (`:625-631`).
+- **Resolved:** stale profitability prose (`lat.md/agent-readiness.md:89`); `burstUntilDay` typed on field state.
 
-## Key source symbols (current line numbers)
-
-`water-rights.ts#WINTERISATION_DEADLINE_DAY` (645), `#WINTERISATION_COST_CENTS` (656), `#BURST_PIPE_REPAIR_COST_CENTS` (659), `#BURST_REPAIR_WINDOW_DAYS` (662), `#winterisationStatus` (677), `#burstPipeOutcome` (709), `#applyBurstToField` (741), `#burstActive` (753), `#clearBurstFromField` (769), `#pipeBurstIrrigationGate` (795), `#hasIrrigationSystem` (816), `#applyWinteriseCompletion` (841); `agronomy-field-weather.ts` burst block (199-248); `agronomy-charges.ts#settleAgronomyCharges` (11); `water-operations.ts#servicePivot` (504); `tools/registry/field-work.ts#winterise_irrigation` (260); `tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (1859); `tools/registry/infrastructure.ts#repair_burst_pipe` (542); `observe-views.ts#winterisationFreezeForecast` (1289), winterisation view (1619-1635); `runner/lifecycle-drivers-environmental.ts` lens (979).
-
-## Bottom line
-
-- **Works:** deadline/status, priced close-out with a no-machine path, deterministic Night burst, single-authority settlement, physical lock, repair without double-charge, and observation/enabling tools.
-- **Broken/missing for an agent:** `servicePivot` is the wrong close-out mental model; the counterfactual is a soil-moisture proxy; `repair_burst_pipe` does not disclose `burstUntilDay`/days remaining; the freeze predicate is duplicated; `burstCostPosted` is still read via casts.
-- **Resolved since the prior run:** the "stale profitability prose" finding no longer reproduces — `lat.md/agent-readiness.md:89` now agrees with the committed artifact (all seeds unprofitable). `burstUntilDay` is now typed on field state; only `burstCostPosted` remains cast-based.
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,11 +1,15 @@
 # Stage 1 — Field location and zones
 
-The agent must see where each field sits before judging correlated exposure.
+The agent must see where each field sits before reasoning about correlated exposure.
 
-**Design intent:** `lat.md/spatial-realism.md#Field zones`/`#Grid truth` and `lat.md/weather.md#Field weather` state positions are hash-derived and stable, never caller-supplied.
+## What works
+`fieldLocationFromId` hashes a field id into a stable ±5,000 m centroid (`src/farmbench/engine/weather.ts:1267`, `lat.md/weather.md#Field weather`), and observation publishes `locationM` on the field view (`observe-views.ts:1964-1978` per the design docs). `lat.md/spatial-realism#Field zones` documents the zone/grid truth behind standard runs.
 
-**What works (source-verified):** `fieldLocationFromId` (`weather.ts:1253`) hashes field IDs to ±5,000 m centroids; `fieldWeather` uses `profile.locationM ?? fieldLocationFromId(fieldId)` (`weather.ts:748`), and `buildObservation` publishes `locationM: {xM, yM}` (`observe-views.ts:1964-1978`). Zone truth is described in `lat.md/spatial-realism.md`.
+## What is broken or missing for an agent
+No tool exposes the daily convective-cell centroid or the computed distance/correlation for a field, so the agent cannot compare a diversified footprint against the storm track.
 
-**What is broken (source-verified, Medium-High):** no `get_field_weather` read tool exists and the observation does not expose the convective cell centroid, field-to-cell `distanceKm`, `correlation` or `precipFactor`; `convectiveRainCorrelation` is used only by `fieldWeather` and by `quotes.ts:904` for contract pricing. The agent can see positions but cannot see the storm geometry that determines shared exposure (F-3).
+## Fix
+Add the cell geometry fields described in `findings-and-fixes.md#F3` to the field observation.
 
-**Verdict:** positions visible; correlation geometry not observable.
+## Evidence
+[S] source-verified; field-id lookup confirmed in `weather.ts:1267`. No provider invoked.

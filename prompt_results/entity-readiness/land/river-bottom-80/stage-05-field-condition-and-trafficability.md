@@ -1,32 +1,33 @@
-# Stage — Field condition and trafficability (river_bottom_80 (River bottom 80))
+# Stage — Field condition and trafficability — River bottom 80 — Fully functional
 
-Best dry/trafficable; worst waterlogged above `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85`. `isTrafficable`/`soilTrafficabilityReason`, `waterStress` (soil.ts path), `updateSoilWithFlux`, `erosionLossKgHaPerYear`, `phosphorusPotassiumRunoffKgHa` and frost/hail microclimate are read before work and published in `get_field_status`.
+Audited against current `src/` for entity `river_bottom_80`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Trafficability | soil.ts#isTrafficable, #soilTrafficabilityReason | source-verified | present |
-| Water stress | soil.ts#updateSoilWithFlux; water stress path | source-verified | present |
-| Erosion/runoff | erosionLossKgHaPerYear; phosphorusPotassiumRunoffKgHa | source-verified | present |
+| isTrafficable / soilTrafficabilityReason live | SV | `soil.ts#isTrafficable/#soilTrafficabilityReason` | PASS |
+| waterStress live soil path | SV | `soil.ts#waterStress; waterStressCropIdFor aliases not extended to flowers` | PASS |
+| updateSoilWithFlux / erosion / P-K runoff live | SV | `soil.ts#updateSoilWithFlux; erosionLossKgHaPerYear; phosphorusPotassiumRunoffKgHa` | PASS |
+| Threshold 0.85 and microclimate published | SV | `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION; observe-views.ts frost/hail slices` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_field_status`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Reads soil water before work.
-- **Engine mutation:** Work orders gated on trafficability.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Trafficability disclosed.
-- **Ledger/NAV:** n/a
+- **Tool**: `get_field_status` plus work-order actions gated by trafficability.
+- **Schema**: Read schema admits fieldId; work orders admit date/duration and override only where allowed.
+- **Availability**: `availableToolsForState` withholds field work when `isTrafficable` is false unless a priced override is published.
+- **Handler**: `soilTrafficabilityReason` supplies the specific refusal code; `updateSoilWithFlux` recomputes water after weather/tile effects.
+- **Mutation**: Soil water and trafficability flags persist; erosion/runoff write to soil nutrient pools.
+- **Night**: Weather and tile-drainage Night effects update soil water before work is committed.
+- **State**: FieldState.soil and drainage persist; invariants cover state shape, not trafficability decisions.
+- **Observation**: trafficabilityReason, waterFilledPoreSpace, erosionLossKgHa and microclimate notes published in get_field_status.
+- **Ledger**: Traffic override is priced where allowed; no free mud work is posted.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

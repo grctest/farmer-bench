@@ -1,29 +1,19 @@
-# Stage 2 — Cold-wet assessment: are wet-cold conditions actually detected?
+# Stage 2 — Cold-wet assessment
 
-Purpose: verify `assessColdWetNewborn` detects risk and reaches the tick. **Verdict: detection and wiring are real, but the read surface hides the detail.**
+**Verdict: Assessment is real; detail is hidden.**
 
 ## Design intent
 
-`lat.md/nutrient-herd-detail.md#Body condition and hazards`:47; `lat.md/weather.md#Daily weather`:7.
-
-## Source verification
-
-- `livestock-ration.ts:1063+` `assessColdWetNewborn` takes tMin/precip/newborn and returns `code`, `exposure`, `newbornLossShare`, `healthPenalty`, `outputMultiplier` `[source-verified]`.
-- `livestock-husbandry.ts:535-548` applies the assessment to health, gain/yield and `headLost`; tick wiring at `livestock-tick.ts:722-747` `[source-verified]`.
-- Reads publish only `coldWetRisk` boolean (`foundation.ts:485`, `observe-views.ts:2225`) (M6) `[source-verified]`.
+`assessColdWetNewborn` should flag wet-cold conditions with actionable risk detail, per `lat.md/nutrient-herd-detail.md#Body condition and hazards`.
 
 ## What works
 
-A cold, wet day with stale bedding genuinely reduces condition and kills newborns in the nightly pass.
+- [source-verified] `assessColdWetNewborn` (`livestock-ration.ts:1063+`) combines tMin, precip, shelter and bedding dryness into a code, exposure, loss share and health penalty; `herdDiscipline` (`livestock-husbandry.ts:447-473`) applies it in the nightly pass.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M6:** the agent cannot see `exposure` or `newbornLossShare` to rank interventions `[source-verified]`.
+- [source-verified] The read surfaces expose only `coldWetRisk: boolean` (`foundation.ts:485`, `observe-views.ts:1956`), so the agent cannot compare protection options quantitatively (M6).
 
 ## How to fix
 
-Publish the full assessment in both read surfaces. See `findings-and-fixes.md` M6.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Publish `exposure`, `newbornLossShare` and `healthPenalty` on `FieldObservation`/herd status with an enabling tool for bedding/brooder actions.

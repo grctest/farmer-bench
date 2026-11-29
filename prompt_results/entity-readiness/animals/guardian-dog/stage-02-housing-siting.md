@@ -1,28 +1,24 @@
-# Stage 2 — Housing and siting (yard)
+# Stage 2 — Housing and siting (guardian dog, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding GD-03 (shared cap).
+Verified current: yard housing is persisted; the cap exists (GD-03); outdoor exposure reaches welfare and `guardianWalkReduction` fails closed on poor siting. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `HERD_HOUSING_CAPS.guardian_dog = WORKING_DOG_CAP = 4` | `livestock-constants.ts:10/:58` | source-verified |
-| Missing cap handled safely (no implicit unlimited cap, no crash) | `registry-livestock-sales.ts:1323`, `livestock-ration.ts:200-208` | source-verified |
-| Yard/shelter persisted; welfare reads outdoor exposure | `engine/livestock-welfare.ts:88-133` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Yard housing persisted | buy handler siting flags; `herd.housing` | source-verified | pass |
+| No-cap premise | `HERD_HOUSING_CAPS.guardian_dog=4` | source-verified | GD-03 |
+| Outdoor exposure in welfare | `livestock-welfare.ts#herdWelfare` | source-verified | pass |
+| Siting in efficacy | `species-husbandry.ts#guardianWalkReduction` fail-closed on poor yard | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_livestock` housing arg; yard/shelter levers via husbandry.
-- **Registration/availability:** cap enforced by live caller.
-- **Handler:** `buyLivestock` housing check then species cap (`registry-livestock-sales.ts:1444-1485`).
-- **Engine mutation:** housing/yard state → health/welfare; no crash when species ration/cap table consulted.
-- **Scheduler/Night:** nightly welfare via `advanceHerdForTick` (`runTick`).
-- **Persisted state/invariants:** `housing`, `head`, health; `state/invariants.ts:104`.
-- **Observation/alert:** yard/shelter state in `buildObservation`.
-- **Ledger/NAV:** no recurring capital post.
-- **Exact symbols:** `HERD_HOUSING_CAPS` `livestock-constants.ts:50/:58`; `herdWelfare` `livestock-welfare.ts:88`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `buy_livestock` with yard siting; `manage_livestock action:shelter`.
+- **Handler:** persists yard/shelter/water/containment flags; no caller siting label accepted by risk.
+- **Night:** `guardianWalkReduction` derives effect from persisted walk, health and yard.
+- **Observation:** welfare exposure in `buildObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-Brief's "no housing cap" premise is stale — cap is 4 and shared (GD-03). Missing ration/cap entry fails safe (pass). Yard exposure consequential (pass).
+- GD-03 (Medium): cap is 4, handled safely (no implicit unlimited cap, no crash).
+- Now-fixed: no missing-housing crash; outdoor exposure is consequential.

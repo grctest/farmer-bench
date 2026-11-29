@@ -1,32 +1,28 @@
-# Stage 06 — Yield effect and uniformity
+# Yield effect and uniformity — Frost protection, winterisation and burst pipe — current-source re-audit
 
-**Gate bottom line:** PASS with advisory duplicates
-
-dated hazards are seeded, priced, physically gating and recoverable — never advisory notices.
-
-## Trace
-
-- **Exposed** — `inspect_pivot` (`field-work.ts:272`) and `manage_water_ops action=pivot` (`tools/registry/water-operations.ts:127-141`); `schedule_irrigation` carries sensor advice.
-- **Reachable** — `servicePivot` requires an existing field, cash ≥6,000¢ and uniformity <100 (`water-operations.ts:504-515`).
-- **Executed** — Service applies `PIVOT_SERVICE_GAIN = 8` and posts one ledger entry; `pivotUniformityFactor` returns 1 at ≥85% else `max(0.5, 0.55+pct/200)` (`water-rights.ts:601-619`).
-- **Effective** — Uniformity multiplies settled field water (`water-rights.ts:1179-1214`); `walkPivotInspection` publishes the missed-share notice and `variableIrrigationFactor` applies zone factors.
-- **Observable** — Pivot uniformity is on `manage_water_ops action=status` and `get_field_status`.
-- **Settled** — Service cost posts once; uniformity persists on field state.
-- **Repeatable** — A second service at 100% returns `ALREADY_CONTAINED`. The `yield.ts#waterStressFactor` alias and `timing-curves.ts#lodgingLossFactor` remain advisory duplicates — WF-06/07.
+**Stage bottom line: PASS (advisory aliases noted).** Entity: the irrigation hazard chain (`frostPlantingGate`, `frostProtectionOutcome`, day 280, `burstPipeOutcome`). Findings carried into this stage: WF-08.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Uniformity factor reaches settlement | `water-rights.ts:601-619,1179-1214` | source-verified | PASS |
-| Service is live and priced | `water-operations.ts#servicePivot:504-538` | source-verified | PASS |
-| Yield stress duplicate is advisory | `yield.ts:89,175 vs soil.ts#waterStress` | source-verified | LOW — WF-06 |
-| Lodging helper advisory only | `timing-curves.ts:694; validity/metamorphic.ts:120` | source-verified | LOW — WF-07 |
+| Exposed | covered by trace fact 1 | engine/water-rights.ts#pivotUniformityFactor:601, max(0.5, 0.55 + pct/200), applyIrrigateCompletion:1179-1185 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | variable-irrigation.ts#setVariableIrrigation, #variableIrrigationFactor, water-rights.ts:1200-1214 | source-verified (structure) |
+| Executed | covered by trace fact 3 | sensor-irrigation.ts#sensorIrrigationAdvice, tools/registry/crop-animal-expansion.ts | source-verified (structure) |
+| Effective | covered by trace fact 4 | yield.ts#waterStressFactor:89, soil.ts#waterStress | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | yield.ts#waterStressFactor:89, soil.ts#waterStress | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | yield.ts#waterStressFactor:89, soil.ts#waterStress | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | yield.ts#waterStressFactor:89, soil.ts#waterStress | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-06 (Low)** — yield.ts waterStressFactor is a duplicate advisory alias. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-07 (Low)** — lodgingLossFactor remains advisory only. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `engine/water-rights.ts#pivotUniformityFactor:601` returns 1 at ≥85% and `max(0.5, 0.55 + pct/200)` below; `applyIrrigateCompletion:1179-1185` uses it in `deliveryFactor` and `walkPivotInspection`, so a clogged pivot visibly reduces retained soil water and the field-quality record.
+2. `variable-irrigation.ts#setVariableIrrigation` / `#variableIrrigationFactor` are consumed at settlement through `settleVariableIrrigation` (`water-rights.ts:1200-1214`) and the `set_variable_irrigation` / `schedule_fertigation` tools.
+3. `sensor-irrigation.ts#sensorIrrigationAdvice` is exposed as `schedule_irrigation` (`tools/registry/crop-animal-expansion.ts`), carrying noisy moisture advice; hidden moisture is not published.
+4. WF-08: `yield.ts#waterStressFactor:89` is an advisory alias of `soil.ts#waterStress`; only the soil helper reaches yield. This matches the prompt's advisory label.
+
+## Verdict for this stage
+
+PASS (advisory aliases noted). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

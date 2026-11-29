@@ -1,16 +1,19 @@
 # Stage 3 — Close-out action
 
-**Verdict: works via `winterise_irrigation`; the prompt-named `servicePivot` does not winterise.** **[source-verified]**
+Question: can the agent actually winterise and mutate the system state?
 
-**Design intent.** `lat.md/land-water.md#Water operations` describes `servicePivot` as uniformity maintenance; `#Irrigation hazards and frost` describes the priced close-out separately. The prompt conflates them; source does not.
+## Design intent
 
-**Current source trace.**
-- `tools/registry/field-work.ts#winterise_irrigation` (~260) dispatches `createWinteriseIrrigationWorkOrder` (`registry-work-orders.ts:1859-2008`): validates the field, requires `hasIrrigationSystem`, refuses `NO_IRRIGATION_SYSTEM` / `ALREADY_CONTAINED` / `INSUFFICIENT_FUNDS`, posts one balanced 6,000-cent ledger entry, then either activates a machine+operator work order or directly completes via `#applyWinteriseCompletion`.
-- `water-operations.ts#servicePivot` (504-538) only debits `PIVOT_SERVICE_COST_CENTS`, raises `pivotUniformityPct` by `PIVOT_SERVICE_GAIN`, and never writes `winterisedYearIndex`/`winterisedDay`. It is exposed through `tools/registry/water-operations.ts` (~129).
-- Both `winterise_irrigation` and `manage_water_ops` have fallback schema keys. **[committed-artifact]**
+`lat.md/machinery-labor.md` and `lat.md/tool-domains.md` describe service actions and the water tool group.
 
-**Runtime probe.** Not run for the stateful tool (needs a `FarmState` fixture); helper status behavior probed in stage 2. **[source-verified]** for the tool wiring.
+## What works (source-verified)
 
-**What works / gaps.** Real state mutation plus settlement, with a no-machine path so an owner-only farm can close out. Gap: an agent following the prompt literally pays for uniformity and stays exposed to a burst — an agentic naming trap. Secondary: a tracked `pivotUniformityPct` alone makes a field "irrigated" via `hasIrrigationSystem:821`, even with no water right.
+- `winterise_irrigation` → `createWinteriseIrrigationWorkOrder` (`registry-work-orders.ts:1859`) → `applyWinteriseCompletion` (`water-rights.ts:841`) writes the winterised stamp and is charged. A no-machine path exists. The tool is exposed with a schema fallback.
 
-**Fix (Medium).** Add a `winterise` action to `manage_water_ops` delegating to `createWinteriseIrrigationWorkOrder`, or state in the `servicePivot`/`manage_water_ops` tool description that it does not winterise and name `winterise_irrigation` as the enabling tool.
+## What is broken / missing for an AI agent
+
+- **Medium finding:** `water-operations.ts#servicePivot` (`:504-538`) only charges `PIVOT_SERVICE_COST_CENTS` (6,000) and raises `pivotUniformityPct` by 8 (`:30`, `:41`). It never writes `winterisedYearIndex`/`winterisedDay`. The prompt's own "close-out = servicePivot" framing therefore misleads: the agent pays and still bursts.
+
+## How to fix
+
+Add a `winterise` action to `waterOpsToolEntries` that delegates to `createWinteriseIrrigationWorkOrder`, or amend the `manage_water_ops` description to say plainly that `servicePivot` does not winterise.

@@ -1,46 +1,49 @@
-# species-chore steward farmer — agent-readiness audit (v6, re-run)
+# Species-chore steward farmer — agent-readiness v6 (current-source re-audit)
 
-Overall verdict: **Partially functional**. Technical support is **partially functional (six paid chores, free registration, alerts and a live Night pass mutate persisted state; two seams are dead/truncated)**. Economic viability is **Not verifiable by a source-only audit — no fixed-seed 365-day run was performed, and egg collection books accrued units rather than minting inventory**.
+## Overall verdict: Partially functional
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
+Species registration and all six chores execute through public tools with real state effects, a live Night caller, and care-ledger stamps. However, several seams are advertised but not consumed: the guardian-dog walk's own-herd control refresh has no risk consumer (F1, High), `get_species_status` truncates due work to a count (F2, Medium), and `collect_eggs` books already-accrued units rather than minting saleable inventory (F3, Medium). Three Low discovery/advisory gaps remain (F4, F5, F6). **Source-only** audit; no runtime success claimed.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+- **Technical support:** Partially functional — chore execution/Night/care stamps execute; risk consumption, status detail and egg saleability are incomplete.
+- **Economic viability:** Not verifiable — no persona counterfactual was run.
 
-## Persona
-An agent running a full 365-day season through the public tool surface: register each eligible herd, perform every chore on its interval, track litter/egg/care effects, and answer due-work alerts. It does not diagnose disease, formulate rations, or market.
+## Scope and run parameters
 
-## Scope
-Species chores and their live consumers only (poultry, small-ruminant, guardian-dog chores). Home life, succession, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.
+Persona: chore steward registering poultry/small-ruminant/guardian-dog detail and performing brooder, litter, egg, hoof, parasite and walk chores on schedule. Out of scope: disease diagnostics, ration formulation, breeding, marketing. Seed would be `--seed 1`; ruleset `standard`; opening: default livestock opening (guardian-dog herds reachable via `buy_livestock` + `assign_guardian`); horizon 365 days. **No probe run — runtime not re-probed.**
+
+## Method and evidence labels
+
+**source-verified** — traced directly in current `src/` (HEAD `b170effb`) on 2026-11-29; basis of every finding. **committed-artifact** — prior dated reports, leads only. **runtime-probed** — none authorized or run, so runtime is not re-probed. **historical** — prior claims not re-established. No `bun test`, full check chain, or live provider. A source-only audit can establish a defect, not dispatcher success or one-seed profitability.
+
+Ranking: **Critical** (core-loop blocker/state corruption/harness crash/money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
+
+## Severity counts (current open)
+
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 1 | 2 | 3 |
 
 ## Stage documents
-| Stage | File | Technical verdict |
-|---|---|---|
-| 1 Orientation | stage-1-orientation.md | Partially functional |
-| 2 Registration | stage-2-registration.md | Fully functional |
-| 3 Chore execution | stage-3-chore-execution.md | Partially functional |
-| 4 State effects | stage-4-state-effects.md | Partially functional |
-| 5 Alerts and Night effects | stage-5-alerts-and-night-effects.md | Partially functional |
-| 6 Predation interplay | stage-6-predation-interplay.md | Partially functional |
-| 7 Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
-## Supporting documents
-- `findings-and-fixes.md` — ranked findings, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
-- `verification.md` — evidence classes, symbol-location audit, gate coverage, and probe limitations.
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Registration | Fully functional | [stage-2-registration.md](stage-2-registration.md) |
+| 3 | Chore execution | Partially functional | [stage-3-chore-execution.md](stage-3-chore-execution.md) |
+| 4 | State effects | Partially functional | [stage-4-state-effects.md](stage-4-state-effects.md) |
+| 5 | Alerts and Night effects | Partially functional | [stage-5-alerts-and-night-effects.md](stage-5-alerts-and-night-effects.md) |
+| 6 | Predation interplay | Partially functional | [stage-6-predation-interplay.md](stage-6-predation-interplay.md) |
+| 7 | Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
-## Key symbol index (current owners)
-| Symbol | Current location |
-|---|---|
-| `SPECIES_CHORES / registerSpeciesDetail / performSpeciesChore / speciesChoreAlerts / advanceSpeciesChoresNight / guardianWalkReduction / withoutGuardianWalkStamp` | `src/farmbench/engine/species-husbandry.ts (:100, :513, :177, :450, :535, :387, :436)` |
-| `CARE_TASK_SPECS / careStatus / herdIsNeglected / recordCareTask` | `src/farmbench/engine/care.ts` |
-| `registerPredation / predationRisk / assignedGuardianReduction / assignGuardian / installPredatorControl / advancePredationNight / predationAlerts / predationRiskView` | `src/farmbench/engine/predation.ts (:268, :399-401, :300, :440)` |
-| `runNightDomainPasses / createLaborSystem` | `src/farmbench/engine/labor-system.ts (:701 calls advanceSpeciesChoresNight)` |
-| `speciesHusbandryToolEntries / predationToolEntries` | `src/farmbench/tools/registry/species-husbandry.ts:17 / predation.ts:23` |
-| `livestockToolEntries` | `src/farmbench/tools/livestock/livestock.ts` |
-| `livestockNavValueCents` | `src/farmbench/engine/zone-observability.ts:305 (imported scoring.ts:63, used :446)` |
+## Top open issues
 
-## Re-run summary
-Findings carried forward (all re-verified source-verified): 6. Now-fixed/resolved: see `findings-and-fixes.md`. Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).
+- **F1 (High):** walked guardian dog's own-herd control refresh is dead — `predationRisk` filters `guardian_dog` controls.
+- **F2 (Medium):** `get_species_status` returns only a due count; chore ids/costs/enabling tools are only in `get_observation`.
+- **F3 (Medium):** `collect_eggs` books already-accrued units; no saleable inventory is minted.
+- **F4/F5/F6 (Low):** missed-chore notice has no named consumer; `herdIsNeglected` has no caller; chore interval is advisory.
+
+## Now-fixed / resolved since the prior report
+
+None confirmed. All six prior findings re-verified present in current `src/`. F5 refined (zero callers, not merely `careStatus`); F1 dead control-refresh comment unchanged. `observe-alerts.ts` changed only for `MACHINE_GROUNDED`, unrelated to F4.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

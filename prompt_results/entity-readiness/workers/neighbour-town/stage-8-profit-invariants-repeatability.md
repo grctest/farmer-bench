@@ -1,24 +1,34 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
+## Claim under audit
+
+Can a fixed-seed year of town interactions be reconciled through price/reputation changes with a repeatable second season?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Standing survives tick/year | `src/farmbench/engine/community.ts:461-484`; `state/invariants.ts` | source-verified |
-| NAV standing line | `src/farmbench/engine/scoring.ts:400-422` | source-verified |
-| 365-day clock | `src/farmbench/core/calendar.ts` | source-verified |
+| `scoring.ts#scoreFarmRun` (standing loop `:399-422`) | source-verified | neighbour standing priced in NAV |
+| `invariants.ts#assertStateInvariants` | source-verified | reputation/ledger invariants |
+| `reputation.ts#adjustReputation:233-242` | source-verified | persists across ticks |
+| Terminal 365-day run | not re-probed | no dispatcher probe authorized |
 
-## Complete trace
+## End-to-end trace
 
-- Source supports persisted standing and priced effects; second season starts from stored state.
-- No fixed-seed 365-day run executed (no authorization): terminal reachability and economic viability unproven.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Settled | `donate` / `trade_with_neighbour` | priced/trade | ledger + standing | Night collects | invariants | data | NAV priced standing | `community.ts:218-260`, `:760-829` | source-verified |
+| Durable | tick/year boundary | n/a | — | tick runs | reputation persists | — | — | `reputation.ts:233-242` | source-verified |
+| Repeatable | second season | n/a | — | — | — | — | — | no runtime probe | not re-probed |
 
-## §3 specific checks
+## Verdict
 
-- Technical support: partial. Economic viability: not established.
+**Not verifiable (source-only).** No economic viability or runtime success claim. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- TO-01 (Medium), NB-03 (Low).
+Positive (authorized): seeded 365-day run with town donations reaches terminal state with balanced ledger. Negative: forged band/standing argument must not change price or NAV.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day / 1460-tick horizon. Evidence source-verified; runtime not re-probed.

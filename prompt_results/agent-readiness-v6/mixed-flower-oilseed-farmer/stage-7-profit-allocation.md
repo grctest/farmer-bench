@@ -1,25 +1,16 @@
-# Stage 7 — Profit allocation — mixed flower + oilseed farmer
+# Stage 7 — Profit allocation (source-verified)
 
-Verdict: **Not verifiable**. Evidence: **source-verified** for mechanics; economics **not verifiable**. Audit control: seed 1 (recorded, not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Per-enterprise margin is observable, but the balance-sheet NAV does not separate the two enterprises.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Settled | ledger / NAV | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/nav.ts#detailedNavSync` | both enterprises land in generic inventory/cash lines | source-verified |
-| Effective | allocation seam | lot `productId`, `unit`, `handlingClass` | contributions separable in state | source-verified |
-| Durable | invariants | `engine/state/invariants.ts#assertStateInvariants` | generic guards | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| flower margin view | `engine/flower-enterprise.ts#flowerEnterpriseBudget` (`:72`), `flowerEnterpriseObservation` (`:138`) | source-verified | supported |
+| oilseed cash/receivable | `settledLotPriceCents`, `settleDueCollections`, `postLedgerEntry` | source-verified | supported |
+| NAV / scoring | `engine/scoring.ts#scoreFarmRun`, `state/nav.ts#detailedNavSync` | source-verified | **MX-07 (open)** |
+| invariants | `invariants.ts#assertStateInvariants`, `invariants-extra.ts#assertHistoryAndGradedLots` | source-verified | supported |
 
-## Trace
+**Trace:** both enterprises post to the shared ledger; `flowerEnterpriseBudget` aggregates flower revenue, labour and cooler cost by crop as an observation view. NAV assembly values both lots through the single generic `inventory` bucket, so profit allocation is not independently reportable from source (MX-07).
 
-- Intended reconciliation: flower seed/bunch revenue vs oilseed lb/IP revenue, shared labor, rotation effects — all separable only by lot metadata, not by dedicated NAV lines.
-- Per-enterprise cash cannot be computed without a fixed-seed run.
-- No runtime success claimed.
-
-## Gaps
-
-- No per-enterprise NAV line (shared with FF-05); source-only arithmetic cannot allocate shared labor cost.
-
-## Verdict rationale
-
-State carries enough metadata to distinguish the two enterprises, but profit allocation is explicitly not verifiable from source alone.
+**Verdict: partial — MX-07 (Low).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.

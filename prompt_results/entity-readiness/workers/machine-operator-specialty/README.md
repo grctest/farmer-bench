@@ -1,33 +1,43 @@
-# Machine operator — agentic readiness audit (index)
+# Machine operator specialty — agentic readiness audit (index)
 
-**Overall verdict: Partially functional.** Technical support: Partially functional/strong — operation mapping, qualification, engine hours/service, header/settings and contractor fallback are live; execution-time gates, recovery, settlement and probe remain. Economic result: Not established — source-only; no fixed-seed 365-day run.
+**Overall verdict: Partially functional.**
 
-All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+- **Technical support:** Partially functional/strong — specialty mapping, pre-bind machine/cold/fuel/header gates, service discipline and contractor fallback are live; payroll two-phase settlement and runtime proof remain.
+- **Economic result:** Not established — source-only; no fixed-seed 365-day run.
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Stage documents
 
 | Stage | Topic | Verdict |
 |---|---|---|
-| 1 | Identity Role And Reachability | Functional |
-| 2 | Best And Worst Working Conditions And Assignment | Partially functional |
-| 3 | Skill Qualification And Training | Functional |
-| 4 | Scheduling Capacity And Fatigue | Partially functional |
-| 5 | Task Assignment Review And Delegation | Functional |
-| 6 | Payroll Morale And Retention | Partially functional |
-| 7 | Safety Ppe And Health | Partially functional |
-| 8 | Performance Coaching And Autonomy | Partially functional |
-| 9 | Engine Hours Service Intervals And Condition | Functional |
-| 10 | Cold Start Winter Lay Up Fuel Reserve And Trafficability | Partially functional |
-| 11 | Combine Setup Header Scope And Harvest Losses | Functional |
-| 12 | Contractor Fallback When Capacity Is Short | Partially functional |
-| 13 | Failure Modes Economics Invariants And Repeatability | Not verifiable beyond source |
+| 1 | [Identity, role and reachability](stage-01-identity-role-and-reachability.md) | Functional |
+| 2 | [Best and worst working conditions and assignment](stage-02-best-and-worst-working-conditions-and-assignment.md) | Functional |
+| 3 | [Skill, qualification and training](stage-03-skill-qualification-and-training.md) | Functional |
+| 4 | [Scheduling, capacity and fatigue](stage-04-scheduling-capacity-and-fatigue.md) | Partially functional |
+| 5 | [Task assignment, review and delegation](stage-05-task-assignment-review-and-delegation.md) | Functional |
+| 6 | [Payroll, morale and retention](stage-06-payroll-morale-and-retention.md) | Partially functional |
+| 7 | [Safety, PPE and health](stage-07-safety-ppe-and-health.md) | Partially functional |
+| 8 | [Performance, coaching and autonomy](stage-08-performance-coaching-and-autonomy.md) | Partially functional |
+| 9 | [Engine hours, service intervals and condition](stage-09-engine-hours-service-intervals-and-condition.md) | Functional |
+| 10 | [Cold start, winter lay-up, fuel reserve and trafficability](stage-10-cold-start-winter-lay-up-fuel-reserve-and-trafficability.md) | Functional |
+| 11 | [Combine setup, header scope and harvest losses](stage-11-combine-setup-header-scope-and-harvest-losses.md) | Functional |
+| 12 | [Contractor fallback when capacity is short](stage-12-contractor-fallback-when-capacity-is-short.md) | Partially functional |
+| 13 | [Failure modes, economics, invariants and repeatability](stage-13-failure-modes-economics-invariants-and-repeatability.md) | Not verifiable beyond source |
 
 ## Supporting documents
-- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regression scenarios.
-- `verification.md` — method, evidence classes, probe configuration and resolved/stale citations.
+
+- `findings-and-fixes.md` — severity-ranked findings, exact fixes, positive/negative regressions, and resolved items.
+- `verification.md` — method, evidence classes, probe configuration, resolved/stale citations.
 
 ## Top findings
 
-1. MO-05 (High) — No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts
-2. MO-02 (Medium) — Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is
-3. MO-03 (Medium) — Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extend
+1. MO-05 (High) — no authorized fixed-seed run.
+2. MO-02/MO-03 (Medium) — conditional Night recovery and two-phase wage settlement.
+3. MO-01 (Low) — American-spelling module citation drift.
+
+## Now-fixed items (prior gaps that no longer reproduce)
+
+- MO-04 'cold-start/lay-up/trafficability applied only at execution' — RESOLVED: `scheduler/machine-capability.ts:100-282` is a shared pre-bind/activation gate returning `COLD_START_REFUSED`, `MACHINE_LAID_UP`, `FUEL_EMPTY`, `DUE_SERVICE`, `MACHINE_OUT_OF_SERVICE` with enabling tools; trafficability gated at creation/dispatch (`registry-work-order-planting.ts:664`, `scheduler/index.ts:832`). _[source-verified]_
+- Prior missing combine setting-window consumers — resolved: `machinery.ts:1352-1397` with persisted loss. _[source-verified]_
+- Prior blanket Night-recovery blocker — fixed for ordinary hands. _[source-verified]_

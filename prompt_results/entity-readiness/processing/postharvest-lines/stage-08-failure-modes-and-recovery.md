@@ -1,17 +1,28 @@
-# Stage 8 — Failure modes and recovery
+# Stage 08 — Failure modes and recovery — postharvest lines
 
-Enumerates guards and checks they reject without minting cash or lots.
+**Stage verdict:** Partially functional (source-verified)
 
-| Guard | Evidence | Class |
-|---|---|---|
-| Insufficient raw lot | `UNKNOWN_ID`/`INVALID_QUANTITY` (`engine/postharvest.ts:410-416`) | source-verified |
-| Eight-line cap | `RECORD_CAP_EXCEEDED` (`:331-333`), distinct from `ALREADY_INSTALLED` (`:328-330`) | source-verified |
-| Daily capacity | `CAPACITY_EXCEEDED` (`:439`) with `processedKg` day-key counter | source-verified |
-| Insufficient cash | `INSUFFICIENT_FUNDS` (`:452-454`, `:334-336`), before ledger | source-verified |
-| Caller-supplied grade/price | handler ignores these keys (`crop-animal-expansion.ts:104-111`); sale outlets echo `ignoredArgs` | source-verified |
-| Stale/spoiled lot | `EXPIRED_PRODUCT` via `gradedLotSaleGate` (`value-added-processing.ts:338-340`) | source-verified |
-| Blocked lien sale | `lienSaleGuard` applied in sale path (`market-channels.ts`) | source-verified |
-| Duplicate batch | **no guard** on `processHarvestLot` (suffixed ids instead) — **PH-03** | source-verified |
+Insufficient funds, capacity, unit and flower-only guards reproduce and are non-destructive; a repeat pass over a live lot is not rejected (PH-03).
 
-**Trace:** every rejection returns unchanged `state` before `postLedgerEntry`; retry after restoring cash/capacity or next day succeeds. PH-03 permits a second paid pass over a live lot.
-**Verdict:** PARTIAL — PH-03.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Insufficient funds | `engine/postharvest.ts:453-455` | source-verified | PASS — INSUFFICIENT_FUNDS before mutation. |
+| Capacity | `engine/postharvest.ts:435-440` | source-verified | PASS — CAPACITY_EXCEEDED. |
+| Wrong line/crop | `engine/postharvest.ts:417-424` | source-verified | PASS — NON_ORNAMENTAL_LOT / INVALID_UNIT. |
+| Duplicate pass | `engine/postharvest.ts:476-484` | source-verified | FAIL — PH-03: suffixed id minted, no DUPLICATE_BATCH. |
+| Blocked lien sale | `market-channels.ts:593-609` | source-verified | PASS — SALE_REQUIRES_LIEN_RELEASE. |
+
+## Complete trace
+
+1. Public tools: build/process/status plus sale outlets.
+2. All rejection branches return incoming state unchanged.
+3. Retry: acquire funds, wait for capacity reset, use the correct line, release lien, or sell graded stock.
+4. Night guards: dated spoilage rejects expired stock non-destructively.
+5. Observability: specific codes with data; alerts disclose enabling tools.
+6. Invariants and ledger balance hold on every rejection.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: PH-03. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

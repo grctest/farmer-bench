@@ -1,24 +1,20 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (cold-start farmer)
 
-Question: does a fixed-seed 365-day year reward cold readiness and punish ignored freeze risk?
+Verdict: **Unproven** — the committed lens patches condition once and never sees a freeze (`F-01`).
 
-## Design intent
+## What works
 
-The lens asks for committed seasonal evidence that cold-start decisions change condition, downtime and NAV.
-
-## What works (source-verified)
-
-- Cold risk, breakdowns, wear and exposure are real state mutations, so the mechanics can be consequential.
+- **[C]** `docs/reference/scripted-year-baseline.json` publishes a passing cold-start lens row (seed 3, `deltaCents: 349952`), re-verified by `scripts/check-reference-year.ts`.
+- **[S]** The engine can produce real cold costs: breakdowns, downtime, repair ledger entries, six-night cold-exposure loss cap (`machinery-system.ts:1688-1746`) and lay-up protection.
 
 ## What is broken / missing for an AI agent
 
-- **F-01 (High):** `machineLens` (`lifecycle-drivers-environmental.ts:457-471`, id `:940-946`) is a 1-day `SOUND`/`WORN` condition/resale proxy; no freezing day, cold-start roll or wear is exercised. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
-- Consequence: no committed artifact compares a cold-ready fleet against an ignored-freeze fleet.
+- **[S]/[C]** `F-01`: `machineLens('cold-start-machinery-farmer', 'machine condition + resale', SOUND, WORN, ['warmed','cold-start'])` (`lifecycle-drivers-environmental.ts:943-949`) runs for one day (`scenario-library.ts:795`); it never rolls a freezing night, a cold-start breakdown or a lay-up cost. The NAV delta is a condition patch, not cold-readiness economics.
 
-## How to fix
+## Fix
 
-Add a 365-day `cold_start` driver that switches fuel grade / lays up in one arm and compares condition, downtime, repair cash and NAV.
+Add a 365-day `cold_start` driver with real freezes, winter-diesel/refuel/lay-up tool calls, and published condition, downtime, repair cash and NAV deltas.
 
-## Previously-reported-now-fixed
+## Evidence
 
-None: the 1-day proxy finding still reproduces.
+[C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:943-949`, `src/farmbench/runner/scenario-library.ts:789-840`, `src/farmbench/engine/machinery-system.ts:1688-1746`.

@@ -1,25 +1,17 @@
-# Stage 4: diversity
+# Stage 4: diversity (rotation-planner, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Diversity index is published | `get_field_status`, observation | `rotationDiversityIndex` live | n/a | n/a | n/a | readout | n/a | field-history.ts#rotationDiversityIndex | source-verified |
-| Only external consumer is the persona-lens harness | n/a | `lifecycle-drivers-environmental.ts:1659` proxy | counterfactual transform only | n/a | n/a | n/a | no dedicated NAV credit | lifecycle-drivers-environmental.ts | source-verified |
-| Monoculture vs multi-field differ on the index | read tools | pure computation | n/a | n/a | n/a | 0 vs positive | n/a | field-history.ts | source-verified |
+| Gate | Symbol | Current source | Consumer | Evidence |
+|---|---|---|---|---|
+| Exposed | `rotationDiversityIndex` | `engine/field-history.ts:161` | one external caller | source-verified |
+| Effective (proxy) | `v6-rotation-diversity-farmer` | `runner/lifecycle-drivers-environmental.ts:1659-1666` (`proxyLens`, 160 vs 60 via growing-crop yield) | harness counterfactual only | committed-artifact |
+| Effective | `refinedRotationQualityFactor` | `engine/crop-quality.ts` | consecutive/root/legume penalties; no diversity input | source-verified |
 
-## Complete source trace
+## Trace
 
-`rotationDiversityIndex` computes a bounded index across recorded field histories and is published in status reads. Its only external caller is the v6 persona-lens harness, which labels it a proxy and applies a counterfactual transform rather than a settlement credit (R-03). Maximising diversity therefore moves a readout, not a priced agronomic variable on its own.
+`rotationDiversityIndex` publishes a diversity number from field history, but its only external caller is the `proxyLens` `v6-rotation-diversity-farmer` in the counterfactual harness (`lifecycle-drivers-environmental.ts:1659-1666`), which prices diversity through a careful/control yield transform. `refinedRotationQualityFactor` (`crop-quality.ts`) does not consume the index, so maximising diversity does not by itself change crop quality, yield or NAV in a live run (R-03, Medium). `lat.md/v6-remediation.md` and `CHANGELOG.md:16` mark the lane `proxy: true` (**committed-artifact**).
 
-## Stage findings
-
-- R-03: diversity is a proxy readout, not a settlement path.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [R-03](../findings-and-fixes.md#r-03--diversity-is-a-readout-with-a-scripted-proxy-consumer-not-a-settlement-path).

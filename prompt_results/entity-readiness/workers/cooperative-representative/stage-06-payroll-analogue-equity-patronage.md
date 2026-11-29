@@ -1,28 +1,28 @@
-# Stage 6 — Payroll analogue: equity, patronage and settlement
+# Stage 6: Payroll analogue: equity, patronage and settlement — Cooperative representative
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `PATRONAGE_CASH_PCT=50%`, 5¢/bu | `src/farmbench/engine/coop.ts:14,23` | source-verified |
-| `coopEquityValueCents` 15% haircut | `src/farmbench/engine/coop.ts:17,131-161` | source-verified |
-| Patronage posted via `postLedgerEntry` | `src/farmbench/tools/registry/community.ts:593-634` | source-verified |
-| Equity in NAV / invariant | `src/farmbench/engine/coop.ts#coopEquityFromState`; `lat.md/community-welfare.md:31` | source-verified |
-| Patronage once per year | `lat.md/community-welfare.md:31` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Equity in NAV | `coop.ts:131` `coopEquityValueCents`; `scoring.ts:176` includes it in NAV; `coop-system.ts:45` `coopPatronageCents`. | source-verified | pass |
+| Patronage split | `tools/registry/community.ts` splits patronage at `PATRONAGE_CASH_PCT=0.5` (`coop.ts:14`) into cash and allocated equity through `postLedgerEntry`. | source-verified | pass |
+| No double mint | `state/invariants.ts:248` rejects patronage settled more than once in a year. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `deliver_to_coop` splits conforming-bushel patronage into cash/equity (`patronageSplitCents`) and posts two balanced ledger entries; equity increments persisted `coop.equityCents` (`:660-669`).
-- `coopEquityFromState` provides haircut-valued holdings for NAV/observation.
-- Invariants require `coop_equity` ledger to match persisted equity (`lat.md/community-welfare.md:31`).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Equity valued into NAV — yes. Patronage at published pct — yes. No double-mint — replay/dedup paths present.
-
-## Findings raised here
-
-- None beyond `findings-and-fixes.md`.
+Equity cannot be minted twice; patronage matches delivered volume and cash/receivables settle once.

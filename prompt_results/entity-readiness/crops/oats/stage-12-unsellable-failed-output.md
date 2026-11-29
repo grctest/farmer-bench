@@ -1,36 +1,27 @@
-# Stage 12: Unsellable and failed output
+# Stage 12: Unsellable and failed output — Oats
 
-**Crop**: Oats (`oats`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-oats`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Fully functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| 16% severe gate rejects high-moisture lots | `grain-handling.json; elevator.ts#elevatorReceivingGateFor` | source-verified | confirmed |
-| contractSettlementMode and 0.8x fallback handle no-buyer lots | `timing-curves.ts#contractSettlementMode,#CONTRACT_FALLBACK_FACTOR; specialty-contracts.ts#contractSettlementCents` | source-verified | confirmed |
-| Mycotoxin/storage grade and invariants prevent mint or double sale | `drying.ts#mycotoxinRiskIndex; crop-quality.ts#grainGradeAfterStorageDays; invariants.ts#assertStateInvariants` | source-verified | confirmed |
-| food_grade_oats traceability holds respected | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Night rot/spoilage | drying.ts#safeStorageMoisture/#estimateDrying/#mycotoxinRiskIndex; crop-quality.ts#grainGradeAfterStorageDays/#advanceStoredCropQuality; storage-logistics.ts#binMixingSpoilageShare/#siloHeatingRisk/#advanceWetHoldingClocks; market-system.ts | source-verified | storage loss regrades lot |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Contract fallback, grade holds and invariants prevent a rejected lot from becoming cash or being sold twice.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+No defect reproduced at this stage against current source.
 
-## Stage conclusion
-
-Failed lots fall back to priced feed/spot and cannot be minted or sold twice.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

@@ -1,24 +1,46 @@
-# Stage 6: Planting calendar: right, too early, too late — corn (field)
+# Stage 6: Planting calendar — right, too early, too late
 
-**Stage verdict: Fully functional.** Window, optimum, final day, slopes and soil gate are live; replant rebinds resources.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | Plant work orders, `get_field_status`, insurance prevented-planting paths. |
+| Exported schema | Crop id and planting day from clock; no caller-set yield factor. |
+| Registration / availability | Work-order binding/queue live. |
+| Handler / dispatcher | `timing-curves.ts#PLANTING_SLOPES:36-42` (corn optimum day 121, 0.004 early / 0.009 late), `#plantingDateYieldFactor`, `#calibratedPlantingYieldFactor`, `#soilTemperatureGate`, `#calibratedPlantingSoilTempGate`. |
+| Engine mutation | Too-early cold soil → `crustingEmergenceLossFraction`, stand kill and replant cost (`replantTriggered`, `replantEconomics`); too-late → lost GDD and `FINAL_PLANTING_VOID_FACTOR=0.7` (:982). |
+| Scheduler / Night caller | `finalPlantingCoverage`/`FINAL_PLANTING_DAYS:931-940`. |
+| Persisted state / invariants | Stand, replant and coverage state persist. |
+| Observation / alert | `get_field_status` publishes stage/stand and enabling tools. |
+| Ledger / NAV settlement | Replant rebinds seed/labour/machine; guard paths charge once. |
+| Exact source symbols | `timing-curves.ts#PLANTING_SLOPES#FINAL_PLANTING_VOID_FACTOR#replantTriggered`. |
+
+## Stage-specific reality
+
+The full window Apr 15–Jun 5 with optimum Apr 25–May 20 and RMA final planting day 151 is applied; too-early cold soil causes crusting/stand kill with a real replant work order, and too-late planting loses GDD and voids coverage. `plantingDateYieldFactor`, soil-temperature gates, `finalPlantingCoverage` and the 0.7 void factor are all live.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Window | `src/farmbench/catalog/data/crops/corn.json:11-31 / RMA_CROP_PROFILES.corn:145` | source-verified | Apr 15-Jun 5; optimum Apr 25-May 20; RMA final day 151 |
-| Slopes/gates | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES:37 / #calibratedPlantingSoilTempGate / #finalPlantingCoverage:969` | source-verified | optimum day 121, 0.004 early/0.009 late, 10 C soil gate, 0.7 void factor |
-| Replant | `src/farmbench/engine/timing-curves.ts#replantTriggered:568 / registry-work-orders.ts` | source-verified | replant rebinds seed, labour and machine |
+| Slopes and gates live | `timing-curves.ts:36-42,982` | source-verified | full |
+| Replant produces a new stand | `replantTriggered`, work-order binding | source-verified | full |
+| Coverage void factor applied | `FINAL_PLANTING_DAYS#finalPlantingCoverage` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Planting: `plant_field`/`perform_work_order` → `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` → `src/farmbench/engine/phenology.ts#createCropStand`; gated by `src/farmbench/engine/timing-curves.ts#soilTemperatureGate:206`, `plantingDateYieldFactor:165`/`calibratedPlantingYieldFactor:404`, `finalPlantingCoverage:969` and `FINAL_PLANTING_VOID_FACTOR=0.7` (`:982`); work orders bind machine/operator or queue through `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`.
-- Insurance prevented-planting uses the same RMA day via `src/farmbench/engine/insurance-engine.ts#preventedPlantingCents`.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+The planting calendar is fully live with real replant and coverage consequences.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

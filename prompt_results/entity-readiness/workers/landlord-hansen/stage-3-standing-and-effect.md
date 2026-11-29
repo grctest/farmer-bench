@@ -1,26 +1,33 @@
 # Stage 3 — Standing and effect
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do `DEFAULT_REPUTATION_SCORE=50`, the band/multiplier helpers and `adjustReputation` change real price/terms from the named lessor's persisted standing?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `DEFAULT_REPUTATION_SCORE = 50`, bands/multipliers | `src/farmbench/engine/reputation.ts:71,96-114` | source-verified |
-| Bounded `adjustReputation` | `src/farmbench/engine/reputation.ts:199-242` | source-verified |
-| Named score drives rent/renewal/NAV | `lease-engine.ts:609-640`; `community.ts:1468`; `scoring.ts:426` | source-verified |
-| Named score not read by `open_negotiation` | `advanced-systems.ts:383-385` | source-verified |
+| `reputation.ts#reputationPriceMultiplier:106-109`, `#reputationTermsMultiplier:112-114` | source-verified | 50 → 1.000 on both; bounded 0..100 |
+| `lease-engine.ts:1230,1499` | source-verified | named key adjusted on lease standing/expiry |
+| `scoring.ts:426-429` | source-verified | named lessor key priced in NAV |
+| `advanced-systems.ts:386-388` | source-verified | negotiation uses generic key (LH-01) |
 
-## Complete trace
+## End-to-end trace
 
-- Standing persisted for `landlord-hansen` and mirrored through lease conduct; NAV prices it.
-- Negotiation opens neutral from generic key (LH-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `renegotiate_lease` | named key | standing delta + rent terms | Night expiry pass | reputation | terms | NAV priced | `lease-engine.ts:1230`, `scoring.ts:426` | source-verified |
+| Gap | `open_negotiation` | generic key | wrong score | n/a | — | band from generic | wrong terms | `advanced-systems.ts:386-388` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Real price/terms effect from persisted standing — partial (LH-01). No caller injection — yes.
+**Partially functional.** Standing is persisted and consequential for leases/NAV but not for negotiation opening (**LH-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- LH-01 (High).
+Positive: named-lessor score 60 shifts a negotiation's terms after LH-01. Negative: no lease history resolves to neutral 50, explicitly reported.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

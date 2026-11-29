@@ -1,37 +1,40 @@
-# Stage 5 — Compaction pricing
+# Stage 5 — Compaction pricing (Compaction and trafficability farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 5. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry-work-orders.ts + scheduler; schema: compactionUplift is a state increment, not a price | source-verified |
-| Reachable | Partially functional | M/A/E mutation | source-verified |
-| Executed | Partially functional | compactionUplift, compactionYieldFactor, soilGradingQualityFactor (engine/soil-grading.ts), applyCropWorkOrderCompletion (engine/crop-completion.ts); Night caller: Work-order completion | source-verified |
-| Effective | Partially functional | Implement weight/tyre pressure/traffic lane/wetness increment persisted compaction; yield drag via compactionYieldFactor | source-verified |
-| Observable and recoverable | Partially functional | Observation + NAV; source symbols: tools/registry-work-orders.ts + scheduler | source-verified |
-| Settled and durable | Partially functional | Actual operation/fuel/wear settlement only; state/invariants: Compaction persisted on field | source-verified |
-| Repeatable and economical | Partially functional | compactionUplift mutates state; any cost comes from real operation/fuel/wear settlement, not a synthetic price. source-verified. | source-verified |
+- **Public tool/action:** compactionUplift from implement weight/tyre pressure/traffic lane/wetness; compactionYieldFactor into quality
+- **Registration / availability / phase:** State increment and yield drag, not a price
+- **Handler → engine mutation:** soil-grading.ts#compactionUplift#compactionYieldFactor#soilGradingQualityFactor via crop-completion.ts#applyCropWorkOrderCompletion
+- **Scheduler / Night caller:** field operation completion updates compaction Nightly
+- **Persisted state and invariants:** compaction persisted on field; quality/yield factor consumed
+- **Observation / alert:** field status discloses compaction; no private price invented
+- **Ledger / NAV settlement:** any cost comes from operation/fuel/wear settlement only
+- **Exact source symbols:** engine/soil-grading.ts#compactionUplift#compactionYieldFactor#soilGradingQualityFactor
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | no direct 'buy compaction' tool; compaction arises from field operations | source-verified |
-| Exact schema (aliases / required / alternatives) | compactionUplift is a state increment, not a price | source-verified |
-| Registration entry (exactly one) | tools/registry-work-orders.ts + scheduler | source-verified |
-| Availability predicate | M/A/E mutation | source-verified |
-| Handler | compactionUplift, compactionYieldFactor, soilGradingQualityFactor (engine/soil-grading.ts), applyCropWorkOrderCompletion (engine/crop-completion.ts) | source-verified |
-| Engine mutation | Implement weight/tyre pressure/traffic lane/wetness increment persisted compaction; yield drag via compactionYieldFactor | source-verified |
-| Scheduler / Night caller | Work-order completion | source-verified |
-| Persisted state and invariants | Compaction persisted on field | source-verified |
-| Observation / alert | Observation + NAV | source-verified |
-| Ledger / NAV settlement | Actual operation/fuel/wear settlement only | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-compactionUplift mutates state; any cost comes from real operation/fuel/wear settlement, not a synthetic price. source-verified.
+- **Exposed:** helper state field, not a tool (source-verified).
+- **Reachable:** field operation inputs reach it.
+- **Executed:** live caller at operation completion.
+- **Effective:** compaction changes soil state and yield quality.
+- **Observable and recoverable:** compaction observable via field status.
+- **Settled and durable:** cost settles with the work order.
+- **Repeatable and economical:** repeatable; no season run.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

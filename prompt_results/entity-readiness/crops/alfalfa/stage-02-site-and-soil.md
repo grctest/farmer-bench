@@ -1,48 +1,20 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 2 — Site and soil — Fully functional
 
-## Claim under audit
-
-Verify soil factors are read pre-commit and that the legume rotation bonus is live.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` / `plant_crop` |
-| Registration + availability predicate | field-work registry |
-| Handler | soil-grading.ts / crop-quality.ts#refinedRotationQualityFactor:582 |
-| Engine mutation | Stand initialQuality gets rotation factor |
-| Scheduler / Night caller | Planting work order binds planter |
-| Persisted state + invariants | ROTATION_INTERVAL_YEARS.alfalfa = 3 (crop-quality.ts:1322) |
-| Observation / alert | get_field_status publishes pH/trafficability |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | crop-quality.ts:582-616; field-history.ts#rotationAcceptance:107 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Preceding alfalfa gives +2% to eligible successors | crop-quality.ts:606-611 | source-verified | PASS |
-| 2 | Rotation interval 3 enforced in pressure math | crop-quality.ts:1322 | source-verified | PASS |
-| 3 | pH/trafficability read pre-commit | soil-grading.ts | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Soil multipliers and pH sufficiency | soil.ts#phQualityFactor,#isTrafficable,#soilTrafficabilityReason | source-verified | Effective | pH critical for perennial stand. |
+| Rotation interval 3 and +2% legume bonus | crop-quality.ts#ROTATION_INTERVAL_YEARS,#refinedRotationQualityFactor:606-611 | source-verified | Effective | Preceding alfalfa credits successor. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 2 verdict: soil and rotation seams are live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Soil state visible before commitment — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

@@ -1,5 +1,12 @@
 # Stage 10 — Byproducts and manure
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** 20 kg/head/day accumulates and is handled by confinement/open-lot facilities with setbacks.
 
-Catalog `daily_manure_kg_per_head = 20` for feedlot; `SPECIES_LIFECYCLE_BASELINES.beef_feedlot.manureKgPerHeadPerDay = 20` (`calibrated-livestock.ts:52-57`) and `manureForDays:117-127` agree. `advanceHerdForTick` accumulates manure; facility choice (confinement barn vs open lot) feeds the manure-handling economics in `grazing.ts#manureHandlingEconomics` and `nutrient-herd-detail.ts`, with setback/capacity rules on land application. Manure quantity is distinct from bedding state. Cross-phase persistence is source-derived; no tick was re-probed.
+| Claim | Evidence | Source |
+|---|---|---|
+| Manure 20 kg/head/day | source-verified | `calibrated-livestock.ts`, `animals.json` |
+| Facility-specific handling | source-verified | is_cfo/manure profile paths |
+| Setback/capacity at land application | source-verified | `manure-application.ts`, `registry/manure.ts` |
+| Cross-boundary persistence | source-verified (source only) | tick writes inventory; no runtime probe |
+
+No runtime probe.

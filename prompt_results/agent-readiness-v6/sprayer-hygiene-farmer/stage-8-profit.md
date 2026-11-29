@@ -1,40 +1,19 @@
 # Stage 8 — Profit
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
-
-## Scope
-Whether the 365-day year rewards clean equipment through efficacy, yield, fines and rework; technical support versus persona economics.
+**Verdict:** Not verifiable. **Evidence:** source-verified + committed-artifact. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | scoring/status readers exposed. | source-verified |
-| Reachable | terminal state reachable only via a full dispatcher run. | source-verified |
-| Executed | no fixed-seed run executed. | not re-probed |
-| Effective | fines/costs post through `ledger.ts#postLedgerEntry`; efficacy reaches production. | source-verified |
-| Observable/recoverable | NAV/scoring reads project persisted truth. | source-verified |
-| Settled/durable | `computeNav`, `scoreFarmRun`, `assertStateInvariants`. | source-verified |
-| Repeatable/economical | second changeover/spray cycle source-supported; persona NAV unmeasured. | source-verified / not verifiable |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `scoring.ts#computeNav/#scoreFarmRun` | live | source-verified |
+| Reachable | no seeded hygiene-season run | not re-probed |
+| Executed | n/a | not re-probed |
+| Effective | efficacy/fines/rework paths live; two High hygiene gaps open | source-verified |
+| Observable | `buildObservation` | source-verified |
+| Settled | ledger/invariants helpers live | source-verified |
+| Repeatable / economical | **Not verifiable**; reference unprofitable seeds 1–3 | committed-artifact |
 
 ## Complete trace
-- **Tool/action and schema:** terminal scoring reads.
-- **Handler:** `scoreFarmRun`, `computeNav`.
-- **Engine mutation:** none at read; settlement from earlier stages.
-- **Scheduler/Night caller:** Night compliance fines feed ledger.
-- **Persisted state/invariants:** `assertSprayerHygieneState`, `assertStateInvariants`.
-- **Observation/alert:** terminal observation.
-- **Ledger/NAV:** cash/inventory/NAV once-only; contamination debit caps efficacy.
-- Exact symbols: src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun; src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
 
-## Positive path
-A fixed-seed 365-day hygiene season ends with higher net NAV than the override control.
-
-## Negative / guard path
-The seed-1 scripted reference loss is not attributed to this persona (proposed probe required).
-
-## Findings raised in this stage
-E-36-1 (economic, not verifiable). No runtime success claimed.
-
-## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Technical support for clean-equipment economics is partly wired, but H-36-1/H-36-2 mean contamination and storage economics are not fully live. Economic result: **Not verifiable from source alone** — no fixed-seed 365-day run, and the committed reference (root README, **committed-artifact**) is unprofitable on seeds 1–3 and does not establish persona profitability.

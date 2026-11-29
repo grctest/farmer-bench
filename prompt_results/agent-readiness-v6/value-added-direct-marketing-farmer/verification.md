@@ -2,7 +2,7 @@
 
 ## Method
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs used as implementation map: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `crop-operations.md`, `marketing-channels.md`, `enterprise-economics.md`, `events-markets.md`, `compliance-trade.md`, `livestock-systems.md`, `finance.md`, `finance-night.md`, `tool-domains.md`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). Design docs used as implementation map: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `crop-operations.md`, `marketing-channels.md`, `enterprise-economics.md`, `events-markets.md`, `compliance-trade.md`, `livestock-systems.md`, `finance.md`, `finance-night.md`, `tool-domains.md`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
 ## Evidence classes applied
 
@@ -19,21 +19,22 @@ Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (ye
 
 ## Direct source comparison that establishes F10-01
 
-- `markets.ts:145-148` and `market-channels.ts:661-668`: explicit `batches.some(b => b.outputLotId === lot.id && b.spoiled)` → `EXPIRED_PRODUCT`.
-- `markets-specialty.ts:995`: only `finishedGoodSaleGate(state, lot, state.clock)`.
-- `finishedGoodSaleGate` (`value-added-processing.ts:417-451`): checks graded lineage, `traceabilityComplete` and withdrawal only; returns `null` otherwise.
-- `advanceProcessingNight:818` sets `batch.spoiled = true` and haircuts `lot.valueCents`, but does **not** set a field that `finishedGoodSaleGate` reads. Therefore the specialty path has no spoilage block. This is a source-level parity defect, not a runtime inference.
+- `markets.ts:152-155` and `market-channels.ts:661-667`: explicit `batches.some(b => b.outputLotId === lot.id && b.spoiled)` → `EXPIRED_PRODUCT`.
+- `markets-specialty.ts:994-995`: only `finishedGoodSaleGate(state, lot, state.clock)`.
+- `finishedGoodSaleGate` (`value-added-processing.ts:423-457`): checks graded lineage, `traceabilityComplete` and withdrawal only; returns `null` otherwise.
+- `gradedLotSaleGate` (`:334-360`) handles `gradedSpoiled` but is keyed to `isGradedLotId`, not `processed_*`.
+- `advanceProcessingNight:834` sets `batch.spoiled = true` (`:898-902`) and haircuts `lot.valueCents` (`:883-892`), but sets no field `finishedGoodSaleGate` reads. Therefore the specialty path has no spoilage block. This is a source-level parity defect, not a runtime inference.
 
 ## Re-check of prior findings
 
-| Prior item | Current status | Basis |
-|---|---|---|
-| Specialty spoiled-lot sale (F10-01) | **Open** | direct outlet comparison (source-verified). |
-| Spoilage gate duplication (F10-02) | **Open** | `finishedGoodSaleGate:417` lacks clause (source-verified). |
-| Post-expiry-only alert (F10-03) | **Open** | `valueAddedAlerts:1419` (source-verified). |
-| IP isolation no writer | **Resolved** | `markets-specialty.ts:726` live writer (source-verified). |
-| Duplicate batch mint | **Recently tightened** | `processValueAddedBatch:578` (commit `d65e9624`, source-verified). |
+| Prior item | Current status | Basis | Evidence |
+|---|---|---|---|
+| Specialty spoiled-lot sale (F10-01) | **Open** | direct outlet comparison | source-verified |
+| Spoilage gate duplication (F10-02) | **Open** | `finishedGoodSaleGate:423` lacks clause | source-verified |
+| Post-expiry-only alert (F10-03) | **Open** | `valueAddedAlerts:1419` | source-verified |
+| IP isolation no writer | **Resolved** | `markets-specialty.ts:726` | source-verified |
+| Duplicate batch mint | **Resolved** | `DUPLICATE_BATCH` guard at `:602-605` | source-verified |
 
 ## Limits
 
-No runtime success is asserted. Source reasoning establishes the outlet-parity defect and the live processing/settlement wiring; it cannot prove a sale settles, a write-down posts at runtime, or that the enterprise pays back over two cycles. Economic verdict: **Not verifiable**.
+No runtime success is asserted. Source reasoning establishes the outlet-parity defect and the live processing/settlement wiring; it cannot prove a sale settles, a write-down posts at runtime, or that the enterprise pays back over two cycles. **Economic verdict: Not verifiable.**

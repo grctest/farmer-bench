@@ -1,40 +1,36 @@
-# Stage 11: Resale, auction and NAV
+# Stage 11: Resale, auction and NAV — Potato harvester (2-row trailed) (re-audit)
 
-Entity: `potato_harvester_2row` (Potato harvester (2-row trailed)). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
+Stage gate assessment for `potato_harvester_2row` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-## Gate verdicts
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | source-only | source-verified |
-| Effective | Pass | source-verified |
-| Observable/recoverable | Pass | source-verified |
-| Settled/durable | Pass | source-verified |
-| Repeatable/economical | Not re-probed | runtime-probed (none) |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
-| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
-| Resale/auction consume persisted truth; fees split | `engine/machinery.ts#resaleValueAtCondition (400), #auctionRealisedGrossCents (1560), #auctionSettlement (1711); engine/scoring.ts:549` | source-verified | Pass |
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
+|---|---|---|---|---|
+| Condition/hours-driven resale | `engine/machinery.ts#resaleValueAtCondition; #realisticResaleValueCents:477` | source-verified | pass | — |
+| Auction gross vs fee split | `engine/machinery.ts#auctionRealisedGrossCents:1560, #auctionSettlement:1711` | source-verified | gap | COMMON-04 |
+| Ledger posts once; NAV counts one side | `engine/ledger.ts#postLedgerEntry; engine/scoring.ts#scoreFarmRun` | source-verified | pass | — |
 
 ## Complete trace
 
-- `resaleValueAtCondition` (machinery.ts:400-412) prices from the persisted full-condition basis and condition; `auctionRealisedGrossCents` (1560-1616) applies condition × hours × age depreciation (0.4 floor) × ±10% noise; `auctionSettlement` (1711-1730) applies 3% + 15,000¢ (COMMON-04).
-- `postLedgerEntry` posts cash/inventory once; `scoreFarmRun` sums machinery resale in NAV (engine/scoring.ts:549-550), so asset and proceeds are not both counted after sale.
-- Private sale, auction and relist all read the same persisted `resaleValueCents` / condition truth.
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/machinery.ts#resaleValueAtCondition; #realisticResaleValueCents:477`; `engine/machinery.ts#auctionRealisedGrossCents:1560, #auctionSettlement:1711`; `engine/ledger.ts#postLedgerEntry; engine/scoring.ts#scoreFarmRun`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-## Findings touching this stage
+## Stage verdict
 
-- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
-- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
-- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
-- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
-- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
-- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
-- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
-- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).
+This stage is **partially functional** under the source-only gate set. Open findings on this stage: **COMMON-04** [Low].
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

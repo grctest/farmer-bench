@@ -1,42 +1,38 @@
-# Stage 3: Skills, certifications and training
+# Stage 3 — Skills, certifications and training
 
-## Auditor stance
-
-Seed `farmbench-audit-049-operator`, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
+Scope: verify skill band/default, training gain, earned certs and specialty floor are real and consumed. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Skill band/default | `hire_worker` validates 0.3–2, default 1 (`tools/registry/labor.ts:366-400`) | source-verified | persisted on `WorkerState.skill` |
-| Skill scales work | `workerSkillFactor` (`workforce.ts:1114`) | source-verified | harvest settlement consumes it |
-| Training | `trainWorker` (`labour-management.ts:514`), gain 0.1, cap 2 (`:114-120`) | source-verified | persisted skill increase |
-| Earned certs | `attemptCertification` (`workforce.ts:957`), `CERT_EXAM_IDS` (`:1104`), cost 6000c (`:48`) | source-verified | paid seeded exam grants real certs |
-| Specialty consumption | `WORKER_SPECIALTIES.machine_operator.minSkill = 0.6` (`workforce.ts:31`), `SPECIALTY_FOR_OPERATION` (`scheduler/index.ts:234`) | source-verified | floor enforced at `:355-360` |
+| Skill band/default | `hire_worker` 0.3–2 default 1 (`tools/registry/labor.ts:415-428`) | source-verified | on `WorkerState.skill` |
+| Skill scales work | `workerSkillFactor` (`workforce.ts`) | source-verified | harvest settlement consumes it |
+| Training | `trainWorker` (`labour-management.ts`) | source-verified | bounded positive skill gain |
+| Earned certs | `attemptCertification` (`workforce.ts`), `CERT_EXAM_IDS` | source-verified | paid seeded exam grants real certs |
+| Specialty floor | `WORKER_SPECIALTIES.machine_operator.minSkill = 0.6` (`workforce.ts:29`), `SPECIALTY_FOR_OPERATION` | source-verified | enforced at `operatorQualifiedForOperation` |
 | Missing cert blocks spray | `scheduler/index.ts:372-377` | source-verified | failure, not warning |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | `manage_workforce`, `hire_worker`, `coach_worker` registered once; cert declaration at hire rejected (OPE-02 fixed). |
-| Reachable | Operator employed; cert exam fee charged from cash. |
-| Executed | Dispatcher → `attemptCertification` → persisted cert on `WorkerState`; scheduler reads it. |
-| Effective | Earned sprayer_applicator/wps_handler satisfy the spray gate; machine_operator floor scales specialized work. |
-| Observable/recoverable | `get_worker_exposure`/readiness view publishes skill/certs/specialty; `manage_workforce certify` named. |
-| Settled/durable | Skill/certs persist on `WorkerState` through Night. |
-| Repeatable/economical | Deterministic exam draw; no run executed. |
+| Public tool/action + schema | `manage_workforce`, `hire_worker`, `coach_worker` |
+| Registration / availability | workforce/labor registries; cert exam charged from cash |
+| Handler | inline handler → `attemptCertification`/`trainWorker` |
+| Engine mutation | skill/cert persisted on employed `WorkerState` |
+| Scheduler/Night caller | `operatorQualifiedForOperation` at bind |
+| Persisted state / invariants | no phantom cert (owner absent from labour workers) |
+| Observation / alert | readiness view publishes skill/certs/specialty |
+| Ledger/NAV settlement | exam fee on `labour.cert` stream |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
+## Findings
 
-`attemptCertification` charges a seeded 6,000c roll on the `labour.cert` stream (`workforce.ts:957`) and a pass raises skill; `CERT_EXAM_IDS` (`:1104`) publishes the exam set. `operatorQualifiedForOperation` requires both spray certs for hired spray work (`scheduler/index.ts:372-377`) and the `machine_operator` skill floor 0.6 for mapped machine operations (`:355-360`). Earned certs also satisfy the `spray_hand` specialty mapping (`:338-341`).
+None stage-specific; OPE-02 resolved. See `findings-and-fixes.md`.
 
-## Stage findings and fixes
+## Regression scenarios
 
-No stage-specific finding. OPE-02 resolved (hire description). See `findings-and-fixes.md`.
-
-## Positive / negative regression scenarios
-
-- Positive: `manage_workforce certify` earns both spray certs after paid exams and the operator binds spray work.
-- Negative: a declared cert at hire returns `VALIDATION_ERROR`; missing cert blocks spray at booking.
+- Positive: paid exams earn both spray certs and the operator binds spray work.
+- Negative: declared cert at hire returns `VALIDATION_ERROR`; missing cert blocks spray at booking.
 - Probe status: **not run**.

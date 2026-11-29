@@ -1,17 +1,15 @@
 # Stage 4 — Husbandry — welfare-premium farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `manage_livestock` breed/assist_birth/parturition, `husbandry_task task=shear` | M/A/E, herd/animal | manageLivestock + animal-care registries | state-derived operator skill; `dystociaAtCalving` at Night; `dystociaRisk` immediate; `applyRoutineProcedure` once | Night birth and wool-clip pass | paid complications and shear relief observable | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Gates | Evidence class |
+|---|---|---|---|---|
+| `manage_livestock` (`breed`/`assist_birth`/`parturition`/`calving`), routine procedures, `husbandry_task task=shear` | `tools/livestock/registry-livestock.ts`, `engine/routine-husbandry.ts` | `engine/livestock-husbandry.ts#dystociaAtCalving/#shearingYield/#shearReliefActive`, `engine/livestock-ration.ts#dystociaRisk`, `engine/routine-husbandry.ts#applyRoutineProcedure` | Night `dystociaAtCalving`, state-derived operator skill, paid complications, shearing relief, annual wool-clip guard; no double-credit/charge | source-verified |
 
 ## Complete trace
 
-Immediate and Night paths use the same state-derived skill and do not double-credit or double-charge; `shearingYield`/`shearReliefActive` and the annual wool-clip guard are live. No finding.
+Immediate and Night husbandry paths are live and do not double-credit or double-charge. No stage-4 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

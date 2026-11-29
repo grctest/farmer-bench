@@ -1,48 +1,48 @@
 # Stage 2 — Shared input
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F19-01 fixed and re-verified).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-For cattle+crop: `manage_forage` or a valid hay lot into `manage_livestock action=feed` (`mix_tmr` only for a compatible ruminant ration). For bees+crop: `manage_bees action=place` into the live crop pollination factor.
+Cattle+crop: `manage_forage` or a valid hay lot into `manage_livestock action=feed`; bees+crop: `manage_bees action=place` into the live crop pollination factor. Verify exact action names and persisted receiving input.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | forage/feed and bee-placement tools registered once. | source-verified |
-| Reachable | Hay/hive prerequisites and domain gates. | source-verified |
-| Executed | `applyForageWorkOrderCompletion`/`manageBeesPlace` write persisted inputs. | source-verified |
-| Effective | `evaluateRation` consumes feed; `effectiveHives`/`pollinationFactor` read placement, and `harvestPollination` reaches `settledValueFactor` at harvest (F19-01). | source-verified |
-| Observable/recoverable | Cover days and pollination readouts observable. | source-verified |
-| Settled/durable | Feed inventory consumed; hive placement persists. | source-verified |
-| Repeatable/economical | No parallel feed economy; placement read by crop quality/yield. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Forage, livestock feed and bee placement actions registered once with real names. | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries`; `tools/livestock/registry-livestock.ts#manageLivestock`; `tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` | source-verified | Pass |
+| Reachable | Feed requires feed lots; placement requires hives and crop field. | `engine/forage.ts`; `engine/bees.ts#effectiveHives:672` | source-verified | Pass |
+| Executed | Hay lots created/consumed through shared inventory; hive placement persisted. | `forage.ts#applyForageWorkOrderCompletion`; `registry-livestock-bees-actions.ts#manageBeesPlace` | source-verified | Pass |
+| Effective | `evaluateRation` consumes feed lots; placed hives read by crop quality/yield at harvest (F19-01 fixed). | `livestock-ration.ts#evaluateRation`; `crop-completion-harvest.ts:1004-1047` | source-verified | Pass |
+| Observable / recoverable | No parallel feed economy; exact action names in registry. | `tools/registry/inputs.ts#inputsToolEntries`; `observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Inventory consumed exactly once; placement persisted across ticks. | `storage-logistics.ts#consumeInventoryQuantity`; `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second seam cycle structurally available; production economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_forage`, `manage_livestock action=feed`, `manage_bees action=place`, `mix_tmr` only for compatible rations.
-- **Registration and availability predicate:** `forageToolEntries`, `inputsToolEntries`, `manageBeesPlace`; domain and lot/hive prerequisites.
-- **Handler:** Forage work-order completion creates hay lots; bee placement writes apiary seam.
-- **Engine mutation:** `evaluateRation` reads feed lots; `effectiveHives` reads placed hives.
-- **Scheduler / Night caller:** `grazeCoverCrop`/`grazePaddock` standing-cover consumption; `runTick` advances both domains.
-- **Persisted state and invariants:** `assertStateInvariants` holds for shared seams.
-- **Observation / alert:** Feed-cover and pollination readouts with enabling tools.
-- **Ledger / NAV / settlement:** Feed inventory draw once; pollination reaches settled value at harvest.
-
-Exact source symbols: src/farmbench/engine/forage.ts#FORAGE_CROPS / #applyForageWorkOrderCompletion; src/farmbench/engine/livestock-ration.ts#evaluateRation; src/farmbench/engine/bees.ts#pollinationFactor / #effectiveHives; src/farmbench/engine/crop-completion.ts:2127-2171.
+- **Public tool / action and schema:** `manage_forage`, `manage_livestock(feed)`, `manage_bees(place)`.
+- **Registration / availability predicate:** lots/hives/fields present.
+- **Handler:** forage lot creation/feed consumption or hive placement.
+- **Engine mutation:** inventory/hive state persisted.
+- **Scheduler / Night caller:** forage work orders via scheduler; pollination read at harvest.
+- **Persisted state / invariants:** mixed-domain invariants after mutation.
+- **Observation / alert:** feed/pollination notices.
+- **Ledger / NAV / settlement:** feed cost posted once; no duplicate credit.
 
 ## Positive path
 
-Place hives and confirm `effectiveHives` plus rented hives multiply into harvest `settledValueFactor`; or trace a hay lot into feed consumption.
+Place hives in a crop field; assert pollination factor at harvest reflects `effectiveHives` (F19-01 fixed).
 
 ## Negative / guard path
 
-Attempt a bee-only flowering effect with no placement persisted; assert no pollination value at harvest.
+Feed without a lot or place hives without a field; assert typed rejection with unchanged inventory.
 
 ## Findings raised in this stage
 
-None (F19-01 fixed and re-verified). See `findings-and-fixes.md`.
+None (F19-01 re-verified fixed). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

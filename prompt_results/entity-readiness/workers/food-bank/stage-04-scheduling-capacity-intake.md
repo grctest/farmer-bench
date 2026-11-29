@@ -1,28 +1,35 @@
 # Stage 4 — Scheduling, capacity and intake limits
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is intake capacity bounded and enforced for both product and cash donations, replay-safe, integer-conserved and durable across Night passes?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `FOOD_BANK_DAILY_INTAKE_CAP_UNITS = 1000` | `src/farmbench/engine/state/community-state.ts` | source-verified |
-| Product capacity check | `src/farmbench/tools/registry/community.ts:1251-1265` | source-verified |
-| Cash branch passes `unitsConsumed: 0` | `src/farmbench/tools/registry/community.ts:1355-1363` | source-verified |
-| Night restores intake | `src/farmbench/engine/community.ts#resetFoodBankIntake` (`:279-295`) | source-verified |
-| Integer/conserved quantities | `src/farmbench/tools/registry/community.ts:1215-1238,1281-1296` | source-verified |
+| `engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS:58` | source-verified | 1000 units/day |
+| `tools/registry/community.ts:1251-1265` | source-verified | product branch rejects `quantity > remainingUnits` with `enablingTool: end_day` |
+| `tools/registry/community.ts:1338-1366` | source-verified | cash branch passes `unitsConsumed: 0`; no cap check |
+| `engine/community.ts#deriveDonationTransferId` (`:248+`) | source-verified | replay id from clock/neighbour/source; quantity/amount cannot forge a second gain |
+| `engine/state/invariants-community.ts#assertFoodBankIntake:81-121` | source-verified | cap constant, receipt count, donation points validated |
 
-## Complete trace
+## End-to-end trace
 
-- Product donations enforce day/phase/remaining capacity; `resetFoodBankIntake` restores the published cap at Night while keeping receipts/points.
-- Cash donations bypass capacity accounting (FB-02).
-- Transfer id derived from clock/neighbour/source lot, not quantity/amount — replay-safe.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Reachable | `donate` product | phase in `FOOD_BANK_INTAKE_PHASES` | remainingUnits debited | reset each Night | intake state + invariant | `nextWindow` in rejection | +8 standing once | `community.ts:1251-1265` | source-verified |
+| Gap | `donate` cash | same phases | cash debited, 0 units | reset each Night | receipt persisted | none | +≤12 standing, uncapped | `community.ts:1338-1366` | source-verified (gap) |
+| Durable | replay attempt | `DUPLICATE_DONATION` at `:199-207` | no mutation | n/a | receipts survive tick | specific code | no second gain | `community.ts:198-207` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Bounded intake — yes for product, no for cash (FB-02). Integer/conserved lots — yes. Replay — guarded. Intake survives Night — yes.
+**Partially functional.** Product capacity, replay and invariants are real; cash gifts bypass the cap (**FB-02**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- FB-02 (Medium).
+Positive: a 25,000¢ gift within published cap posts one charity debit and one gain. Negative: a beyond-cap cash gift must return `INTAKE_CAPACITY_EXCEEDED` after FB-02; a replay returns `DUPLICATE_DONATION`.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

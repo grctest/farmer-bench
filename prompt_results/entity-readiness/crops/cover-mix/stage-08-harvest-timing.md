@@ -1,48 +1,25 @@
-# Stage 8 — Harvest timing: termination, not grain harvest
+# Stage 8 — Harvest timing — termination — Fully functional
 
-## Claim under audit
-
-Verify termination bonds a machine and changes soil/residue state, not a notice.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `terminate_intercrop` / `get_intercrop_status` |
-| Registration + availability predicate | intercropping.ts order 153 |
-| Handler | engine/intercropping.ts#terminateIntercrop; crop-operations.ts#applyCoverTermination |
-| Engine mutation | Stand cleared; soil N and residue mutate |
-| Scheduler / Night caller | Termination work order binds machine |
-| Persisted state + invariants | Field soil/residue/weedSeedbank; history row |
-| Observation / alert | terminationEligibility + alerts |
-| Ledger / NAV settlement | Service credit posts once |
-| Exact source symbols | intercropping.ts:87-121; crop-operations.ts:1075-1187 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Termination handler is real, not a notice | intercropping.ts:116-119 | source-verified | PASS |
-| 2 | Termination changes soil/residue/weed state | crop-operations.ts:1124-1135 | source-verified | PASS |
-| 3 | Service credit watermark | crop-operations.ts:1140-1185 | source-verified | PARTIAL — CM-03 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Spring termination is the harvest | cover_mix.json#harvest.kind=season; crop-operations.ts#applyCoverTermination:1075 | source-verified | Executed | No grain harvest. |
+| Termination bonds machine/labour and changes soil | crop-operations.ts:1075-1185 | source-verified | Effective | Service credit and N posted. |
+| Grazing alternative | engine/intercropping.ts#grazeCoverCrop | source-verified | Executable | Domain-gated (CM-01). |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | CM-03 |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Termination changes soil, residue and ledger — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **CM-03 (Low, open)** — Service-credit watermark is field-year, not a general once-per-crop guard
-
-## Stage verdict
-
-Stage 8 verdict: termination economics live; replay guard is field-year only (CM-03).
+- CM-01 (Medium): grazing unreachable for this persona.

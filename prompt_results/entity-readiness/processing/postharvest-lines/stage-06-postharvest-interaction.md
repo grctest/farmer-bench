@@ -1,14 +1,27 @@
-# Stage 6 — Postharvest interaction
+# Stage 06 — Postharvest interaction — postharvest lines
 
-Verifies the raw lot's persisted quality feeds the batch rather than a caller label.
+**Stage verdict:** Partially functional (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Real raw lot required | `processHarvestLot` resolves lot by id and rejects `UNKNOWN_ID`/`INVALID_QUANTITY` (`engine/postharvest.ts:410-416`) | source-verified |
-| Flower persisted quality preserved | `grade: flowerLot ? (lot.grade ?? storageQuality?.flowerQuality?.grade ?? 'florist_c') : profile.grade` (`:494-496`) | source-verified |
-| Non-flower quality ignored | four profiles hard-code `grade: 'A'` (`:46,57,68,79`) — **PH-02** | source-verified |
-| Caller cannot forge grade/price | tool handler `process_harvest_lot` passes only `lotId`/`lineId` (`crop-animal-expansion.ts:104-111`) | source-verified |
-| Value added from source value | `valuePerKg = lot.valueCents / lotKg` (`:461`), so provenance is the raw lot's booked value | source-verified |
+The raw lot's value and grade feed the graded output, but non-flower quality does not change the hard-coded `A` grade (PH-02).
 
-**Trace:** harvested inventory lot → `lotQuantityKg` → `processHarvestLot` → graded lot with persisted source value/grade → sale gate. The 7-day window (`pruneProcessedDays`) bounds capacity counters only.
-**Verdict:** PARTIAL — PH-02: non-flower lots receive a fixed grade despite source quality.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Raw value feeds output | `engine/postharvest.ts:462-468` | source-verified | PASS — valuePerKg from booked lot value. |
+| Flower grade from state | `engine/postharvest.ts:495-497` | source-verified | PASS — lot.grade/storageQuality used. |
+| Non-flower grade fixed | `engine/postharvest.ts:47,58,69,80,495-497` | source-verified | FAIL — PH-02: always profile.grade 'A'. |
+| Caller label ignored | `tools/registry/crop-animal-expansion.ts:104-111` | source-verified | PASS — no grade/price arg forwarded. |
+
+## Complete trace
+
+1. Public tool: `process_harvest_lot`.
+2. Engine: output grade and value derived from the consumed lot's state (flower) or the static profile (non-flower).
+3. Postharvest interaction: `POSTHARVEST_PROCESSING_WINDOW_DAYS=7` ages capacity counters; graded lots carry dated shelf life.
+4. Observation: status and alerts disclose graded state and age.
+5. Ledger: cost and premium posted (premium unbalanced — PH-01).
+6. Invariants: unique graded ids, safe-integer quantities, no caller-grade injection.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: PH-02. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

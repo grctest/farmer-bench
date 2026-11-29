@@ -1,20 +1,21 @@
-# Stage 5 — Compound disaster
+# Stage 5 — Compound disaster (storm-outage farmer)
 
-Question: do storm campaigns add real outage steps?
+Verdict: **Fixed at the grid step; probability disclosure gap remains** (`F-03`).
 
-## Design intent
+## What works
 
-`lat.md/weather.md` describes compound-disaster campaigns whose steps include power loss.
-
-## What works (source-verified)
-
-- `weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS` (`:37`) defines `power_outage` steps (`:52,91,125,150`), re-exported by `weather.ts:1651`.
-- `events.ts:394` maps campaign steps to event ids via `CAMPAIGN_STEP_EVENT_IDS`.
+- **[S]** `weather.ts:1676` re-exports `COMPOUND_DISASTER_CAMPAIGNS` from `weather-compound-disasters.ts:37`, where campaigns schedule multi-hazard steps (`lat.md/weather.md#Climate regimes`).
+- **[S]** `events.ts#CAMPAIGN_STEP_EVENT_IDS:475-480` maps the `power_outage` step to event id `power_outage`; `:752-758` opens a `power_outage` incident; **`GRID_OUTAGE_EVENT_IDS:255-259` includes `power_outage`, and the loop at `:785-794` calls `reportGridOutage` for it** — the previously reported "incident but no grid cut" dead end no longer reproduces.
+- **[S]** `emergency-response.ts#INCIDENT_PLAYBOOKS:29+` provides a `power_outage` playbook with real response actions.
 
 ## What is broken / missing for an AI agent
 
-- **F-01 (High):** `power_outage` is absent from `STORM_OUTAGE_EVENT_IDS` (`events.ts:66-76`; `power-system.ts:284`), so the campaign step opens a `power_outage` incident (`:568-570`) but never calls `reportStormGridOutage` (`:595-597`). `gridUp` stays true — the outage is notice-only.
+- **[S]/[C]** `F-03`: the background 25% engine roll and the 20% catalogue probability stack with campaign outages but are not disclosed as separate hazards.
 
-## How to fix
+## Fix
 
-Add `power_outage` to both outage id sets (or map the step to a `storm` event) and add a regression test asserting `gridUp === false` after a campaign outage step.
+Publish the combined/separate outage probabilities in `get_power_status` and in the incident view.
+
+## Evidence
+
+[S] `src/farmbench/engine/events.ts:255-259,475-480,752-758,785-794`, `src/farmbench/engine/weather-compound-disasters.ts:37`, `src/farmbench/engine/emergency-response.ts:29+`. [C] `src/farmbench/catalog/data/events/events.json:302-305`.

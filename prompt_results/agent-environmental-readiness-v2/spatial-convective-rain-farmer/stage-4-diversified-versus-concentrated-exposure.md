@@ -1,11 +1,15 @@
-# Stage 4 — Diversified vs concentrated exposure
+# Stage 4 — Diversified versus concentrated exposure
 
-Spreading fields must change correlated flood and dry risk at settlement.
+Spreading fields must change correlated flood/dry risk before settlement.
 
-**Design intent:** `lat.md/spatial-realism.md#Field zones` and `lat.md/weather.md#Field weather` imply diversification changes joint exposure; `lat.md/precision-agronomy.md` covers zone management.
+## What works
+The field-level path genuinely differentiates nearby fields by distance (`weather.ts:762-799`), so a diversified footprint is physically meaningful in standard runs.
 
-**What works (source-verified):** field positions are stable and each field's precipitation is resolved from its own location (`weather.ts:748,798`); `fieldWeather` returns per-field rain, frost, hail and drift inputs that feed crop outcomes. Two nearby fields therefore share a storm centroid while distant fields diverge, at least on the standard path.
+## What is broken or missing for an agent
+The agent cannot read the cell centroid, distance, correlation or precip factor from any tool before exposure is locked. `quotes.ts:904` uses the correlation helper only for contract pricing, and the runtime tool inventory confirms no `get_field_weather`. Without those fields, diversification is a reasoning exercise, not an agent-visible decision.
 
-**What is broken (source-verified, Medium):** there is no agent tool to change field footprint or to compare pairwise correlation before exposure is locked. Observability publishes positions but not correlation or cell factors (Stage 1, F-3), so the diversification decision cannot be priced from the read surface. **Fix:** add a `get_field_weather` read returning cell centroid, distance, correlation and precip factor, and a footprint-comparison view.
+## Fix
+Publish `convectiveCellXM`, `convectiveCellYM`, `distanceKm`, `correlation` and `precipFactor` on the field observation and add `get_field_weather`.
 
-**Verdict:** correlation is physically real; the diversification decision is not tool-supported.
+## Evidence
+[S] source-verified, [R] runtime-probed (tool inventory); `findings-and-fixes.md#F3`.

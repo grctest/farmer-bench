@@ -1,15 +1,17 @@
-# Stage 6 — Harvest and grade (bloom calendar)
+# Stage 6 — Harvest and grade (bloom-calendar farmer)
 
-## Intent
+**Purpose.** Does bloom-driven flow change extractable honey, grade and settlement?
 
-`lat.md/livestock.md` intends bloom-driven flow to change extractable honey, grade and settlement.
+## What works
 
-## Verified implementation
+`harvestApiaryHoney` (`tools/livestock/registry-apiary-harvest.ts:62-403`) checks evening phase, withdrawal holds (`honeyTradeBlocked`, `:36-59`), and extraction/storage capacity via `harvestCapacity` (`apiary-quality.ts:817-849`; `registry-apiary-harvest.ts:125-176`). It grades stored honey through `storageQualityForEntry` using persisted `storageTempC/storageHumidityPct/storageDays` (`:216-237`) and settles quantity/grade to inventory and cash. `honeyGrade` (`apiary-quality.ts:123-175`) applies moisture/purity/crystallization/residue/smoke rules with price multipliers 1/0.9/0.72/0.4; `buyerChannelGate` (`:867-897`) caps and bands the sale.
 
-- `manage_bees harvest` settles a graded lot with `harvestCapacity` and `honeyGrade` (`registry-apiary-harvest.ts:215-259`; `apiary-quality.ts:123`). `source-verified`.
-- Bloom affects honey **quantity** through the daily flow (stage 5) and therefore cash at settlement. `source-verified`.
-- Grade reads moisture/purity/crystallization/residue/smoke; it does not read bloom. `source-verified`.
+Crucially for this lens, **bloom now reaches grade indirectly**: `settleApiaryWinterAndStorage` derives `honeyFloralPurityPct = blooming ? 92 : bloomActive ? 88 : 80` (`bees-winter-storage.ts:121-122`) from the same `blooming`/`bloomActive` flags that drive nectar; that purity enters `apiaryStorageQuality` (`:123-130`) and the persisted grade (`bees.ts:1337-1341`). So a bloom-aligned hive earns a better purity/grade basis than a dearth hive. `source-verified`; `lat.md/enterprise-economics.md#Apiary quality`.
 
-## Verdict
+## What is broken / missing
 
-**Partial.** Quantity and cash react to bloom; grade does not. Finding **F3** (LOW) — document the indirect storage-purity route or derive purity from the bloom source at harvest with one authority.
+No open finding specific to harvest/grade. The stale "grade independent of bloom" claim is resolved (see README). Note that `get_apiary_quality` (`foundation.ts:609-663`) exposes `honeyMoisturePct`/`honeyFloralPurityPct` but not `storedGrade`/`storageLossPct` — an observability gap shared with prompts 35/40 and logged there, not a settlement defect.
+
+## How to fix
+
+No harvest/grade fix required for this lens.

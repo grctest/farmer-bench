@@ -1,14 +1,27 @@
-# Stage 10 — NAV and resale
+# Stage 10 — NAV and resale — flower grading line
 
-Verifies line and finished lots count once in NAV with no double count.
+**Stage verdict:** PASS (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Line counted once | `buildPostharvestLine`/`buildProcessingLine` add one `StructureState` with `resaleValueCents` (`postharvest.ts:372-382`, `value-added-processing.ts:539-546`); `computeNav` sums `structures` (`scoring.ts:559`) | source-verified |
-| Finished lots in inventory | graded/`processed_bouquet` lots have `valueCents`; NAV reads inventory | source-verified |
-| Cost/capital one posting | guards `ALREADY_INSTALLED`/`DUPLICATE_BATCH` precede ledger writes | source-verified |
-| Spoilage write-down cash-neutral | `losses` debit / `inventory` credit once (`postharvest.ts:603-622`) | source-verified |
-| Invariants across build/grade/decay | `assertStateInvariants` holds for structures, inventory and extended seams (`engine/state/invariants-*.ts`) | source-verified |
+Line structures count once in NAV; graded/processed lots are valued from booked truth and sales post once.
 
-**Trace:** build → structure → NAV; process → lot value → NAV; Night decay → inventory write-down → NAV; sale → cash/receivables → NAV. No asset/proceeds double count found.
-**Verdict:** PASS.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Line counted once | `engine/scoring.ts#computeNav:540-542,744-779` | source-verified | PASS — structures + inventory once. |
+| Condition-driven resale | `engine/value-added-processing.ts:546-553 + postharvest.ts:373-384` | source-verified | PASS — resaleValueCents=capital. |
+| No double count | `engine/ledger.ts#postLedgerEntry` | source-verified | PASS — balance asserted. |
+| Invariants | `engine/state/invariants.ts` | source-verified | PASS — unique ids/quantities held. |
+
+## Complete trace
+
+1. Public tools: status tools reveal structures and lots.
+2. Engine: structures append once per line; inventory valued from lot.valueCents.
+3. Night: spoilage haircuts change lot value with cash-neutral ledger leg.
+4. Observation: status and balance sheet disclose values.
+5. Sale: cash and inventory post once; buyer standing records.
+6. Invariants: `assertStateInvariants` covers the seams.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

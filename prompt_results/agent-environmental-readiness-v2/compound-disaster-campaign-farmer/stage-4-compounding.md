@@ -1,30 +1,22 @@
-# Stage 4 — Compounding: do overlapping hazards amplify?
+# Stage 4 — Compounding
 
-Purpose: verify stacked hazards multiply rather than sum or are ignored. **Verdict: event losses compound; incident losses do not.**
+**Verdict: Event losses compound; incident losses and magnitude reads do not.**
 
 ## Design intent
 
-`lat.md/events-markets.md#Event magnitude and breadth`:39 defines the compound factor; `lat.md/compliance-trade.md#Compliance filings`:9 covers claim consequences.
-
-## Source verification
-
-- `events.ts:813-819` stamps `compoundEventFactor` on events when hazards overlap; `events-breadth.ts` uses it in `eventLossCents` `[source-verified]`.
-- `emergency-response.ts:430-432` `advanceIncidentsNight` charges `lossPerDayCents * (1 - containment * 0.75)` with no factor (M4) `[source-verified]`.
-- `events.ts:552-551` emits a `COMPOUND_EVENT_FACTOR` notice with the computed factor `[source-verified]`.
+`lat.md/events-markets.md#Event magnitude and breadth` expects overlapping hazards to amplify rather than sum or be ignored.
 
 ## What works
 
-The event side of the model genuinely amplifies overlapping hazards through a stamped factor and discloses it to the agent.
+- [source-verified] `compoundEventFactor(activeCount)` (`events.ts:1032+`) is stamped on triggered events (`:610-619`) and consumed by `eventLossCents` (`events-breadth.ts:111-139`) for event losses.
+- [source-verified] `events.ts` emits a `COMPOUND_EVENT_FACTOR` notice when hazards overlap.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M4:** the larger, nightly incident losses ignore the same factor, so a correctly identified compound campaign still settles as independent losses `[source-verified]`.
-- **M5:** per-stage severity 0.4–0.9 is collapsed to a band midpoint, so severity differences between stages do not change magnitude `[source-verified]`.
+- [source-verified] `advanceIncidentsNight` (`emergency-response.ts:468-470`) charges `lossPerDayCents * (1 - containment * 0.75)` with no compound factor (M4).
+- [source-verified] `eventMagnitude` (`events-breadth.ts:56-67`) returns `(band.low + band.high)/2` for banded events, ignoring the campaign step's raw 0.4–0.9 severity (M5).
+- [source-verified] `tools/registry/events.ts:179-184` adds live `state.events` count to schedule-derived `active.length`, double-counting fired campaign steps (M6).
 
 ## How to fix
 
-Pass the campaign factor into `advanceIncidentsNight` and interpolate magnitude from raw severity. See `findings-and-fixes.md` M4, M5.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Multiply incident `lossCents` by `min(2, factor)`; interpolate magnitude from raw severity within the band; dedupe the hazard count by event/campaign id.

@@ -1,13 +1,28 @@
-# Stage 1 — Identity, catalog and discovery (flower cooler)
+# Stage 1 — Identity, catalog and discovery
 
-**Intent.** A `flower_cooler` asset kind with a distinct structure id space and a bunch-capacity field, exposed via build/inspect tools.
+**Stage verdict:** Partial (engine-ready, unreachable)
+**Findings:** F-C1
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool/schema | `register_infrastructure_asset`/`infrastructureToolEntries` and `storageToolEntries#hold_flowers`; no cooler tool | Fail |
-| Engine | `INFRASTRUCTURE_ASSET_KINDS` (infrastructure-assets.ts 134-147) is closed, no cooler; `addInfrastructureAsset` rejects unknown kinds | Fail (F-C1) |
-| Structure state | `STRUCTURES` (scenario.ts) has no cold store; `StructureState` (state/storage-state.ts) has no bunch-capacity field | Fail (F-C1) |
+| Kind + spec | `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS / #FLOWER_COOLER_BUILD_SPEC` | source-verified |
+| Due day/cost | `infrastructure-service.ts 27-28, 65-66, 84` | source-verified |
+| Bunch capacity field | `state/storage-state.ts#bunchCapacity / scenario.ts#flowerCoolerStructureTemplate` | source-verified |
+| No tool caller | `tools/registry/structures.ts 305-323 (enum excludes cooler)` | source-verified |
 
-**Evidence matrix:** kind list [source-verified F-C1]; add/assert rejection [source-verified F-C1]; STRUCTURES/StructureState [source-verified F-C1]; direct grep for `flower_cooler` -> none [source-verified F-C1].
+## Complete trace
 
-**Findings:** F-C1 (Critical). **Regression:** + (post-fix) register a unique cooler with condition 100 + bunch capacity, invariant passes; - unknown kind/duplicate id rejected with no cash/state change.
+- **Exposed:** kind, spec, build function and gates exist in engine; no build tool
+- **Reachable:** template explicitly does not change the opening farm
+- **Executed:** `buildFlowerCoolerStructure` has no caller
+- **Effective:** no live cooler can be created through tools
+- **Observable:** holding tools know the cooler shape but none exists
+- **Settled:** construction posting exists in the unreachable builder
+- **Repeatable:** n/a
+
+## Fix / next step
+
+Add `flower_cooler` to `build_structure` (`tools/registry/structures.ts`) and call `buildFlowerCoolerStructure`; the prompt’s "no kind exists" premise is stale.

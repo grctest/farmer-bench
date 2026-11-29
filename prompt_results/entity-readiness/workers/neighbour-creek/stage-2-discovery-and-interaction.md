@@ -1,26 +1,34 @@
 # Stage 2 — Discovery and interaction
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Can the agent discover `neighbour-creek` and initiate a documented interaction (neighbour exchange / setback-relevant spray / manure decision) through a public tool?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_community` / `get_reputation` discovery | `src/farmbench/tools/registry/community.ts:289-368` | source-verified |
-| `get_drift_risk` observation | `src/farmbench/tools/registry/community.ts:1629-1665` | source-verified |
-| Spray/manure work-order tools registered | `src/farmbench/tools/registry.ts:145-157,736-738` | source-verified |
-| No id-resolved water setback tool | `work-order-planning.ts:453-458`; `CR-01` | source-verified |
+| `tools/registry/community.ts#get_community:357-368` | source-verified | always-available discovery |
+| `tools/registry/community.ts#trade_with_neighbour:720-829` | source-verified | cash trade with any id (NB-01) |
+| `tools/work-order-planning.ts:453-458` | source-verified | nearest-sensitive buffer derived from neighbour distance |
+| `crop-interventions.ts:285` | source-verified | drift exposure consulted in spray work orders |
 
-## Complete trace
+## End-to-end trace
 
-- Agent discovers water-body neighbour via `get_community`; spray/manure interactions go through work-order tools whose buffer uses `nearestSensitiveNeighbour`, not the creek id (CR-01).
-- `trade_with_neighbour` can interact but has no kind gate (NB-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Reachable | `get_community` → id → spray/trade | always on | — | n/a | — | band + flag | — | `community.ts:357-368` | source-verified |
+| Executed | `trade_with_neighbour` | no kind gate | sale posted | n/a | inventory + reputation | data | cash ledger | `community.ts:720-829` | source-verified |
+| Gap | setback interaction | no neighbour-id gate | advisory only | n/a | — | `get_drift_risk` advisory | — | `work-order-planning.ts:453-458` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Discovery — yes. Documented interaction via public tool — generic; id-specific setback — CR-01.
+**Mostly functional.** Discovery and generic interaction are live; the specific setback interaction is advisory (**CR-01**) and the creek is cash-tradeable (**NB-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-01 (Medium), CR-01 (Medium).
+Positive: a spray work order near the creek reports derived buffer from state. Negative: after CR-01, an inside-setback spray returns `WATER_SETBACK_VIOLATION`.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

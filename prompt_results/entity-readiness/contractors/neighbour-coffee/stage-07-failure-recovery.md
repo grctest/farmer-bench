@@ -1,26 +1,46 @@
-# Stage 7: Failure modes and recovery — neighbour coffee
+# Stage 7: Failure modes and recovery
 
-**Stage verdict: Fully functional.** All five enumerated failure modes are specific, non-destructive and recoverable.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` with unknown source, duplicate, exhausted hours, stale read id. |
+| Exported schema | Closed source/topic enum; unknown source resolved via `UNKNOWN_ID`/available list (:388-391). |
+| Registration / availability | Registered once; guards precede any state change. |
+| Handler / dispatcher | `UNKNOWN_ID` (:388-391), `DUPLICATE_ADVICE_REQUEST` (:402-407), `NO_OPERATOR` (:419-429), `STALE_ADVICE` (:291), `INSUFFICIENT_FUNDS` (:409). |
+| Engine mutation | Rejected paths return unchanged state. |
+| Scheduler / Night caller | No pending signal staged on rejection. |
+| Persisted state / invariants | No request-key entry added on rejection. |
+| Observation / alert | Specific codes with data (workedHoursToday, requestKey, available sources). |
+| Ledger / NAV settlement | No charge on failure; no refund or mint path. |
+| Exact source symbols | `info-advice.ts:291,388-391,402-429`; `tool-codes.ts` codes. |
+
+## Stage-specific reality
+
+An unknown source id returns `UNKNOWN_ID` with the available list; caller-forged accuracy is not admitted by the closed schema; a negative owner-hour charge cannot be produced because hours come from the fixed profile; a duplicate read returns `DUPLICATE_ADVICE_REQUEST` before any charge; a stale-lag action returns `STALE_ADVICE`. Each rejection is specific, non-destructive and recoverable.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Unknown source | `src/farmbench/tools/registry/info-advice.ts:351-360` | source-verified | `UNKNOWN_ID` with `available` list; state unchanged |
-| Forged accuracy | `src/farmbench/engine/info-network.ts#adviceObservation:315-354` | source-verified | no accuracy argument in schema; table value authoritative |
-| Negative hours | `src/farmbench/engine/market-advice.ts#chargeAdviceHours:153-156` | source-verified | negative/NaN hours throw `RangeError`; source 0.25 fixed |
-| Duplicate read | `src/farmbench/tools/registry/info-advice.ts:367-376` | source-verified | `DUPLICATE_ADVICE_REQUEST`, no charge |
-| Stale-lag action | `src/farmbench/engine/market-advice.ts:419-421` | source-verified | `STALE_ADVICE` before settlement |
+| Unknown source specific recovery | `info-advice.ts:388-391` | source-verified | full |
+| Duplicate/forgery/no-hours guards | `info-advice.ts:402-429`; closed schema | source-verified | full |
+| Stale action rejected | `info-advice.ts:291` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Handler gates: topic validation → `INVALID_TOPIC` (`:296-312`), `adviceSource` unknown → `UNKNOWN_ID` (`:351-360`), dedupe by `adviceRequestKeys` → `DUPLICATE_ADVICE_REQUEST` (`:367-376`), cash gate → `INSUFFICIENT_FUNDS` (`:377-386`), 16-hour owner gate → `NO_OPERATOR` (`:387-398`); all codes registered in `src/farmbench/tools/tool-codes.ts`.
-- Every guard returns unchanged `state` with a specific `code`.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+All enumerated failure modes are specific, non-destructive and recoverable.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

@@ -1,14 +1,26 @@
-# Stage 02 — Purchase and inventory (P2O5/K2O)
+# Stage 2 — Purchase and inventory
 
-**Intent.** Purchase debits cash once, adds integer units, enforces lead time, rejected purchase posts nothing.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool | `order_input` (`tools/registry/inputs.ts` 140) -> `placeInputOrder` (`input-market.ts`) | Pass |
-| Handler | state-derived price; ledger at order/delivery (362, 856, 1004); inventory lot at delivery (1027-1030) | Pass |
-| Idempotency | duplicate delivery-lot guard (999-1004) | Pass |
-| Schema | fallback `order_input` over-advertises generic keys | F-I4 |
+| Catalog price/units | `catalog/products.ts#loadProductCatalog / input-market.ts` | source-verified |
+| Ledger idempotency | `input-market.ts (delivery-lot guard)` | source-verified |
 
-**Evidence matrix:** purchase [source-verified Pass]; ledger [source-verified Pass]; lot idempotency [source-verified Pass]; schema drift [source-verified F-I4].
+## Complete trace
 
-**Findings:** F-I4 (Low). **Regression:** + order -> one debit, delivery -> one lot; - duplicate delivery -> no double posting.
+- **Exposed:** `order_input` tool
+- **Reachable:** cash + catalog product
+- **Executed:** debits cash once and adds integer units
+- **Effective:** inventory grows
+- **Observable:** market/status tools
+- **Settled:** single posting
+- **Repeatable:** duplicate delivery guarded
+
+## Fix / next step
+
+No fix required.

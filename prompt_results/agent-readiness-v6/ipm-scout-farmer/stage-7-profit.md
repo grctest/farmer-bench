@@ -1,40 +1,41 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (IPM scout farmer)
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
+Stage verdict: **Not verifiable** (source-only). Evidence: **source-verified** mechanics; **committed-artifact** baseline.
 
 ## Scope
-Trace scouting/treatment costs and avoided pest loss into grade, inventory value, sale cash and NAV; compare threshold discipline with calendar spraying and no treatment.
+Trace scouting/treatment costs and avoided pest loss into crop quality, harvest grade, inventory value, sale cash and NAV; compare threshold discipline with calendar spraying and a no-treatment control.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | scoring reads exposed. | source-verified |
-| Reachable | terminal state needs a full run. | source-verified |
-| Executed | no fixed-seed run executed. | not re-probed |
-| Effective | pest effects reach yield/grade via persisted state. | source-verified |
-| Observable/recoverable | NAV reads available. | source-verified |
-| Settled/durable | `scoreFarmRun`, invariants. | source-verified |
-| Repeatable/economical | threshold/calendar/control arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
+| Exposed | `get_nav_breakdown`, `get_field_status`, market reads registered. | source-verified |
+| Reachable | State derived from scouting, sprays and harvest. | source-verified |
+| Executed | Costs and sales post once; `fieldPestQuality:557` feeds quality. | source-verified |
+| Effective | `harvestGrade:172`, `sellSpotLot:794`, `scoreFarmRun:968` consume persisted quality/grade. | source-verified |
+| Observable/recoverable | Status/market reads disclose state. | source-verified |
+| Settled/durable | `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | **Not established**: no authorized fixed-seed persona run; baseline belongs to scripted driver. | committed-artifact |
 
 ## Complete trace
-- **Tool/action and schema:** terminal scoring reads.
-- **Handler:** `scoreFarmRun`, `computeNav`.
-- **Engine mutation:** none at read.
-- **Scheduler/Night caller:** Night pest/suppression passes feed yield.
-- **Persisted state/invariants:** unique work/lot ids; `assertStateInvariants`.
-- **Observation/alert:** terminal observation.
-- **Ledger/NAV:** cash once per sale; NAV from persisted grade.
-- Exact symbols: src/farmbench/engine/agronomy.ts#fieldPestQuality / #createAgronomySystem; src/farmbench/engine/harvest.ts#harvestGrade; src/farmbench/engine/markets.ts#sellSpotLot; src/farmbench/engine/scoring.ts#scoreFarmRun.
+- **Tool/action/schema:** `get_nav_breakdown`, `get_field_status`, `get_market_prices`, `sell_spot`.
+- **Registration/availability:** observability/market registry; `TOOL_REGISTRY:579`.
+- **Handler:** read handlers; sale handlers in market registry.
+- **Engine mutation:** scouting/spray costs, harvest lots, sales.
+- **Scheduler/Night caller:** Night pest/agronomy systems; scoring at `scoreFarmRun:968`.
+- **Persisted state/invariants:** `assertStateInvariants:115`.
+- **Observation/alert:** `buildObservation:2702`.
+- **Ledger/NAV:** `postLedgerEntry:141`; `scoreFarmRun:968`.
+- **Exact symbols:** `src/farmbench/engine/agronomy.ts:557`; `src/farmbench/engine/harvest.ts:172`; `src/farmbench/engine/markets.ts:794`; `src/farmbench/engine/scoring.ts:968`; `docs/reference/scripted-year-baseline.json` (committed-artifact).
 
-## Positive path
-A fixed-seed threshold-discipline season yields higher NAV than calendar spraying.
+## Positive path (proposed, not executed)
+Fixed-seed threshold-discipline season: assert higher NAV than calendar spraying at equal quality.
 
-## Negative / guard path
-Seed-1 reference loss is not attributed to this persona (proposed probe required).
+## Negative / guard path (proposed, not executed)
+No-treatment control: assert pest loss reaches grade and NAV; H-40-1/M-40-2 distort the threshold arm's decisions.
 
 ## Findings raised in this stage
-E-40-1 (economic, not verifiable). No runtime success claimed.
+E-40-1 (economic not verifiable). Treatment support is source-verified; persona profitability is not claimed.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

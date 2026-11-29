@@ -1,13 +1,25 @@
-# Stage 05 — Interaction with the enterprise (nitrogen fertilizer)
+# Stage 5 — Interaction with the enterprise
 
-**Intent.** N effect reaches yield/quality at the right stage; dependent reads consume persisted soil truth.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Soil -> demand | `nitrogenStress`, `nutrientSufficiency` (`soil.ts`) read persisted pools | Pass |
-| Yield/quality | `yield.ts` and crop valuation consume sufficiency; `scoring.ts` posts through `scoreFarmRun` | Pass |
-| Non-destructive labels | dependent reads use soil state, not caller's claimed application | Pass |
+| Soil → yield | `soil.ts#applyNutrients / #applyLime + yield.ts` | source-verified |
 
-**Evidence matrix:** sufficiency helper [source-verified Pass]; yield channel [source-verified Pass]; state-derived reads [source-verified Pass].
+## Complete trace
 
-**Findings:** none. **Regression:** + applied N raises sufficiency and the harvest valuation; - absent N yields documented lower sufficiency.
+- **Exposed:** n/a
+- **Reachable:** correct crop/window
+- **Executed:** nutrient/pH pools updated
+- **Effective:** yield/quality reads persisted soil
+- **Observable:** scouting/soil status
+- **Settled:** no separate posting
+- **Repeatable:** state persists
+
+## Fix / next step
+
+No fix required.

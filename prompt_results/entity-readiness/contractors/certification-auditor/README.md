@@ -1,51 +1,53 @@
-# Certification auditor (program relationship) — individual-entity audit (re-run against current source)
+# Certification auditor (program relationship) — entity-readiness audit (re-run 2026-11-28)
 
-## Verdict
+**Overall verdict: Partially functional.**
 
-- Overall: **Partially functional**
-- Technical support: **Partial technical support: six programs are catalog-resolvable, enrollment/audit/suspension/reinstatement and certified-sale resolution are live with live callers, and records completeness gates a premium. Audits are seeded with no hire_inspector identity and the Night audit redraws daily on incomplete records.**
-- Economic viability: **Not established. Per-acre cost, audit risk and premium are state-derived, but no fixed-seed season valued a short- and long-transition program.**
+## Results
 
-This is a source-only audit of one narrow entity. No dispatcher probe, `bun test`, full check chain, or live model provider was run; runtime success is not claimed. Every stale finding was re-verified against current `src/`; resolved items are marked FIXED under [findings-and-fixes.md](findings-and-fixes.md).
+- **Technical support:** Program terms, transition memory, audit draw, suspension/fines and premium resolution are live and persisted. Gaps are identity discovery, audit-marker keying and an undisclosed outlet prerequisite.
+- **Economic viability:** Per-acre cost vs certified premium is not proven by a single seed; no fixed-seed dispatcher probe was authorized.
 
-## Persona / fixed parameters
+**Persona parameters:** seed `rerun3-cert-20261128` (recorded, not executed), current default ruleset/calibrated tables, opening scenario with fields/herds and one short-transition plus one long-transition program, horizon 365 days (yearIndex 0), seeded audit survived and a certified sale attempted. No dispatcher probe authorized.
 
-| Parameter | Value |
+## Evidence policy
+
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+
+## Documents
+
+| Document | Contents |
 |---|---|
-| Seed | `1 (fixed; used only for source-level control-flow/arithmetic reasoning)` |
-| Ruleset | `standard` |
-| Opening scenario | canonical standard opening (CANONICAL_OPENING_ID) |
-| Horizon | 365 days / 4 phases per day / 1,460 ticks |
-| Runtime re-probe | Not authorized — not performed |
+| [README.md](./README.md) | This index, verdict and technical/economic split |
+| [stage-01-identity-service-id-and-discovery.md](./stage-01-identity-service-id-and-discovery.md) | Section-3 stage 1: Identity, service ID and discovery |
+| [stage-02-what-it-actually-does-versus-what-it-only-records.md](./stage-02-what-it-actually-does-versus-what-it-only-records.md) | Section-3 stage 2: What it actually does versus what it only records |
+| [stage-03-best-time-to-engage.md](./stage-03-best-time-to-engage.md) | Section-3 stage 3: Best time to engage |
+| [stage-04-worst-time-to-engage-and-lag-window-consequences.md](./stage-04-worst-time-to-engage-and-lag-window-consequences.md) | Section-3 stage 4: Worst time to engage and lag/window consequences |
+| [stage-05-booking-lead-time-and-capacity.md](./stage-05-booking-lead-time-and-capacity.md) | Section-3 stage 5: Booking, lead time and capacity |
+| [stage-06-pricing-and-reputation.md](./stage-06-pricing-and-reputation.md) | Section-3 stage 6: Pricing and reputation |
+| [stage-07-service-quality-and-gates.md](./stage-07-service-quality-and-gates.md) | Section-3 stage 7: Service quality and gates |
+| [stage-08-cancellation-penalties-and-failure-modes.md](./stage-08-cancellation-penalties-and-failure-modes.md) | Section-3 stage 8: Cancellation, penalties and failure modes |
+| [stage-09-interaction-with-fields-herds-machines-and-staff.md](./stage-09-interaction-with-fields-herds-machines-and-staff.md) | Section-3 stage 9: Interaction with fields, herds, machines and staff |
+| [stage-10-settlement-ledger-and-nav.md](./stage-10-settlement-ledger-and-nav.md) | Section-3 stage 10: Settlement, ledger and NAV |
+| [stage-11-standing-and-reputation.md](./stage-11-standing-and-reputation.md) | Section-3 stage 11: Standing and reputation |
+| [stage-12-profit-and-repeatability.md](./stage-12-profit-and-repeatability.md) | Section-3 stage 12: Profit and repeatability |
+| [stage-13-invariants-guard-paths-and-365-day-durability.md](./stage-13-invariants-guard-paths-and-365-day-durability.md) | Section-3 stage 13: Invariants, guard paths and 365-day durability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, exact fixes, positive/negative regressions, now-fixed items |
+| [verification.md](./verification.md) | Verification matrix, verdict reconciliation, runtime status |
 
-## Stage index
+## Findings summary
 
-| # | Stage document | Bottom line | Findings |
+| ID | Severity | Status | Finding |
 |---|---|---|---|
-| 1 | [Identity, service ID and discovery](stage-1-identity-and-discovery.md) | Six programs resolve; audits are seeded with no bookable inspector identity (H-1). | H-1 |
-| 2 | [What it actually does versus what it only records](stage-2-does-versus-records.md) | Certified status gates a real sale premium through resolveCertificationSale. | — |
-| 3 | [Best time to engage](stage-3-best-time-to-engage.md) | Transition years block fast-tracking and are visible before enrollment. | — |
-| 4 | [Worst time to engage and consequences](stage-4-worst-time-and-audit-consequences.md) | Records completeness and false claims trigger suspension; nightly redraw remains (M-1). | M-1 |
-| 5 | [Booking, lead time and capacity](stage-5-booking-lead-time-capacity.md) | No invented inspector capacity; enrollment idempotent with integer cent costs. | — |
-| 6 | [Pricing and reputation](stage-6-pricing-and-reputation.md) | Premiums are state-derived; local_csa needs a matching outlet flag (L-3). | L-3 |
-| 7 | [Service quality and gates](stage-7-service-quality-and-gates.md) | Night audits run, but the day-keyed marker redraws daily on incomplete claims (M-1). | M-1 |
-| 8 | [Cancellation, penalties and failure modes](stage-8-cancellation-penalties-failure-modes.md) | Lapse/failure/suspension are non-destructive with a reinstatement path. | — |
-| 9 | [Interaction with fields, herds, machines and staff](stage-9-interaction-fields-herds-staff.md) | Certification records touch sale channels, not work orders or machine capacity. | — |
-| 10 | [Settlement, ledger and NAV](stage-10-settlement-ledger-nav.md) | Per-acre costs and certified premiums settle once and persist across ticks. | — |
-| 11 | [Standing and reputation](stage-11-standing-and-reputation.md) | Standing-neutral beyond the premium; suspension affects the channel where documented. | — |
-| 12 | [Profit and repeatability](stage-12-profit-and-repeatability.md) | Transition memory carries into year 2; economic value not proven from source. | — |
-| 13 | [Invariants, guard paths and 365-day durability](stage-13-invariants-and-durability.md) | Certification invariants hold at the seam; no 365-day run executed (source-only). | — |
+| H-1 | High | OPEN | No hire_inspector tool: audits are seeded, so the counterparty has no bookable identity |
+| M-1 | Medium | OPEN | Night audit draws repeat daily, making effective audit probability far above the published annual rate |
+| L-3 | Low | OPEN | local_csa premium requires a matching outlet certification flag |
 
-## Findings index (current, after re-verification)
+## Now-fixed (no longer reproducing)
 
-| ID | Severity | Stages | Finding |
-|---|---|---|---|
-| H-1 | High | 1 | No hire_inspector tool: audits are seeded, so the verification counterparty has no bookable identity |
-| M-1 | Medium | 4, 7 | Night audit draws repeat daily, making the effective audit probability far above the published annual rate |
-| L-3 | Low | 6 | local_csa premium requires a matching outlet certification flag |
+none
 
-## Now-fixed items (stale findings resolved in current source)
+## Scope
 
-None: all stale findings remain present in current source.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for evidence, exact fixes and positive/negative regression scenarios, and [verification.md](verification.md) for method, sources read and evidence labels.
+Auditor relationship and program systems; full marketing, other specialists and general compliance regimes are out of scope.

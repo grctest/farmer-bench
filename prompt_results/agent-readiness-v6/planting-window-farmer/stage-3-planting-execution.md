@@ -1,30 +1,34 @@
-# Stage 3 — Planting execution (planting-window farmer)
+# Stage 3 — Planting execution
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-`plant_field` creates a proposed/queued/active work order with real seed units, machine and operator; scheduler completion applies establishment factors and the intended planting day. Partial because the override rides this path into coverage (V28-01).
+## Trace and evidence matrix
 
-## Evidence matrix
-
-| Item | Current source | Evidence class |
-|---|---|---|
-| `plant_field` (`*`, field-work) | `field-work.ts#fieldWorkToolEntries` | source-verified |
-| Work-order creation | `registry-work-order-planting.ts#createPlantingWorkOrder` | source-verified |
-| Activation | `registry-work-orders.ts#maybeActivateCropWorkOrder`; `registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
-| Scheduler completion | `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
-| Seed units / effectData | `registry-work-order-planting.ts:988-995,1068`; `invariants-foundation.ts:828-829` | source-verified |
-| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY`, `tool-validation.ts#validateToolArgs`, `dispatcher.ts#invokeTool` | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Proposed/queued/active states, `activate_work_order`, seed consumption, establishment factor, intended day and scheduler completion are wired; booked orders do not pay seed while unexecutable. | src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder; src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool/action & schema:** `plant_field` action `plant`, phase `*`; handler `createPlantingWorkOrder` accepts seed SKU, machine/operator and timing overrides; bounds-checks at `:996-1009`.
-- **Registration & availability:** single `field_work` entry; gated by `availableToolsForState` phase/domain and enabling inventory/cash.
-- **Handler:** builds effectData including `finalPlantingOverride` (`:1068`), proposes or activates via `maybeActivateCropWorkOrder`.
-- **Engine mutation:** seed inventory consumption on activation; `applyCropWorkOrderCompletion` computes planting fitness (`:758-764`), seed-lot establishment (`:779-784`) and late insurance factor (`:768-775`).
-- **Scheduler/Night caller:** scheduler advances proposed→queued→active; completion writes persisted stand state.
-- **Persisted state/invariants:** intended planting day stored in effectData; boolean override type-checked by `invariants-foundation.ts:828-829`.
-- **Observation/alert:** warnings from `collectPlantingWarnings` (override suppresses past-final warning).
-- **Ledger/NAV settlement:** no payment for proposed-only orders; activation binds seed and machine; yield/insurance factor reaches NAV via completion.
-- **Exact source symbols:** `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-orders.ts#maybeActivateCropWorkOrder`, `registry-work-order-activation.ts#activateOperationWorkOrder`, `crop-completion.ts#applyCropWorkOrderCompletion`.
+- **Public tool/action + schema** — `plant_field` (*) with real seed units, machine/operator; `activate_work_order`.
+- **Registration and availability predicate** — Work orders bind qualified resources or queue with activation path.
+- **Handler** — `createPlantingWorkOrder` queues/binds; activation consumes seed once; completion writes stand.
+- **Engine mutation / Night caller** — `runScheduler` settles active orders.
+- **Persisted state and invariants** — Seed/stand state validated at commit; queued seed not double-consumed.
+- **Observation/alert** — `buildObservation` exposes work-order status and enabling tools.
+- **Ledger/NAV settlement** — Seed cost posted once.
+- **Exact source symbol / evidence class** — tools/registry-work-order-planting.ts, tools/registry-work-order-activation.ts#activateOperationWorkOrder, engine/scheduler/index.ts#runScheduler — source-verified
 
-**Residual:** V28-01 (High) — a booked order can pay for seed while carrying a caller-declared override that voids the insurance consequence. Bound-versus-queued seed consumption and intended-day persistence are otherwise source-supported.
+## Stage verdict
+
+Fully functional.
+
+## Findings touching this stage
+
+None reproduce in current source.

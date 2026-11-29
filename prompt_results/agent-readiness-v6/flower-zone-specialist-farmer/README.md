@@ -1,37 +1,33 @@
-# The flower-zone specialist farmer — agentic-readiness audit (v6 re-run)
+# Audit index — The flower-zone specialist farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset **`standard`** (zones require opt-in `realism_v1`); opening scenario `standard`; horizon 365 days / 1460 ticks. No probe or live provider (no authorization) — runtime **not runtime-probed**. Evidence **source-verified**, **committed-artifact** or **historical**.
+**Overall verdict: Partially functional.** Zone creation/planting/harvest/observation mechanics are live (including flower cut-count/grade/vase-life alerts and `FL-` lot provenance), but the zone surface is opt-in under `realism_v1` rather than the recorded `standard` control, and the flowering-heat rule has no flower branch. Economics are **not verifiable** from source alone.
 
-## Overall verdict
+Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`** with zone claims explicitly qualified as **`realism_v1`**-gated (`README.md:14`); scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-- **Technical support: Partially functional.** Zones are implemented for crops generally (`createFieldZones`, `plantZone`, `harvestZone`, `planPlantFanout`, `planHarvestFanout`, `fieldRollupCropId`, `fieldZonesYieldFactor`), and flowers are valid crops with bunch units and cut-window parity mirrored across whole-field/zoned harvest. But zones are `realism_v1`-gated (not `standard`), and there is no flower cut-count/grade/vase-life zone alert, no flower heat rule, and no cull outlet. No runtime replay.
-- **Economic viability: Not verifiable.** Per-zone labor/revenue reconciliation needs a fixed-seed run; flower prices are provisional (committed-artifact).
+## Stage index
 
-## Premise correction (source-verified)
-
-Flowers are implemented; `lat.md/flowers.md` is the design map. Zone capabilities are real but opt-in.
-
-## Severity counts — Critical 0, High 3, Medium 2, Low 0
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | Focus | Stage verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Zone setup | Functional (source-only, `realism_v1`) | [stage-2-zone-setup.md](stage-2-zone-setup.md) |
-| 3 Per-zone planting | Partially functional | [stage-3-per-zone-planting.md](stage-3-per-zone-planting.md) |
-| 4 Per-zone cut counts | Partially functional | [stage-4-per-zone-cut-counts.md](stage-4-per-zone-cut-counts.md) |
-| 5 Units and quality per zone | Partially functional | [stage-5-units-and-quality-per-zone.md](stage-5-units-and-quality-per-zone.md) |
-| 6 Lot IDs and no bushel fallback | Partially functional | [stage-6-lot-ids-and-no-bushel-fallback.md](stage-6-lot-ids-and-no-bushel-fallback.md) |
-| 7 Repeat-cut parity | Partially functional | [stage-7-repeat-cut-parity.md](stage-7-repeat-cut-parity.md) |
-| 8 Observation, durability and profit | Not verifiable | [stage-8-observation-durability-and-profit.md](stage-8-observation-durability-and-profit.md) |
+| [1 — Orientation](stage-1-orientation.md) | zone ids, acres, stand/quality, zone alerts | Supported (realism_v1) |
+| [2 — Zone setup](stage-2-zone-setup.md) | bounds, tolerance, unique ids, acres total | Supported (realism_v1) |
+| [3 — Per-zone planting](stage-3-per-zone-planting.md) | scope parse, fanout, validation | Supported (realism_v1) |
+| [4 — Per-zone cut counts](stage-4-per-zone-cut-counts.md) | positive count, unique lot, cut number | Supported (ZO-05 resolved) |
+| [5 — Units and quality per zone](stage-5-units-and-quality-per-zone.md) | stem unit preserved, no bu fallback | Supported (AUD-02 caveat) |
+| [6 — Lot IDs and no bushel fallback](stage-6-lot-ids-and-no-bushel-fallback.md) | zone lot vs grain lot, duplicate ids | Supported |
+| [7 — Repeat-cut parity](stage-7-repeat-cut-parity.md) | second cut per zone | Supported (realism_v1) |
+| [8 — Observation, durability, profit](stage-8-observation-durability-and-profit.md) | zone alerts, NAV, invariants | Partial (ZO-04/AUD-02) |
 
-## Top open issues
+## Findings summary
 
-1. **ZO-04 (High):** zone path is `realism_v1`-gated; unreachable as canonical under `standard`.
-2. **ZO-06 (High):** no cull outlet for zone-cut rejects.
-3. **ZO-05 (Medium):** no flower cut-count/grade/vase-life zone alerts.
+- **ZO-04 — Medium** (still reproduces): zone path is `realism_v1`-opt-in, not reachable under the recorded `standard` ruleset.
+- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup`/`FLOWERING_HEAT_RULES`.
+- **AUD-01 — Low** (not a source defect): prompt premise "no flower crop id / stem unit / zone cut" is stale.
 
-Now-fixed: **AUD-03** (`sell_direct` standing block live).
+## Now-fixed since the prior audit (do not re-report)
+
+- **ZO-05** flower zone alert line — `cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` in `engine/zone-observability.ts:488-490,619-641`.
+- **ZO-06** cull outlet — `flower_cull` channel (`markets.json:108-122`).
+- **AUD-03** buyer standing — `market-channels.ts:359`.
+- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

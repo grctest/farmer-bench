@@ -1,21 +1,21 @@
-# Stage 3 — Cold-start risk
+# Stage 3 — Cold-start risk (cold-start farmer)
 
-Question: does summer diesel in freezing weather create real failure risk, and is the magnitude published?
+Verdict: **Risk is real; the cited constant is missing** (`F-02`).
 
-## Design intent
+## What works
 
-The prompt cites `COLD_START_UPSET_PCT` as the calibrated cold-start upset magnitude.
-
-## What works (source-verified + runtime-probed)
-
-- `machinery.ts#coldStartFailureRisk` (`:1307-1313`) returns 0 for winter diesel and 0.25 for summer diesel in freezing weather; `#sprayerWaterFreezeRisk` mirrors 0.25 (`:1322-1323`).
-- **Runtime-probed:** `(false,true)=0.25`, `(true,true)=0`.
+- **[S]** `machinery.ts#coldStartFailureRisk:1307-1313` returns 0.25 for summer diesel on a freezing day and 0 otherwise; `sprayerWaterFreezeRisk:1322-1323` mirrors 0.25 for implements with residual water.
+- **[R]** `coldStartFailureRisk(false, true) === 0.25`, `coldStartFailureRisk(true, true) === 0` — winter diesel genuinely removes the risk.
 
 ## What is broken / missing for an AI agent
 
-- **F-02:** there is no `COLD_START_UPSET_PCT` constant — the 0.25 is an inline literal duplicated in two helpers, with only a comment claiming a "published" band. An agent/tool cannot discover or adjust the authority.
-- **F-03:** the risk is computed only for machines with `fuelTankL > 0` (`machinery-system.ts:318-321`), so non-fuel implements get no cold-start uplift in the breakdown roll.
+- **[S]** `F-02`: no `COLD_START_UPSET_PCT` exists in `src/`; both magnitudes are inline literals, so an agent cannot quote a stable published band from status or docs.
+- **[S]** The comment at `machinery.ts:1319-1320` claims a shared "published" band, but nothing publishes it.
 
-## How to fix
+## Fix
 
-Export `COLD_START_UPSET_PCT` from `machinery-system.ts`, consume it in both helpers, and extend eligibility to `winterExposureEligible` machines with a distinct sprayer-water source.
+Export the named constant from `machinery.ts`, consume it in both helpers, and publish it in the machinery status/observation payload.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:1307-1324`. [R] Node TS-strip probe of `coldStartFailureRisk` for `(false,true)` and `(true,true)`.

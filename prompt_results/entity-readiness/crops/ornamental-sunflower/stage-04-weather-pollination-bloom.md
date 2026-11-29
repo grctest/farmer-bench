@@ -1,49 +1,22 @@
-# Stage 4 — Weather, pollination and the bloom gate
+# Stage 4 — Weather, pollination and bloom gate — Fully functional
 
-## Claim under audit
-
-Confirm bloom-stage cut gate, pollination response and no oilseed grain-fill path.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_forecast` / `get_field_status` |
-| Registration + availability predicate | info registry, phase * |
-| Handler | phenology.ts#flowerStandHarvestReady:313; bees.ts:525-530; agronomy.ts:899-909 |
-| Engine mutation | Stand stage/quality mutate at bloom |
-| Scheduler / Night caller | Night tick + harvest work order |
-| Persisted state + invariants | Stand + pollination state |
-| Observation / alert | get_field_status publishes bloom/pollination outlook |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | sunflower_flowers.json:15-21,50; bees.ts:525-530; agronomy.ts:899-909; timing-curves.ts:152-157 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Celsius per-cut basis | sunflower_flowers.json:15-21 | source-verified | PASS |
-| 2 | Pollination boosts quality at flowering | bees.ts:529-530; agronomy.ts:899-909 | source-verified | PASS |
-| 3 | Oilseed floweringHeatYieldFactor not reused for stems | yield.ts:226-273 flower branch | source-verified | PASS |
-| 4 | Bloom stage gates the cut | crop-completion.ts:1272-1282 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Celsius GDD and flowering forecast | sunflower_flowers.json#gdd; phenology.ts#predictedFloweringDayFor; observability.ts:635 | source-verified | Executed | No ±32. |
+| Pollination boost changes quality | bees.ts:535; agronomy-field-weather.ts#canonicalPollinationFactor; crop-completion-harvest.ts:1004,1047 | source-verified | Effective | Live value, not a notice. |
+| Bloom-stage cut gate | flower-contract.ts#flowerHarvestReady:130; crop-completion.ts:1212-1222 | source-verified | Executed | Cannot cut at any stage. |
+| Rain/wind/heat quality gates | flower-quality.ts#flowerHarvestGrade:53 | source-verified | Effective | Damage reduces grade. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 4 verdict: bloom and pollination gates are live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — No oilseed floweringHeatYieldFactor/grain-fill path applied to stems — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

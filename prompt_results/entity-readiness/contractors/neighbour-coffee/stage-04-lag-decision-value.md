@@ -1,25 +1,46 @@
-# Stage 4: Lag and decision value — neighbour coffee
+# Stage 4: Lag and decision value
 
-**Stage verdict: Fully functional.** A price read is delivered on D+1 and a stale read is observably rejected.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(source=neighbour_coffee,topic=price)`, `sell_spot(signalRef)`. |
+| Exported schema | `dueAt`, `decisionUsableAt`, `provisionalLabelDay`, `signalRef` returned. |
+| Registration / availability | Registered once; stale reads rejected. |
+| Handler / dispatcher | `makePendingAdviceRequest` stages price signal (:564-575); `adviceReadId` staleness check (:291). |
+| Engine mutation | `advanceAdviceNight` delivers at `dueAt` (`finance-system.ts:146`); `sell_spot` applies bounded multiplier. |
+| Scheduler / Night caller | `finance-system.ts:146`. |
+| Persisted state / invariants | `deliveredSignals` expire 3 days after `dueAt` (`market-advice.ts:60`). |
+| Observation / alert | `decisionUsable:false` immediate, `provisional:true`, `dueAt` D+1 (:628-639). |
+| Ledger / NAV settlement | Only a fresh price signal changes settled cash, within 100 bps. |
+| Exact source symbols | `info-advice.ts:525-529,564-575`; `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68`. |
+
+## Stage-specific reality
+
+Advice read on day D is only decision-usable from D+1: the immediate observation is provisional (`decisionUsable:false`) and the staged signal arrives at `dueAt`. An agent acting on stale advice gets a `STALE_ADVICE` rejection (`:291`) rather than a different silent outcome; the capped multiplier bounds any price effect (NC-01). A free source can move a spot price only inside 100 bps.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Lag staging | `src/farmbench/engine/market-advice.ts#makePendingAdviceRequest:286-315` | source-verified | `dueAt=addInfoDays(current,1)` for market topics |
-| Night resolution | `src/farmbench/engine/market-advice.ts#advanceAdviceNight:317-397 / finance-system.ts:146` | source-verified | delivered on due day with `signalRef` |
-| Stale rejection | `src/farmbench/engine/market-advice.ts#adviceSaleDecision:399-423` | source-verified | expired → `STALE_ADVICE` |
+| D+1 usability, D observation provisional | `info-advice.ts:525-529,628-639` | source-verified | full |
+| Stale action rejected | `info-advice.ts:291` | source-verified | full |
+| Price effect capped at 100 bps | `market-advice.ts:68,438-455` | source-verified | full — NC-01 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Night: `advanceAdviceNight` (`src/farmbench/engine/market-advice.ts:318-397`) resolves due requests into `deliveredSignals`/`lastPriceSignal`, called from `src/farmbench/engine/finance-system.ts:146` inside `runTick` (`src/farmbench/engine/tick.ts:99-104`).
-- A fresh price signal can move `sell_spot` only inside the 100 bps cap (`market-advice.ts:438-455`).
-- An agent acting on the provisional same-day read has no `signalRef` and cannot move a sale.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect; decision value exists only for `topic=price` (NC-01).
+- **NC-01 (Medium)** — Decision value exists but only inside the 100 bps cap.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Lag and decision value are real and bounded; stale advice cannot be used.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

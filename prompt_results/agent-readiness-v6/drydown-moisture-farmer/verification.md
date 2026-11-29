@@ -1,53 +1,36 @@
 # Verification — grain dry-down and moisture farmer
 
-**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+**Re-run metadata:** 2026-11-28, current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks).
 
 ## Documents read (committed-artifact)
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`
-- `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/scoring.md`
-- Root `README.md`, `CHANGELOG.md`
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/scoring.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search unavailable; direct reads used.
 
 ## Source modules read or symbol-inspected (source-verified)
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`
-- `src/farmbench/tools/registry/storage.ts#storageToolEntries` / `manage_storage:1506` / `store_grain:1538` / `aerateStorage:983`
-- `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` / `get_storage_status` / disclosure `:1777`
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` / `harvest_field`
-- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / `settle_elevator` / `moistureDiscountPreviewCents:1982-1983`
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` / `sell_spot`
-- `src/farmbench/engine/drying.ts#estimateDrying:132` / `#dryGrainLot:436` / `#planDryerBatch:590` / `#dryerBatchFuelGallons:538` / `#safeStorageMoisture:91` / `#aerateGrainLot:1228` / `#aerationEquilibriumMoisturePct:642` / `#mycotoxinRiskIndex:751` / `#grainNightShrinkLoss:374`
-- `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoistureWithHumidityPct:136` / `#resolveAerationHumidity:323` / `#moistureCoupledHarvestLossPct:373`
-- `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_DRYDOWN` / `#calibratedDrydownRatePctPerDay:426` / `#soybeanShatterBushelsPerAcre:471`
-- `src/farmbench/engine/harvest.ts#harvestGrade:172` / `#moistureDiscountCents:193` / `#harvestToInventory`
-- `src/farmbench/engine/storage-logistics.ts#storageAirForDay:213-243` / `#advanceWetHoldingClocks:405` / `#siloHeatingRisk:603` / `#storageCapacityAvailable:371`
-- `src/farmbench/engine/market-system.ts#createMarketSystem`; `market-sale-paths.ts#settledLotPriceCents`; `lender.ts#lienSaleGuard`
-- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`; `scoring.ts#computeNav/#scoreFarmRun`
+- `tools/registry.ts#TOOL_REGISTRY:579-633`, `#validationSchemaFor:234-253`, `#fallbackInputSchema:256-269`, `#VALIDATION_ARG_KEYS:418-433`; `runner/tool-validation.ts:43-76`; `runner/dispatcher.ts:1291`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor:909`, `#COMMON_TOOL_ARG_KEYS:704-862`.
+- `tools/registry/storage.ts#manage_storage:1518-1545`, `#dryBatch:568-711`, `#aerateStorage:982-1030`, `#estimateStorage:1291+`, `#store_grain:1550`; `tools/registry/observability.ts:1777`; `tools/registry/field-work.ts#harvest_field:418`; `tools/registry/logistics.ts:1982-1983`; `tools/registry/markets-tool-sell-spot.ts#sell_spot`.
+- `engine/drying.ts#estimateDrying/#dryGrainLot/#planDryerBatch/#aerateGrainLot/#mycotoxinRiskIndex/#grainNightShrinkLoss`; `engine/harvest-moisture.ts#resolveAerationHumidity:323`, `#estimateFieldHarvestMoistureWithHumidityPct`, `#moistureCoupledHarvestLossPct`; `engine/calibrated-weather.ts`; `engine/harvest.ts#harvestGrade:172`, `#moistureDiscountCents:193`, `#harvestToInventory`; `engine/storage-logistics.ts#storageAirForDay:213-243`, `#advanceWetHoldingClocks:405`, `#siloHeatingRisk`; `engine/market-system.ts#createMarketSystem`; `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/lender.ts#lienSaleGuard`; `engine/observe.ts#buildObservation`; `engine/state/invariants.ts`; `engine/scoring.ts`.
 
 ## Method
 
-Traced `TOOL_REGISTRY` → visibility/schema/availability → validation/normalization → `invokeTool` → handler → engine mutation → Night → observation → ledger/NAV → invariants by direct reads. Whole-tree search confirmed `resolveAerationHumidity` has no caller; `storageAirForDay` is the live humidity authority.
+Traced registry → generated/declared schema → validation → `invokeTool` → handler → engine → Night → observation → ledger/NAV → invariants by direct reads. Whole-tree search confirmed `resolveAerationHumidity` has no caller; a direct string scan confirmed `targetMoisturePct`/`availableHours`/`maxMoisturePct` are absent from both schema vocabulary files. No dispatcher run, `bun test`, check chain or live provider.
 
 ## Evidence classes used
 
-- **source-verified** for all current traces and finding statuses.
-- **committed-artifact** for `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
-- **historical** for prior-audit claims retained only as leads.
-- No **runtime-probed** evidence.
+**source-verified** for current traces; **committed-artifact** for `lat.md/`/root docs; **historical** for prior text; no **runtime-probed** evidence.
 
-## Re-status of prior audit findings
+## Re-status of prior findings
 
-- **V31-01 — STILL OPEN (Low):** helper still uncalled.
-- **V31-02 — STILL OPEN (Low):** preview disclosure not mirrored in `sell_spot`.
-- **V31-03 — STILL OPEN (Low):** doc/helper precedence contradiction persists.
+- **V31-01 / V31-02 / V31-03 — STILL OPEN (Low).** No source change resolved them.
+- **V31-04 — NEW (Low).** Newly verified closed-schema parity seam.
 
 ## Unresolved checks / blockers
 
-- No fixed-seed 365-day dispatcher run; terminal lot quantities, ledger, NAV and persona profitability not runtime-probed.
-- No `bun test`, check chain, script or live provider was run.
+No fixed-seed 365-day run; terminal lot quantities, ledger, NAV and persona profitability not runtime-probed.
 
 ## Caveat
 
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.
+Source snapshot only; nothing outside this folder was modified. Source-only audit cannot assert dispatcher success or persona profitability.

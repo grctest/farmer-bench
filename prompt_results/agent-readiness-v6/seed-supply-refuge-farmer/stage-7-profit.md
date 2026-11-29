@@ -1,39 +1,43 @@
-# Stage 7: Profit — seed-supply and refuge farmer
+# Stage 7: Profit — seed-supply-refuge-farmer
 
 ## Stage verdict
 
-Not verifiable from source (no fixed-seed 365-day persona run).
+Not verifiable
 
-## Scope
+## Scope and gates
 
-Compare early, late, short, cancelled and compliant orders through planting completion, harvest, crop sale gates, prepaid/inventory value, cash and NAV.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Prepaid/inventory values published | source-verified |
-| Reachable | Ordering/planting paths live | source-verified |
-| Executed | Posting and one-time seed consumption wired | source-verified |
-| Effective | Planting completion and sale gates consume persisted inventory | source-verified |
-| Observable | Stock/order state disclosed | source-verified |
-| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
-| Repeatable | No seed-security lens | source-verified / not re-probed |
+| Exposed | Sale/outlet + NAV tools present | source-verified |
+| Reachable | Sale gates from persisted quality | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Prepaid/inventory value traced | source-verified |
+| Observable | Ledger/NAV reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No seed-security lens | committed-artifact |
 
-## Positive path (proposed, not executed)
+## Trace (source-verified)
 
-An early compliant-order arm shows a positive planting/NAV delta over a late-or-short control on a profitable seed.
+Early/late/short/cancelled/compliant order economics were traced through planting, harvest, sale gates, prepaid/inventory value, cash and NAV but not measured; the baseline is a committed artifact and seed 1 is unprofitable.
+
+## Positive path
+
+A paired early-vs-late lens shows a positive NAV delta on a reviewed seed.
 
 ## Negative / guard path
 
-**M-64-1/M-64-3** remove shock exposure and the refuge gate from standard play; **L-64-4** leaves economics unmeasured. Reference baseline is **committed-artifact** only.
+A short/cancelled arm shows a non-positive delta and fails closed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState
-- docs/reference/scripted-year-baseline.json (committed-artifact)
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#scoreFarmRun`
+- `engine/state/invariants.ts#assertStateInvariants`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

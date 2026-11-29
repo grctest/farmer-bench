@@ -1,15 +1,33 @@
 # Stage 2 — Work enabled and compatibility — Row-crop tractor (150 hp)
 
-Gate classification: **Fully functional** (F-EQ-03 documented).
+Gate classification: **Fully functional**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: `transport_machine` and T2 power ceiling | `catalog/data/equipment.json`; `engine/machinery.ts#checkMachineConfigure:701` |
-| source-verified: switch travel from catalog speed | `engine/machinery.ts#travelSpeedKphFor:663`; `tools/registry/machinery-configure.ts:241`; `registry-work-order-activation.ts:1455` |
-| source-verified: field plan from implement/header catalog, 6 kph fallback | `tools/registry-work-orders.ts:734-747,277` |
+| --- | --- |
+| source-verified: `transport_machine`; T2 power ceiling | `equipment.json:46`; `machinery.ts#checkMachineConfigure:701` |
+| source-verified: under/over-tier implement refused | `scheduler/machine-capability.ts#machineCapabilityVerdict`; `entity-readiness-implementation.md:41` |
+| source-verified: attach 0.5 h / header 1 h at 8 kph switch travel | `machinery.ts#travelSpeedKphFor:663`; `machinery-configure.ts:241`; `registry-work-order-activation.ts:1468` |
+| source-verified: field plans from implement/header catalog, 6 kph fallback | `registry-work-orders.ts:277,734-747` |
+| source-verified: grounded/undelivered units cannot bind | `machinery.ts#machineGrounded:578`; `entity-readiness-implementation.md:49-51` |
 
-## Trace
+## Full implementation trace
 
-`configure_machine` and operation work orders are phase-gated. `checkMachineConfigure` compares 150 hp against implement `required_power_hp` and capabilities, refusing under-powered or over-tier attachments with `IMPLEMENT_INCOMPATIBLE`; 0.5 h per attach switch and 1 h per header switch are charged with switch km from `travelSpeedKphFor` (30 kph). Compatible implements bind to work orders that produce persisted crop/haul outcomes. F-EQ-03: field plans now derive implement/header catalog speed (6 kph fallback); the tractor's 30 kph governs switch travel only, which is the documented split. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `configure_machine` (`machinery-configure.ts:31`), work-order create/activate.
+
+**Registration/availability.** Config validates tier/mount/required power; work orders bind a qualified machine or queue with an activation path.
+
+**Handler → engine mutation.** `checkMachineConfigure` enforces the T2 ceiling; `createOperationWorkOrder` derives capacity from the implement catalog row (caller geometry echoed in `ignoredArgs`); activation binds a serviceable delivered machine.
+
+**Scheduler/Night.** Bound orders progress with a live, fuelled machine; grounded units pause with `MACHINE_GROUNDED`.
+
+**Persisted state/invariants.** Attachment/header stamp, bound id, order status persist.
+
+**Observation/alert.** Status and work-order codes disclose binding and mismatch.
+
+**Ledger/NAV/settlement.** Completed orders settle into crop/haul state, not a notice.
+
+## Conclusion
+
+Compatibility gates bind only qualified machines and drive persisted outcomes. F-EQ-03 (Low) documents the speed split. Evidence class: **source-verified**; no dispatcher probe.

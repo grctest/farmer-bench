@@ -1,23 +1,27 @@
-# Stage 12: Unsellable and failed output — winter wheat
+# Stage 12: Unsellable and failed output — Winter wheat
 
-**Stage verdict: Fully functional.** 16% gate, sprout/DON sample grade, contract fallback and invariants prevent cash minting.
+**Stage verdict: Fully functional**
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Fallback | `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR:1036 / drying.ts#mycotoxinRiskIndex:751` | source-verified | 0.8x fallback; sample grade at index 50 |
-| Un-vernalized stand | `src/farmbench/engine/crop-quality.ts / crop-completion.ts` | source-verified | a stand that never matures produces no grain or straw lot |
-| Invariants | `src/farmbench/engine/state/invariants.ts` | source-verified | no phantom lot across the year boundary |
+| Night rot/spoilage | drying.ts#safeStorageMoisture/#estimateDrying/#mycotoxinRiskIndex; crop-quality.ts#grainGradeAfterStorageDays/#advanceStoredCropQuality; storage-logistics.ts#binMixingSpoilageShare/#siloHeatingRisk/#advanceWetHoldingClocks; market-system.ts | source-verified | storage loss regrades lot |
 
 ## Complete end-to-end trace
 
-- Fallback/failure: `src/farmbench/engine/timing-curves.ts#contractSettlementMode:1027`, `#CONTRACT_FALLBACK_FACTOR:0.8` (`:1036`), severity gates in `src/farmbench/engine/harvest.ts` and `src/farmbench/engine/crop-quality.ts`; rejected work rolls back and `assertStateInvariants` prevents a graded lot being sold twice.
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Contract fallback, grade holds and invariants prevent a rejected lot from becoming cash or being sold twice.
 
 ## Findings at this stage
 
-No cash-mint path.
+No defect reproduced at this stage against current source.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

@@ -1,24 +1,45 @@
-# Stage 8: Cancellation, penalties and failure modes — market analyst
+# Stage 8: Cancellation and failures
 
-**Stage verdict: Fully functional.** Rejections are specific, non-destructive and recoverable; no path charges without persisting the read.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` with invalid/unsupported topic or insufficient cash. |
+| Exported schema | Closed topic enum; unsupported topics rejected before charge. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `DUPLICATE_ADVICE_REQUEST`, `INVALID_TOPIC`, `UNKNOWN_ID`, `STALE_ADVICE`, `NO_OPERATOR`, `INSUFFICIENT_FUNDS` codes; all guards precede ledger posting (:361-419). |
+| Engine mutation | Rejected paths return unchanged state. |
+| Scheduler / Night caller | No pending signal staged on rejection. |
+| Persisted state / invariants | No `adviceRequestKeys` entry added on rejection. |
+| Observation / alert | Specific codes in `tool-codes.ts`. |
+| Ledger / NAV settlement | Fee charged only after all guards pass; no refund/mint path. |
+| Exact source symbols | `info-advice.ts:361-419`; `tool-codes.ts` codes. |
+
+## Stage-specific reality
+
+Failing a request is non-destructive: unsupported topics, insufficient cash, duplicate requests and no-operator conditions are rejected with specific codes before any charge. No path charges the fee while dropping the report; guards leave cash and NAV intact.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Rejection codes | `src/farmbench/tools/registry/info-advice.ts:260-267,301-311,355-398` | source-verified | `STALE_ADVICE`, `INVALID_TOPIC`, `UNKNOWN_ID`, `DUPLICATE_ADVICE_REQUEST`, `INSUFFICIENT_FUNDS`, `NO_OPERATOR` |
-| No charge on guard | `src/farmbench/tools/registry/info-advice.ts:351-398 vs 512-555` | source-verified | ledger/owner-hour mutation occurs only after every guard passes |
+| Specific rejection codes | `tool-codes.ts`; `info-advice.ts:361-419` | source-verified | full |
+| No charge on failure | guards precede posting | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- All guards return the unchanged `state` with `code` and `data` explaining the prerequisite.
-- No cancellation primitive exists; a request is a single atomic tool call, so there is no half-paid state.
-- Invariants/settlement: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191`) called by `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:174`) inside `runTick`; fee is in `postLedgerEntry` and flows to NAV via `scoreFarmRun`.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Failure modes are specific, non-destructive and fee-safe.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

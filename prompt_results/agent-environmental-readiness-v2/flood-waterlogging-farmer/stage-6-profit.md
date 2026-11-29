@@ -2,12 +2,14 @@
 
 A fixed-seed 365-day year must reward drainage and fast flood response.
 
-**Design intent:** `lat.md/design-decisions.md#Comparability contracts` requires paired careful/control evidence.
+## What works
+A lens counterfactual is published (`docs/reference/scripted-year-baseline.json:449-456`, seed 3, delta 142,479 cents, pass true), and drainage/ponding/playbooks all mutate real state and settled yield. No live provider was invoked.
 
-**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `flood-waterlogging-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`), resolving the old "no flood-response proof" finding at artifact level.
+## What is broken or missing for an agent
+The counterfactual is `soilLens(..., FERTILE, DEPLETED, ['drained','waterlogged'])` (`lifecycle-drivers-environmental.ts:719-725`), a starting-soil contrast with hashes identical to five other lenses; all three reference seeds are unprofitable (`scripted-year-baseline.json:21,31,41`). It does not test tile installation or response speed.
 
-**What is broken (source-verified + committed-artifact, Medium):** the spec is `soilLens('flood-waterlogging-farmer', 'soil.N/P/K + organic matter', FERTILE, DEPLETED, ['drained','waterlogged'])` (`lifecycle-drivers-environmental.ts:716-722`): a generic soil-state difference with only arm labels implying drainage, identical hashes/delta to six other lenses; all reference seeds are unprofitable (F-4).
+## Fix
+Add a no-drainage/late versus tiled/immediate driver with a profitable seed and label the current delta a proxy.
 
-**Fix:** publish a no-drainage/late-response vs tiled/immediate-playbook driver that holds soil constant, posts real playbook costs, and uses a profitable seed.
-
-**Verdict:** artifact proof exists but is not flood-response specific; profit consequence unproven.
+## Evidence
+[A] committed-artifact, [S] source-verified. No artifact modified.

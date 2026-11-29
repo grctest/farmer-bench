@@ -1,16 +1,27 @@
-# Stage 02 — Inspection and condition decay (pump)
+# Stage 2 — Inspection and condition decay
 
-**Intent.** Inspect on the 110-day clock; failure stamps on failed draw, inspection stamps on pass; Night applies -15.
+**Stage verdict:** Functional (direct); work-order gap
+**Findings:** F-01
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool | `inspect_infrastructure_asset` (infrastructure.ts 59.92), requires `context.seed` | Pass |
-| Formula | `inspectInfrastructureAsset` (424-427): `min(0.95,((100-c)/100)*0.3+overdue*0.002)`, stream `infrastructure:<id>` | Pass |
-| Failed draw | sets `failed`/`failedYearIndex`/`failedDay` only | Pass |
-| Pass | sets `lastInspectedYearIndex`/`lastInspectedDay` | Pass |
-| Year boundary | `infrastructureOverdueDays` `(year-origin)*365+day-dueDay` | Pass |
-| Persistence | immutable update + service derates; paired stamp invariant | Pass |
+| Risk formula / seeded stream | `infrastructure-assets.ts#inspectInfrastructureAsset` | source-verified |
+| Night −15 penalty | `infrastructure-assets.ts#advanceInfrastructureNight` | source-verified |
+| Last-inspected stamps | `infrastructure-assets.ts#inspectInfrastructureAsset` | source-verified |
 
-**Evidence matrix:** risk formula [source-verified Pass]; seed stream [source-verified Pass]; failure stamp [source-verified Pass]; multi-year overdue [source-verified Pass].
+## Complete trace
 
-**Findings:** none here (F-01 concerns work-order path, Stage 05). **Regression:** + seeded overdue inspection -> defect + repair tool; - unknown id -> `UNKNOWN_ID`.
+- **Exposed:** `inspect_infrastructure_asset` requires `context.seed`, phase M/A/E
+- **Reachable:** registered asset id + seed are the only prerequisites
+- **Executed:** draw via `uniform(seed,'machinery',day,'infrastructure:<id>',0)`; failed draw stamps `failed`/year/day
+- **Effective:** pass updates `lastInspectedDay`/`lastInspectedYearIndex`; −15 applied only at Night
+- **Observable:** failure/due notices emitted at infra-assets.ts 1707-1743
+- **Settled:** state persisted; NAV write-down on `failed`
+- **Repeatable:** due-day clock advances with `clock.yearIndex`
+
+## Fix / next step
+
+F-01: bind `construct_infrastructure` orders to `assetId` so restoration also reaches this stage.

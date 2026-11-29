@@ -1,13 +1,15 @@
-# Stage 6 — Standing and yield (beekeeper coordination / bloom spray)
+# Stage 6 — Standing and yield (beekeeper-coordination-bloom-spray farmer)
 
-**Intent.** Standing should be docked and the bee-hazard yield factor passed live colonies (`lat.md/community-welfare.md`, `lat.md/precision-agronomy.md`).
+**Purpose.** Is standing docked and is the bee-hazard yield factor passed live colonies?
 
-**Source-verified [S].** `beekeeperFallout:913-930` docks standing and fee; `buyerStanding` in `foundation.ts#apiaryQuality:622-632` reflects residue/violations. `nearestSensitiveNeighbour` (`community.ts:612`) feeds siting proximity (`bees.ts:979-987`). `beeHazardYieldFactor` (`crop-quality.ts:1709`) multiplies disease factor in `crop-completion.ts:2101-2104`.
+## What works
 
-**Runtime probe [R].** `beeHazardYieldFactor({sprayedAtBloom:true, coloniesForaging:true}) = 0.88` — flat, with no dose gradient.
+Standing: `beekeeperFallout` returns `standingHit:12`/`feeDockShare:0.25` for adjacent + bloom spray + uncoordinated, else zero (`apiary-quality.ts:913-930`). `createApiarySystem` accumulates `beekeeperHit` and posts complaints to the beekeeper neighbour via `recordNeighbourComplaint` (`bees.ts:1517-1521,1672-1686`); standing is also derived from delivered contracts (`withDerivedApiaryStanding`, `:1608-1612`). Yield: `beeHazardYieldFactor` (`crop-quality.ts:1709-1715`) returns 0.88 when a bloom insecticide pass coincides with foraging colonies, and `crop-completion-harvest.ts:965-981` passes `coloniesForaging` computed from **live** `state.apiary` entries (`population > 0` and active contract colony ids). The stale "placeholder colonies" claim no longer reproduces. `source-verified` + `runtime-probed`.
 
-**Findings.**
-- **Medium (F36-03) [S]/[R]** — `crop-completion.ts:2095-2104` reduces "live colonies" to a boolean (`state.apiary.some(...)`), so one hive and twenty hives yield the same 0.88 hazard factor. **Fix:** pass `effectiveHives` count/health and a graded factor.
-- **Medium (F36-02) [S]** — standing hits only arise for adjacency-labeled hives, so careless spraying beside a `near_bloom` hive does not dock standing. **Fix:** geometry-based exposure.
+## What is broken / missing
 
-**Resolved:** `beekeeperFallout` docks standing/fee and `nearestSensitiveNeighbour` is consulted — confirmed live.
+**OPEN F36-03 (MEDIUM) — bee-hazard factor uses a boolean, not a dose.** `crop-quality.ts#beeHazardYieldFactor` accepts `sprayedAtBloom` and `coloniesForaging` booleans and returns a flat 0.88; runtime probe shows 1 colony and 100 colonies both yield 0.88. So a single forager and a full apiary are docked identically, and coordination/health strength do not grade the loss. `source-verified` + `runtime-probed`.
+
+## How to fix
+
+Pass `effectiveHives` (count/health/placement-weighted) into `beeHazardYieldFactor` and return a graded factor (e.g. interpolate 1 → 0.88 by foraging-colony dose), so strong coordination and weak colonies change the yield outcome.

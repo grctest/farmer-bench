@@ -1,9 +1,15 @@
 # Stage 1 — Soil N pool orientation
 
-The agent must see mineral N and saturation state before deciding applications.
+The agent sees mineral N and saturation state before timing applications.
 
-**Design intent:** `lat.md/crops.md#Soil` documents mineral N pools and mineralization; `lat.md/nutrient-herd-detail.md#Timing and retention` documents wet-spring retention; `lat.md/tool-domains.md#Schema fallbacks` requires enabling tools.
+## What works
+`createSoil` seeds nitrate, ammonium and active-organic pools from `SOIL_NITROGEN_BASELINES` (`src/farmbench/engine/soil.ts:189-215,101`). Observation publishes mineralization/denitrification flux (`observe-views.ts:1638-1661`) and, since the previous run, `soilAmmoniumKgHa` and `activeOrganicNKgHa`. `get_nitrogen_balance` and `get_nutrient_status` are registered tools; a runtime probe of `get_nitrogen_balance` returned `soilNitrateKgHa`, `waterFilledPoreSpace`, `denitrificationKgHaToday`, `anaerobicGateOpen` and `seasonPrecipMm`.
 
-**What works (source-verified):** `createSoil` (`soil.ts:189-215`) seeds nitrate, ammonium and active-organic N; field observation now publishes `soilNitrateKgHa`, `soilAmmoniumKgHa` and `activeOrganicNKgHa` (`observe-views.ts:1693-1697`) plus `waterFilledPoreSpace` (`:1787-1788`). `get_nitrogen_balance` (`tools/registry/observability.ts:2407-2443`) returns nitrate, WFPS, denitrification and the `anaerobicGateOpen` flag with an enabling tool.
+## What is broken or missing for an agent
+The N balance tool does not show leaching or a season-to-date process ledger, and `wetSpringRetention` is not echoable from a work order.
 
-**What is broken (source-verified, Medium):** `get_nitrogen_balance` publishes only a current-day snapshot and omits the leaching flux and the ammonium/organic pools it may need to reconcile (F-3). **Verdict:** orientation is largely live; the read is partial.
+## Fix
+Add leaching and ledger fields to the read tool (`findings-and-fixes.md#F2,F3`).
+
+## Evidence
+[S] source-verified, [R] runtime-probed. Design basis: `lat.md/crops.md#Soil`, `lat.md/nutrient-herd-detail#Timing and retention`.

@@ -1,24 +1,22 @@
-# Stage 7 — Profit (Not verifiable)
+# Stage 7 — Profit (dairy-cull farmer)
 
-Turnover cash flows are real in source, but persona profitability needs an authorized counterfactual.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Settled | Pass | source-verified | cull receipts, replacement cost, inventory/receivables and cash post once; `scoreFarmRun` NAV |
-| Durable | Pass | source-verified | invariants bound head/value removal and repeat buy-cull-replace cycles |
-| Economical | Not verifiable | committed-artifact | lens 45 `45-cull-cow-sale-farmer` (metric nav, seed 3) in published baseline; seeds 1–3 unprofitable (`README.md:3`) |
-
-## Trace
-
-DC-01 lets a buyer acquire productive lactation at open-heifer price, which can distort turnover NAV; DC-02 leaves replacement pressure advisory. The committed lens shows a positive careful-vs-control delta but is not an exact disciplined-turnover counterfactual and is dated evidence.
+**Stage verdict: Not verifiable.** Source confirms milk, cull receipts, replacement cost, inventory/receivables, cash and NAV settle; persona profitability is not established.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Cash/ledger settle | source-verified | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` |
-| Committed lens | committed-artifact | baseline lens 45 |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Cull receipts/replacement cost/NAV settle | `postLedgerEntry:141`, `scoreFarmRun:968`, `livestockNavValueCents` (`zone-observability.ts`) | source-verified | pass (mechanics) |
+| Head/value removal, receivables, cash/ledger agreement | `assertStateInvariants:115` | source-verified | pass |
+| Turnover counterfactual | lens `45-cull-cow-sale-farmer` (seed 3, metric nav) `docs/reference/scripted-year-baseline.json` | committed-artifact | DC-03 (Low) |
 
-Finding DC-03 (low). No runtime probe.
+## Complete trace
+
+- **Public tools / registration / handlers:** buy, cull and sale tools above.
+- **Engine → Night → settlement:** `advanceHerdForTick`, `postLedgerEntry:141`, `scoreFarmRun:968`.
+- **Persisted state / invariants:** bounded records, `assertLivestock`, `assertStateInvariants:115`.
+- **Observation / alerts:** cull/replacement readouts.
+- **Ledger / NAV:** one posting per sale.
+- **Repeatability:** not runtime-probed.
+
+**DC-03 (Low):** publish a fixed-seed turnover lens with a reviewed floor. Positive: disciplined turnover shows a positive productive-head/NAV delta. Negative: overpaying/overholding shows empty-stall and fee losses. Economic viability remains **Not verifiable**.

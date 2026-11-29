@@ -1,29 +1,25 @@
-# Stage 6 — Breeding and lifecycle timing
+# Stage 6 — Breeding and lifecycle timing (dairy cow, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding DC-01 (two dry-off authorities).
+Verified current: 283-day gestation, 305-day lactation, 60-day dry period, Wood curve and rebreeding are live, but two dry-off authorities disagree (DC-01). Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| 283-d gestation, 305-d lactation, 60-d dry period | `catalog/data/animals/animals.json`, `engine/livestock-breeding.ts:37`, `calibrated-livestock.ts:241-248` | source-verified |
-| `dairyDryOffDue` = day 245; used by tick | `calibrated-livestock.ts:241`, `livestock-tick.ts:855` | source-verified |
-| `advanceHerdGestation` uses `shouldDryOff` default 0 → day 305, resets to 305 | `livestock-breeding.ts:10/:257-259`, `dairy-operations.ts:539` | source-verified |
-| Wood curve peak ~85–100 lb/day at days 50–60; 40→680 kg over 730 d | `calibrated-livestock.ts` (`woodLactationYieldLbPerDay`), `livestock-growth.ts:111-121` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Gestation 283 | `livestock-breeding.ts#BREEDING_WINDOWS.cow.gestationDays=283` | source-verified | pass |
+| Lactation 305 / dry 60 | `calibrated-livestock.ts#CALIBRATED_DAIRY` (`lactationDays:305`, `dryPeriodDays:60`) | source-verified | pass |
+| Day-245 dry-off authority A | `calibrated-livestock.ts#dairyDryOffDue` (305−60=245) used by tick | source-verified | pass |
+| Dry-off authority B | `livestock-breeding.ts#advanceHerdGestation` → `shouldDryOff(day)` default 0 → 305; `DRY_OFF_LACTATION_DAY=305` | source-verified | DC-01 |
+| Wood curve / 2190-day lifespan | `calibrated-livestock.ts#woodLactationYieldLbPerDay`, `livestock-growth.ts#SPECIES_GROWTH_CURVES.dairy_cow` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** breeding work order; `get_livestock_guide`; dry-off read.
-- **Registration/availability:** `breedingReady` gate (`livestock-breeding.ts:48`).
-- **Handler:** `advanceHerdGestation` (`:233`) calves at 283 d and applies `shouldDryOff(herd.lactationDay)` with default dry period → 305; tick separately uses `dairyDryOffDue` → 245.
-- **Engine mutation:** breeding status, daysBred, lactationDay, dry period.
-- **Scheduler/Night:** nightly reproduction via `advanceReproductionNight` (`advanced-reproduction.ts:214`) and tick.
-- **Persisted state/invariants:** breeding/lactation state; `state/invariants.ts:104`.
-- **Observation/alert:** dry-off due alert `observe-alerts.ts:1334`.
-- **Ledger/NAV:** offspring add head/value; no cash post at breeding.
-- **Exact symbols:** `BREEDING_WINDOWS` `livestock-breeding.ts:36/:37`; `dairyDryOffDue` `calibrated-livestock.ts:241`; `shouldDryOff` `dairy-operations.ts:539`; `DRY_OFF_LACTATION_DAY` `livestock-breeding.ts:10`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:breed`; dry-off via tick.
+- **Handler → Night:** breeding writes gestation; `advanced-reproduction.ts#advanceReproductionNight` resolves calving; tick handles dry-off via two authorities.
+- **Persisted state:** `herd.breeding`, `lactationDay`; invariants on cohort ids.
+- **Observation:** dry-off/rebreeding deadlines in `buildObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-283-d gestation fits 365 d (source arithmetic). Two dry-off authorities disagree (DC-01, Medium). Too-early delays first calving; too-late shortens next lactation (pass at source). Wood curve/RHA arithmetic live (pass).
+- DC-01 (Medium): day-245 vs day-305 dry-off authorities cannot both honour a 60-day dry period.
+- No resolved findings at this stage.

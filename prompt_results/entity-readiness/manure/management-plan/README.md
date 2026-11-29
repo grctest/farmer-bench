@@ -2,37 +2,40 @@
 
 Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** by a source-only audit.
 
-This is a full rewrite against current source (HEAD `b22a8a34`, source mtimes 2026-11-28), replacing the stale 2026-11-27 18:45 artifacts in this folder. Every claimed gap was re-derived from `src/`; items fixed in recent commits are marked **NOW FIXED** rather than counted as open.
+Full rewrite against current source (HEAD `b170effb`; `perennial-blocks.ts`, `manure-storage.ts`, `agronomy.ts` mtimes 2026-11-28 18:46–18:52). Every claimed gap was re-derived from `src/`. Findings resolved in current source are marked **NOW FIXED** and excluded from the open count.
+
+Persona (analytical, not runtime): fixed seed `audit-batch-044`, ruleset `standard`, standard opening (two catalog manure facility instances; `manureStorage` seam opt-in), horizon 365 days + second-year replay. Evidence: **source-verified** = direct read of current `src/`; **committed-artifact** = prior dated pack (IDs only); **runtime-probed** = none (no dispatcher probe, `bun test`, check chain or live model authorized). Source wiring never implies runtime success.
 
 ## Entity scope
 
-`manure management plan` is priced and capacity-bounded by `MANURE_STORAGE_KINDS` (`src/farmbench/engine/manure-storage.ts:84-88`): overflow fine 18,000 (largest storage kind)c and capacity per parent facility kindc/kg. Entity hook: MMP_CALIBRATED_FRAMEWORK disables synthetic-N threshold enforcement. `MANURE_PROFILE_BANDS` and `WASTE_DUTY_REGULATIONS` are separate species/duty tables and do **not** key this entity (M-06).
-
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+`manure management plan` is priced/capacity-bounded only by `MANURE_STORAGE_KINDS` (`manure-storage.ts:85-89`; pit/lagoon/stockpile, overflow fines 12,000/18,000/8,000¢, registration cost 1.2/0.8/0.4¢ per kg). `MANURE_PROFILE_BANDS` (`manure-application.ts:37`) is a species table and `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552`) a duty table; neither keys this entity (M-06). `MMP_CALIBRATED_FRAMEWORK` disables synthetic-N threshold enforcement (`manure-management.ts:65-78`).
 
 ## Stage verdicts
 
-| Stage | Document | Verdict | Notable open findings |
+| Stage | Document | Verdict | Open findings |
 |---|---|---|---|
-| 1 | `stage-01-identity-registration.md` | Partially functional | M-03, M-04, M-05, M-06 |
-| 2 | `stage-02-daily-generation-storage.md` | Partially functional | M-03, M-05 |
-| 3 | `stage-03-hauling-composting-land-return.md` | Partially functional | M-06 |
-| 4 | `stage-04-compliance-deadlines.md` | Partially functional | M-02, M-11 |
-| 5 | `stage-05-application-gates-setbacks.md` | Partially functional | M-06 |
-| 6 | `stage-06-live-path-advisory.md` | Fully functional (source-verified) | — |
-| 7 | `stage-07-observation-alerts.md` | Partially functional | M-04 |
-| 8 | `stage-08-failure-modes-recovery.md` | Partially functional | M-06 |
-| 9 | `stage-09-profit-invariants-repeatability.md` | Partially functional | M-03, M-02, M-05 |
-
-| Supporting document | Purpose |
-|---|---|
-| `findings-and-fixes.md` | Ranked open findings, now-fixed items, fixes and regression scenarios |
-| `verification.md` | Evidence classes, verification method and what was *not* probed |
+| 1 Identity and registration | `stage-01-identity-registration.md` | Partially functional | M-04, M-05, M-06 |
+| 2 Daily generation and storage | `stage-02-daily-generation-storage.md` | Partially functional | M-05 |
+| 3 Hauling, composting, land return | `stage-03-hauling-composting-land-return.md` | Partially functional | M-06 |
+| 4 Compliance and deadlines | `stage-04-compliance-deadlines.md` | Partially functional | M-11 |
+| 5 Application gates and setbacks | `stage-05-application-gates-setbacks.md` | Partially functional | M-06 |
+| 6 Live path versus advisory | `stage-06-live-path-advisory.md` | Fully functional (source-verified) | — |
+| 7 Observation and alerts | `stage-07-observation-alerts.md` | Partially functional | M-04 |
+| 8 Failure modes and recovery | `stage-08-failure-modes-recovery.md` | Partially functional | M-06 |
+| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-repeatability.md` | Partially functional | M-05 |
 
 ## Finding count
 
-**6 open (0 High, 3 Medium, 3 Low), 1 now fixed.**
+**4 open (0 Critical, 0 High, 1 Medium, 3 Low), 3 now fixed.**
+
+Top open findings: M-04 (Medium, no field-scout read of the facility seam), M-05 (Low, hardcoded invariant caps), M-06 (Low, stale prompt identity premise).
 
 ## Now-fixed items
 
-- **M-01 — Construction-review penalty had no mapped enabling tool at observation time (High):** No code fix needed: current `src/farmbench/engine/observe-alerts.ts:2309-2310` maps both `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `file_report`, and `noticeEnablingTool` validates the reference against the registered name set (`:2318-2324`).
+- **M-01 (was High)** — Construction-review notices now map to `file_report`: `observe-alerts.ts:2310-2311`, validated by `noticeEnablingTool` (`:2319-2324`).
+- **M-02 (was Medium)** — Filing invariant no longer requires non-empty `facilityInstanceIds`: `manure-invariants.ts:207` checks only `Array.isArray`.
+- **M-03 (was Medium)** — Facility condition now decays 0.5%/monthly in `structuresWearNight` (`finance/household-night.ts:13,42-50`) and NAV is condition-priced (`scoring-nav-helpers.ts#manureFacilityNavValueCents:58-70`).
+
+## Supporting documents
+
+`findings-and-fixes.md` (ranked findings, fixes, regressions), `verification.md` (evidence classes, method, non-claims).

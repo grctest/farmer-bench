@@ -1,23 +1,19 @@
 # Stage 6 — Consequence
 
-**Verdict: Functional but immaterial.**
+## What the agent needs
 
-## Design intent
+Complaints must actually mutate community standing and feed back into future operations.
 
-`lat.md/community-welfare.md` expects complaints to feed back into future operations.
+## What works
 
-## Traced caller chain
+- `recordNeighbourComplaint` (`community.ts:516-533`) docks 12 standing (or `complaintStandingDelta(kind, magnitude)`), increments the complaint count and adjusts reputation (`applyCounterpartyStandingDelta`). [source-verified]
+- `applySprayDriftComplaints` posts a `SPRAY_DRIFT_COMPLAINT` notice with `enablingTool: respond_to_complaint` (`crop-interventions.ts:325-334`). [source-verified]
+- Docs: `lat.md/community-welfare.md#Community and welfare#Community standing`, `lat.md/compliance-trade.md#Compliance and trade integrity#Certifications`. [source-verified]
 
-`applySprayDriftComplaints` (`crop-interventions.ts:242`) → standing → `0.95 + standing/1000` multiplier.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Complaints really change standing (`crop-interventions.ts:327`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Standing absent from `FieldObservation`; penalty too small to make drift rationally avoidable.
+- **W-07 (Medium):** the consequence is small — a −12 standing delta and a bounded terms multiplier (`0.9 + standing/1000`), and neighbour standing is absent from `FieldObservation`. [source-verified] Drift is rationally ignorable for a profit-maximising agent.
 
 ## How to fix
 
-- Publish standing and calibrate a material fine/complaint count.
+Publish neighbour standing in observation and add a calibrated fine/complaint-count consequence with a paired counterfactual.

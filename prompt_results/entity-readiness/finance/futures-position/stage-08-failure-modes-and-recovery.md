@@ -1,26 +1,31 @@
-# Stage 08 — Failure modes and recovery
+# Stage 8 — Failure modes and recovery — futures position
 
-Verify insufficient cash, forged price, duplicate settlement and blocked sale rejections are specific and non-destructive. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Insufficient margin, invalid quantity, blocked sale and duplicate close reject specifically and non-destructively. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Failure | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Insufficient cash | specific `INSUFFICIENT_FUNDS`; ledger unchanged | source-verified | safe |
-| Forged price | engine mark used; caller price ignored | source-verified | safe |
-| Duplicate close | second close `UNKNOWN_POSITION` | source-verified | safe |
-| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` until release | source-verified | safe |
+| Insufficient margin | source-verified | opening/enforcement cash checks | specific |
+| Duplicate close | source-verified | position status guard | idempotent |
+| Blocked sale | source-verified | `lienSaleGuard` | specific code |
+| No cash mint on loss | source-verified | `futuresSettlementEntries` payable branch | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: tool rejection codes
-- **Reachable**: guards reachable
-- **Executed**: synchronous rejection
-- **Effective**: no state mutation
-- **Observable**: codes specific with enabling tool
-- **Settled / durable**: no cash mint
-- **Repeatable**: retry after cure succeeds
+| Gate | Trace |
+|---|---|
+| Public tool/action | `open_futures`, `close_position`, sale tools |
+| Exact schema | no caller P&L amount |
+| Registration / availability | markets domain |
+| Handler | specific codes, no mutation on reject |
+| Engine mutation | settlement posts balanced legs |
+| Scheduler/Night caller | Night enforcement |
+| Persisted state / invariants | position status, ledger |
+| Observation / alert | margin notices |
+| Ledger / NAV settlement | cash/payable once |
+| Exact source symbols | `futuresSettlementEntries`, `lienSaleGuard` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None.

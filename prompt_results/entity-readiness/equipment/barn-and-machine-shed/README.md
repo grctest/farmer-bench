@@ -1,40 +1,54 @@
-# Barn and machine shed — individual-entity readiness audit (re-run vs current source)
+# Barn / machine shed — entity readiness (re-audit against current source)
 
-Entity: the `barn` (2000 sq_ft, condition 70, 2500000¢ resale) and `machine_shed` (3000 sq_ft, condition 70, 2000000¢ resale) fixed structures (`engine/scenario.ts:83-99`). Re-audited against current `src/` on 2026-11-28; all claims re-derived from source.
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Verdicts
-- **Overall: Partially functional.** Structure identity, housing-capacity loss, storm/flood damage, repair and condition-driven sale are live, but lay-up protection is only partly shed-aware and the published resale anchor is a book basis.
-- **Technical support: Partial** — distinct persisted structures, 20-head failed-barn loss, 40% storm cap, 15% flood exposure, storm/cold machine damage with a cold-path shed check, repair and invariants are live. Residual gaps: BS-01 (storm path still spares any `laidUp` stamp without re-checking the shed; no protection-lost notice), BS-03 (cash basis), BS-02 (repair slice alias).
-- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was authorized.
 
-## Persona / evidence basis (all stages)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed**. Reference seeds are committed artifacts only. |
-| Ruleset | `standard` (default); `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard`. |
-| Horizon | 365 days, 4 phases, 1460 ticks. |
-| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
+- **Overall: Partially functional.**
+- **Technical support: Partially functional. Structure identity, 20-head capacity loss, storm/flood damage, repair and condition-driven sale are live. Three source-verified gaps remain (two Medium, one Low); cold-path shed awareness is fixed, storm path remains open.**
+- **Economic viability: Not verifiable by source-only audit. No fixed-seed 365-day dispatcher run was executed.**
 
-## Stage documents
-| Stage | File | Bottom line |
-|---|---|---|
-| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct persisted barn/shed with footprints, conditions, resale. |
-| 2 Capability, compatibility | `stage-2-capability-compatibility.md` | 20-head failed-barn loss live; lay-up consumes shed space. |
-| 3 Best and worst conditions | `stage-3-best-worst-conditions.md` | Storm/flood/overstock change condition and capacity. |
-| 4 Settings, calibration | `stage-4-settings-calibration.md` | 40% storm cap and 15% flood exposure enforced in damage math. |
-| 5 Operation, capacity | `stage-5-operation-capacity.md` | Stocking/lay-up bounded, idempotent, work-order bound. |
-| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Structure aging + machine wear/grounding live. |
-| 7 Repair, parts | `stage-7-repair-parts.md` | `repair_structure` live; slice alias (BS-02). |
-| 8 Winter, cold, storm | `stage-8-winter-storm.md` | Cold path checks shed; storm path does not (BS-01). |
-| 9 Crops, livestock, storage | `stage-9-crops-storage.md` | Failed-barn capacity reaches housing gate; no double counting. |
-| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale once; anchor overstates cash (BS-03). |
-| 11 Failure, recovery | `stage-11-failure-recovery.md` | Specific rejections and recovery paths live. |
-| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; profitability not verifiable from source-only. |
+## Identity re-derived from current source
 
-## Supporting documents
-- `findings-and-fixes.md` — ranked findings with fixes and regression scenarios.
-- `verification.md` — checks, evidence classes, non-probes and now-fixed items.
+- `barn` 2,000 sq_ft, condition 70, 2,500,000¢; `machine_shed` 3,000 sq_ft, condition 70, 2,000,000¢ (`engine/scenario.ts#STRUCTURES:86-101`).
+- `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` (`engine/infrastructure-assets.ts:913`) with live caller `tools/registry/housing.ts:332`.
+- Storm cap 40% and flood exposure 15% applied in `engine/infrastructure-assets.ts#applyStructureWeatherDamage` / `#protectAssetsFromFlood`.
 
-## Scope guardrails observed
-No source, test, catalog, config or `lat.md/` file was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe was run. Prior reports consulted only after source findings were formed.
+## Stage index
+
+| Stage | File | Gate summary | Evidence |
+|---|---|---|---|
+| 1. Identity, catalog and acquisition | `stage-1-identity-catalog-acquisition.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 2. Capability and compatibility | `stage-2-capability-compatibility.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 3. Best and worst conditions | `stage-3-best-worst-conditions.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 4. Settings and calibration | `stage-4-settings-calibration.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 5. Operation and capacity | `stage-5-operation-capacity.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 6. Wear, service and breakdown | `stage-6-wear-service-breakdown.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 7. Repair and parts | `stage-7-repair-parts.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 8. Winter, cold and storm exposure | `stage-8-winter-storm.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 9. Interaction with crops, livestock and storage | `stage-9-crops-storage.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 10. Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 11. Failure modes and recovery | `stage-11-failure-recovery.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 12. Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Not re-probed (no dispatcher run) | source-verified; runtime not probed |
+
+## Findings summary
+
+3 active findings: Critical 0 · High 0 · Medium 2 · Low 1.
+
+Top findings: **BS-01** [Medium]; **BS-03** [Medium]; **GB-01** [Low].
+
+## Now-fixed items (verified resolved in current source)
+
+- `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` is live at `engine/infrastructure-assets.ts:913` with caller `tools/registry/housing.ts:326,332` — the stale 'dormant constant' claim is resolved. source-verified.
+- Machinery storm/cold damage has live callers (`engine/infrastructure-assets.ts#applyMachineStormDamage:1124`, `engine/machinery-system.ts#applyMachineColdExposure:1688`). source-verified.
+- Cold-path shed awareness is fixed: `machinery-system.ts#layUpCoverActive:1549` (used at `:1717`) re-checks the referenced shed's condition. The storm path remains open (BS-01). source-verified.
+
+## Re-audit notes
+
+- Every prior finding was re-verified against current `src/`; resolved claims were moved to the now-fixed list and are not counted as active.
+- Stale deliverable content in this folder was fully replaced; no source, test, config, `lat.md/`, prompt or golden artifact was modified.
+- Dispatcher behavior, multi-season persistence and economics are not claimed as runtime-probed.

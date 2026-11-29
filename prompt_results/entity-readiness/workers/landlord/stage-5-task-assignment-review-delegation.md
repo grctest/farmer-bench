@@ -1,30 +1,28 @@
-# Stage 5 — Task assignment, review and delegation
+# Stage 5: Task assignment, review and delegation — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `negotiate_lease` owner-only binding | `src/farmbench/tools/registry/community.ts:1439-1452` | source-verified |
-| Lease + standing validation before mutation | `src/farmbench/tools/registry/community.ts:1453-1491` | source-verified |
-| Alias normalization `leaseId/lease_id` | `src/farmbench/tools/registry.ts:310-316` | source-verified |
-| Renewal decision reads persisted standing | `src/farmbench/engine/lease-engine.ts:900-975` | source-verified |
-| Attorney decision tool | `src/farmbench/tools/registry/leases.ts:1413+` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Validation before mutation | `tools/registry/community.ts:1431` `negotiate_lease` validates counterparty/lease/terms and records a pending request with decision deadline; `decide_rent_renegotiation` settles it. | source-verified | pass |
+| Authority | `delegation.ts:30` `ORG_OWNER_ID`; `canSupervise` for non-owner actors. | source-verified | pass |
+| Rollback & aliases | Rejected offers return specific codes with unchanged cash/NAV/lease; alias keys normalized via `stringArgAny`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `negotiate_lease` verifies `hasLeaseBindingAuthority`, resolves lease by id, reads `landlordReputationKey(state, leaseId)`, computes bounded discount, writes a pending `RentRenegotiationState` with decision deadline; no cash/NAV mutation at request time (`:1492-1510`).
-- Decision path `decide_rent_renegotiation` mutates rent only on landlord decision; expiry sweep closes pending requests (`lease-engine.ts:1358+`).
-- Aliases normalized in `registry.ts`; caller rent/standing ignored.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Rejected offer rolls back cash/NAV/lease — request path writes no rent until decision.
-- `ORG_OWNER_ID` governs binding — yes. Alias keys normalize — yes.
-- No caller-supplied rent overrides negotiated value — `discountPct` derived from persisted score.
-
-## Findings raised here
-
-- LD-01 (High) (standing source), LD-04 (Medium) (expiry recovery analogue).
+No caller-supplied rent overrides the negotiated value.

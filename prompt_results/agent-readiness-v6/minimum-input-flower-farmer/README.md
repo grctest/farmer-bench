@@ -1,37 +1,34 @@
-# The minimum-input flower farmer — agentic-readiness audit (v6 re-run)
+# Audit index — The minimum-input flower farmer (low-cost cut-stem min/max)
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No fixed-seed probe or live provider (no authorization) — runtime **not runtime-probed**. All evidence **source-verified**, **committed-artifact** or **historical**.
+**Overall verdict: Partially functional.** Technical support is partial (a live whole-field repeat-cut flower loop exists, but two mechanics of the shoestring strategy are not reachable/calibrated). Economic viability is **not verifiable** from source alone.
 
-## Overall verdict
+Audit control (every matrix): seed **1** recorded, **not executed** (no operator authorization for a fixed-seed dispatcher probe; no live model provider); ruleset **`standard`**; opening scenario **`standard`**; opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence classes: **source-verified**, **committed-artifact**, **historical**. Source-derived arithmetic can show a missing caller or an unwired mode; it cannot show a dispatcher path succeeds.
 
-- **Technical support: Partially functional.** Cheap seed SKUs, direct seeding, transplant plugs (now available), flowering-stage cut windows, hand-cut settlement with `workerSkillFactor`, flower grade plus default Night decay, and `florist_direct` sale are present in source. Missing: per-cut hand-labour charge, explicit no-cooler mode, flower heat rule, and a cull outlet.
-- **Economic viability: Not verifiable.** No fixed-seed run; a low-input-vs-high-input margin comparison cannot be computed from source alone. Note the source prices are provisional `estimate`/`low` (committed-artifact), so even a runtime result would not be calibrated.
+## Stage index
 
-## Premise correction (source-verified)
-
-Flowers are implemented; the prompt's "no flower crop/unit/channel" premise is stale. `lat.md/flowers.md` is the design map, `CHANGELOG.md:7` records the addition.
-
-## Severity counts — Critical 0, High 2, Medium 3, Low 0
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | Focus | Stage verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Cheap establishment | Partially functional | [stage-2-cheap-establishment.md](stage-2-cheap-establishment.md) |
-| 3 No-spray / no-fert tending | Partially functional | [stage-3-no-spray-no-fert-tending.md](stage-3-no-spray-no-fert-tending.md) |
-| 4 Hand cutting | Partially functional | [stage-4-hand-cutting.md](stage-4-hand-cutting.md) |
-| 5 Lean grading | Partially functional | [stage-5-lean-grading.md](stage-5-lean-grading.md) |
-| 6 Frugal holding | Partially functional | [stage-6-frugal-holding.md](stage-6-frugal-holding.md) |
-| 7 Low-price direct sale and margin | Partially functional | [stage-7-low-price-direct-sale-and-margin.md](stage-7-low-price-direct-sale-and-margin.md) |
-| 8 Profit and repeatability | Not verifiable | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) |
+| [1 — Orientation](stage-1-orientation.md) | input market, field status, profit levers, observation | Supported (generic + flower readouts) |
+| [2 — Cheap establishment](stage-2-cheap-establishment.md) | cheapest seed, direct seed, deposit/short fill, no plugs | Supported |
+| [3 — No-spray / no-fert tending](stage-3-no-spray-no-fert-tending.md) | input withholding reaches quality/heat | **Partial** (AUD-02) |
+| [4 — Hand cutting](stage-4-hand-cutting.md) | per-cut labour, owner hours, fatigue, unique lots | Supported (MI-04 resolved) |
+| [5 — Lean grading](stage-5-lean-grading.md) | no-line grading, downgrade, positive lot | Supported |
+| [6 — Frugal holding](stage-6-frugal-holding.md) | no-cooler path, one-time spoilage | **Partial** (MI-05) |
+| [7 — Low-price direct sale & margin](stage-7-low-price-direct-sale-and-margin.md) | caller-price rejection, standing, cull outlet, cash | Supported (MI-06 resolved) |
+| [8 — Profit & repeatability](stage-8-profit-and-repeatability.md) | cash/NAV reconciliation, second cycle | Source-supported; economics unverifiable |
 
-## Top open issues
+## Findings summary
 
-1. **AUD-01 (High):** prompt premise denies the implemented enterprise.
-2. **MI-06 (High):** no cull outlet for low-grade bunches.
-3. **MI-04 / MI-05 (Medium):** no per-cut hand-labour charge; no explicit no-cooler mode.
+- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup` / `FLOWERING_HEAT_RULES`.
+- **MI-05 — Medium** (partially resolved): `no_cooler` holding mode exists in the engine but has no live caller; no public tool selects it.
+- **AUD-01 — Low** (not a source defect): the prompt premise "no flower crop id / unit / channel" is stale — flowers are implemented.
 
-Now-fixed: **AUD-03** (`sell_direct` now calls `buyerStandingBlock`), **HI-04** (flowers in `TRANSPLANT_CROPS`).
+## Now-fixed since the prior audit (do not re-report)
+
+- **MI-04** per-cut hand-labour charge — posted inline in `applyFlowerHarvestCompletion` (`engine/crop-completion.ts:1359-1399`).
+- **MI-06** cull outlet — `flower_cull` channel in `catalog/data/markets/markets.json:108-122`, accepted by `isCullChannel` (`engine/direct-channels.ts:76`).
+- **AUD-03** buyer-standing gate — `buyerStandingBlock` before pricing (`tools/registry/market-channels.ts:359`).
+- **HI-04** flower transplants — flower ids in `TRANSPLANT_CROPS`.
+- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

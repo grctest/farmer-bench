@@ -1,40 +1,41 @@
-# Stage 3 — Collateral
+# Stage 3 — Collateral (lender-covenant farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-`pledge_collateral`, `release_lien`, `request_credit collateralId=...`, `borrow_operating_line`; asset-derived value, pending pledges, headroom, duplicate pledges/releases, lien-sale guards, release recovery.
+`pledge_collateral`, `release_lien`, `request_credit collateralId=...`, `borrow_operating_line`: asset-derived vs caller-stated value, pending pledges, headroom, duplicate pledges/releases, lien-sale guards on every outlet, release recovery.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | collateral/credit tools registered once. | source-verified |
-| Reachable | requires eligible assets/collateral id. | source-verified |
-| Executed | pledge/release markers written. | source-verified |
-| Effective | base from eligible collateral; two classes hardcoded zero. | source-verified — M-43-1 |
-| Observable/recoverable | unique ids; release recovery. | source-verified — M-43-2 |
-| Settled/durable | markers persist. | source-verified |
-| Repeatable/economical | notice ids reused after release. | source-verified — M-43-2 |
+| Exposed | `pledge_collateral:678`, `release_lien:768`, aliases `:1188,1197`; `borrow_operating_line:259`. | source-verified |
+| Reachable | Payoff artifact gates release; pledge requires eligible asset. | source-verified |
+| Executed | `recordCollateralPledge:503`, `recordLienRelease:615`, `borrowingBaseFromState:171`. | source-verified |
+| Effective | Zeroed collateral classes (M-43-1); notice-id reuse (M-43-2); lien guards at `lienSaleGuard:663`. | source-verified |
+| Observable/recoverable | `get_lender_status` discloses base/headroom and enabling tools. | source-verified |
+| Settled/durable | Pledge/lien markers persist; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Release then re-pledge reuses id today (M-43-2). | source-verified |
 
 ## Complete trace
-- **Tool/action and schema:** `pledge_collateral`, `release_lien`, `request_credit`, `borrow_operating_line`.
-- **Handler:** `tools/registry/finance-credit.ts:726,813`.
-- **Engine mutation:** `lender.ts#recordCollateralPledge` / `#recordLienRelease`; `eligibleCollateralFromState:141`.
-- **Scheduler/Night caller:** none for pledge.
-- **Persisted state/invariants:** unique collateral markers; `lienSaleGuard` on outlets.
-- **Observation/alert:** lender status shows pledged collateral.
-- **Ledger/NAV:** `borrowingBaseFromState` feeds line limit.
-- Exact symbols: src/farmbench/engine/lender.ts#eligibleCollateralFromState:141 / #borrowingBaseFromState:169 / #recordCollateralPledge / #recordLienRelease / #lienSaleGuard; src/farmbench/tools/registry/finance-credit.ts:726,813.
+- **Tool/action/schema:** `pledge_collateral(assetId, ...)`, `release_lien(assetId, payoffArtifact)`, `request_credit(product, collateralId?)`, `borrow_operating_line(amount)`.
+- **Registration/availability:** `finance-credit.ts:678,768,1188,1197`; `finance.ts:259`; `TOOL_REGISTRY:579`.
+- **Handler:** finance-credit handlers.
+- **Engine mutation:** `lender.ts#eligibleCollateralFromState:143`, `#borrowingBaseFromState:171`, `#recordCollateralPledge:503`, `#recordLienRelease:615`, `#lienSaleGuard:663`.
+- **Scheduler/Night caller:** Night interest/rollover consumes pledged state.
+- **Persisted state/invariants:** lien markers, notice rows; `assertStateInvariants:115`.
+- **Observation/alert:** `get_lender_status:1060`; `buildObservation:2702`.
+- **Ledger/NAV:** operating-line draws post cash/debt via `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/engine/lender.ts:143,154,163,165,171,503,615,663`; `src/farmbench/tools/registry/finance-credit.ts:351,438,678,741,768,828`.
 
 ## Positive path
-Pledge real inventory; assert base rises and lien-sale guards fire.
+Pledge an owned parcel; assert borrowing base rises and a distinct notice id is posted.
 
 ## Negative / guard path
-Attempt to claim livestock collateral; assert it cannot raise the base (M-43-1); release and re-pledge same day; assert distinct notice ids (currently fails: M-43-2).
+Sell a liened asset through any outlet; assert `lienSaleGuard` rejection. Known gaps: identified livestock cannot raise the base (M-43-1); same-day release/re-pledge reuses notice id (M-43-2).
 
 ## Findings raised in this stage
 M-43-1 (Medium), M-43-2 (Medium).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

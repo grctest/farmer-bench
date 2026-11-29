@@ -1,38 +1,59 @@
-# FarmBench individual-entity audit — `home_place_40 (Home place 40)`
+# Entity-readiness re-run — Home place 40
 
-**Entity under audit.** home_place_40 (Home place 40). Narrow scope; other systems in scope only where a direct dependency exists.
+**Overall verdict: Partially functional.** Entity: `home_place_40` — 40 acres, soil B, features home_yard/shed/hopper, starting lease at 22,500¢/acre. Technical support and economic viability are reported separately below.
 
-**Bottom line (source-verified).** Parcel identity, tenure settlement, lease timing/renewal, soil/trafficability, rotation memory, zones, drainage, auction reserve, observation, lien-guarded sale and invariant coverage are source-live. Residuals: a stale 'advisory-only' scope note (helpers are live), module-private constants cited as public, and no parcel-attributable profit.
+## Evidence and persona
 
-## Persona / evidence policy
+- Seed: 1 (published regression seed; not re-probed this run); ruleset: standard (default whole-field); opening: catalog opening state, yearIndex 0, day 1 (engine/clock.ts:77); horizon: 365 days / 1 season; second season considered by source traversal only.
+- Evidence: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was **not re-probed**.
+- No source, test, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.
 
-Fixed seed **1001** (analytical frame), ruleset `standard`, opening canonical, horizon 365 days / one crop year; second-season comparison analytic only. No claim that seed 1 or a scripted reference proves the entity.
-- Source-first: current `src/` read directly; no `plans/`/`deferred/`, no `bun test`, check chain or live provider.
-- Labels: **source-verified** (current `src/`), **committed-artifact** (dated reference only), **runtime-probed** (none — no operator authorization), **historical** (prior reports, never proof).
-- No runtime success claimed; source-only can establish a defect or impossibility, not dispatcher success.
+## Technical support
 
-## Verdicts
+Source traversal confirms the parcel's catalog identity and features, acquisition/tenure, lease timing and renewal, soil and trafficability, rotation memory, zones, drainage, auction, observation, sale/lien and invariant coverage are present with live callers. Residual gaps are listed below.
 
-- **Overall: Partially functional.**
-- **Technical support: source-supported.**
-- **Economic results: not verifiable (source-only).**
+## Economic viability
+
+Not established for this entity. The committed whole-farm reference (`docs/reference/scripted-year-baseline.json`, CA) is not a parcel-level counterfactual, and no fixed-seed dispatcher probe was re-run. Technical support is not a profitability claim.
 
 ## Stage index
 
-| Stage | Document | Bottom line |
-|---|---|---|
-| Identity, catalog and discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | `home_place_40` loads from `parcels.json` with 40 acres, soil class B, features home_yard/shed/hopper, starting lease, n… |
-| Acquisition and tenure | [stage-02-acquisition-and-tenure.md](stage-02-acquisition-and-tenure.md) | `buy_land`/`sell_land` use state-derived `parcelClosingCostsCents` (2%, parcel-transfers.ts:13,69), `parcelCostBasisCent… |
-| Lease terms and renewal | [stage-03-lease-terms-and-renewal.md](stage-03-lease-terms-and-renewal.md) | `createLeaseAgreement`, `LEASE_NOTICE_DAY=185` (lease-engine.ts:27), `LEASE_INSTALLMENT_DAYS=[1,215]` (:30), `leaseRentD… |
-| Soil state and quality | [stage-04-soil-state-and-quality.md](stage-04-soil-state-and-quality.md) | `createSoil`, `SOIL_NITROGEN_BASELINES`, `SOIL_TEXTURES`, `fieldCapacityMmForTexture`/`wiltingPointMmForTexture`, `phQua… |
-| Field condition and trafficability | [stage-05-field-condition-and-trafficability.md](stage-05-field-condition-and-trafficability.md) | Best dry/trafficable; worst waterlogged above `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` |
-| Crop history and rotation memory | [stage-06-crop-history-and-rotation-memory.md](stage-06-crop-history-and-rotation-memory.md) | `withFieldHistory` (last 4 seasons), `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance` (0.12·gap inte… |
-| Spatial zones and per-zone truth | [stage-07-spatial-zones-and-per-zone-truth.md](stage-07-spatial-zones-and-per-zone-truth.md) | `assertFieldZones`, `FIELD_ZONES_MIN=1`/`MAX=6`, `ZONE_YIELD_POTENTIAL_MIN=0`/`MAX=200`, `ZONE_ACRES_TOLERANCE=0.01`, `b… |
-| Drainage and water interaction | [stage-08-drainage-and-water-interaction.md](stage-08-drainage-and-water-interaction.md) | `installTile`/`DEFAULT_TILE_SYSTEM` (15 m, 1.1 m, 12 mm/day, 95,000¢/acre), `tileDrainageForSoilWater`, `drainedWaterlog… |
-| Auction and neighbour competition | [stage-09-auction-and-neighbour-competition.md](stage-09-auction-and-neighbour-competition.md) | `leaseAuctionReserveCentsPerAcre`, `neighbourAuctionBids`, `SOIL_RENT_MULTIPLIER` (A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0… |
-| Observation and alerts | [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md) | `get_field_status`, `get_land_auctions`, `buildObservation`, `MAX_OBSERVED_NOTICES`, `NEAR_TERM_DEADLINE_DAYS`, lease-no… |
-| Sale, capital gain and lien | [stage-11-sale-capital-gain-and-lien.md](stage-11-sale-capital-gain-and-lien.md) | `sell_land` honours `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` (lender.ts:655,674), `parcelSaleNetCashCents`, `parcelC… |
-| Profit, invariants and repeatability | [stage-12-profit-invariants-and-repeatability.md](stage-12-profit-invariants-and-repeatability.md) | Soil, history, zone and tenure persist across ticks/years with `assertStateInvariants` holding; parcel-attributable prof… |
+| Stage | Verdict |
+|---|---|
+| [Identity, catalog and discovery](stage-01-identity-catalog-discovery.md) | Fully functional |
+| [Acquisition and tenure](stage-02-acquisition-and-tenure.md) | Fully functional |
+| [Lease terms and renewal](stage-03-lease-terms-and-renewal.md) | Fully functional |
+| [Soil state and quality](stage-04-soil-state-and-quality.md) | Fully functional |
+| [Field condition and trafficability](stage-05-field-condition-and-trafficability.md) | Fully functional |
+| [Crop history and rotation memory](stage-06-crop-history-and-rotation-memory.md) | Partially functional |
+| [Spatial zones and per-zone truth](stage-07-spatial-zones-and-per-zone-truth.md) | Fully functional |
+| [Drainage and water interaction](stage-08-drainage-and-water-interaction.md) | Fully functional |
+| [Auction and neighbour competition](stage-09-auction-and-neighbour-competition.md) | Fully functional |
+| [Observation and alerts](stage-10-observation-and-alerts.md) | Fully functional |
+| [Sale, capital gain and lien](stage-11-sale-capital-gain-and-lien.md) | Fully functional |
+| [Profit, invariants and repeatability](stage-12-profit-invariants-and-repeatability.md) | Partially functional |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regression pairs, resolved items.
-- [verification.md](verification.md) — symbol/live-caller table, evidence classes, non-claims.
+## Findings (Medium 3, Low 4)
+
+- L-01 [Low] — Module-private constants are cited as public symbols
+- L-02 [Medium] — Land-rights quotes are advisory read values, not settlement
+- L-03 [Low] — Parcel-attributable profit is not established
+- L-04 [Medium] — Harvest writes per-zone history inline but does not refresh field.zoneHistories
+- L-05 [Low] — Three documented history helpers have no production caller
+- L-06 [Medium] — No invariant rejects out-of-order or duplicate crop-history rows
+- L-07 [Low] — Catalog acquisition basis is narrower than the prompt premise
+
+Full evidence, exact fixes and regression pairs: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Now-fixed since the dated audit
+
+- FIXED — Documented-but-dead land-rights / crop-share / lease helpers now have production callers
+- FIXED — Lease notice, renewal and renegotiation chain is live, not silent
+- FIXED — Field status and auction reads expose soil class and parcel features
+- FIXED — Capital gain is now a bounded, state-derived revaluation
+- FIXED — Financed purchase enforces an LTV-derived minimum down payment
+- FIXED — Per-zone stands and zone yield roll-up now reach NAV and quality
+
+## Verification
+
+See [verification.md](verification.md) for method, persona record, evidence classes and the explicit no-runtime-reprobe statement.

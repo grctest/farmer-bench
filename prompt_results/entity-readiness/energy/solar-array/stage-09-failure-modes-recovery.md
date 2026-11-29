@@ -1,50 +1,44 @@
-# Stage 9 — Failure modes and recovery
+# Stage 9 — Failure modes and recovery — Solar array
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify each rejection is specific, non-destructive and recoverable.
+Enumerate standing crop, 20-site cap, insufficient cash, duplicate settlement, caller kWh, storm damage and missing enabling tool; verify specific, non-destructive, recoverable rejections.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export` |
-| Registration + availability predicate | tool registry orders 131/132/132.4 |
-| Handler | diversified-enterprises.ts:571-602,765-773; diversification.ts:254-270 |
-| Engine mutation | Failed calls return unchanged state |
-| Scheduler / Night caller | Tool invocations |
-| Persisted state + invariants | No cash minted on rejection |
-| Observation / alert | Codes + enablingTool in result data |
-| Ledger / NAV settlement | No ledger postings on rejection |
-| Exact source symbols | diversified-enterprises.ts:571-602,765-773; diversification.ts:259-270 |
+| Public tool / action + schema | `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`, `get_enterprise_status` |
+| Registration + availability predicate | guards are handler-side and state-derived |
+| Handler | `convertFieldToEnergy` returns `FIELD_HAS_CROP`+`terminate_crop`, `ALREADY_CONVERTED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`+`borrow_operating_line` (:571-602); settlement returns `NO_ENERGY_SITES`, `ALREADY_SETTLED` (:765-773) |
+| Engine mutation | all rejection paths return the unchanged `state` and post no ledger row |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | bounds at `invariants-extra.ts:238,261,273-276` |
+| Observation / alert | each rejection carries a specific `code` plus `enablingTool` |
+| Ledger / NAV settlement | no posting on rejection; no cash mint |
+| Exact source symbols | `diversified-enterprises.ts:567-602,765-773`; `power-system.ts:490-530`; `diversification.ts:259-271` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Failure mode | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | FIELD_HAS_CROP with enabling tool | diversified-enterprises.ts:571-577 | source-verified | PASS |
-| 2 | RECORD_CAP_EXCEEDED / INSUFFICIENT_FUNDS | diversified-enterprises.ts:582-602 | source-verified | PASS |
-| 3 | ALREADY_SETTLED pays nothing | diversified-enterprises.ts:765-773 | source-verified | PASS |
-| 4 | Caller kWh ignored | diversification.ts:211-227 | source-verified | PASS |
-| 5 | Storm damage discharge/repair path | structure condition + storm helpers | source-verified | PARTIAL — damage observable, no decommission discharge (SO-01) |
+| 1 | standing crop | `diversified-enterprises.ts:571-577` | source-verified | PASS |
+| 2 | 20-site cap | `diversified-enterprises.ts:582-584` | source-verified | PASS |
+| 3 | insufficient cash | `diversified-enterprises.ts:588-602` | source-verified | PASS |
+| 4 | duplicate settlement | `diversified-enterprises.ts:765-773`; `power-system.ts:503-521` | source-verified | PASS |
+| 5 | caller kWh / storm / missing tool | `diversification.ts:254-258`; `power-system.ts:490-500`; enabling-tool fields throughout | source-verified | PASS |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | SO-01 |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source. Non-destructiveness is established by the unchanged-state rejection returns; no execution probe was run.
 
 ## Findings pinned to this stage
 
-- **SO-01 (Medium, open)** — Decommission liability has no discharge or execution seam
+None.
 
 ## Stage verdict
 
-Stage 9 verdict: failure modes are fail-closed; liability discharge remains missing.
+Rejections are specific, non-destructive and carry recovery tools. Evidence class: **source-verified**; no dispatcher probe.

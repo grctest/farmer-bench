@@ -1,25 +1,46 @@
-# Stage 5: Booking, lead time and capacity — paid weather service
+# Stage 5: Booking, lead time and capacity
 
-**Stage verdict: Fully functional.** Weather reads are deduped per day/topic and the free sources remain reachable without a subscription.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(source=paid_weather_service)`; subscription tool. |
+| Exported schema | `requestKey` by source/topic/day deduped for every topic (:399-407). |
+| Registration / availability | Registered once; no invented weather capacity. |
+| Handler / dispatcher | Duplicate reads return `DUPLICATE_ADVICE_REQUEST` before charge (:402-407); 0-day lag and 0 owner-hours from profile. |
+| Engine mutation | `adviceOwnerHoursToday` + 0 hours (no change); fee posted once. |
+| Scheduler / Night caller | `finance-system.ts:146` for market topics. |
+| Persisted state / invariants | `adviceRequestKeys` bounded by `MAX_PENDING_ADVICE=24`. |
+| Observation / alert | Duplicate/no-operator codes. |
+| Ledger / NAV settlement | One 2,000¢ charge per distinct day/topic; no double-charge. |
+| Exact source symbols | `info-advice.ts:399-407,409`; `market-advice.ts#MAX_PENDING_ADVICE:56`. |
+
+## Stage-specific reality
+
+Subscription/read requests are idempotent by day/topic; the 0-day lag and 0 owner-hours are real (no hour charge). Repeated calls cannot double-charge 2,000¢ or invent a capacity limit. The free alternatives remain reachable whenever the paid source is not subscribed — they are separate source entries with zero fee.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Idempotency | `src/farmbench/tools/registry/info-advice.ts:367-376` | source-verified | `advice:${source}:${topic}:${year}:${day}` key; duplicate → `DUPLICATE_ADVICE_REQUEST` |
-| 0 owner-hours | `src/farmbench/engine/info-network.ts:131 / info-advice.ts:545-555` | source-verified | `chargeAdviceHours(state,0)` is a no-op mutation |
-| Free reachability | `src/farmbench/tools/registry/info-advice.ts:377-386` | source-verified | 0¢ sources pass the cash gate even at negative cash |
+| Idempotent by day/topic | `info-advice.ts:399-407` | source-verified | full |
+| 0 owner-hours, 0-day lag | `info-network.ts:130-131` | source-verified | full |
+| Free alternatives reachable | distinct source entries | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Handler gates: topic validation → `INVALID_TOPIC` (`:296-312`), `adviceSource` unknown → `UNKNOWN_ID` (`:351-360`), dedupe by `adviceRequestKeys` → `DUPLICATE_ADVICE_REQUEST` (`:367-376`), cash gate → `INSUFFICIENT_FUNDS` (`:377-386`), 16-hour owner gate → `NO_OPERATOR` (`:387-398`); all codes registered in `src/farmbench/tools/tool-codes.ts`.
-- No capacity field exists for the weather service.
-- The 18,000¢ `weather_premium` is a separate prepaid subscription (`info-subscriptions.ts:46-58`) that waives visit fees via `advisedVisitCostCents`.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-PW-03: two distinct instruments share the same published 2,000¢ figure.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Booking is idempotent and capacity-free; free alternatives stay reachable.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

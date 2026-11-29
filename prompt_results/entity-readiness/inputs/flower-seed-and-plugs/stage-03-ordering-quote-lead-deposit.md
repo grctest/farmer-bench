@@ -1,33 +1,33 @@
-# Stage — Ordering, quote, lead time and deposit (flower_seed_and_plugs)
+# Stage — Ordering, quote, lead time and deposit — Flower seed and plug SKUs — Fully functional
 
-Ordering from source truth is live: `supplierQuotedUnitPriceCents`, `macroAdjustedUnitPriceCents`, `bulkDiscountCents`, `SEED_ORDER_DEPOSIT_PCT=0.1`, `placeInputOrder`, `inputDeliveryEtaTick`, `deliverDueInputOrders`; stock caps and supplier constraints are live callers.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Quote helpers | input-market.ts#supplierQuotedUnitPriceCents, #macroAdjustedUnitPriceCents, #bulkDiscountCents | source-verified | present |
-| Deposit | #SEED_ORDER_DEPOSIT_PCT=0.1 (293), #seedOrderDepositCents (302) | source-verified | present |
-| Lead/delivery | #inputDeliveryEtaTick, #deliverDueInputOrders (976) | source-verified | present |
-| Constraints | #INPUT_STOCK_CAPS, #supplierConstrainedQuantity, #inputAvailability | source-verified | present |
+| Quote/deposit/cash-on-delivery/bulk discount live | SV | `input-market.ts#supplierQuotedUnitPriceCents/#macroAdjustedUnitPriceCents/#bulkDiscountCents/#SEED_ORDER_DEPOSIT_PCT/#seedOrderDepositCents` | PASS |
+| placeInputOrder debits deposit once | SV | `input-market.ts#placeInputOrder` | PASS |
+| ETA + deliverDueInputOrders on published lead | SV | `input-market.ts#inputDeliveryEtaTick/#deliverDueInputOrders` | PASS |
+| Stock caps / supplier constraint enforce scarcity | SV | `input-market.ts#INPUT_STOCK_CAPS/#supplierConstrainedQuantity/#inputAvailability` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input` (registry/inputs.ts).
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Deposit debited once from quoted cost.
-- **Engine mutation:** Order record + in-transit cents.
-- **Scheduler/Night:** ETA tick runs in Night; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** In-transit/on-order disclosed.
-- **Ledger/NAV:** Deposit posted once.
+- **Tool**: `order_input` (provider-visible, single registration).
+- **Schema**: productId, quantity (integer), supplier, deliveryDay, attested refuge keys admitted.
+- **Availability**: Requires catalog product, cash for deposit, supplier stock and supplier policy.
+- **Handler**: Quote from source truth; deposit posted once; ETA derived from supplier lead.
+- **Mutation**: On-order input state and cash persist; delivery mints inventory on due day.
+- **Night**: `deliverDueInputOrders` and `inputDeliveryEtaTick` run in the Night/order lifecycle.
+- **State**: Input orders and cash persist across ticks; no caller-supplied price is accepted.
+- **Observation**: On-order cash (`inputOrdersInTransitCents`) and lead disclosed.
+- **Ledger**: Deposit and cash-on-delivery post once; restocking economics applied.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

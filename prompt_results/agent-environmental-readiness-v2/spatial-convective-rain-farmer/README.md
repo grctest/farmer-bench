@@ -1,14 +1,14 @@
-# Spatial-convective-rain farmer — audit index (re-run against current source)
+# Spatial-convective-rain farmer — audit index (re-run)
 
-Re-audit: every prior finding re-checked against current `src/`; resolved items labeled in `findings-and-fixes.md`. Evidence: **S** source-verified, **R** runtime-probed, **A** committed-artifact.
+Audit of distance-decayed convective-rain correlation and field diversification through the public tool surface over a 365-day season, against current source and non-test `lat.md` docs plus root `README.md`.
 
-**Lens:** distance-decayed convective-rain correlation makes neighbouring fields flood or dry together, changing diversification value. **Persona:** fixed-seed 365-day spatially diversified season; no rate optimization, grain trading or livestock; never touches a price. **Verdict:** the field-level `fieldWeather` path applies real distance decay, but the live grid path uses an independent uniform cell factor, cell geometry is not observable, and the diversification proof is generic.
+| Document | Loop stage | Verdict |
+|---|---|---|
+| [stage-1-field-location-and-zones.md](stage-1-field-location-and-zones.md) | Field location and zones | Works |
+| [stage-2-correlated-storm-draw.md](stage-2-correlated-storm-draw.md) | Correlated storm draw | Standard works; grid path broken |
+| [stage-3-per-cell-weather-inputs.md](stage-3-per-cell-weather-inputs.md) | Per-cell weather inputs | Partial |
+| [stage-4-diversified-versus-concentrated-exposure.md](stage-4-diversified-versus-concentrated-exposure.md) | Diversified versus concentrated exposure | Not observable |
+| [stage-5-settlement-and-profit.md](stage-5-settlement-and-profit.md) | Settlement and profit | Proxy proof only |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes | 5 current findings |
 
-## Stage map
-1. [Field location and zones](stage-1-field-location-and-zones.md) — positions exposed.
-2. [Correlated storm draw](stage-2-correlated-storm-draw.md) — distance-decayed correlation.
-3. [Per-cell weather inputs](stage-3-per-cell-weather-inputs.md) — cell-specific simulation inputs.
-4. [Diversified vs concentrated exposure](stage-4-diversified-versus-concentrated-exposure.md) — correlated risk at settlement.
-5. [Settlement and profit](stage-5-settlement-and-profit.md) — counterfactual and profitability.
-
-[Findings and fixes](findings-and-fixes.md).
+**Overall verdict:** PARTIAL — standard field-level correlation is live and calibrated, but the realism grid path ignores decay and the agent cannot see cell geometry before exposure. One former finding is fixed. Evidence: [S] source-verified, [R] runtime-probed, [A] committed-artifact. No provider invoked; nothing outside this folder written.

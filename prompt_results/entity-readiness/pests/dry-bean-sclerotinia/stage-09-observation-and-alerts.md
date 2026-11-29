@@ -1,27 +1,43 @@
-# Stage 09 — Observation and alerts — `dry_bean_sclerotinia`
+# Stage 09 — Observation and alerts — Dry bean sclerotinia
 
-**Stage verdict:** Partially functional
+**Stage verdict:** partially functional. **Entity:** `dry_bean_sclerotinia` on dry_bean, sunflower. **Evidence:** source-verified unless a row says otherwise.
 
-Scouting/field status and threshold alerts should disclose pressure, economic threshold, stage window and the next enabling tool. 
-
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| scout_field | `tools/registry/field-work.ts:17.5 (397-510)` | source-verified | PASS — advisory block via `pestEpidemiologyAdvice` with pressure, threshold and enabling tool. |
-| pestObservationAlerts | `engine/pests.ts#pestObservationAlerts:352-404 / observe-views.ts:2952` | source-verified | PARTIAL — names pressure and `spray_field`, but excludes provisional profiles and omits the stage window/numeric threshold. |
-| buildObservation | `engine/observe.ts#buildObservation:2377` | source-verified | PASS — observation tail publishes pressure/leaf wetness where persisted. |
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
 ## Complete trace
 
-1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `dry_bean_sclerotinia`.
-2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
-3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
-4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
-5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
-6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
-7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
+| Trace field | Current source reality |
+|---|---|
+| Public tool/action + exact schema | `scout_field`, `get_field_status`, observation tail; no caller-supplied threshold field. |
+| Registration / availability | Reads available in all phases; alerts derived in `observe-views.ts:2693`. |
+| Handler | `pests.ts#pestObservationAlerts:352-404` and `observe-alerts.ts:1060-1067`. |
+| Engine mutation | Alert generation is read-only; scouting appends a bounded history entry. |
+| Scheduler/Night caller | Observation assembled from persisted state; no separate scheduler. |
+| Persisted state / invariants | `field.scoutingHistory` (12-entry cap), `cropStand.infectionPressure`. |
+| Observation / alert | Message names profile, field, pressure %, threshold, next tool `spray_field`; enabling tools are registered names. |
+| Ledger / NAV settlement | None; alerts do not post cash. |
+| Exact source symbols | `pests.ts#pestObservationAlerts:352`, `#pestTreatmentDecision:583`, `observe-views.ts:2693`, `observe-alerts.ts:1060`, `field-work.ts:645-693`. |
 
-## Stage findings
+## Evidence matrix
 
-Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.
+| Claim | Status | Evidence class | Source |
+|---|---|---|---|
+| Scout discloses pressure and threshold | PASS | source-verified | field-work.ts:645-693 |
+| Alert names the enabling tool | PASS | source-verified | pests.ts:395-401 |
+| Threshold uses state-derived crop value | FAIL | source-verified | PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100,000 |
+
+## Findings raised by this stage
+
+- **F02 (High)** — Published per-acre treatment cost is advisory, not the posted charge (full entry in `findings-and-fixes.md`).
+- **F03 (Medium)** — Degree-day band is advisory-only; fixed growth terms remain live (full entry in `findings-and-fixes.md`).
+- **F04 (Medium)** — Fixed 100,000¢/acre proxy prices alerts and booked economics (full entry in `findings-and-fixes.md`).
+- **F05 (Low)** — Audit prompt/design "advisory-only" premise is stale for four helpers (full entry in `findings-and-fixes.md`).
+
+## Resolved / now-fixed items relevant to this stage
+
+- **Advisory-helper status corrected (source-verified + committed-artifact).** Prior reports called `pestLossBand`, `pestTreatmentDecision`, `projectResistanceTrajectory` and `economicThresholdPressure` dead advisory helpers. Current source gives them live callers: `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075`; `pests.ts#pestObservationAlerts:389` -> `observe-views.ts:2693`; `agronomy.ts#fieldMoaResistance:332`; `wildlife.ts#economicThresholdForSpecies:318`. Only `pestDegreeDayPressure:543` and `pestDailyGrowth:682` remain caller-free. `lat.md/precision-agronomy.md:45-47` and `CHANGELOG.md:5` already state this; treat the prompt's "all five advisory" premise as stale reference, not a source defect.
+- **Single profile authority (source-verified).** `pests.ts#profileForCropState:264-311` is used by scouting (`field-work-advisory.ts#pestProfileForCrop:88`), crop zones (`crop-zones.ts:1494`), harvest (`crop-completion-harvest.ts:931,1062`) and agronomy (`agronomy.ts:611`); it excludes `provisional` profiles, honours `susceptibleStages` and uses insertion order as the deterministic tie-break. The former separate insertion-order `.find` scan is gone.
+
+## Entity note
+
+Dry-bean disease: dedicated sclerotinia settlement is live; the sunflower host is advertised but unhandled.

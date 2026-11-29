@@ -1,32 +1,19 @@
-# Verification — FSA ARC/PLC
+# Verification — FSA ARC/PLC (re-run against current source)
 
 ## Frame
+Seed 7 (`standard`, default opening, 365-day horizon) is documentation only. No dispatcher probe, `bun test`, check chain or live provider was run; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
-Seed **7**, ruleset `standard`, default opening (base acres, no election), horizon 365 days / 1460 ticks. Source-only: no `bun test`, check chain, dispatcher probe or live provider. Runtime **not re-probed**; economics **not verifiable**.
+## Files read directly
+`src/farmbench/engine/programs.ts` (full: eligibility, deadlines, arcPaymentCents, spot check, postFsaArcPlc), `engine/fsa.ts` (readout, field:42-43,109), `engine/finance/lending-night.ts:127`, `tools/registry/programs.ts` (apply_grant, file_acreage_report, close_program_documents:1019-1131, definitions:54-143, fsaElectionDay:198), `tools/registry/observe.ts#get_programs:1270-1341`, `tools/registry/leases.ts:1739`, plus `lat.md/information-programs.md`, `lat.md/compliance-trade.md` and root README/CHANGELOG.
 
-## Evidence classes
+## Caller searches
+- `fsaEligibility` → `tools/registry/programs.ts:663`, `observe.ts:1292`, `engine/programs.ts` (live; prompt doc claim resolved).
+- `crpEnrollmentEffects` → `tools/registry/leases.ts:1739` (live; prompt "no caller" claim false).
+- `postFsaArcPlc` → `engine/finance/lending-night.ts:127` (live Night caller).
+- `close_program_documents` definition lookup → `DISASTER_PROGRAMS`/`COST_SHARE_DEFINITIONS` only; no `arc_plc` entry (FA-02).
 
-| Class | Instances |
-|---|---|
-| source-verified | All stage matrices, findings, and symbol citations |
-| committed-artifact | `lat.md/information-programs.md`, README, CHANGELOG (context only) |
-| runtime-probed | None |
-| historical | Prompt's stale "fsaEligibility in registry / crpEnrollmentEffects has no caller" claims — used only for now-fixed list |
+## Source-derived arithmetic
+AGI ceiling 90,000,000¢; payment limit 12,500,000¢; base-acre factor 85%; ARC guarantee 86%; ARC max payment 10%; spot tolerance 5%; deadlines day 30/137/215. Payment computed in integer cents from persisted base acres; no caller amount argument exists.
 
-## Source symbols read
-
-`engine/programs.ts`: `fsaEligibility`, `arcPaymentCents`, `plcPaymentCents`, `postFsaArcPlc`, `crpEnrollmentEffects`, `allocateExtendedPrograms`, `fsaDocumentClosureReady`, `acreageSpotCheck`, `fsaPlantedAcresForCrop`, `recordArcBenchmark`, `validateArcBenchmarkAgainstState`, constants 119-148/674. `engine/fsa.ts#fsaPaymentReadout`. `tools/registry/programs.ts#programsToolEntries` (`apply_grant`, `close_program_documents`), `tools/registry/observe.ts#get_programs`, `engine/finance/lending-night.ts#settlementSweepsNight:127`, `engine/finance/transfers-night.ts` (CRP boundary), `engine/scoring.ts`, `engine/state/invariants-*.ts`.
-
-## Gap re-verification summary
-
-| Prompt-claimed gap | Current source | Disposition |
-|---|---|---|
-| `fsaEligibility` doc/source disagreement | live in engine, called by registry/observe | **resolved** |
-| `crpEnrollmentEffects` no caller | live at `leases.ts:1719` | **resolved** |
-| Payment once-only | `fsa_paid:` guard live | verified |
-| Eligibility/constants live | verified | verified |
-| Readout uses recorded election day | uses current day | **open FA-01** |
-| FSA docs discoverable | no default set | **open FA-02** |
-| Signup window field consistent | stale comment | **open FA-03** |
-
-No source, test, config, `lat.md`, prompt or reference artifact was modified.
+## Not verified without runtime authorization
+Dispatcher validation/normalization, fixed-seed 365-day net benefit, once-only settlement across a real tick/year boundary and second-season persistence. No claim above is `runtime-probed`.

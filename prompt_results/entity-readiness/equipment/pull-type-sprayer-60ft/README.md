@@ -1,34 +1,40 @@
 # Pull-type sprayer (60 ft) — entity-readiness audit (re-run against current source)
 
-**Overall verdict: Partially functional.** Technical support and economic viability are reported separately below; this is a source-only audit and no runtime success is claimed.
+**Overall verdict: Partially functional.** Technical support is source-verified; economic viability is **not proven** for one seed. This is a source-only audit — no runtime success is claimed.
 
 ## Persona and evidence policy
 
-Recorded frame for any evidence used: fixed seed **not re-probed**, ruleset **standard (recorded, not executed)**, opening scenario **default start**, horizon **365 days / 4 phases per day**. No dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**. Catalog figures are read from current `src/farmbench/catalog/data/equipment.json` and marked **committed-artifact + source-verified**; engine claims are **source-verified**; the published reference year is **committed-artifact**. Earlier audit claims were treated as **historical** until re-derived from current source.
+Fixed seed / ruleset / opening scenario / horizon for any evidence used: **not re-probed**. No dispatcher probe, `bun test`, full check chain or live provider was run. Runtime behaviour is marked **not re-probed**. Catalog figures are read from current `src/farmbench/catalog/data/equipment.json` (**committed-artifact + source-verified**); engine/tool claims are **source-verified**; earlier audit reports are **historical** and were re-derived before being retained or resolved.
 
 ## Technical support
 
-Supported: catalog, 75 hp bind, label/PHI/REI/plant-back/pollinator gates, calibration error stamped into chemical use and crop efficacy, wear/service/repair/lay-up/cold-soak, resale/auction. Overlap-waste charge ignores live RTK state.
+`sprayer_pull_60ft` resolves once: sprayer T1, `spray`, 2,200,000/1,155,000/49,500 c, 7-day lead, 75 hp, 18.3 m, 7 ac/h (`equipment.json:142-167`). The end-to-end machinery loop (acquisition → bind → work-order → Night wear/service/cold → settlement → scoring → invariants) is present in current source; the open findings below are observation/valuation/spec-path gaps rather than missing core loops.
 
 ## Economic result
 
-Not proven for one seed. Over-application and overlap are billed to `crop_protection` cash (`src/farmbench/engine/machinery-system.ts:1032-1051`) and efficacy is haircut (`src/farmbench/engine/agronomy-spray-efficacy.ts:30-33`), but the 7.5% overlap is charged unconditionally when overdue.
+Not proven for one seed; no fixed-seed 365-day run was executed. Reference margins remain committed-artifact evidence, not proof of entity profitability.
 
-## Findings: Critical 0 / High 0 / Medium 4 / Low 1 (5 open)
+## Findings: Critical 0 / High 0 / Medium 3 / Low 5 (8 open)
 
 | ID | Severity | Finding |
 |---|---|---|
-| `PULL-S1` | Medium | Advertised working width and field capacity are not published to the agent |
-| `PULL-S2` | Medium | Used purchase stamps the used price as the full-condition basis, causing a large immediate NAV discount |
-| `PULL-S-02` | Medium | Overlap waste is charged unconditionally, ignoring published RTK/guidance status |
-| `PULL-S-03` | Medium | Boom residue drain at lay-up is keyed to an equipment-id substring, not the catalog kind |
-| `PULL-S3` | Low | `get_machinery_status` description contradicts its cold-exposure readout |
+| `RTK-OVERLAP` | Medium | Overlap waste is charged unconditionally, ignoring RTK/guidance status |
+| `DRAIN-ID` | Low | Boom drain at lay-up is keyed to an equipment-id substring, not the catalog kind |
+| `CAP-OBS` | Medium | Advertised working width/capacity are absent from the public catalog projection |
+| `USED-BASIS` | Medium | Used purchase stamps the used price as the full-condition basis |
+| `DIESEL-PATH` | Low | Prompt-cited diesel quote symbol path is wrong |
+| `COLD-DESC` | Low | `get_machinery_status` description contradicts its cold-exposure readout |
+| `AUCTION-FEE` | Low | The 7,500 c fee posts on failed settlement, not on relisting |
+| `LAYUP-PATH` | Low | Prompt-cited `applyMachineLayUp` symbol is not exported |
 
-## Recently fixed (not counted as open)
+## Now-fixed / resolved (no longer reproduce)
 
-- PULL-S-01 (over-applied chemical billed to cash but not debited from inventory) — FIXED: `applySprayWorkOrderCore` now consumes `appliedRateLPerAcre * order.acres`, derived from the persisted `effectData.overapplyPct`/`overlapPct` stamps (`src/farmbench/engine/crop-operations.ts:552-580`). The chemical inventory and the crop-damage basis agree; no new stock is minted.
-- SPRAY-CALIBRATION-EFFICACY — FIXED: `sprayEfficacyForField` reads `overapplyPct`/`overlapPct` off the last completed spray order and haircuts efficacy by up to 50% (`src/farmbench/engine/agronomy-spray-efficacy.ts:5-34`); the `SPRAYER_UNCALIBRATED` notice is not the only result.
-- SPRAY-INVENTORY-GATE — FIXED: label/PHI/REI/plant-back and pollinator gates are live in `src/farmbench/tools/registry-work-orders.ts:415-430,772-799,1733` and the spraying tool in `src/farmbench/tools/registry/field-work.ts`.
+- **odom-drift — RESOLVED.** `lat.md/machinery-labor.md` now states that `applyMachineOdometer` runs in the unconditional Night pass; source confirms (`machinery-system.ts:1501-1526,524-529`). The 500 km service clock is live in every ruleset.
+- **config-obs — RESOLVED.** `get_machinery_status` now publishes `configure`, `installedOptions`, `parlorStalls`, `parlorSessionCows`, `linerHours`, `vacuumKpa`, `milkCapacityL`, `milkUsedL` and `bulkTankUsedL` (`tools/registry/machinery.ts:758-771`). The prior 'configured/dairy state absent from status' finding no longer reproduces.
+- **no-till / trafficability gates — RESOLVED/live.** `TILLAGE_SYSTEM_CONFLICT` is raised at order creation (`tools/registry-work-orders.ts:363-374`) and `assertTillageSystem` runs in `engine/state/invariants-extra.ts:1829`; frozen ground pauses active orders (`machinery-system.ts:257-266,431-440`).
+- **wear / service / breakdown / cold-soak — RESOLVED/live.** `applyMachineWear` uses min(5, hours × wearFactor × 0.1 × weatherWearMultiplier) (`machinery.ts:232-255`), cold wear factor 2 vs 0.5 and combined hazard cap 0.6 (`machinery-system.ts:372-428`), service at 100 h/500 km with 2% + 12,000 c (`machinery.ts:208-229,603-611`; `machinery-system.ts:1765-1880`), lay-up 8,500 c with a 6-night/8%-per-night cold-loss cap (`machinery-system.ts:1496,1582-1681,1688-1762`).
+- **auction economics — RESOLVED/live.** `auctionRealisedGrossCents` applies condition/hours/age/±10% noise (`machinery.ts:1560-1616`) and 3% commission + 15,000 c transport in `auctionSettlement` (`machinery.ts:1711-1742`).
+- **spray calibration / inventory / labels — RESOLVED/live.** Over-application consumes real chemical inventory from the persisted rate stamp (`crop-operations.ts:559-580`), efficacy is haircut by `sprayEfficacyForField` (`agronomy-spray-efficacy.ts:5-34`), and label/PHI/REI/plant-back/pollinator gates are live (`registry-work-orders.ts:415-430,1615,1733`).
 
 ## Stage index
 
@@ -36,13 +42,13 @@ Not proven for one seed. Over-application and overlap are billed to `crop_protec
 |---|---|---|
 | 1. Identity, catalog and acquisition | `stage-01-identity-acquisition.md` | Partially functional (source-only) |
 | 2. Work enabled and compatibility | `stage-02-compatibility.md` | Partially functional (source-only) |
-| 3. Best and worst field and weather conditions | `stage-03-field-weather.md` | Partially functional (source-only) |
+| 3. Best and worst field/weather conditions | `stage-03-field-weather.md` | Partially functional (source-only) |
 | 4. Settings and calibration | `stage-04-calibration.md` | Partially functional (source-only) |
 | 5. Operation, capacity, buffers and refuel | `stage-05-capacity-buffers.md` | Partially functional (source-only) |
 | 6. Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | Partially functional (source-only) |
 | 7. Repair and parts | `stage-07-repair-parts.md` | Partially functional (source-only) |
 | 8. Winter lay-up and cold start | `stage-08-layup-coldstart.md` | Partially functional (source-only) |
-| 9. Interaction with the crop enterprise it serves | `stage-09-crop-enterprise.md` | Partially functional (source-only) |
+| 9. Interaction with the crop enterprise | `stage-09-crop-enterprise.md` | Partially functional (source-only) |
 | 10. Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Partially functional (source-only) |
 | 11. Failure modes and recovery | `stage-11-failure-recovery.md` | Partially functional (source-only) |
 | 12. Profit, invariants and repeatability | `stage-12-profit-repeatability.md` | Partially functional (source-only) |

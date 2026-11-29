@@ -1,150 +1,151 @@
-# Findings and fixes — `tiling` custom hire (tile drainage installer)
+# Findings and fixes — `tiling` (Tile drainage installation)
 
-Verdict: **Partially functional**. Service `tiling` is exposed, capacity-gated, priced from state and settles once; the finding set below records the current gaps. Source-only; no runtime probe.
+Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
----
+## TD-01 — High: Advertised 12000×(1+1.5×share²) curve is dead; flat 95000¢/acre charged
 
-## TD-01 — High: advertised rate curve is dead; tiling is charged a flat 95000¢/acre
+**Where.** `machinery.ts#publishedRatePerAcreCents:425-437` returns `tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)` for `service==="tiling"`; the same override appears in the booking quote (`hire-contractor.ts:490-496,522-525`) and immediate price (`:676-679`). `engine/tile-drainage.ts:68-73` sets `installCostCentsPerAcre: 95000`; `BASE_RATE_CENTS.tiling = 12000` (`contractor-capacity.ts:64`) and the 2.5× ceiling are never used to price tiling.
 
-**Where.** `machinery.ts#publishedRatePerAcreCents:473-485` returns `tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)` for `service==='tiling'`; the same override appears at `:2354-2358`, `:2384-2387` and `:2543-2546`. `engine/tile-drainage.ts:68-73` sets `installCostCentsPerAcre: 95000` and `:141-150` multiplies by acres. `contractor-capacity.ts:64` (`BASE_RATE_CENTS.tiling = 12000`) and `commercial-helpers.ts#contractorRate:16-29` (2.5× = 30000¢/acre) are never used to price tiling.
+**Impact.** The 12000¢ base / 30000¢ cap contract does not determine the charge; a one-acre install costs 95000¢ regardless of week-38 demand. Published quote and charge are internally consistent, so no cash is minted.
 
-**Impact.** The contract's 12000 × (1 + 1.5 × bookedShare²), capped at 30000¢/acre, is not the charged price: a one-acre install costs 95000¢ regardless of week 38 demand or booked share — about 3.2× the documented ceiling. The published quote is internally consistent but economically far from the contract; no cash is minted.
+**Fix.** Choose one authority: price tiling through `contractorRate(BASE_RATE_CENTS.tiling, adjustedRemainingPct)` with the 2.5× cap, or update the contract to `tileInstallationCostCents` and remove the dead curve claim.
 
-**Fix.** Choose one authority: price tiling through `contractorRate(BASE_RATE_CENTS.tiling, adjustedRemainingPct)` with the published 2.5× cap, or update the documented base/ceiling to `tileInstallationCostCents` and remove the dead curve claims for this service. Keep the `structures` posting if treated as a capital install.
-
-- **Positive regression:** The week-38 published quote equals the amount charged and lies inside the documented ceiling.
-- **Negative regression:** A caller-supplied rate cannot change the tiling charge or capacity at any week.
+- **Positive regression:** The week-38 published quote equals the charged amount and lies within the documented ceiling.
+- **Negative regression:** A caller-supplied rate changes neither price nor capacity.
 
 **Evidence class:** source-verified.
 
 ---
 
-## TD-02 — Medium: drainage is installed by `contractorTileInstallEffect`, not `applyFieldOperationCompletion`
+## TD-02 — Medium: Drainage installed by `contractorTileInstallEffect`, not `applyFieldOperationCompletion`
 
-**Where.** `machinery.ts:2910-2922` and `coop-system.ts#contractorTileInstallEffect:643-680` call `installTile`; the generic `applyFieldOperationCompletion` branch at `machinery.ts:2923-2949` is unreachable when `service==='tiling'`.
+**Where.** `hire-contractor.ts:1042-1054` and `coop-system.ts#contractorTileInstallEffect:643-680` call `installTile`; the generic `applyFieldOperationCompletion` branch at `hire-contractor.ts:1055-1081` is for `service==="till"` and is unreachable for `tiling`.
 
-**Impact.** An auditor probing the named `applyFieldOperationCompletion` seam will not find the drainage path; the real effect (`tileInstalled`, `contractorTileWaterloggingRelief` at `tile-drainage.ts:240-254`) is durable. Documentation/symbol drift, not a dead mechanic.
+**Impact.** An auditor probing the named `applyFieldOperationCompletion` seam will not find the drainage path; the real effect (`tileInstalled`, `contractorTileWaterloggingRelief`) is durable. Documentation/symbol drift, not a dead mechanic.
 
-**Fix.** Document `contractorTileInstallEffect` as the tiling completion authority, or route tiling through `applyFieldOperationCompletion` with an explicit tile effect.
+**Fix.** Document `contractorTileInstallEffect` as the tiling completion authority or route tiling through the named completion with an explicit tile effect.
 
-- **Positive regression:** A tiled field's drainage and trafficability change through the named completion and persist across ticks.
-- **Negative regression:** An already-tiled or frozen field is refused without double-installing the asset.
-
-**Evidence class:** source-verified.
-
----
-
-## TD-03 — Medium: trafficability and no-till gates do not cover `tiling`
-
-**Where.** `machinery.ts:2122-2148` applies `tillageSystemForbids` and `isTrafficable` only when `service==='till'`; the `tiling` branch `:2149-2164` checks only already-tiled and frozen ground.
-
-**Impact.** A saturated/waterlogged field — the very condition a tile installer is hired for — can be booked without a trafficability refusal, and a no-till field can be tiled without `TILLAGE_SYSTEM_CONFLICT`.
-
-**Fix.** Add tiling-appropriate preconditions (e.g. refuse a standing crop or frozen ground; disclose outlet readiness) or document explicitly why tiling is exempt from the generic till gates.
-
-- **Positive regression:** An unfit or crop-occupied field returns a specific enabling notice from `hire_contractor` before any charge.
-- **Negative regression:** A frozen or already-tiled field is still refused with `VALIDATION_ERROR`.
+- **Positive regression:** A tiled field's drainage/trafficability changes through the documented completion and persists.
+- **Negative regression:** An already-tiled or frozen field is refused without double-installing.
 
 **Evidence class:** source-verified.
 
 ---
 
-## TD-04 — Low: settlement debits `structures`, not `contractor_expense`
+## TD-03 — Medium: Trafficability and tillage-system gates do not cover `tiling`
 
-**Where.** `machinery.ts:2993` and `coop-system.ts:1164` choose `structures` when `tileInstalled`; the prompt stage 9 expects `contractor_expense`.
+**Where.** `hire-contractor.ts:259-283` applies `tillageSystemForbids` and `isTrafficable` only for `service==="till"`; the `tiling` branch (`:284-299`) checks only already-tiled and frozen ground.
 
-**Impact.** A capital-account posting is defensible but diverges from the documented contractor expense seam; scoring includes structures as an asset instead of an expense.
+**Impact.** A saturated/waterlogged field — the condition a tile installer is hired for — can be booked without a trafficability refusal, and a no-till field can be tiled without a system conflict.
 
-**Fix.** Document the capital-account choice or use `contractor_expense` consistently for all hire services.
+**Fix.** Add tiling-appropriate preconditions (e.g. refuse standing crop, disclose outlet readiness) or explicitly document why tiling is exempt.
+
+- **Positive regression:** An unfit or crop-occupied field returns a specific enabling notice before charge.
+- **Negative regression:** Frozen/already-tiled fields remain refused.
+
+**Evidence class:** source-verified.
+
+---
+
+## TD-04 — Low: Settlement debits `structures`, not `contractor_expense`
+
+**Where.** `hire-contractor.ts:1120` and `coop-system.ts:1164` choose `structures` when `tileInstalled`; `scoreFarmRun` counts structures as an asset.
+
+**Impact.** Capital-account posting is defensible but diverges from the documented contractor-expense seam.
+
+**Fix.** Document the capitalisation or use `contractor_expense` consistently.
 
 - **Positive regression:** One balanced posting lands in the documented account and is reflected once in NAV.
-- **Negative regression:** No second posting is made at work-order completion.
+- **Negative regression:** No second posting at completion.
 
 **Evidence class:** source-verified.
 
 ---
 
-## TD-Q9 — Low: published quote surface is nine weeks, not the documented eight
+## TD-Q9 — Low: Published quote surface is nine weeks, not eight
 
-**Where.** `machinery.ts:727` (`contractorMarketView(state, seed, 9)`), `:1985-1992` (`weekCount = 9`); descriptions at `:711,1986`. The compact observation publishes eight weeks (`observe-views.ts:3255,3278,3311,3339`).
+**Where.** `machinery.ts:630,1899-1900` uses 9; observation uses 8 (`observe-views.ts:2996`); horizon `currentWeek + 8`.
 
-**Impact.** A provider reading `get_machinery_status`/`get_contractor_market` sees nine weeks while the prompt and observation specify eight; booking horizon is `currentWeek+8` (`machinery.ts:2319`), so the extra week is real but undocumented.
+**Impact.** Provider reads advertise one more week than documented.
 
-**Fix.** Make `weekCount` and the booking horizon consistent with the published eight-week contract, or correct docs to nine weeks.
+**Fix.** Unify week count, horizon and contract.
 
-- **Positive regression:** Both read tools publish the same documented count and a booking at the last published week is accepted.
-- **Negative regression:** A start day beyond the published horizon still returns `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek`.
-
-**Evidence class:** source-verified.
-
----
-
-## TD-BELOW — Medium: below-quote offered rate is rejected only on future bookings
-
-**Where.** `machinery.ts:2388-2405` enforces integer offered rate ≥ quote in the `bookOnly` branch; the immediate branch at `:2549-2554` merely echoes a discarded lower offer and prices from the state quote.
-
-**Impact.** The economics are safe (no cash mint, quote is authoritative), but the validation asymmetry is material agent friction and contradicts stage 7/6 guard expectations for both paths.
-
-**Fix.** Apply the same integer/≥quote validation to `offeredImmediateRate` before the immediate booking is priced, while still ignoring above-quote offers for pricing.
-
-- **Positive regression:** A hire at or above the quote succeeds on both the booked and immediate paths.
-- **Negative regression:** A below-quote offer on either path returns `VALIDATION_ERROR` with unchanged state, cash and crew-days.
+- **Positive regression:** Both reads show the documented count.
+- **Negative regression:** Beyond-horizon bookings fail specifically.
 
 **Evidence class:** source-verified.
 
 ---
 
-## TD-ROUND — Low: per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
+## TD-BELOW — Medium: Below-quote offered rate rejected only on future bookings
 
-**Where.** `engine/commercial-helpers.ts#contractorRate:16-29` uses `Math.round`; `machinery.ts:569-581` republishes it unchanged; the floor check compares the offered integer to that value.
+**Where.** Future branch `hire-contractor.ts:526-543`; immediate tiling ignores caller rate entirely (`:676-679`).
 
-**Impact.** Quote and floor check share one authority but differ from the published dime-rounding contract by up to 5¢/acre.
+**Impact.** No cash mint, but asymmetric validation is agent friction.
 
-**Fix.** Implement the advertised dime rounding once in `contractorRate` (or correct the documentation); keep quote and floor on that single helper.
+**Fix.** Apply integer/≥quote validation on the immediate branch where a caller rate is accepted.
 
-- **Positive regression:** Quote and floor check agree on a single published rounding rule.
-- **Negative regression:** An offer one cent below the published quote is rejected.
-
-**Evidence class:** source-verified.
-
----
-
-## TD-PENALTY — Low: `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
-
-**Where.** `engine/contractor-capacity.ts:277,393` computes `cancellationPenaltyCents(rateCents, crewDays)`; handlers use `cancellationPenaltyFromCostCents(lockedCost)` (`machinery.ts:2513-2514,3121`; `coop-system.ts:487-491`).
-
-**Impact.** The field can disagree with the authoritative 25%-of-locked-cost forfeiture if a future caller starts reading it; today it is inert.
-
-**Fix.** Drop the field from `ContractorBooking` or recompute it from `rateCents * acres` to match `cancellationPenaltyFromCostCents`.
-
-- **Positive regression:** Every penalty path reads one value derived from locked cost.
-- **Negative regression:** A high caller offer cannot change the forfeiture on any path.
+- **Positive regression:** At-or-above quote succeeds and below-quote fails on both paths.
+- **Negative regression:** At-or-above quote succeeds and below-quote fails on both paths.
 
 **Evidence class:** source-verified.
 
 ---
 
-## TD-OBSSEED — Medium: compact-observation booking capacity uses hardcoded seed `farmbench`
+## TD-ROUND — Low: Quote rounds to whole cents, not `ceil(rateCents/10)`
 
-**Where.** `observe-views.ts:3204-3211` calls `contractorWeekQuote('farmbench', ...)` and `:3228-3232` uses `options.seed`; the tool surfaces use the run seed (`machinery.ts:719,1989-1992`).
+**Where.** `commercial-helpers.ts#contractorRate:16-29` uses `Math.round` (relevant if the curve authority is restored).
 
-**Impact.** For any non-`farmbench` seed the observation's `remainingCapacityPct`/`bookingsRemainingCapacityPct` can disagree with `get_contractor_market` and the quote the agent actually booked against, so a recovery decision is made on wrong numbers.
+**Impact.** Up to 5¢/acre drift from the documented dime rule.
 
-**Fix.** Pass `options.seed` (falling back to `farmbench`) into the `contractorWeekQuote` call at `observe-views.ts:3206`, identical to the neighbouring quote at `:3229`.
+**Fix.** Centralise advertised rounding in `contractorRate`.
 
-- **Positive regression:** Observation and `get_contractor_market` report identical remaining capacity for the same service/week/seed.
-- **Negative regression:** With a non-default seed the old hardcoded value is absent from every observation field.
+- **Positive regression:** Quote and floor agree.
+- **Negative regression:** One-cent-below offers rejected.
 
 **Evidence class:** source-verified.
 
 ---
 
-## Now-fixed items (recently resolved — not current findings)
+## TD-PENALTY — Low: `ContractorBooking.cancellationPenaltyCents` has no live reader
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+**Where.** `contractor-capacity.ts:277,393`; live charges use `cancellationPenaltyFromCostCents`.
 
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+**Impact.** Inert, potentially divergent field.
+
+**Fix.** Drop or recompute from locked cost.
+
+- **Positive regression:** All forfeitures are locked-cost-derived.
+- **Negative regression:** All forfeitures are locked-cost-derived.
+
+**Evidence class:** source-verified.
+
+---
+
+## TD-OBSSEED — Medium: Observation booking capacity uses hardcoded seed `farmbench`
+
+**Where.** `observe-views.ts:2946-2952` vs `:2969-2973`.
+
+**Impact.** Non-default seeds can mislead recovery decisions.
+
+**Fix.** Use `options.seed ?? "farmbench"` at `observe-views.ts:2947`.
+
+- **Positive regression:** Observation and market read agree for the same seed.
+- **Negative regression:** Observation and market read agree for the same seed.
+
+**Evidence class:** source-verified.
+
+---
+
+## Now-fixed items (verified resolved — removed from the active finding set)
+
+- **Real durable drainage effect** — `contractorTileInstallEffect:643-680` calls `installTile` and returns `tileInstalled` plus waterlogging relief; storm blowouts and outlet maintenance are live in `tile-drainage.ts#stormTileBlowoutProbability`/`#applyTileBlowout`/`#setOutletBlocked` (see `weather.md:31`, `land-water.md:37`). Evidence: `source-verified`.
+- **Scarce pool and capacity gating** — `BASE_POOL_CREW_DAYS.tiling = 12`, `PEAK_WEEK.tiling = 38`, `contractorBookedShare` Gaussian (`contractor-capacity.ts:89-99,150-175`); `bookContractor` caps reputation at physically free crew-days (`:369-380`). Evidence: `source-verified`.
+- **Night settlement and +2/−3** — `coop-system.ts:501-559,783-786,1153-1198`. Evidence: `source-verified`.
+- **Frozen/already-tiled refusal** — `hire-contractor.ts:284-299` and `contractorTileInstallEffect:653-656`. Evidence: `source-verified`.
+
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

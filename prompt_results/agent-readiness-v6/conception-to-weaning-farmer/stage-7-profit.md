@@ -1,26 +1,18 @@
-# Stage 7: profit
+# Stage 7: profit (conception-to-weaning, v6 re-run)
 
-**Verdict:** Not verifiable.
+**Verdict:** Not verifiable. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Service/assist/neonatal costs reach cash | breeding/neonatal tools | live | ledger post once | Night | herd seam | n/a | dual-basis NAV | ledger.ts, scoring.ts#scoreFarmRun | source-verified |
-| Surviving head, growth and sale receipts drive herd NAV | sale tools, growth | live | herd value + cash | Night | herd/cohort seams | n/a | NAV once | livestock-growth.ts, zone-observability.ts#livestockNavValueCents | source-verified |
-| Year-boundary births and cohort consistency persist | full season | invariants validate | n/a | Night | herd seam | n/a | n/a | invariants-livestock.ts#assertLivestock | source-verified |
-| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Settled | `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun` | `engine/ledger.ts`, `engine/scoring.ts` | service/assist/neonatal costs, sale receipts, herd NAV | source-verified |
+| Effective | `livestockNavValueCents`, forced-liquidation value | `engine/zone-observability.ts`, `engine/scoring.ts` | surviving head valued once | source-verified |
+| Durable | `assertStateInvariants`, `assertLivestock` | `engine/state/invariants.ts`, `invariants-livestock.ts` | cohort/individual consistency, year boundary | source-verified |
+| Counterfactual | `v6-weaned-calf-premium-farmer` | `runner/lifecycle-drivers-environmental.ts:1595-1599` | harness proxy | committed-artifact |
 
-## Complete source trace
+## Trace
 
-Breeding, assist and neonatal costs post through the ledger; surviving head count, growth and sale receipts feed herd NAV and forced-liquidation value, reconciled once by scoring. Herd/cohort seams survive ticks, phases and year boundaries under livestock invariants. No fixed-seed managed-versus-neglected A/B isolates reproductive outcome, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
+Service/assist/neonatal costs, surviving head, growth, sale receipts, herd NAV and forced-liquidation value post through the live ledger/scoring paths; `assertStateInvariants`/`assertLivestock` guardcohort/individual IDs, newborn records and year-boundary births. A managed-versus-neglected reproduction comparison under one fixed seed was not executed, and the weaned-calf edge is priced only by a proxy lens. Economic viability is **not verifiable**; the reference driver's unprofitability (`README.md:3`) is whole-farm evidence, not a persona A/B.
 
-## Stage findings
-
-- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
-
-## Evidence class note
-
-Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [C-01](../findings-and-fixes.md#c-01--mortalitycheck-is-a-compatibility-stub-not-the-mortality-engine), [C-02](../findings-and-fixes.md#c-02--timed-ai-parturition-rows-are-forecast-only-the-real-birth-clock-is-daysbred-partially-closed).

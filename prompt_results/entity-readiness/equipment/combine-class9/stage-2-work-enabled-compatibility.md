@@ -1,16 +1,21 @@
 # Stage 2 — Work enabled and compatibility — Combine (class 9)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).** 420 bu tank buffers longer before unload; header scope enforced.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| 3 capabilities, 420 bu tank; configure binds header | `catalog/data/equipment.json`; `machinery.ts#checkMachineConfigure:701` | source-verified |
+| Header crop scope; 18% mismatch loss | `machinery.ts#headerCoversCrop:797`; `harvest.ts#headerMismatchOutcome:347` | source-verified |
+| 1 h + 8 kph switch; matched header persists grain | `machinery.ts#travelSpeedKphFor:663`; `harvest.ts#harvestToInventory:547` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `harvest`/`unload_grain`/`transport_machine`, 420 bu tank | `catalog/data/equipment.json` |
-| source-verified: header crop scope and 18% mismatch outcome | `engine/machinery.ts#headerCoversCrop:797`; `engine/harvest.ts#headerMismatchOutcome:347` |
-| source-verified: matched header produces persisted grain | `engine/harvest.ts#harvestToInventory:547` |
-| source-verified: 420 bu tank buffers longer before unload | `catalog/data/equipment.json#grain_tank_bu`; `engine/storage-logistics.ts:481` |
-
-## Trace
-
-`checkMachineConfigure` and `headerCoversCrop` accept only a header whose crop scope covers the target; a mismatched header yields the 18% `headerMismatchOutcome` loss rather than silent harvest. Header switching costs 1 h with switch km from `travelSpeedKphFor`. A matched header produces persisted grain inventory through `harvestToInventory`, and the 420 bu tank buffers longer before an unload is required. F-EQ-03 documented in `findings-and-fixes.md`. Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `configure_machine`, `start_work_order`/`activate_work_order` (`harvest_crop`).
+- **Registration/availability:** one configure entry; `scheduler/machine-capability.ts` binds header from persisted configure/order fields.
+- **Handler:** crop-scope mismatch rejected with `enablingTool: configure_machine`.
+- **Engine mutation:** `harvestToInventory` mints lot `L-<orderId>`; mismatch loss at grading; larger `grainTankBu` capacity delays full-tank gate.
+- **Scheduler/Night:** progressed harvest feeds `applyCombineLoss (`machinery-system.ts:1205`).
+- **Persisted state/invariants:** `machine.configure.headerId`, lot, `grainTankBu`.
+- **Observation/alert:** status publishes `headerId`/`configure`; specific rejection codes.
+- **Ledger/NAV:** graded grain valued from persisted lot.
+- **Evidence class:** source-verified (see F-EQ-03, Low).

@@ -1,41 +1,40 @@
-# Stage 6 — Stand value
+# Stage 6 — Stand value (Seedbed and plant-population farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Not verifiable**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | observe registry; schema: read-only | source-verified |
-| Reachable | Partially functional | * | source-verified |
-| Executed | Partially functional | growingCropValueCents (engine/crop-valuation.ts), computeNav (engine/scoring.ts); Night caller: Night valuation | source-verified |
-| Effective | Partially functional | Values persisted population/seed quality/establishment/stress; queued order not a completed stand | source-verified |
-| Observable and recoverable | Partially functional | Observation + NAV; source symbols: observe registry | source-verified |
-| Settled and durable | Partially functional | computeNav; state/invariants: Stand factors persisted | source-verified |
-| Repeatable and economical | Partially functional | Stand value derives from persisted factors; a queued or proposed order is not valued as a completed stand. Thin-stand comparison is limited by the missing persisted target population (SP-01). source-verified. | source-verified |
+- **Public tool/action:** growingCropValueCents, computeNav, get_field_status
+- **Registration / availability / phase:** Read-only; queued orders not valued as completed stands
+- **Handler → engine mutation:** crop-valuation.ts#growingCropValueCents → scoring.ts#computeNav
+- **Scheduler / Night caller:** Night settlement refreshes NAV
+- **Persisted state and invariants:** stand population/quality/establishment persisted
+- **Observation / alert:** field status discloses stand/value; thin stand value from persisted population
+- **Ledger / NAV settlement:** NAV includes growing stand once
+- **Exact source symbols:** engine/crop-valuation.ts#growingCropValueCents; engine/scoring.ts#computeNav
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_field_status, terminal NAV | source-verified |
-| Exact schema (aliases / required / alternatives) | read-only | source-verified |
-| Registration entry (exactly one) | observe registry | source-verified |
-| Availability predicate | * | source-verified |
-| Handler | growingCropValueCents (engine/crop-valuation.ts), computeNav (engine/scoring.ts) | source-verified |
-| Engine mutation | Values persisted population/seed quality/establishment/stress; queued order not a completed stand | source-verified |
-| Scheduler / Night caller | Night valuation | source-verified |
-| Persisted state and invariants | Stand factors persisted | source-verified |
-| Observation / alert | Observation + NAV | source-verified |
-| Ledger / NAV settlement | computeNav | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Stand value derives from persisted factors; a queued or proposed order is not valued as a completed stand. Thin-stand comparison is limited by the missing persisted target population (SP-01). source-verified.
+- **Exposed:** single valuation/read surfaces.
+- **Reachable:** opening fields expose reads.
+- **Executed:** no mutation at this stage.
+- **Effective:** thin-stand value from persisted stand; no phantom queued value.
+- **Observable and recoverable:** readouts disclose stand value.
+- **Settled and durable:** NAV durable across phase/year (committed-artifact).
+- **Repeatable and economical:** no fixed-seed persona run; economic viability not demonstrated.
 
 ## Findings touching this stage
 
-- **SP-01 [Medium, OPEN]** — Target population is advisory and not observable as an achieved value
+- **SP-01 [Medium]** Target population is advisory and not observable as an achieved value — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

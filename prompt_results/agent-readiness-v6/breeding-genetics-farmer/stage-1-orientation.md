@@ -1,22 +1,19 @@
 # Stage 1 — Orientation — breeding and genetics farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**. Parameters (not probed): `--seed 1`, `standard`, default opening scenario, 365 days / 1,460 ticks.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `get_genetics` | phase `*`, cursor/limit | advancedSystemsToolEntries | reads bounded genetics ledger | none | EPDs, pedigree depth, selection goals, paging | source-verified |
-| `get_herd_status`, `get_advanced_reproduction_status` | phase `*`, read-only | livestock + advanced-reproduction registries | reads breeding and protocol state | none | inbreeding, replacement pressure, protocols/transfers | source-verified |
+| Public tool / action | Registration & availability | Handler → engine mutation | Observation / recovery | Evidence class |
+|---|---|---|---|---|
+| `get_genetics`, `get_herd_status`, `get_advanced_reproduction_status` | `tools/registry/advanced-systems.ts`, `tools/livestock/registry-livestock-depth.ts`, `*`, provider-visible | `engine/livestock-genetics.ts`, `engine/observe.ts#buildObservation` | EPDs, pedigree depth, selection goals, inbreeding, replacement pressure, breeding state, protocol/transfer records, paging | source-verified |
 
 ## Complete trace
 
-Genetics, herd and advanced-reproduction reads are single registered tools with bounded paging. Caller candidate overrides are hypothetical-only (`ledgerBreedingCandidates`), so recommendations do not mutate breeding state. The only orientation defect is alert metadata (BG-16).
+Status reads expose breeding and protocol state with paging (`get_genetics cursor/limit`). Timed-AI due alerts are visible but omit an enabling tool (BG-16).
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **BG-16 (Low) — timed-AI alerts omit the resolving tool.**
+- **BG-16 (Low) — timed-AI alerts do not name the resolving tool.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

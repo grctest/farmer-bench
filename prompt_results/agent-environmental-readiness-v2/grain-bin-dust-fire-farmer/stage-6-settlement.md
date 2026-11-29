@@ -1,18 +1,19 @@
 # Stage 6 — Settlement
 
-**Verdict: works.** Dust loss, smoke-damaged grade, sample grade and nightly spoilage all reach bushels, ledger and revenue; the damaged grade is now preserved. **[source-verified]**
+Question: are smoke-damaged grades and spoilage reflected in delivered bushels and revenue?
 
-**Design intent.** `lat.md/compliance-trade.md` expects smoke damage and mycotoxin limits to change delivered value, not just warn.
+## Design intent
 
-**Current source trace.**
-- `recordBinEntry` (`bin-entry.ts:314-341`) posts `losses`/`inventory` and mutates lot `quantity`, `valueCents`, `grade`; sale paths price from lot grade and quantity.
-- `grade-discounts.ts#GRADE_DISCOUNTS` is the single table (`smoke_damaged: 0.35` at :43, `sample: 0.15`); `elevator.ts` and `market-sale-paths.ts` alias it.
-- `effectiveGradeForLot` (`drying.ts:803-818`) returns `lot.grade` when set, so smoke damage survives to sale. `crop-quality.ts#grainGradeAfterDrying` (1837-1842) returns the grade unchanged unless it is `high_moisture`, and `aerateGrainLot` uses it at `drying.ts:1294-1331`.
+`lat.md/compliance-trade.md` defines market dockage for smoke-damaged and sample-grade grain.
 
-**Runtime probe.** Discount keys/values read from source; no full sale invocation (`bun` unavailable). **[source-verified]**
+## What works (source-verified)
 
-**What works / gaps.** End-to-end settlement with one price authority and a persistent damage mark. No agentic blocker remains on this stage.
+- `recordBinEntry` debits value/bushels and sets `smoke_damaged` (`bin-entry.ts:270-358`); `effectiveGradeForLot` (`:803`) reads `lot.grade` at sale and `grade-discounts.ts:43` prices the dock. `crop-quality.ts#grainGradeAfterDrying:1837-1842` preserves non-`high_moisture` grades, so a later aeration cannot overwrite smoke damage (prior finding resolved).
 
-**Resolved since prior run.** The prior finding "`smoke_damaged` grade can be overwritten by later drying/regrading" no longer reproduces: both drying and aeration preserve non-`high_moisture` grades, and `effectiveGradeForLot` reads the stored grade. **[source-verified]**
+## What is broken / missing for an AI agent
 
-**Fix.** None required.
+- No settlement defect remains at this stage. The gap is upstream: without a Night dust-fire path (stage 4), there is no smoke damage to settle unless the agent enters the bin.
+
+## How to fix
+
+Add the Night event from finding 1; settlement itself is already correct.

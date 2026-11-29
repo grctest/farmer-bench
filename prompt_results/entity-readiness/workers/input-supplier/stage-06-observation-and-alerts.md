@@ -2,34 +2,31 @@
 
 ## Claim under audit
 
-Do the status tool and `buildObservation` disclose the supplier standing band, distance/bearing where relevant, and the next enabling tool?
+Do status tools disclose supplier standing, availability and the next enabling tool?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `observe-views.ts:1030-1042` | source-verified | generic counterparty slice includes `input_supplier` score/band |
-| `tools/registry/markets.ts#get_input_market:1453-1458` | source-verified | surfaces quotes, stock, ETAs, supplier bulk tiers and active shock rationing |
-| `input-market.ts:923` | source-verified | order `data` exposes `supplierStandingPriceMultiplier` |
-| `observe.ts#SalesObservation` / `marketReport` slice | source-verified | other sales/rhythm context, not supplier-specific |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `observe-views.ts:754-763` | source-verified | generic counterparty slice with score, band, priceMultiplier, enablingTool |
+| `input-market.ts:624-628` | source-verified | availability/quote derived from persisted score |
+| `input-market.ts:633-642` | source-verified | `STOCK_OUT` reason in data |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Observable | `get_input_market`, `observe` | markets + observe domains | read-only | n/a | n/a | score/band + quote multipliers + ETA | n/a | `observe-views.ts:1030-1042`, `markets.ts:1453` | source-verified |
-
-Standing is not hidden: the counterparty slice and order `data` expose the score-derived multiplier. There is no supplier-specific band dashboard, but the generic slice suffices to avoid a hidden standing change. No new finding at this stage; the attribution problem (I-01) is the substantive gap.
+| Observable | counterparty slice / quote tools | available | read-only | n/a | — | band + multiplier + enablingTool | — | `observe-views.ts:754-763` | source-verified |
+| Observable | stock-out | order attempt | clean reject | n/a | — | reason | none | `input-market.ts:633-642` | source-verified |
 
 ## Verdict
 
-**Fully functional (source)** for observability. Runtime not re-probed.
+**Mostly functional.** Standing and availability/quote are observable; only the stale comment (**I-02**) misstates numbers. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: an order result shows the same price multiplier the ledger uses. Negative: the displayed quote ignores standing; test must fail.
+Positive: observation shows the supplier band and enabling tool after settlement. Negative: a hidden standing change must surface next observation.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

@@ -1,12 +1,15 @@
-# Stage 3 — Treatment (mite seasonality)
+# Stage 3 — Treatment (mite-seasonality farmer)
 
-**Intent.** `manage_bees treat` with efficacy and withdrawal should really reduce mites and impose a withdrawal period (`lat.md/livestock.md#Apiary`).
+**Purpose.** Does `manage_bees treat` reduce mites and impose a withdrawal period?
 
-**Source-verified [S].** `manageBeesTreat` (`registry-livestock-bees-actions.ts:449`) is routed and gated by `get_bee_treatment_guard`. `apiary.json:20-23` supplies `mite_treatment_days 42`, `mite_post_treatment_withdrawal_days 14`, `mite_immediate_efficacy 0.83`, `mite_cumulative_efficacy 0.92`. Withdrawal state is persisted as `honeyWithdrawalUntilTick` (`bees.ts:648-651` in quality) and blocks honey trade (`registry-apiary-harvest.ts:254-260`).
+## What works
 
-**Runtime probe [R].** Effective dose reduces mite level by the immediate/cumulative efficacy bands; a treated colony carries a 42+14 day withdrawal hold on its honey lots.
+`manageBeesTreat` (`registry-livestock-bees-actions.ts:449-725`) consumes a `mite-treatment` dose, refuses treatment when supers are on unless `force` (`:481-495`), applies `mite_immediate_efficacy=0.83` immediately (`:558-560,620-626`), and sets `honeyWithdrawalUntilTick = ticks + (mite_treatment_days + mite_post_treatment_withdrawal_days)*4 = 56 days` (`apiary.json:20-22`; `:561-564`). The tick handles cumulative efficacy (`:1207-1241` in `bees.ts`) using `mite_cumulative_efficacy=0.92`. Explicit `efficacy`/`withdrawalDays` args are ignored in favour of catalog truth (`:536-538`). `source-verified`; `lat.md/livestock.md#Apiary`.
 
-**Findings.**
-- **Low (F39-04) [S]** — the 56-day hold is a hard season-level commitment with no exact sale-block date in the guard/quality tools. **Fix:** surface the computed sale-block tick/day.
+## What is broken / missing
 
-**Resolved:** treatment is routed, functional and gated — confirmed live.
+No open finding. **F39-04 is resolved** — `get_bee_treatment_guard` now surfaces `withdrawalDaysRemaining`/`lotHoldActive`/`honeySaleBlocked`, so the exact sale-block timing is perceivable. `source-verified`.
+
+## How to fix
+
+No treatment fix required.

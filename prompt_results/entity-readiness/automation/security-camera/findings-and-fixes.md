@@ -1,59 +1,38 @@
 # Findings and fixes — Security camera (`security_camera`)
 
-Severity rubric: Critical (core-loop blocker/state corruption/money mint), High (advertised capability dead or materially misleading), Medium (partial mechanic/hidden state/friction), Low (localized schema/document/helper drift). Every finding below is **source-verified**; no runtime probe was run.
+Re-derived from current `src/`. All findings **source-verified**; no runtime probe.
 
-## 1. A-F1 [Low] — get_power_status exported schema omits generatedKwh
+## Current findings (still reproducing)
 
-**A-F1 — [Low] get_power_status exported schema omits generatedKwh**
+### C-F1 [Medium] — Camera condition never decays; deterrence permanent after purchase
 
-**Evidence (source-verified).** `operations.ts#get_power_status` reads `generatedKwh` (line 1004); the generated closed schema comes from `TOOL_ARG_KEYS_BY_NAME["get_power_status"]` = `["action"]` plus `COMMON_TOOL_ARG_KEYS`, neither of which contains `generatedKwh` (it is only in `ALL_TOOL_ARG_KEYS`, line 662). A schema-following provider cannot pass the surplus-preview argument although dispatch validation accepts it.
+**Evidence (source-verified).** `executeAutomationAsset` (`automation.ts` 134–140) wears an asset only when `didWork`. The camera effect returns state unchanged with sole note `AUTOMATION_SECURITY_MONITORED` (`automation-effects.ts:528–538`), which is in `NO_OP_EFFECT_CODES` (`automation.ts:58`), so `didWork` is false every night. `useAutomationAsset` is never called; `conditionPct` stays 100. `installedSecurityCameras` (`automation-assets.ts:277–284`) checks `conditionPct > 0`, which therefore always passes while powered, so `theftDeterrenceFactor` (`farm-security.ts:463–467`) keeps applying `CAMERA_LOSS_SHARE = 0.25` indefinitely. The 30,000¢ service price and 10% due threshold are inert.
 
-**Exact fix.** Add `generatedKwh` to the `get_power_status` row of `input-schema-fallbacks.json` (or call `schemaWithExtraArgs("get_power_status","operations",{generatedKwh:{type:"number",minimum:0}})` in `operations.ts`).
+**Exact fix.** Count a monitored/powered night as real work for a camera (remove `AUTOMATION_SECURITY_MONITORED` from `NO_OP_EFFECT_CODES`, or pass a `didWork` flag from the effect) so `useAutomationAsset` decays condition and service alerts fire.
 
-**Regression — positive.** A provider calls `get_power_status` with `{generatedKwh:100}` and receives a `standaloneSurplus` quote backed by `standalonePowerSurplusKwh`.
+**Regression — positive.** After enough monitored nights, condition reaches the due threshold and an alert offers `service_automation`. **Negative:** an unpowered camera is not counted by `installedSecurityCameras` and does not reduce theft loss even at 100% condition.
 
-**Regression — negative.** An unknown key such as `generatedKwhbogus` is rejected at the closed-schema boundary with VALIDATION_ERROR.
+### A-F1 [Low] — `get_power_status` exported closed schema omits `generatedKwh`
 
-## 2. A-F2 [Medium] — Worn-out alert names the wrong enabling tool
+**Evidence (source-verified).** `operations.ts:1009` reads `generatedKwh`; generated closed `inputSchema` (`registry.ts#fallbackInputSchema` 256–269, built 588–632) uses `input-schema-fallbacks.json#tools["get_power_status"]=["action"]` with `additionalProperties:false`.
 
-**A-F2 — [Medium] Worn-out alert names the wrong enabling tool**
+**Exact fix.** Add `generatedKwh` to that JSON row or declare via `schemaWithExtraArgs`.
 
-**Evidence (source-verified).** `automation-assets.ts#automationAssetConditionAlerts` (lines 574-583) emits `AUTOMATION_ASSET_WORN_OUT` with `enablingTool: "buy_automation"` and "buy_automation replaces it". But `serviceAutomationAsset` (lines 444-485) has no condition floor: it restores a 0% asset to 100 for the annual fee. The alert steers the agent to a purchase that is refused by the `ALREADY_INSTALLED` duplicate guard.
+**Regression — positive.** Provider calls with `{generatedKwh:100}` and receives `standaloneSurplus`. **Negative:** unknown key → VALIDATION_ERROR.
 
-**Exact fix.** In `automation-assets.ts#automationAssetConditionAlerts`, set the worn-out branch `enablingTool` to `service_automation` (or return both tools), and reword the message to say servicing restores a worn asset.
+### A-F3 [Low] — No cash-resale path for automation capital
 
-**Regression — positive.** A 0%-condition asset produces an alert naming `service_automation`, and calling that tool restores condition to 100.
+**Evidence (source-verified).** `scoring.ts#automationCapitalCents` (220–229) marks capital into one `automation` NAV bucket (588, 672); no `sell_automation` action exists in `src/farmbench/tools`.
 
-**Regression — negative.** Calling `buy_automation` for the same kind while the asset is installed returns `PRECONDITION_FAILED` / reason `ALREADY_INSTALLED` with no cash post.
+**Exact fix.** Add an engine-quoted `sell_automation` handler, or document automation as sunk NAV-only capital in `lat.md/scheduler.md#Capital automation`.
 
-## 3. A-F3 [Low] — No resale/liquidation tool for automation capital
+**Regression — positive.** Selling a serviced asset returns condition-scaled residual and removes it from NAV. **Negative:** selling a worn asset returns 0 or a specific no-post refusal.
 
-**A-F3 — [Low] No resale/liquidation tool for automation capital**
+## Resolved / now-fixed (verified; not counted)
 
-**Evidence (source-verified).** `scoring.ts#automationCapitalCents` (line 220) marks capital to condition into a dedicated `automation` NAV bucket, but no `sell_automation` action is registered anywhere in `src/farmbench/tools`. Capital is recoverable in NAV only, never as cash.
-
-**Exact fix.** Add an engine-quoted `sell_automation` handler that debits cash and credits `equipment` at the condition-scaled residual and removes the asset record, or document automation as a sunk capital bucket in `lat.md/scheduler.md#Capital automation`.
-
-**Regression — positive.** A serviced asset sold at 100% returns profile capital less an engine-derived commission and disappears from NAV.
-
-**Regression — negative.** Selling a 0% asset returns the condition-scaled residual (0), or is refused with a specific code and posts nothing.
-
-## 4. C-F1 [Medium] — Camera condition never decays, so deterrence is permanent after purchase
-
-**C-F1 — [Medium] Camera condition never decays, so deterrence is permanent after purchase**
-
-**Evidence (source-verified).** `executeAutomationAsset` (automation.ts lines 134-140) wears an asset only when `didWork`. The camera effect is a state-unchanged notice with code `AUTOMATION_SECURITY_MONITORED`, which is in `NO_OP_EFFECT_CODES` (line 58), so `didWork` is false every night. `installedSecurityCameras` only checks `conditionPct > 0`, which therefore stays 100 indefinitely. The advertised condition decay and service obligation for the camera never occur.
-
-**Exact fix.** Count a monitored night as work for a camera (remove AUTOMATION_SECURITY_MONITORED from NO_OP_EFFECT_CODES, or pass a didWork flag from the effect) so `useAutomationAsset` decays condition and service alerts fire at the published threshold.
-
-**Regression — positive.** After enough monitored nights, condition reaches the service-due threshold and an alert offers `service_automation`.
-
-**Regression — negative.** An unpowered camera is not counted by `installedSecurityCameras` and does not reduce theft loss even if condition is 100.
-
-## Resolved / now-fixed (not counted as current findings)
-
-- Automation asset helpers are **not test-only any more**: `automation-assets.ts#automationServiceObservation` / `#automationAssetConditionAlerts` are called live by `operations.ts#get_automation_status` (lines 954-955) and by `observe-views.ts` (line 2954); `power-system.ts#lowGeneratorReserveAlert` is called live by `operations.ts#get_power_status` (line 1034) and `observe-views.ts` (line 2915). The stale "test-only caller" claim is resolved. [source-verified]
-- Provider-facing exported schemas are **no longer empty closed objects**: `registry.ts` (lines 590-630) injects a generated closed `inputSchema` at registry construction, and `input-schema-fallbacks.json` now carries the automation handler keys (`buy_automation`: assetKind/kind/linkedId; `set_automation`: ruleType/rule_type/triggerPct/amount/kind; `release_beneficials`: beneficialId/beneficial_id/fieldId/field_id). The stale "schema hides every argument" claim is resolved. [source-verified]
-- `lat.md/scheduler.md#Capital automation` now states the rule layer is authoritative (an unbound asset records `no_enabled_rule`) and that saved labour changes schedulable capacity, not cash. The stale "continuous without a rule" and "saved labour never used" doc claims are resolved. [source-verified]
-- Year-boundary maintenance is now posted once per asset by `automation-assets.ts#chargeAutomationAnnualMaintenance`, called from `automation.ts#runNightAutomations` (line 390); and the still-required hands are charged nightly by `#chargeAutomationLabourNight` (line 391). Earlier "no upkeep cost" claims are resolved. [source-verified]
-- CHANGELOG.md (committed artifact, Unreleased) records the readiness remediation waves that wired dead helpers, posted NAV buckets and refreshed provider schemas. Treated as dated, not as proof of today's behaviour. [committed-artifact]
+- **Worn-out alert enabling tool (was A-F2 [Medium]).** `automationAssetConditionAlerts` (566–593) now emits both alert kinds with `enablingTool:'service_automation'` (579, 588). Old `buy_automation` wording does not reproduce. [source-verified]
+- **"Test-only caller" claim refuted.** Live callers for `automationServiceObservation`/`automationAssetConditionAlerts` (`operations.ts:959–960`, `observe-views.ts:2695`) and `lowGeneratorReserveAlert` (`operations.ts:1039`, `observe-views.ts:2656`). [source-verified]
+- **"Empty provider schema" resolved.** `registry.ts` (588–632) injects a generated closed schema; A-F1 is one missing argument, not an empty schema. [source-verified]
+- **Rule-layer / labour docs.** `lat.md/scheduler.md#Capital automation` now states unbound assets record `no_enabled_rule` and still-required hands are published; stale claims resolved. [source-verified]
+- **Upkeep posting.** `chargeAutomationAnnualMaintenance` + `chargeAutomationLabourNight` called at `automation.ts:390–391`; "no upkeep cost" resolved. [source-verified]
+- **Remediation history.** `CHANGELOG.md` (Unreleased) records the readiness waves; dated evidence only. [committed-artifact]

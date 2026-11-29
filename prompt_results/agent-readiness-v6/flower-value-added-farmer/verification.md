@@ -1,28 +1,24 @@
-# Verification — flower value-added audit (current-source re-run, 2026-11-28)
+# Verification — The flower value-added farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-## Done
+## Method
 
-Designated `lat.md/*.md` + root docs read (**source-verified** / **committed-artifact**). Source symbol searches for prompt section-4 symbols: `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `TOOL_ARG_KEYS_BY_NAME`, `invokeTool`, `buildPostharvestLine`, `processHarvestLot`, `lotQuantityKg`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, `advancePostharvestNight`, `cropAnimalExpansionToolEntries`, `consumeInventoryQuantity`, `PROCESSING_LINES`, `buildProcessingLine`, `processValueAddedBatch`, `rawInputProductId`, `rawLotQuantityKg`, `MAX_PROCESSING_BATCHES`, `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`, `valueAddedToolEntries`, `advanceProcessingNight`, `SHELF_LIFE_SPOILAGE_SHARE`, `GRADED_LOT_ID_SUFFIX`, `valueAddedAlerts`, `postharvestAlerts`, `finishedGoodSaleGate`, `finishedGoodPriceCentsPerKg`, `marketsToolEntries`, `marketChannelsToolEntries`, `settledLotPriceCents`, `finishedGoodSaleBlock`, `traceabilityComplete`, `recordChainAudit`, `buildObservation`, `scoreFarmRun`, `detailedNavSync`, `assertValueAddedState`, `assertHistoryAndGradedLots`, `assertCertifications` — all **source-verified**. Catalog `processed_*` row scan — **committed-artifact** (none found).
+Read the current `lat.md/` map, `README.md`, `CHANGELOG.md` source-first, then re-derived claims directly from `src/farmbench/` following `TOOL_REGISTRY` → visibility/schema → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Searched for callers of every named helper; a helper/state field with no live caller is reported as a gap. Every prior finding was re-checked against current source.
 
-## Not done
+## Claims re-verified this run
 
-No `bun test`, check chain, CLI/scripted driver, fixed-seed probe (no authorization), or live provider. Runtime claims **not runtime-probed**; no runtime success asserted. No files outside the eight assigned folders modified.
-
-## Evidence-class legend
-
-**source-verified** = current `src/`/`lat.md/` read on 2026-11-28; **committed-artifact** = checked-in catalog/CHANGELOG; **runtime-probed** = unused; **historical** = prior report as lead only.
-
-## Finding-status changes versus prior audit
-
-| Prior finding | Status now | Evidence |
+| Prior claim | Current source | Result |
 |---|---|---|
-| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` at `market-channels.ts:359` | source-verified |
-| Prompt premise "no flower enterprise" | **superseded** | source-verified / committed-artifact |
-| AUD-02 flowering heat no flower branch | still open | source-verified |
-| VA-04 no packaging state | still open | source-verified |
-| VA-05 no flower finished-good lineage view | still open | source-verified |
-| VA-06 finished-good prices not catalog-backed (new) | open | source-verified / committed-artifact |
+| no finished-good lineage (VA-05) | `quotes.ts:571-595` | **fixed** |
+| no packaging state (VA-04) | `value-added-processing.ts:391,727-731` engine-only; tool passes 4 args | **partial** |
+| prices not catalog-backed (VA-06) | `value-added-processing.ts:37-41,195`; no `processed_*` product rows | **reproduces** |
+| buyer standing missing (AUD-03) | `market-channels.ts:359` | **fixed** |
+| heat rule ignores flowers (AUD-02) | `crop-zones.ts:1343-1377`, `timing-curves.ts:595-653` | **reproduces** |
+| no flower VA products (AUD-01) | `value-added-processing.ts:44-188` | premise stale |
 
-`lat check` not run: no `lat.md/` changes made by this audit.
+## Limits
+
+- No runtime probe/authorization: dispatcher success, batch yields, spoilage haircuts, and seed-1 profitability are not claimed. `bun test`, full check chain, and live providers not run, per prompt.
+- Committed artifacts (`markets.json`, product catalog, `CHANGELOG.md`) are dated corroboration only.
+- Technical support **partial** (VA-04, VA-06, AUD-02 open). Economic viability **not verifiable** from source, reported separately.

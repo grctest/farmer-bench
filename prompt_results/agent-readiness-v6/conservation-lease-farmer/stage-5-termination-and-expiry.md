@@ -1,12 +1,14 @@
 # Stage 5: Termination and expiry — conservation-lease farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Partially functional**.
@@ -14,26 +16,21 @@ Technical support: **Partially functional**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| terminate_land_enterprise / early clawback | `engine/land-enterprises.ts#terminateLandEnterprise` | source-verified | pass |
-| Insufficient-funds rejection | `engine/land-enterprises.ts` | source-verified | pass |
-| Field release | `engine/land-enterprises.ts:274-278,329-333` | source-verified | pass |
-| Annual expiry sweep | `engine/land-enterprises.ts#sweepExpiredLandEnterprises` | source-verified | pass |
+| terminate_land_enterprise | `tools/registry/land-enterprises.ts` | source-verified | pass |
+| early-exit clawback + cash cap | `land-enterprises.ts:438-476` | source-verified | fail — F4 |
+| sweepExpiredLandEnterprises | `land-enterprises.ts:205-240` | source-verified | pass |
+| id reuse after early exit | `land-enterprises.ts:172` | source-verified | fail — F3 |
 
 ## Complete trace
-- **Public tool/schema**: `terminate_land_enterprise` with `enrollmentId`; operations `M/A/E`.
-- **Registration/availability**: Active enrollment.
-- **Handler**: Handler → `terminateLandEnterprise`.
-- **Engine mutation**: Clears `enterpriseUse`/`enrolledAcres`, posts clawback.
-- **Scheduler/Night caller**: `sweepExpiredLandEnterprises` at year boundary.
-- **Persisted state/invariants**: Id reuse after termination (F3).
-- **Observation/alert**: Alert on clawback posted.
-- **Ledger/NAV settlement**: Cash-capped clawback (F4).
-- **Exact symbols/evidence**: Source-verified.
+- **Public tool**: `terminate_land_enterprise` with `enrollmentId`; insufficient-funds rejection present.
+- **Night**: `sweepExpiredLandEnterprises` handles annual expiry and re-enrollment across the year boundary.
+- **Settlement**: clawback capped by cash with no receivable (F4); ids reused after early exit (F3).
+- **Evidence**: source-verified.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: Executed pass; Settled partial (F3/F4).
+- **Gate result for this stage**: Settled/Durable fail on cash-capped clawback and id reuse.
 
 ## Findings
-F3 (Medium), F4 (Medium). Source-verified.
+F3 (Medium), F4 (Medium).

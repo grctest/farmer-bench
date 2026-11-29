@@ -1,26 +1,18 @@
-# Stage 2: market timing
+# Stage 2: market timing (seasonal-hiring, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `hire_worker` exposes role, index, phase and aliases | `hire_worker` (M/A/E) | schema published in labor registry | candidate selected from seeded pool | n/a | worker record | n/a | hiring cost | labor.ts#laborToolEntries | source-verified |
-| Skill is capped at the seeded week maximum | `hire_worker` | cap enforced | declared skill clamped | n/a | worker skill | n/a | cost by phase | labor.ts:395-422 | source-verified |
-| Reliability/no-show are not capped to candidate | `hire_worker` | caller values within fixed ranges | applied directly | n/a | worker seam | n/a | premium only below 0.85 | labor.ts:501-534,569 | source-verified |
-| Hiring cost posts once, unique ids | `hire_worker` | headcount/duplicate guards | ledger post | n/a | worker ids | n/a | ledger once | labour-management.ts#hiringCostCents | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `hire_worker action=hire` | `tools/registry/labor.ts#laborToolEntries` | M/A/E, aliases for role/index/phase/skill/wage/reliability | source-verified |
+| Executed | candidate selection | `hireMarketPoolSize`, `hireMarketCandidate`, seeded week/phase selection (`engine/labour-management.ts`) | unique worker ids, headcount cap | source-verified |
+| Effective | `hiringCostCents` | `engine/labour-management.ts`; premium at `tools/registry/labor.ts:569` | ledger hiring cost | source-verified |
+| Reachable (gap) | caller overrides | `tools/registry/labor.ts:501-534`: skill capped at weekly max, but `reliabilityScore` and `noShowProb` taken from caller within `[0.6,0.98]` and `[0,0.4]` | no market ceiling on those two | source-verified |
 
-## Complete source trace
+## Trace
 
-`hire_worker` binds a seeded candidate by `index` and `seasonPhase`, enforces a weekly skill ceiling, and posts a hiring cost that includes a season-phase desperation premium. Reliability and no-show can be declared by the caller within fixed ranges and are only defaulted from the candidate when omitted (H-02), so the intended cost-versus-quality trade-off can be bypassed. Headcount/duplicate guards and cash rollback keep the mechanic safe.
+`invokeTool` → `laborToolEntries` → hire handler selects a seeded candidate by `index`, applies `hireSurgeMultiplier` and `hiringCostCents`, posts the cost to the ledger, and guards duplicate ids/headcount with cash rollback on failure. Skill is capped to the selected week's ceiling, but reliability and no-show probability are accepted from the caller and only range-checked (`:512-534`), while the desperation premium applies only below reliability 0.85 (`:569`). An agent can therefore declare 0.98 reliability and 0 no-show at base cost — H-02 (High). Omitting the fields binds the seeded candidate, but supplying them defeats the trade-off.
 
-## Stage findings
-
-- H-02: no market ceiling on declared reliability/no-show.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [H-02](../findings-and-fixes.md#h-02--reliability-and-no-show-odds-are-caller-authored-without-a-market-ceiling).

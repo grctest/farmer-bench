@@ -1,26 +1,19 @@
-# Stage 6: execution
+# Stage 6: execution (spray-ticket writer, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Activation binds qualified operator and machine | `activate_work_order` | `activateOperationWorkOrder` | binds resources, stamps REI | scheduler activation | order status, `field.rei` | enabling hints | wear/fuel costs | registry-work-order-activation.ts:746-769 | source-verified |
-| Coverage/zone commits and agronomy efficacy run | `verify_field` coverage_check, scheduler completion | `applySprayWorkOrder`, `sprayEfficacyForField` live | efficacy + coverage committed | scheduler completion | zone spray state | observation | priced effect | crop-operations.ts, agronomy-spray-efficacy.ts | source-verified |
-| Operator skill affects spray execution | workforce reads | `operatorQualifiedForOperation` gates qualification | skill factor in efficacy where wired | scheduler | n/a | n/a | n/a | workforce.ts#workerSkillFactor | source-verified |
-| Night inspection consumes violations/complaints | Night pass | `communityComplaintsNight` | posts complaints once | Night | complaint seam | notices | ledger | finance/lifecycle-night.ts | source-verified |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Executed | `runScheduler`, `postWorkOrderCosts` | `engine/scheduler/index.ts` | binds qualified operator/machine or queues | source-verified |
+| Effective | `applySprayWorkOrder`, `sprayEfficacyForField` | `engine/crop-operations.ts`, `engine/agronomy-spray-efficacy.ts` | coverage/zone commits, efficacy | source-verified |
+| Effective | `evaluateVerificationCheck` | `engine/verification.ts:285-287` | `coverage_check`/`spray_card` priced | source-verified |
+| Recoverable | pause/resume/cancel, `manage_sprayer` | scheduler + machinery tools | non-destructive retry | source-verified |
+| Operator skill | `workerSkillFactor`, `operatorQualifiedForOperation` | `engine/workforce.ts`, `scheduler/index.ts` | qualification gate | source-verified |
 
-## Complete source trace
+## Trace
 
-Once activated, the scheduler binds a qualified operator and serviceable machine, commits coverage/zone effects through `applySprayWorkOrder`, and applies agronomy efficacy. Night passes settle complaints and inspection outcomes; `verify_field` with `coverage_check`/`spray_card` reads the persisted prior order. The stop rule is carried as effect data but never re-evaluated mid-pass (T-02), so execution completes even when the ticket cutoff has been breached.
+Activation routes through `runScheduler`, which binds an `operatorQualifiedForOperation` operator and serviceable machine (or queues with an activation path), posts `postWorkOrderCosts`, and calls `applySprayWorkOrder` at completion. `sprayEfficacyForField` and coverage/zone commits consume the persisted ticket effect data; `verify_field` with `checkKind=coverage_check`/`spray_card` reads the same truth through `evaluateVerificationCheck`. Sprayer hygiene/contamination prerequisites can block the pass through `manage_sprayer`. The stage is partially functional because the scheduler never re-evaluates the stop cutoff (T-02); applicator qualification does gate execution, so a low-skill hand cannot substitute for a qualified applicator. No runtime probe was executed.
 
-## Stage findings
-
-- T-02: scheduler does not pause on a mid-pass cutoff breach.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [T-02](../findings-and-fixes.md#t-02--stop-breach-consequences-are-discovered-at-completion-rather-than-before-execution).

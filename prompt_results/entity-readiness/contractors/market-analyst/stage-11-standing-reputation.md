@@ -1,24 +1,45 @@
-# Stage 11: Standing and reputation — market analyst
+# Stage 11: Standing and reputation
 
-**Stage verdict: Partially functional.** Buying advice is standing-neutral; the guidance reads a real band but no caller moves standing.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(topic=buyer_reputation)`. |
+| Exported schema | No standing write argument. |
+| Registration / availability | Registered once; `COUNTERPARTY`/`counterpartyKind` are general concepts. |
+| Handler / dispatcher | `adviceTopicTruth` reads a real standing band (`market-advice.ts:272-281`); no handler writes standing. |
+| Engine mutation | None on standing. |
+| Scheduler / Night caller | None. |
+| Persisted state / invariants | Standing unchanged. |
+| Observation / alert | `standingBand` returned; description states standing-neutrality (:270). |
+| Ledger / NAV settlement | No standing-derived terms. |
+| Exact source symbols | `market-advice.ts:272-281`; `info-advice.ts:270,654-656`; `reputation.ts#COUNTERPARTY`. |
+
+## Stage-specific reality
+
+Buying advice is **standing-neutral**: `adviceTopicTruth` reads a real band but no live caller writes `COUNTERPARTY`/`counterpartyKind` standing. The posture is stated in the tool description, but there is no explicit machine-readable `standingEffect:'none'` field, so an agent could still expect a dividend (MA-05, Low). No path mints a standing increase.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No standing mutation | `src/farmbench/tools/registry/info-advice.ts:239 / engine/reputation.ts` | source-verified | no `adjustReputation`/`COUNTERPARTY` write in the advice handler |
-| Read from bands | `src/farmbench/engine/market-advice.ts:272-281 / reputation.ts#reputationBand` | source-verified | buyer-reputation truth is `reputationReport(...)` score mapped to a band |
-| Counterparty kind | `src/farmbench/engine/reputation.ts#COUNTERPARTY / negotiation.ts#counterpartyKind` | source-verified | standings exist for sale counterparties; advice does not touch them |
+| Buyer-reputation reads real band | `market-advice.ts:272-281` | source-verified | full |
+| No standing effect field | tool data `:620-657`; description `:270` | source-verified | partial — MA-05 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- `adviceTopicTruth` reports `standingBand` from real standing; the delivered signal carries it (`market-advice.ts:275-281,355-357`).
-- No live caller changes standing on an advice purchase.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | partial | full | full |
 
-## Findings at this stage
+## Findings
 
-MA-05: standing-neutrality is by design and must be disclosed, not treated as a broken reputation effect.
+- **MA-05 (Low)** — Standing-neutral relationship should be disclosed explicitly.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Standing is read but unchanged; an explicit no-effect field is the only gap.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

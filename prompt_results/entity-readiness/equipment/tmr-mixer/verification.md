@@ -1,44 +1,27 @@
-# Verification record — TMR mixer wagon (`tmr_mixer`)
+# Verification — TMR mixer wagon
 
-## Method
+## Method and labels
 
-Source-first re-audit. Design docs under `lat.md/` (non-test) plus root `README.md` and `CHANGELOG.md` were treated as the implementation map; `plans/` and `deferred/` were not used to establish status. Current `src/farmbench/**` was read directly and every prior finding was re-derived before any prior report was consulted.
+Source-only re-audit of current `src/farmbench/**` and non-test `lat.md/` (2026-11-28). No `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.** Persona: `standard`, 365-day horizon; T1 specialist wagon, 3.5M/1.8M/78k, 7-day lead, 5 L/h, no catalog tank; seed not probed.
 
-## Evidence classes used
+## Claims verified
 
-- **source-verified** — direct read of current `src/farmbench/**` on 2026-11-28 (all active findings).
-- **committed-artifact** — dated `lat.md/` design-doc statement read directly (notably `machinery-labor.md:61`).
-- **runtime-probed** — none. No dispatcher/engine run was authorized.
-- **historical** — prior stale audit text, retained only where independently re-verified.
+| Claim | Current source | Label |
+|---|---|---|
+| Wagon catalog, prices/lead, 5 L/h, no tank, `construct` | `catalog/data/equipment.json` | source-verified |
+| Acquisition stamps no on-board tank | `machinery.ts#catalogFuelStamp:149` | source-verified |
+| 100 L default tank and `fuelCapacityL` omission | `inputs.ts:109,965,1051-1055` | source-verified |
+| Mix wear/conditions/fuel and ration calibration debit | `inputs.ts:945-989,1031-1045`; `machinery.ts:232,152`; `calibration.ts:45,91,352` | source-verified |
+| Ration-to-milk loop, withdrawal gate | `dairy-operations.ts#dailyMilkKg`, `#dairyTankTick`; `livestock/saleGateForHerd` | source-verified |
+| Configure observability | `machinery.ts:758-759` | source-verified |
+| Repair/auction/lien/fee | `machinery.ts:824,855,912,1560,1711`; `machinery-auction.ts:221-270` | source-verified |
+| Tick/ledger/scoring/invariants | `tick.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts` | source-verified |
 
-## Seed / ruleset / scenario / horizon
+## Not verified / explicitly not claimed
 
-No fixed seed / ruleset / opening scenario / horizon was bound: the prompts allow a public-dispatcher probe only with explicit operator authorization, which was not given. All claims below are source-derived (or dated-doc / prior-audit evidence); runtime success is explicitly NOT re-probed. Source arithmetic is used only to establish that a mechanism is wired or that a defect exists, never to assert a dispatch succeeds.
+- No fixed-seed 365-day run; no runtime success, profitability or terminal-state claim.
+- No catalog, config, test, source or `lat.md/` file modified; no file outside the eight assigned folders touched.
 
-## Scope guardrails honoured
+## Scope guardrails
 
-Only systems a direct action depends on were traced: catalog/acquisition, work-order and capability gates, wear/service/repair/lay-up, the downstream storage/dairy/crop/field chain, resale/auction/NAV, observation, ledger/scoring and invariants. Broader farm strategy, household and contractor-management mechanics were not audited except as a capacity/fallback for this entity.
-
-## Doc/source reconciliation
-
-`lat.md/machinery-labor.md:61` (updated after the prior audit) now documents that `applyMachineOdometer` runs unconditionally at Night in every ruleset and that `recordMachineDistanceKm` is the realism-only writer. The prior `odom-drift` finding is therefore **resolved** and removed from active findings for this entity. The same doc line documents that the 7,500¢ failed-sale fee is posted in `settle_machine_auction` and relisting is free, so `auction-fee` remains only a prompt-wording divergence.
-
-## What was verified, and what was not
-
-- Verified in source: catalog identity/prices/lead/capabilities, registry exposure, handler → engine mutation → Night/scheduler, persisted state, rejection codes, observation, ledger/NAV/scoring and invariants for every stage.
-- Not probed: dispatcher success, fixed-seed 365-day economics, two-truck parallel throughput, parlor-condition milk delta, TMR ration milk response, dumped-milk loss.
-- No source, test, config, `lat.md/`, prompt, golden/reference artifact or folder outside this entity folder was modified.
-
-## Stable source anchors
-
-- `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` / `#parseEquipmentCatalog` / `#validateMachine`
-- `src/farmbench/engine/machinery.ts#applyMachineWear` / `#weatherWearMultiplier` / `#breakdownHazard` / `#machineGrounded` / `#machineFuelBurnL` / `#machineHoursUntilService` / `#machineMaintenanceCostCents` / `#checkMachineConfigure` / `#repairDowntimeDays` / `#repairQuoteCents` / `#repairNetNavCents` / `#resaleValueAtCondition` / `#realisticResaleValueCents` / `#auctionRealisedGrossCents` / `#auctionSettlement` / `#coldStartFailureRisk` / `#machineColdExposureLossPct`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / `#workOrderFuelBurnL` / `#fuelCapacityFor` / `#MACHINE_LAY_UP_COST_CENTS` / `#applyCalibrationConsequences`
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine` / `#sellMachine` / `#leaseMachineCostCents`
-- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` / `#CALIBRATION_INTERVAL_DAYS`
-- `src/farmbench/engine/dairy-operations.ts#dailyMilkKg` / `#dairyTankTick` / `#tankDumpNotice`
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+Herd, feed inventories, crop farm and milk channels examined only as wagon dependencies.

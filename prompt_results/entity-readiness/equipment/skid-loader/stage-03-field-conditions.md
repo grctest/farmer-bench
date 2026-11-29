@@ -1,34 +1,21 @@
-# Stage 3 — Best and worst field conditions (skid loader)
+# Stage 03 — Best and worst field conditions — Skid loader
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Wear/fuel | source-verified | `weatherWearMultiplier` (`:152-175`) mud 2.5/frozen 1.6/forced 1.5; `applyMachineWear` (`:232-255`); `machineFuelBurnL` (`:1280-1304`) at 5 L/h against 70 L. |
-| Grounding | source-verified | `machineGrounded` (`:578`) and `machineWorkRateFactor` (`:286-293`) refuse/slow impossible sites. |
+| `wearPoints = min(5, h × wearFactor × 0.1 × weatherWearMultiplier)` | `machinery.ts#applyMachineWear:232` | source-verified |
+| Mud ≥0.85 ×2.5; frozen <2 °C ×1.6; forced ×1.5 | `machinery.ts#weatherWearMultiplier:152` | source-verified |
+| Grounding at 40; 5 L/h debited from 70 L tank | `machinery.ts:509,578,1280`; `loaderFuelStamp:132` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** construct activation with traffic override.
+- **Registration/availability:** shared `machine-capability.ts` gates.
+- **Handler:** grounds sub-40 units; computes 5 L/h burn.
+- **Engine mutation:** `applyMachineWear` writes condition/hours; tank debited with 5 L reserve.
+- **Scheduler/Night:** `machinery-system.ts:328-426`.
+- **Persisted state/invariants:** condition/hours/fuel persist.
+- **Observation/alert:** `infrastructure.machines` publishes mud hours/grounded.
+- **Ledger/NAV:** wear→repairs; fuel→yard quote.
+- **Evidence class:** source-verified.

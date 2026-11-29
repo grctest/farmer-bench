@@ -1,26 +1,18 @@
-# Stage 5: neonatal
+# Stage 5: neonatal (conception-to-weaning, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Colostrum actions are registered | `give_colostrum`, `manage_livestock action=colostrum/feed_colostrum` | foundation/followups registries | `giveColostrum` consumes reserves | n/a | reserve/head seam | window notice | n/a | livestock-nutrition.ts#giveColostrum | source-verified |
-| Two-day window and missed-calf accounting are live | engine | `COLOSTRUM_WINDOW_DAYS`, `colostrumStatus` | status + mortality inputs | Night | calf state | n/a | n/a | livestock-nutrition.ts | source-verified |
-| Copper withdrawal and cold/wet exposure price mortality | engine | `assessCopperPoisoning`, `mineralBalancingDose`, exposure helpers | mortality inputs | Night | reserve seam | alerts | n/a | livestock-nutrition.ts, livestock-tick-helpers.ts | source-verified |
-| Death path is not `mortalityCheck` | n/a (engine) | `dailyMortality`/`colostrumMortalityInputs` live | head decrement | Night | herd head | n/a | n/a | C-01 | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `give_colostrum`, `manage_livestock action=colostrum|feed_colostrum`, minerals/shelter/lambing-prep | `tools/registry/foundation.ts#foundationToolEntries`, `tools/livestock/registry-livestock-followups.ts` | two-day window | source-verified |
+| Effective | `COLOSTRUM_WINDOW_DAYS`, `colostrumStatus`, `giveColostrum`, `mineralBalancingDose`, `assessCopperPoisoning` | `engine/livestock-nutrition.ts` (`colostrumMortalityInputs` at `:347`) | litres/calves/head, reserves, withdrawal | source-verified |
+| Executed | live mortality | `dailyMortality` (`engine/livestock-reserves.ts:194`), callers `livestock-tick-helpers.ts:307,429` | missed calves, reserves, Night mortality | source-verified |
+| Gap | `mortalityCheck` | `engine/livestock.ts:171` compatibility shim; `livestock-tick.ts:3` labels it superseded | no caller | C-01 |
 
-## Complete source trace
+## Trace
 
-Colostrum tools consume litres/reserves per head within a bounded window; `colostrumStatus` and `colostrumMortalityInputs` price missed calves, and copper/cold-wet exposure helpers feed Night neonatal mortality through `livestock-tick-helpers.ts`. The live death path is `dailyMortality`/`colostrumMortalityInputs`, not the `mortalityCheck` stub (C-01). Mineral/shelter/lambing-preparation actions are registered where their domains exist.
+`give_colostrum` and related actions consume colostrum litres from reserves within the two-day window; `colostrumMortalityInputs` and `dailyMortality` drive Night neonatal mortality through `livestock-tick-helpers.ts`, with copper withdrawal and cold/wet exposure in herd state and alerts. The live death engine is the reserve/colostrum path: `mortalityCheck` (`livestock.ts:171`) is a compatibility shim with **no caller**, explicitly marked superseded at `livestock-tick.ts:3`. Citing it as the mortality engine would audit a no-op (C-01, High).
 
-## Stage findings
-
-- C-01: cite the live reserve/colostrum mortality path, not the stub.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [C-01](../findings-and-fixes.md#c-01--mortalitycheck-is-a-compatibility-stub-not-the-mortality-engine).

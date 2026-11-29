@@ -1,26 +1,16 @@
-# Stage 08 — Observation and alerts
+# Stage 8 — Observation and alerts (`culvert`)
 
-Verify status/alerts disclose condition, due day, overdue days, failed state and the next enabling tool. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Partially functional**. Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Status tool | tools/registry/infrastructure.ts `get_infrastructure_status` rows incl. condition/due/overdue/failed | source-verified | complete |
-| Observation | engine/observe.ts `buildObservation` infrastructure rows and notices | source-verified | present |
-| Alerts | `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` with enabling tool | source-verified | specific |
-| Defect | due notice re-emitted nightly with fresh id (see stage 03) | source-verified | friction |
+| Gate | Source | Result |
+|---|---|---|
+| Status tool | `get_infrastructure_status` (`infrastructure.ts:335-387`) | Pass |
+| Observation view | `projectInfrastructureView` (`observe-views.ts:1270-1369`) no asset array | Fail (CUL-04) |
+| Notice map | `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:2214-2316`) | Fail (CUL-04) |
+| Due cadence | `advanceInfrastructureNight:1707-1743` | Fail (CUL-05) |
 
-## End-to-end trace
+**Complete trace**: read-only tools in every phase → status handler maps condition, dueDay, overdueDays, failed, serviceFactor and an enabling tool (failed → repair, overdue → inspect) → `buildObservation` maps notices via `noticeEnablingTool(code)` only (`observe-views.ts:2760`), so state-carried `enablingTool` is dropped and `INFRASTRUCTURE_INSPECTION_DUE`/`INFRASTRUCTURE_FAILED_CULVERT` return undefined → Night emits a fresh due notice each night from day 120 → no ledger effect. Exact symbols: `get_infrastructure_status`, `projectInfrastructureView`, `NOTICE_TOOL_BY_CODE`, `noticeEnablingTool`, `uniqueNoticeId`.
 
-- **Exposed**: read-only status tools, phase '*'
-- **Reachable**: available whenever the domain is active
-- **Executed**: reads persisted asset state
-- **Effective**: agent can see due day and enabling tool
-- **Observable**: yes, apart from repeated due notices
-- **Settled / durable**: read-only; no posting
-- **Repeatable**: stable across ticks
-
-## Verdict
-
-Partially functional. Finding: CUL-04 (Medium, open).
+**Findings**: CUL-04, CUL-05 (Medium each).

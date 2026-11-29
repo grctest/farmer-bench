@@ -1,31 +1,21 @@
-# FarmBench individual-entity audit — collateral and lien
+# Collateral and lien — entity readiness (re-run against current source)
 
-Audit target: one instrument, collateral and lien. Full rewrite against current source on 2026-11-28; all prior content replaced.
+Verdict: **Partially functional**. Canonical alias schema parity is fixed; the shared sale guard is widely wired; residual schema gaps remain on alias tool names and the `whatIf` lender readout. Economics not evidenced.
 
-## Verdict
-
-- **Overall**: **Partially functional**.
-- **Technical support**: see verification.md.
-- **Economics**: not established — source-only audit, **no runtime probe**.
-
-## Findings
-
-3 open: LIEN-02/LIEN-03/LIEN-04 (all Low, one informational). **Now-fixed this re-run**: LIEN-01 RESOLVED — canonical alias schema parity now provided by JSON-driven TOOL_ARG_KEYS_BY_NAME.
+Parameters: seed `'3'`, ruleset `standard`, default 365-day opening state, horizon 365 days + repeat year. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** / **committed-artifact**.
 
 ## Stage index
 
-| # | Stage | Verdict | Finding |
-|---|---|---|---|
-| 01 | Identity and terms | Partially functional | LIEN-02 (Low, open) |
-| 02 | Opening and eligibility | Fully functional | none |
-| 03 | Pricing and settlement math | Partially functional | LIEN-04 (Low, open); LIEN-01 resolved |
-| 04 | Nightly life and deadlines | Fully functional | none |
-| 05 | Cross-instrument gates | Fully functional | LIEN-03 (informational, open) |
-| 06 | Reputation and standing | Fully functional | none |
-| 07 | Observation and alerts | Partially functional | LIEN-02 (Low, open) |
-| 08 | Failure modes and recovery | Fully functional | none |
-| 09 | Profit, invariants and repeatability | Not verifiable at runtime | open findings above |
-| — | findings-and-fixes.md | detail + exact fixes + regressions | all |
-| — | verification.md | audit posture and scope | — |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
+| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional |
+| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Partial (LIEN-04) |
+| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional |
+| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional (LIEN-03 recount) |
+| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Partial (LIEN-02) |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Partial (LIEN-02/04) |
+| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Functional |
+| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
 
-All material claims are **source-verified** against direct reads of current source and `lat.md/`.
+Findings: LIEN-02, LIEN-03, LIEN-04 open; **LIEN-01 now-fixed**. Details in `findings-and-fixes.md`.

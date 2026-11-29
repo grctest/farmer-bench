@@ -1,32 +1,28 @@
-# Stage 4 — Negotiation profile and scheduling of rounds
+# Stage 4: Negotiation profile and scheduling of rounds — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `neg-landlord-standard`: 5 rounds, 1%/1%, 35%, 8%, 14d | `src/farmbench/catalog/data/negotiation/profiles.json:35-47` | source-verified |
-| Profile lookup by id/kind | `src/farmbench/tools/registry/advanced-systems.ts:316-325` | source-verified |
-| Seeded session with expiry/rounds/reservation | `src/farmbench/engine/negotiation.ts:280-336` | source-verified |
-| Relationship factor bounded 0.5..1.5 | `src/farmbench/engine/negotiation.ts:149-178` | source-verified |
-| Expiry closes session; no reopen | `src/farmbench/engine/negotiation.ts:380-385,494-514`; `advanced-systems.ts:441-527` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Profile numbers | `profiles.json` `neg-landlord-standard` 5 rounds, 1%/1%, 35%, 8%, 14-day expiry — all match the prompt. | source-verified | pass |
+| Expiry observability | `tools/registry/advanced-systems.ts:137-162` `get_negotiation_status` publishes expiry/rounds; Night sweep expires sessions (`financial-lifecycle.ts:211`). | source-verified | pass |
+| No reopen | `submitNegotiationOffer` returns `EXPIRED` (`negotiation.ts:380-385`); no public tool reopens the same session — recovery requires a fresh `open_negotiation`. | source-verified | open gap |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `open_negotiation` resolves profile, builds session via `createNegotiationSession` persisting `expiresYearIndex/expiresDay`, `maxRounds`, hidden `reservationPriceCents`, `relationshipFactor`.
-- `make_negotiation_offer` → `submitNegotiationOffer` drives rounds, counters, accept/refuse/expire; caller fair price ignored (`:469-483,511-515`).
-- Night: `financial-lifecycle.ts:211` calls `expireNegotiationSessions`.
-- Observation: `get_negotiation_status` publishes expiry/rounds/score/factor (`advanced-systems-negotiation.ts:8-43`).
-- Recovery: fresh session only — LD-04.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Exact profile numbers match prompt — yes.
-- Each round handler-driven — yes. Expiry observable — yes. Missed deadline recoverable via public tool — no (LD-04).
-- Relationship weight shifts counter-quotes via `negotiationRelationshipFactor`.
-
-## Findings raised here
-
-- LD-01 (High), LD-04 (Medium).
+Round budget and expiry are the landlord's capacity/fatigue limit; a lapsed session cannot be reopened in place (LD-04).

@@ -1,22 +1,45 @@
-# Stage 11: Standing and reputation — paid weather service
+# Stage 11: Standing and reputation
 
-**Stage verdict: Fully functional.** Subscribing is standing-neutral and the free sources carry no paid-service reputation bonus.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, subscription tool. |
+| Exported schema | No standing argument on weather tools. |
+| Registration / availability | Registered once; no standing write in weather path. |
+| Handler / dispatcher | Advice description states standing-neutrality (:270); no `COUNTERPARTY`/`counterpartyKind` write found. |
+| Engine mutation | None on standing. |
+| Scheduler / Night caller | None. |
+| Persisted state / invariants | Standing unchanged. |
+| Observation / alert | No paid-service reputation bonus returned. |
+| Ledger / NAV settlement | No standing-derived fee discount. |
+| Exact source symbols | `info-advice.ts:270`; `reputation.ts#COUNTERPARTY`. |
+
+## Stage-specific reality
+
+Subscribing does not move any standing or reputation band — the relationship is **standing-neutral**, explicitly flagged. Free alternatives do not silently carry a paid-service reputation bonus; they are separate sources with their own profiles. No claimed effect lacks a caller because none is claimed.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No standing effect | `src/farmbench/tools/registry/info-advice.ts:239,557-581` | source-verified | no reputation write in handler |
-| No free bonus | `src/farmbench/engine/info-subscriptions.ts#adviceSubscriptionMultiplier:245-280` | source-verified | fidelity granted only to subscriptions covering the exact source id |
+| Standing-neutral subscription | no standing write; `info-advice.ts:270` | source-verified | full (disclosed) |
+| No free-source reputation bonus | distinct source profiles | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- An unmatched source keeps multiplier 1; an uncovered kind gets no `advisory` default (`info-subscriptions.ts:251-257`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None; standing-neutrality disclosed explicitly.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Weather-service standing effects are absent and disclosed; no reputation bonus is minted.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

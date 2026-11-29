@@ -1,22 +1,24 @@
 # Verification — field history and rotation memory
 
-Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+Scope: source-only. `bun test`, the full check chain and live model providers were **not** run. No public-dispatcher probe was authorized, so every runtime path is **not re-probed**.
 
-## Evidence classes used
-- **source-verified:** direct reads of `src/farmbench/**` in this session (cited per claim).
-- **committed-artifact:** `catalog/data/*.json`, README/CHANGELOG text and dated files read from disk; not proof of current runtime behavior.
-- **runtime-probed:** none. No dispatcher probe, `bun test`, `bun run check`, or model provider was run.
-- **historical:** prior dated audit folders and CHANGELOG entries; used only to locate candidate probes.
+| Check | Method | Result |
+| --- | --- | --- |
+| `withFieldHistory` appends and bounds to 4 | Direct read `field-history.ts:17-29` (`.slice(-4)`) | Pass — source-verified |
+| Field-level live write at harvest | `crop-completion-harvest.ts:157,181`; `crop-completion.ts:1330`; `crop-operations.ts:1117` | Pass — source-verified |
+| `rotationAcceptance` factors | `field-history.ts:107-158`: 0.12 interval gap, 0.04/yr consecutive capped 0.15, floor 0.7 | Pass — source-verified |
+| `rotationDiversityIndex` 0..1 | `field-history.ts:161-171` | Pass — source-verified |
+| Soybean legume N credit | `crop-zones.ts#legumeNCreditForCrop:1132`; live use in `crop-completion.ts` | Pass — source-verified |
+| `refinedRotationQualityFactor` live in stand quality | `agronomy.ts:1503-1506` | Pass — source-verified |
+| `zonedRotationPenaltyFactor` live | `agronomy.ts:1507-1511`; reads `field.zoneHistories` | Pass (call) / **F-04** (stale data) |
+| Per-zone mirror at creation | `field-zones.ts:504-512` → `withFieldZoneHistories` | Pass — source-verified |
+| Per-zone mirror at harvest | `crop-zone-commit.ts:375-388` discards `zoneHistoryContributions` | **F-04** — source-verified |
+| Field-history invariant | `assertHistoryAndGradedLots` (`invariants-extra.ts:1910-1938`) called at `invariants.ts:132` | Pass — source-verified |
+| Per-zone invariant | No check of `zoneHistories` / `priorCropHistory` | **F-06** — source-verified |
+| Dead helper callers (dated) | All now have production callers | Now-fixed — source-verified |
+| Lease chain live | `lending-night.ts:128-129`, `financial-lifecycle.ts:343`, `land-auctions.ts:582` | Now-fixed — source-verified |
+| Zoned NAV | `scoring.ts:1103` → `zone-nav.ts#zoneCropValues` | Now-fixed — source-verified |
+| Fixed-seed 365-day run reaches terminal state | Not re-probed (no authorization) | **Not verifiable** this session |
+| Economic viability of rotation on one field | Not re-probed | **Not established** |
 
-## Verified symbol inventory (current source)
-- Live: `withFieldHistory`, `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance`, `rotationDiversityIndex`, `refinedRotationQualityFactor`, `legumeNCreditForCrop`, `zonedRotationPenaltyFactor`, `observability.ts:975`.
-- Unwired/advisory: `plantingRotationQuality`/`withPlantingHistoryQuality`, `rotationPenaltyForZone`, `appendZoneHistory`, `withZonedHistory`, `withFieldAndZoneHistory`, `withFieldZoneHistories`, `mergeFieldZoneHistoriesToField`, `withFieldHistoryOncePerCropYear` (F-04/F-06).
-- `assertStateInvariants` has no history-order/duplicate check (F-06).
-
-## Source-derived arithmetic (not runtime)
-- `rotationAcceptance` penaltyFactor = max(0.7, 1 − 0.12·gapFraction − min(0.15, 0.04·consecutiveYears)) (`field-history.ts:142-157`).
-- Field history bounded by `slice(-4)` (`field-history.ts:17-53`); `refinedRotationQualityFactor` applies 0.86 floor and 0.98/0.96 multipliers (`crop-quality.ts:586-605`).
-
-## Boundaries
-- No runtime probe; no claim of dispatcher reachability or 365-day terminal state.
-- Economics not established; do not infer profitability from the scripted reference.
+Evidence disposition: **source-verified** for all source-derivable claims; **committed-artifact** for catalog JSON / README / CHANGELOG values; **historical** for prior dated audit folders; **runtime-probed = none**.

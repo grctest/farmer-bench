@@ -1,43 +1,42 @@
-# Stage 3 — Arrival control
+# Stage 3 — Arrival control (Biosecurity and reportable-disease farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 3. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-followups.ts; schema: movement permit takes destination/contact args; certificateId caller value is echoed in ignoredArgs | source-verified |
-| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
-| Executed | Partially functional | appendHerdMovement, issueMovementCertificate, certificateForHerd (engine/livestock-movements.ts); Night caller: None (synchronous) | source-verified |
-| Effective | Partially functional | Purchase movement writes arrivalStandstill; permit writes certificate seam | source-verified |
-| Observable and recoverable | Partially functional | EVASION_SPREAD/AVIAN_EVASION notices (:295,:315); source symbols: tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-followups.ts | source-verified |
-| Settled and durable | Partially functional | postEvasionFine in sale gate (:452); state/invariants: HERD_MOVEMENT_CAP=256; certificateForHerd reads capped list (:432) | source-verified |
-| Repeatable and economical | Partially functional | unreported avian HPAI permit returns evasion flag allowed:true (livestock-movements.ts:244-279); the fine is posted only later by postEvasionFine in the sale gate, so no sale means no fine (BF-02). Cap eviction can drop certificate history (BF-03). Evasion notices use day-only ids (BF-04). source-verified. | source-verified |
+- **Public tool/action:** buy_livestock (M/A/E), manage_livestock action=movement/movement_permit/movement_paperwork (M/A/E)
+- **Registration / availability / phase:** Livestock/movement domain; permit requires arrival standstill truth
+- **Handler → engine mutation:** registry-livestock-sales.ts#buyLivestock → appendHerdMovement; registry-livestock-followups.ts → issueMovementCertificate
+- **Scheduler / Night caller:** Night arrivalStandstill uses movements and purchaseOnFile
+- **Persisted state and invariants:** movements ring, purchaseOnFile and evasionMarker persisted on herd
+- **Observation / alert:** permit echoes certificateSource:'state', ignoredArgs and evasion flag
+- **Ledger / NAV settlement:** evasion violation/fine posted; BF-02 defers deterministic fine to sale
+- **Exact source symbols:** engine/livestock-movements.ts#appendHerdMovement#issueMovementCertificate#certificateForHerd#HERD_MOVEMENT_CAP; tools/livestock/registry-livestock-followups.ts
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | buy_livestock (M/A/E), manage_livestock action=movement/movement_permit/movement_paperwork (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | movement permit takes destination/contact args; certificateId caller value is echoed in ignoredArgs | source-verified |
-| Registration entry (exactly one) | tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-followups.ts | source-verified |
-| Availability predicate | livestock domain; M/A/E | source-verified |
-| Handler | appendHerdMovement, issueMovementCertificate, certificateForHerd (engine/livestock-movements.ts) | source-verified |
-| Engine mutation | Purchase movement writes arrivalStandstill; permit writes certificate seam | source-verified |
-| Scheduler / Night caller | None (synchronous) | source-verified |
-| Persisted state and invariants | HERD_MOVEMENT_CAP=256; certificateForHerd reads capped list (:432) | source-verified |
-| Observation / alert | EVASION_SPREAD/AVIAN_EVASION notices (:295,:315) | source-verified |
-| Ledger / NAV settlement | postEvasionFine in sale gate (:452) | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-unreported avian HPAI permit returns evasion flag allowed:true (livestock-movements.ts:244-279); the fine is posted only later by postEvasionFine in the sale gate, so no sale means no fine (BF-02). Cap eviction can drop certificate history (BF-03). Evasion notices use day-only ids (BF-04). source-verified.
+- **Exposed:** single movement-certificate registration with aliases.
+- **Reachable:** arrival standstill and certificate prerequisites state-derived.
+- **Executed:** permit handler persists marker/movement and calls real mutation.
+- **Effective:** unreported/contact exposure quarantines the contacted flock.
+- **Observable and recoverable:** notice ids day-only (BF-04); evasion flag in result.
+- **Settled and durable:** certificate identity survives cap eviction (BF-03 resolved).
+- **Repeatable and economical:** repeatable cycles; caller-supplied certificates rejected.
 
 ## Findings touching this stage
 
-- **BF-02 [Medium, OPEN]** — Unreported HPAI evasion fine is deferred to a later sale
-- **BF-03 [Medium, OPEN]** — Movement cap eviction can drop certificate history
-- **BF-04 [Low, OPEN]** — Evasion and contact-spread notices use day-only ids
+- **BF-02 [Medium]** Unreported HPAI evasion fine is deferred to a later sale — see findings-and-fixes.md.
+- **BF-04 [Low]** Evasion and contact-spread notices use day-only ids — see findings-and-fixes.md.
+- **BF-03 [RESOLVED]** certificate identity survives movement-cap eviction — no longer reproduces.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

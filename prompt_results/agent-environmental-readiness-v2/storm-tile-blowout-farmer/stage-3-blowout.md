@@ -4,16 +4,18 @@ Question: does a blowout actually reduce drainage capacity?
 
 ## Design intent
 
-`lat.md/land-water.md` defines blowout as a real capacity loss.
+`lat.md/land-water.md` defines blowout as a real capacity loss, not an advisory flag.
 
 ## What works (source-verified + runtime-probed)
 
-- `applyTileBlowout` (`:555-571`) sets `tileBlowout: true`, cuts `tileCondition` ×0.6 and `waterwayCondition` ×0.7, and returns a repair cost. `effectiveDrainageCoefficientMmPerDay` (`:178`) throttles a blown run to ~15% of capacity.
+- `applyTileBlowout` (`tile-drainage.ts:562-578`) sets `tileBlowout: true`, cuts `tileCondition` ×0.6 (`:573`) and `waterwayCondition` ×0.7 (`:574`), and returns a priced repair bill (`tileBlowoutRepairCostCents`, `:552-559`, 8% of install cost).
+- `effectiveDrainageCoefficientMmPerDay` (`:178-193`) applies a 0.15 blowout factor; **runtime-probed** effective drainage fell to 0.70 mm/day on a blown, previously-controlled field vs 7.02 after repair.
 
 ## What is broken / missing for an AI agent
 
-- **F-04:** the blowout also writes `outletBlocked: false` (`:565`) without a notice, destroying a previously controlled-outlet setting; `waterwayCondition` is degraded and never restored by repair (runtime-confirmed).
+- **F-04:** the blowout also writes `outletBlocked: false` (`tile-drainage.ts:572`) with no notice, silently destroying a controlled-outlet / water-table-retention setting that took a prior tool call and day-stamp to establish.
+- `waterwayCondition` drops to 0.7 and is not restored by the later repair (see stage 4) — runtime-confirmed this pass.
 
 ## How to fix
 
-Preserve or announce `outletBlocked` and restore `waterwayCondition` on repair.
+Preserve `outletBlocked` (or emit a `TILE_BLOWOUT` message that names the lost setting) in `applyTileBlowout`, and restore `waterwayCondition` in `repairTileBlowout`.

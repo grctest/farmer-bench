@@ -1,23 +1,21 @@
 # Stage 4 — Repair jobs — maintenance-shop farmer
 
-**Stage verdict: Partially functional.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Partially functional.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class |
 |---|---|---|---|---|---|---|
-| `manage_shop action=open\|complete` | job id, machine, parts | shopToolEntries | `openRepairJob` (`shop.ts:233`) checks parts/bay/cash; `completeRepairJob` (:330) mutates condition once | work-order pause/resume through scheduler | unique job ids, early/duplicate completion rejection | source-verified |
-| `repair_machine vendor=dealer\|yard` | vendor, machineId | machinery-repair.ts#repairToolEntries | vendor quote and downtime via `repairDowntimeDays`/`readyTickAfterDays` | returned-to-service tick | out-of-service state observable | source-verified |
-| bay hours | constant | `DEFAULT_SHOP_BAY_HOURS` (`shop.ts:35`) | caps `bookedHours + labourHours` at :253 | no upgrade path | no state field | source-verified |
+| `manage_shop action=open\|complete` | shop tool, job/bay/parts gates | `tools/registry/shop.ts:26` | `engine/shop.ts#openRepairJob:233`, `#completeRepairJob:330` | bay-hours gate at `shop.ts:253` | job notices | source-verified |
+| `repair_machine vendor=dealer\|yard` | `tools/registry/machinery-repair.ts:48` | M/A/E | `engine/machinery.ts#repairQuoteCents/#dealerRepairQuoteCents` | downtime via `repairDowntimeDays`/`readyTickAfterDays` | enabling tool `repair_machine` | source-verified |
+| bay capacity | constant | `engine/shop.ts:35` | `DEFAULT_SHOP_BAY_HOURS = 16` | caps concurrent jobs all season | no upgrade tool | source-verified |
 
 ## Complete trace
 
-Both repair routes are registered, gate on parts/bay/cash and use unique job ids; completion idempotency and work-order pause/resume are live. Throughput is capped by a fixed 16-hour constant with no upgrade tool (MSH-08), and the shop-versus-dealer economics use current quote helpers (`repairQuoteCents`, `dealerRepairQuoteCents`). MSH-08 is raised here.
+Parts/bay/skill/cash gates, quote basis, downtime, out-of-service state, condition gain, completion idempotency and work-order pause/resume recovery are source-supported. The only open gap is the fixed bay capacity (MSH-08).
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **MSH-08 (Low) — fixed bay hours.**
+- **MSH-08 (Low) — `DEFAULT_SHOP_BAY_HOURS = 16` has no persisted field or upgrade seam.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,26 +1,24 @@
-# Feedlot (`feedlot`) — audit index
+# Feedlot (`feedlot`) — agentic readiness re-audit (current source, 2026-11-28)
 
-**Verdict: Partially functional.** The pen is simulated end to end: placement (0–60 head at 120,000¢), confinement/open-lot facility caps, grain-plus-hay ration with silage substitute and grass-only grade penalty, heat intake, health/withdrawal, phase gain penalty, chores, graded carcass at 210¢/lb, manure and settlement. Gaps: the `beef_feedlot` alias lives in the tool/canonical layer, not the catalog loader; no pre-commit facility/THI/pen-condition disclosure; no dedicated mud/cold-pen factor; no `pen_cleaning` care id; and no seeded prime-vs-standard cash comparison.
+**Overall verdict: Partially functional.** Technical support is broad and mostly live; economic viability is **not verifiable** from a source-only audit.
 
-**Technical support:** partial. **Economic viability:** not established (no dispatcher probe).
+**Context** — Seed: none pinned (no fixed-seed dispatcher probe authorized → runtime **not re-probed**). Ruleset: shipped catalog with calibrated `beef_feedlot` alias; no live model provider. Opening scenario: ≤60 feeder head at 120,000¢/head into a pen, grain+hay ration, starter/grower/finisher sequence over 180 d toward 650 kg; 4 ticks/day, 365-day horizon. Evidence: **source-verified**. No `bun test`/`lat check`/check chain run.
 
-Evidence: **source-verified** throughout; dispatcher runtime **not re-probed**.
+## Stage index
 
-## Stage map
+| Stage | File | Verdict |
+|---|---|---|
+| 1 Identity/catalog/acquisition | `stage-01-identity-catalog-acquisition.md` | Mostly (FF-F1 alias) |
+| 2 Housing/siting | `stage-02-housing-and-siting.md` | Mostly (FF-F2/F-F3) |
+| 3 Ration/nutrition | `stage-03-ration-and-nutrition.md` | Fully functional (source) |
+| 4 Weather/thermal | `stage-04-weather-and-thermal.md` | Mostly (FF-F3) |
+| 5 Health/biosecurity | `stage-05-health-and-biosecurity.md` | Fully functional (source) |
+| 6 Breeding/lifecycle | `stage-06-breeding-and-lifecycle-timing.md` | Fully functional (source) |
+| 7 Daily chores | `stage-07-daily-management-chores.md` | Mostly (FF-F4) |
+| 8 Products/grading | `stage-08-products-and-quality-grading.md` | Mostly (FF-F5 limit) |
+| 9 Sale and price | `stage-09-when-to-sell-and-price.md` | Fully functional (source) |
+| 10 Manure | `stage-10-byproducts-and-manure.md` | Fully functional (source) |
+| 11 Death/disease | `stage-11-death-disposal-disease.md` | Mostly (source) |
+| 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Technical only |
 
-| # | Stage | Doc | State |
-|---|---|---|---|
-| 1 | Identity, catalog, acquisition | `stage-01-identity-catalog-acquisition.md` | partial |
-| 2 | Housing and siting | `stage-02-housing-and-siting.md` | partial |
-| 3 | Ration and nutrition | `stage-03-ration-and-nutrition.md` | works |
-| 4 | Weather and thermal | `stage-04-weather-and-thermal.md` | partial |
-| 5 | Health and biosecurity | `stage-05-health-and-biosecurity.md` | works |
-| 6 | Breeding and lifecycle timing | `stage-06-breeding-and-lifecycle-timing.md` | works |
-| 7 | Daily chores | `stage-07-daily-management-chores.md` | partial |
-| 8 | Products and grading | `stage-08-products-and-quality-grading.md` | partial |
-| 9 | Sale and price | `stage-09-when-to-sell-and-price.md` | works |
-| 10 | Byproducts and manure | `stage-10-byproducts-and-manure.md` | works |
-| 11 | Death and disease | `stage-11-death-disposal-disease.md` | partial |
-| 12 | Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | works (source) |
-
-Findings: `findings-and-fixes.md`; method/limits: `verification.md`.
+Findings: `findings-and-fixes.md` (FF-F1/FF-F2/FF-F3 Medium; FF-F4/FF-F5 Low). Method: `verification.md`. Now-fixed items are at the end of `findings-and-fixes.md`.

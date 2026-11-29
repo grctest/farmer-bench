@@ -1,15 +1,19 @@
 # Stage 5 — Heat damage
 
-**Verdict: works where a persisted dryer exists.** Over-drying above the engine-owned ceiling produces a real value haircut and a `heat_damaged` grade that sale paths price. **[source-verified]**
+Question: does over-drying dock grade at settlement?
 
-**Design intent.** `lat.md/crops.md` expects heat damage to dock grade at settlement.
+## Design intent
 
-**Current source trace.**
-- `drying.ts#MAX_DRYING_AIR_TEMP_C = 35` (~1030); `#effectiveDryingAirTempC` reads only persisted dryer state; `#heatDamageShare` (1053+) returns 0 at or below 35 °C or zero exposure, else a temperature/wetness/hours share clamped [0,1].
-- `tools/registry/storage.ts` applies the realized share (`valueCents = round(value×(1−share))`, `grade:'heat_damaged'`, provenance) around ~923-935; `grade-discounts.ts#GRADE_DISCOUNTS:51` prices `heat_damaged` at 0.30 and sale paths alias it.
+`lat.md/crops.md` / `lat.md/compliance-trade.md` define heat damage and sample-grade dockage.
 
-**Runtime probe.** `heatDamageShare({dryingTempC:40,moisturePct:20,exposureHours:24}) = 0.15`; at exactly 35 °C → 0. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Real, bounded, engine-owned dockage. The seam is unreachable on a no-dryer farm because no effective air temperature exists there — the same root cause as stage 4. **[source-verified]**
+- `drying.ts#heatDamageShare` (`:1053`) derives damage from effective air temperature with an engine-owned ceiling (not caller-controlled); the `heat_damaged` grade is persisted, read at sale by `effectiveGradeForLot` (`:803`) and priced by the single discount authority in `grade-discounts.ts`. Over-drying is a real, settled dock.
 
-**Fix (Low).** Pair the stage-4 `NO_DRYER`/default-dryer fix with a defined effective air temperature so heat damage remains meaningful for all drying paths.
+## What is broken / missing for an AI agent
+
+- No heat-damage defect remains. The free-drying case (stage 4) can mask it: with no persisted dryer, `effectiveDryingAirTempC` has no engine-owned profile, so the heat-damage term is not meaningfully derived.
+
+## How to fix
+
+Fix the NO_DRYER case; keep the current engine-owned temperature ceiling.

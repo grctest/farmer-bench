@@ -5,28 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: wear `min(5, hours × wearFactor × 0.1 × weatherMultiplier)` | `engine/machinery.ts#applyMachineWear:232-255` |
-| source-verified: mud ×2.5, frost ×1.6, forced ×1.5 multipliers | `engine/machinery.ts#weatherWearMultiplier:152` |
-| source-verified: grounding below 40 condition stops work | `engine/machinery.ts#machineGrounded:578`, `#GROUNDED_CONDITION:509` |
-| source-verified: 7 L/h burn against 70 L tank | `catalog/data/equipment.json`; `engine/machinery.ts#machineFuelBurnL:1280` |
+| --- | --- |
+| source-verified: `wearPoints = min(5, hours × wearFactor × 0.1 × weatherMultiplier)` | `machinery.ts#applyMachineWear:232-245` |
+| source-verified: mud water ≥0.85 → 2.5; frozen <2 °C → 1.6; forced untrafficable → 1.5 | `machinery.ts:132-170` |
+| source-verified: cold-season wearFactor 2 / warm 0.5 | `machinery.ts` wearFactor inputs; `applyMachineWear:232` |
+| source-verified: `GROUNDED_CONDITION = 40`, grounding stops work | `machinery.ts:509,578`; `entity-readiness-implementation.md:49-51` |
+| source-verified: `machineFuelBurnL` debits 7 L/h against 70 L tank | `machinery.ts#machineFuelBurnL:1280`; `equipment.json:13,28` |
 
 ## Full implementation trace
 
-**Public tool/action.** Work-order activation and `get_machinery_status`; weather is read from persisted `DailyWeather`.
+**Public tool/action.** Work-order tools read trafficability; `get_field_status` / observation expose mud/frost.
 
-**Registration/availability.** A trafficability or grounding gate refuses impossible work before hours are consumed.
+**Registration/availability.** Trafficability gate is handler-side and state-derived (`entity-readiness-implementation.md:41`).
 
-**Handler → engine mutation.** `applyMachineWear` computes base wear from hours × `wearFactor` × 0.1 and multiplies by the weather factor (cold-season `wearFactor` 2 vs warm 0.5; mud/frost/forced multipliers in `weatherWearMultiplier`), capping at 5 points, and recomputes resale from the stable basis. `machineGrounded` refuses work at condition < 40. `machineFuelBurnL` debits 7 L/h from the 70 L tank.
+**Handler → engine mutation.** `applyMachineWear` writes condition; `machineWorkRateFactor` returns 0 below 40; `machineGrounded` refuses binding.
 
-**Scheduler/Night.** Wear and fuel are applied during progress; Night notices report low reserve and grounded orders.
+**Scheduler/Night.** A machine crossing condition 40 mid-order pauses with `MACHINE_GROUNDED` (`entity-readiness-implementation.md:49-51`); dry tank pauses before wear/hours accrue.
 
-**Persisted state/invariants.** Condition, engine hours, mud-work hours and tank litres persist as integers/bounded values.
+**Persisted state/invariants.** Condition, tank litres, engine hours; invariant bounds.
 
-**Observation/alert.** Status and alerts disclose condition, weather wear delta and fuel reserve with `refuel` / `repair_machine` enabling tools.
+**Observation/alert.** `get_machinery_status`, trafficability alerts, pause reasons.
 
-**Ledger/NAV/settlement.** Wear changes resale basis; no free work is completed on a grounded or empty-tank machine.
+**Ledger/NAV/settlement.** Wear changes condition → resale/NAV basis; no cash effect.
 
 ## Conclusion
 
-Best/worst field mechanics are live and persisted. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Best/worst field conditions are consumed by real wear and grounding paths. Evidence class: **source-verified**; no dispatcher probe.

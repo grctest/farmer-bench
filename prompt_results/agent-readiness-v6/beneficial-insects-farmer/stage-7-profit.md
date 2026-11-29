@@ -2,37 +2,42 @@
 
 ## Stage verdict
 
-Not verifiable from source (no fixed-seed 365-day persona run).
+Not verifiable
 
-## Scope
+## Scope and gates
 
-Compare timely, mistimed, repeated and omitted releases through yield, crop sale gates, cash, inventory and NAV over the fixed-seed horizon.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Release cost and quality factors published | source-verified |
-| Reachable | Purchase and quality paths live | source-verified |
-| Executed | Cash debit and suppression effects wired | source-verified |
-| Effective | Quality/yield/sale gates consume persisted release state | source-verified |
-| Observable | Status and observation disclose factors | source-verified |
-| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
-| Repeatable | Bounded records; no measured season run | source-verified / not re-probed |
+| Exposed | Sale/outlet and NAV tools present | source-verified |
+| Reachable | Sale gates from persisted quality | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Release spend + avoided spray cost + yield traced | source-verified |
+| Observable | Ledger and scoring reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No persona counterfactual published | committed-artifact |
 
-## Positive path (proposed, not executed)
+## Trace (source-verified)
 
-A timely release arm shows a positive NAV delta over an omitted-release control on a profitable fixed seed.
+Timely/mistimed/repeated/omitted release economics were traced through yield, crop sale gates, cash and NAV but not measured. The scripted-year baseline is a dated committed artifact and seed 1 is not persona-specific.
+
+## Positive path
+
+A paired timely-vs-omitted release lens would show a positive NAV delta on a reviewed seed.
 
 ## Negative / guard path
 
-**M-61-1** can overstate suppression measurement; **L-61-2** can overstate under-cover persistence. No persona profitability is claimed; the reference baseline is **committed-artifact** only.
+A mistimed/overbought arm shows a non-positive delta and fails closed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual; docs/reference/scripted-year-baseline.json (committed-artifact)
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#scoreFarmRun`
+- `engine/state/invariants.ts#assertStateInvariants`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

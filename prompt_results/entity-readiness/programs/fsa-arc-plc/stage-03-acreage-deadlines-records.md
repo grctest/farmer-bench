@@ -1,14 +1,27 @@
-# Stage 3 — Acreage, deadlines and records
+# Stage 03 — Acreage, deadlines and records — FSA ARC/PLC
 
-Verifies days 30/137/215 and the 5% tolerance are enforced with non-destructive misses.
+**Stage verdict:** PASS (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Deadline constants | `engine/programs.ts:119-123` (30, 137, 215) | source-verified |
-| Acreage report keyed | `acreageReportKey`/`parseAcreageReportKey`/`acreageReportDayFor` (`:714-799`); filed via `apply_grant`/`file_acreage_report` | source-verified |
-| Timeliness gate | `acreageReportTimely:802-811` used by `postFsaArcPlc:1243-1259` → `ACREAGE_REPORT_LATE` notice | source-verified |
-| Spot tolerance 5% | `FSA_ACREAGE_SPOT_TOLERANCE_PCT:674`, `acreageSpotCheck:1399-1447` (`FILED_EXCEEDS_PLANTED`/`PLANTED_ACRES_MISMATCH`) | source-verified |
-| Missed deadline non-destructive | `DEADLINE_PASSED`/`PROGRAM_CONFLICT` return unchanged state | source-verified |
+Enrolment day 30, acreage-report day 137, payment day 215 and the 5% spot tolerance are enforced through real tools.
 
-**Trace:** `apply_grant` → applications/funds → `postFsaArcPlc` at 215 → notice or payment; a miss never posts cash.
-**Verdict:** PASS.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Deadline constants | `engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY / FSA_ACREAGE_REPORT_DEADLINE_DAY / FSA_PAYMENT_DAY` | source-verified | PASS — 30/137/215. |
+| Spot tolerance | `engine/programs.ts#FSA_ACREAGE_SPOT_TOLERANCE_PCT` | source-verified | PASS — 5%. |
+| Acreage tool | `tools/registry/programs.ts#file_acreage_report` | source-verified | PASS — records filed acres. |
+| Missed deadline | `tools/registry/programs.ts:605-621` | source-verified | PASS — DEADLINE_PASSED, non-destructive. |
+
+## Complete trace
+
+1. Public tools: `apply_grant`, `file_acreage_report`, `close_program_documents`.
+2. Handlers return specific codes with enabling tools on missing prerequisites.
+3. Engine: acreage report keyed by year/crop; spot check `acreageSpotCheck` uses 5% tolerance.
+4. Night: payment day 215 uses the persisted filed report.
+5. Observation: `get_programs` publishes each deadline with its enabling tool.
+6. Persistence: keys survive ticks and year boundaries.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

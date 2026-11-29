@@ -1,29 +1,19 @@
-# Stage 5 — Creep zones: are young-stock feed access and shelter enforced?
+# Stage 5 — Creep zones
 
-Purpose: verify `assessCreepZone` protects piglets. **Verdict: real only for the natural farrowing tick.**
+**Verdict: Real for natural farrowing; inert for tracked newborn cohorts.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Welfare and husbandry`:37 and `#Species-specific husbandry`:85.
-
-## Source verification
-
-- `livestock-husbandry.ts:465-473` gates creep assessment on `calvedSwine` alone; `assessCreepZone` at `livestock-ration.ts:620` applies a chilled-piglet loss `[source-verified]`.
-- `calvedSwine = calved && species === 'swine'` in `livestock-tick.ts:731` (H2) `[source-verified]`.
-- The added `daysSinceBirth <= 21` condition at `livestock-husbandry.ts:449` is scoped to the brooder gate, not creep `[source-verified]`.
+`assessCreepZone` should protect piglets in a warmed creep zone with feed access and shelter.
 
 ## What works
 
-A naturally farrowed swine herd with an unwarmed creep zone loses piglets; warming it prevents the loss.
+- [source-verified] `assessCreepZone` (`livestock-ration.ts:620+`) returns `CREEP_OK` / `CREEP_CHILLED` with a piglet loss head; `herdDiscipline` charges `min(pigletHead, creep.pigletLossHead)` (`livestock-husbandry.ts:465-473`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H2:** purchased-bred or already-farrowed herds with newborn piglets get no creep assessment, so the agent can believe protection is unnecessary `[source-verified]`.
+- [source-verified] The creep gate is `if (calvedSwine)` (`livestock-husbandry.ts:465`), derived from `calved && species === 'swine'` in the tick (`livestock-tick.ts:731`). The new `daysSinceBirth <= 21` condition at `:449` applies only to the brooder gate, so a purchased-bred or already-farrowed herd with `daysSinceBirth <= 21` and `creepZoneWarmed === false` never takes the 25% piglet loss (H2).
 
 ## How to fix
 
-Mirror the brooder gate for creep zones. See `findings-and-fixes.md` H2.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Mirror the brooder gate: evaluate creep when `calvedSwine === true` OR (`speciesId === 'swine'` AND `daysSinceBirth <= 21`), using `newbornHeadFor` for the cohort.

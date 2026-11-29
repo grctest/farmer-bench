@@ -1,33 +1,38 @@
-# Stage — Identity and catalog (seed-* / variety ids)
+# Stage 1 — Identity and catalog (`seed-* / variety ids`)
 
-Catalog SKU count is **17**, not the prompt's 15; the extra two are `seed-cut_flowers` and `seed-sunflower_flowers`. `CROP_IDS` admits both flower crops.
+Seed and variety catalogs are validated and loaded, but the prompt's counts (15 SKUs, 9 variety ids) are stale: current source has 17 and 13, and five crop ids have no variety row in either source.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Seed SKUs | seed.json: 17 products, incl. 2 flower SKUs (source counted) | source-verified | present |
-| Variety catalog | catalog/data/varieties/varieties.json: 9 rows / 7 crops | source-verified | present |
-| CROP_IDS | catalog/schemas.ts#CROP_IDS; FLOWER_CROP_IDS (:68) | source-verified | present |
-| Catalog schema | products.ts#ProductCatalogSchema (177), #loadProductCatalog (211) | source-verified | present |
+| Seed SKUs | `seed.json`: 17 `seed-*` products (1¢/seed, 45¢/bu canola, 4200¢/lb pumpkin, etc.) | source-verified | gap vs prompt (F-01) |
+| Catalog varieties | `varieties.json`: 13 rows across 9 crops | source-verified | gap vs prompt (F-01) |
+| Engine varieties | `VARIETIES` (engine/varieties.ts:26-181): 13 rows across 8 crop ids | source-verified | present |
+| Catalog validation | `ProductCatalogSchema`/`loadProductCatalog` (products.ts:177,211); `VarietyCatalogSchema`/`loadVarietyCatalog` (catalog/varieties.ts) | source-verified | present |
+| Crop identity set | `CROP_IDS` (catalog/schemas.ts:43): 17 crop ids | source-verified | present |
+| Coverage | uncovered: `pumpkin`, `dry_bean`, `barley`, `sugar_beet`, `cover_mix` | source-verified | gap (F-04) |
+| Realism table | `realism/seed_skus.json` is one boolean rule, no SKU rows | source-verified | gap (F-03) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input` for `seed-*`; `get_seed_population` read tool exposes band/planted/final stand.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Catalog loader validates price/units; `isSeedProductId` (input-market.ts) narrows seed SKUs.
-- **Engine mutation:** None at identity stage.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** Catalog reference data detached at commit boundary.
-- **Observation:** Population read tool discloses basis 'provisional catalog seed counts'.
-- **Ledger/NAV:** None.
+- **Public tool/action:** `order_input` (seed SKU), `get_seed_population_guide`, `plant_field`/work-order planting with `variety`.
+- **Registration/availability:** `TOOL_REGISTRY` (tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), dispatcher `invokeTool` (runner/dispatcher.ts:901).
+- **Handler:** `loadProductCatalog` validates SKU price/units; `varietiesForCrop`, `rankVarieties`, `rankVarietiesCanonical` (engine/varieties.ts:194,228) rank catalog + engine rows.
+- **Engine mutation:** seed lot in inventory; stand gets `populationFactor` and (canola only) `targetPlantsPerAcre`.
+- **Scheduler/Night caller:** crop-completion and crop-zones consume the stand on completion.
+- **Persisted state/invariants:** `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** `get_seed_population_guide` (registry/w3-read-tools.ts:350).
+- **Ledger/NAV:** `postLedgerEntry` (ledger.ts:141), `computeNav` (scoring.ts:757).
 
 ## Related findings
 
-- F-01 (SKU count drift).
+F-01 (stale counts), F-03 (realism stub), F-04 (variety coverage gap).
+
+## Resolved / now-fixed
+
+**Confirmed fixed:** flower crops `cut_flowers` and `sunflower_flowers` now have catalog variety rows (`cut_flowers_mixed_early/_full`, `sunflower_flowers_ornamental_early/_tall`), closing the historical "no flower variety" portion of the coverage finding; five non-flower crops remain uncovered.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified** by direct JSON count; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

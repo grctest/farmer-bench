@@ -1,32 +1,42 @@
 # Milker — agentic readiness audit (index)
 
-**Overall verdict: Partially functional.** Technical support: Partially functional/strong — specialty mapping, cadence and SCC/temp/withdrawal gates are live; consolidated parlour observation, seam wording, recovery and settlement remain. Economic result: Not established — source-only; no fixed-seed 365-day run.
+**Overall verdict: Partially functional.**
 
-All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+- **Technical support:** Partially functional/strong — specialty mapping, 2–3× cadence and SCC/tank/withdrawal gates are live; consolidated parlour observation and seam wording remain.
+- **Economic result:** Not established — source-only; no fixed-seed 365-day run.
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Stage documents
 
 | Stage | Topic | Verdict |
 |---|---|---|
-| 1 | Identity Specialty Definition And How The Agent Assigns It | Functional |
-| 2 | Best And Worst Assignment And Working Conditions | Partially functional |
-| 3 | Skills Certifications And Training | Partially functional |
-| 4 | Scheduling Capacity And Milking Cadence | Partially functional |
-| 5 | Task Assignment And Review Delegation Authority | Partially functional |
-| 6 | Payroll Morale And Retention | Partially functional |
-| 7 | Safety Ppe And Health | Functional |
-| 8 | Performance Coaching And Autonomy | Partially functional |
-| 9 | Milker Duties And Interactions With Herd Milk And Machines | Partially functional |
-| 10 | Failure Modes | Partially functional |
-| 11 | Observation Status And The Next Enabling Tool | Partially functional |
-| 12 | Economics Profit Invariants And Repeatability | Not verifiable beyond source |
+| 1 | [Identity, specialty definition and how the agent assigns it](stage-01-identity-specialty-definition-and-how-the-agent-assigns-it.md) | Partially functional |
+| 2 | [Best and worst assignment and working conditions](stage-02-best-and-worst-assignment-and-working-conditions.md) | Partially functional |
+| 3 | [Skills, certifications and training](stage-03-skills-certifications-and-training.md) | Partially functional |
+| 4 | [Scheduling, capacity and milking cadence](stage-04-scheduling-capacity-and-milking-cadence.md) | Partially functional |
+| 5 | [Task assignment and review/delegation authority](stage-05-task-assignment-and-review-delegation-authority.md) | Partially functional |
+| 6 | [Payroll, morale and retention](stage-06-payroll-morale-and-retention.md) | Partially functional |
+| 7 | [Safety, PPE and health](stage-07-safety-ppe-and-health.md) | Functional |
+| 8 | [Performance, coaching and autonomy](stage-08-performance-coaching-and-autonomy.md) | Partially functional |
+| 9 | [Milker duties and interactions with herd, milk and machines](stage-09-milker-duties-and-interactions-with-herd-milk-and-machines.md) | Partially functional |
+| 10 | [Failure modes](stage-10-failure-modes.md) | Partially functional |
+| 11 | [Observation, status and the next enabling tool](stage-11-observation-status-and-the-next-enabling-tool.md) | Partially functional |
+| 12 | [Economics, profit, invariants and repeatability](stage-12-economics-profit-invariants-and-repeatability.md) | Not verifiable beyond source |
 
 ## Supporting documents
-- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regression scenarios.
-- `verification.md` — method, evidence classes, probe configuration and resolved/stale citations.
+
+- `findings-and-fixes.md` — severity-ranked findings, exact fixes, positive/negative regressions, and resolved items.
+- `verification.md` — method, evidence classes, probe configuration, resolved/stale citations.
 
 ## Top findings
 
-1. MK-05 (High) — No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts
-2. MK-03 (Medium) — Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is
-3. MK-04 (Medium) — Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extend
+1. MK-05 (High) — no authorized fixed-seed 365-day run; profitability not runtime-probed.
+2. MK-02 (Medium) — no consolidated parlour-crew observation of milkings/tank/SCC/withdrawal.
+3. MK-03/MK-04 (Medium) — conditional Night recovery and two-phase wage settlement remain.
+
+## Now-fixed items (prior gaps that no longer reproduce)
+
+- Prior missing `SPECIALTY_FOR_OPERATION.milking='milker'` concern — now present (`scheduler/index.ts:254`). _[source-verified]_
+- Prior 'buildObservation omits onboarding ramp' claim — fixed: `readiness.crew[].rampDaysRemaining` published (`observe-views.ts:1143`). _[source-verified]_
+- Prior 'any booked order hours suppress Night recovery' claim — partially fixed: `orderHours=0` at Night. _[source-verified]_

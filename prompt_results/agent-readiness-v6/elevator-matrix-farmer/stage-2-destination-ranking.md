@@ -1,29 +1,19 @@
-# Stage 2 — Destination ranking (elevator-matrix farmer)
+# Stage 2 — Destination ranking
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-Ranking through `get_elevator_matrix` uses catalog buyer eligibility, engine basis/premium, moisture disposition, drying/shrink, freight, shared receiving capacity, competitor bookings and rank arithmetic; caller basis/premium are not settlement truth.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_elevator_matrix` (`*`) | `logistics.ts:757` | source-verified |
-| Internal ranking | `logistics.ts#rankHaulDestinations:435`, callers `:798,950,1444` | source-verified |
-| Buyer alternatives / price | `elevator.ts#elevatorBuyerAlternatives:585` / `#destinationRealizedPriceCents:1148` | source-verified |
-| Moisture disposition | `elevator.ts#elevatorMoistureDisposition:362` | source-verified |
-| Absence of public tool | `registry.ts#TOOL_REGISTRY` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `logistics.ts#get_elevator_matrix:757` | public ranking surface | source-verified |
+| Reachable | `logistics.ts:798` ranking call | engine terms | source-verified |
+| Executed | `#rankHaulDestinations:435` | internal helper, live callers `:798/:950/:1444` | source-verified |
+| Effective | `engine/elevator.ts#elevatorBuyerAlternatives`, `#destinationRealizedPriceCents` | basis/premium/dockage/freight rank | source-verified |
+| Observable | matrix response | ranked alternatives visible | source-verified |
+| Settled | advisory (no posting at read) | source-verified |
+| Repeatable | helper deterministic | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** `get_elevator_matrix` is the sole ranking surface; no public `rank_haul_destinations` entry (V30-02 verified absence).
-- **Registration & availability:** `logistics.ts:757`, `phase:'*'`.
-- **Handler:** builds ranked alternatives with engine-marked price and buyer terms.
-- **Engine mutation:** none (advisory).
-- **Scheduler/Night caller:** n/a.
-- **Persisted state/invariants:** reads booked delivery bushels via `bookedDeliveryBu:530`.
-- **Observation/alert:** enables `schedule_delivery`.
-- **Ledger/NAV settlement:** n/a.
-- **Exact source symbols:** `logistics.ts#rankHaulDestinations/#get_elevator_matrix`, `elevator.ts#elevatorBuyerAlternatives/#destinationRealizedPriceCents/#elevatorMoistureDisposition`.
-
-**Finding:** V30-02 (Low) — verified absence only; ranking is correctly exposed and caller basis is ignored at settlement.
+`get_elevator_matrix` ranks real lots/crops via `rankHaulDestinations`, engine `elevatorBuyerAlternatives`, `elevatorMoistureDisposition`, `destinationRealizedPriceCents`, shared receiving capacity and competitor bookings. No public `rank_haul_destinations` tool exists and the prompt forbids inventing one. Finding: **V30-02 (Low, verified absence)**.

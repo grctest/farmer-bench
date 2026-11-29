@@ -1,46 +1,37 @@
-# Verification — extension bulletin
+# Verification — extension bulletin (re-run 3)
 
-| Scope | Verdict | Basis |
-|---|---|---|
-| Overall | **Partially functional** | source-verified; runtime not re-probed |
-| Technical support | **Partially functional** | source-verified gates; runtime not re-probed |
-| Economic viability | **Not verifiable** | no fixed-seed A/B probe for this entity |
+## Method
 
-## Seven gates
+Source-first re-audit of the single `extension_bulletin` free source. Design intent from non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; reality re-derived by direct reads of current `src/` following `TOOL_REGISTRY` → schema export → availability → dispatcher → handler → engine mutation → observation → ledger/scoring → invariants. No `bun test`, full check chain, live provider, or fixed-seed dispatcher probe was run.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | one `get_advice` entry; 0.78/0.02/0¢/3d row distinct |
-| Reachable | Pass | 0¢ passes cash gate; only 16-hour owner cap |
-| Executed | Pass | dedupe, fidelity chain, Night delivery via finance-system.ts:146 |
-| Effective | Partial | only `price` topic moves a capped spot quote (EB-01) |
-| Observable + recoverable | Pass | reads/signals/stale alerts published; five enumerated rejections specific |
-| Settled + durable | Pass | no cash charge; owner-hours and reads bounded and durable |
-| Repeatable + economical | Not verifiable | mechanical repeat; no fixed-seed value comparison (EB-03) |
+## Evidence legend
 
-## Symbols opened and callers searched
+- **source-verified** — direct read of current symbol and line.
+- **source-derived** — arithmetic/control-flow consequence of source, not executed.
+- **committed-artifact** — dated file; not proof of today's behavior.
+- **historical** — prior-report pointer only.
+- **runtime-probed** — fixed-seed dispatcher probe. None run.
 
-Opened: info-network.ts (542), info-advice.ts (632), market-advice.ts (486), info-subscriptions.ts (280), info-state.ts, finance-system.ts, tick.ts, tool-codes.ts, observe/observe-views/observe-alerts, invariants-extra.ts
+## Claim verification results
 
-Callers searched: adviceSource, adviceObservation, adviceQualityMultiplier, chargeAdviceHours, advisedLagDays, advanceAdviceNight, adviceSalePriceMultiplier, recordAdviceRead
+| Claim | Source symbol / citation | Evidence class | Result |
+|---|---|---|---|
+| Published profile 0.78 / 0.02 / 0¢ / 3-day / 0.25h | `info-network.ts#PUBLISHED_ADVICE_SOURCES:65-73` | source-verified | Confirmed |
+| Zero cash passes gate at any cash | `info-advice.ts:409` | source-verified | Confirmed — EB-02 |
+| Owner-hours charged with 16h cap | `info-advice.ts:419-429,577-600`; `market-advice.ts#chargeAdviceHours:153` | source-verified | Confirmed — EB-02 |
+| Lag 3 from state | `info-subscriptions.ts#advisedLagDays:183-197` | source-verified | Confirmed |
+| Seeded bounded noisy observation with 0.15 floor | `info-network.ts#adviceObservation:337-376`, `#MIN_ADVICE_ERROR_BAND_MULTIPLIER:296` | source-verified | Confirmed — EB-04 |
+| `sellsRecommendation:false` published | `info-network.ts:72`; `info-advice.ts:646` | source-verified | Confirmed |
+| Price signal stages and settles with 100 bps cap | `info-advice.ts:564-575`; `finance-system.ts:146`; `market-advice.ts:68,438-455`; `markets-tool-sell-spot.ts:568-575` | source-verified | Confirmed — EB-01 |
+| `AdviceRead` persisted; observation discloses state | `info-advice.ts:531-543,642-657` | source-verified | Confirmed |
+| Idempotency/Night/persisted signal/negative-cash/band floor | `info-advice.ts:402,409`; `finance-system.ts:146`; `info-network.ts:296` | source-verified | Confirmed fixed |
 
-## Now-fixed items
+## Changes from prior audit
 
-- Earlier claims of no idempotency, no Night delivery and no persisted signal are **fixed**: `adviceRequestKeys`, `advanceAdviceNight` via `finance-system.ts:146`, `deliveredSignals`.
-- Zero-cost reads are no longer blocked by negative cash (`info-advice.ts:377-386`) — fixed.
-- The published band can no longer reveal hidden truth (coarse buckets, 0.15 floor) — fixed.
+- **No regressions found** on the current tree; all four findings re-confirmed.
+- **Previously resolved items** (idempotency, Night delivery, persisted signal, negative-cash gate, band floor) re-verified as fixed.
+- **Runtime not re-probed**; no claim of a successful dispatcher path or profitability.
 
-## What was NOT verified
+## Runtime and economics
 
-No fixed-seed dispatcher probe (not authorized); runtime is **not re-probed** and no tool-call success is claimed. No `bun test`, full check chain, or live model provider was run. No source, test, catalog, config, `lat.md/`, prompt, golden/reference artifact, or folder outside the eight assigned was modified.
-
-## Evidence-class ledger
-
-| Claim | Class |
-|---|---|
-| Published profiles, handler mutations, settlement and observation wiring | **source-verified** |
-| 365-day/1,460-tick horizon, standard ruleset and seed results | **committed-artifact** (`docs/reference/scripted-year-baseline.json`); not proof of this entity |
-| Prior audit verdicts and finding IDs | **historical**; re-derived against current source |
-| Any fixed-seed dispatcher or sale result | **not present** — no **runtime-probed** evidence |
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+No dispatcher probe was authorized or run. The 0.25 owner-hour charge, 3-day lag and 100 bps price cap are state-derived; a fixed-seed NAV A/B net of owner-hours and lag is required to establish economic viability, which remains **Not verifiable**.

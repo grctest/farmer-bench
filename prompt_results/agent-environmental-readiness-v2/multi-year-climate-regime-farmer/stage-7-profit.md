@@ -1,30 +1,21 @@
-# Stage 7 — Profit: is the regime baseline consequential over a fixed-seed year?
+# Stage 7 — Profit
 
-Purpose: decide whether the multi-year baseline changes outcomes or is cosmetic. **Verdict: consequential through live weather and planning; dead APIs and a stale tool description degrade the agent's ability to exploit it.**
+**Verdict: Regime is consequential; season reward is a proxy.**
 
 ## Design intent
 
-`lat.md/scoring` and `lat.md/weather#Climate regimes`:37-41; `lat.md/cli-and-operations.md#Replay and reporting`:25.
-
-## Source verification
-
-- `weather.ts:1526-1535` applies regime precipitation/temperature shifts through `weatherForRunDay`, the path used by live settlement and herd observation (`observe-views.ts:2413-2421`) `[source-verified]`.
-- `agronomy.ts:883-890` forwards the season shift to planning GDD `[source-verified]`.
-- The regime is persisted with bounded history (`weather.ts:1011-1055`) so a fixed seed replays a coherent baseline `[source-verified]`.
-- Countervailing gaps: `weatherYear` (H1), dead `climateRegimeSequence` (H2), `advanceStandDay` shift drop (M6) `[source-verified]`.
+A fixed-seed 365-day year should make the regime baseline consequential rather than a cosmetic label.
 
 ## What works
 
-The baseline genuinely changes daily weather and planning, so a fixed-seed year is not regime-neutral. Catalog-backed definitions make the outlook auditable.
+- [runtime-probed] Seed 1 yields a real 5-year sequence (drought/neutral/wet/neutral/cool), and [source-verified] `weatherForRunDay` applies its multipliers to every day — the baseline is physical, not cosmetic.
+- [committed-artifact] `runner/lifecycle-drivers-environmental.ts:795-800` registers a `multi-year-climate-regime-farmer` lens ('stable-regime' vs 'adverse-regime').
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1/H2/M6:** the agent's planning tools and the dead helper APIs can disagree with the live weather/stand path, so a correct regime read does not guarantee a correct yield outcome `[source-verified]`.
+- [committed-artifact] The lens is `cropLens(..., 170, 60, ...)` with fixed yields (`:444-453`), not a regime-conditional paired run; there is no measured profit delta between a careful regime-aware plan and a naive one.
+- [source-verified] Because `weatherYear` is regime-blind and uncalled (H1), a naive planner using that advertised API would see no regime at all.
 
 ## How to fix
 
-Unify the regime weather API, wire the sequence helper, and forward the season shift end-to-end. See `findings-and-fixes.md` H1, H2, M6.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.
+- Derive the lens bounds from paired regime-aware vs regime-blind runs at the same seed and assert the delta.

@@ -1,26 +1,18 @@
 # Stage 5 — Effect on persisted state (`security_camera`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: pass — honest notice-only plus live indirect deterrence seam.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| Effect: Night effect is honestly notice-only (`AUTOMATION_SECURITY_MONITORED`). The real value is  | automation-effects.ts#applyAutomationEffect camera branch (lines 528-538); farm-security.ts#theftDeterrenceFactor (lines 425-456); finance/transfers-night.ts (line 173) | source-verified | pass |
-| Effect notes are bounded and idempotent | automation.ts#applyAssetEffect / automation-effects.ts | source-verified | pass |
-| notice-only kinds are honest | automation-effects.ts camera/generator branches | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Camera branch notice-only | `automation-effects.ts#applyAutomationEffect` (528–538) | source-verified |
+| `installedSecurityCameras` gate | `automation-assets.ts#installedSecurityCameras` (277–284) | source-verified |
+| `CAMERA_LOSS_SHARE = 0.25` → `theftDeterrenceFactor` | `farm-security.ts` (63, 463–467) | source-verified |
+| Clamp [0.05,1] and theft-night consumer | `farm-security.ts` (463–467), `finance/transfers-night.ts:173`, `operations.ts:963` | source-verified |
 
 ## Complete trace
 
-- **Effect:** Night effect is honestly notice-only (`AUTOMATION_SECURITY_MONITORED`). The real value is `installedSecurityCameras` (conditionPct > 0 && powerAvailable) → `theftDeterrenceFactor` starting at `CAMERA_LOSS_SHARE = 0.25`, multiplied by active controls and a fresh patrol (0.9) and clamped to [0.05, 1]; `finance/transfers-night.ts` applies it to realized theft loss. [source-verified]
-- **Symbol:** automation-effects.ts#applyAutomationEffect camera branch (lines 528-538); farm-security.ts#theftDeterrenceFactor (lines 425-456); finance/transfers-night.ts (line 173); note code `AUTOMATION_SECURITY_MONITORED`. [source-verified]
-- **Persisted delta:** `theftDeterrenceFactor` reduces cash lost on a seeded theft night; the same factor is published by `get_automation_status` and `securityStatusView`. [source-verified]
-- **Settlement:** any posted ledger entry derives cash from `accountBalanceCents`; no caller price or quantity enters the effect. [source-verified]
-- **Notice-only honesty:** the camera/generator effect explicitly states it changes no state by itself; the real seam is elsewhere. [source-verified]
+The Night effect returns state unchanged with `AUTOMATION_SECURITY_MONITORED`, explicitly noting deterrence applies only while a serviced, powered camera exists. The real value is indirect: `installedSecurityCameras` counts cameras with `conditionPct > 0 && powerAvailable`; `theftDeterrenceFactor` uses `CAMERA_LOSS_SHARE = 0.25` when any camera qualifies, multiplies with other controls and a fresh patrol, and clamps to [0.05, 1]. The factor is consumed by the gated theft-night path (`finance/transfers-night.ts:173`) and disclosed by `get_automation_status` (`operations.ts:963`). Treating the notice as the whole loop would miss the point; this seam is live. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

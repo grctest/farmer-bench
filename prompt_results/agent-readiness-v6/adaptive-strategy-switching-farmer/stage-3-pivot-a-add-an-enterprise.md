@@ -1,48 +1,48 @@
 # Stage 3 — Pivot A: add an enterprise
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F15-01 fixed and re-verified).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`manage_bees action=establish`, `manage_poultry` with a registered action, `buy_livestock`; new state activates the correct domain and the next tick simulates it.
+`manage_bees action=establish`, `manage_poultry` with a registered action, `buy_livestock`; new state presence must activate the correct domain and survive the next tick. Not all enterprise tools assumed ungated.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | enterprise tools registered once with real actions. | source-verified |
-| Reachable | Domain and cash/field prerequisites; no enterprise tool is un-gated. | source-verified |
-| Executed | Handlers mutate live state (`apiary`, `livestock`, `poultry`). | source-verified |
-| Effective | `activeDomains` gains new domains; canonical system set static. | source-verified |
-| Observable/recoverable | `get_observation` shows new domain; enabling tools named. | source-verified |
-| Settled/durable | Purchase/posting debits cash once; invariants hold. | source-verified |
-| Repeatable/economical | `advanceSpeciesChoresNight` at `labor-system.ts:701` covers new livestock/poultry chores (F15-01). | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Bee/poultry/livestock tools registered once with real action tables. | `src/farmbench/tools/livestock/bees.ts`; `registry/poultry.ts#poultryToolEntries`; `livestock.ts#livestockToolEntries` | source-verified | Pass |
+| Reachable | `availableToolsForState` activates domains from state presence; skill/cash gates apply. | `src/farmbench/engine/active-domains.ts#activeDomains` / `#domainCapabilityMap`; `assertDomainCapabilities` | source-verified | Pass |
+| Executed | Handlers append hive/herd/flock records; dispatcher validation precedes mutation. | `src/farmbench/tools/livestock/registry-apiary.ts#apiaryToolEntries`; `registry-livestock-sales.ts#buyLivestock` | source-verified | Pass |
+| Effective | New domains advance inside canonical slots on the next tick; capabilities asserted. | `src/farmbench/engine/systems.ts#createStandardSystems`; `tick.ts#CANONICAL_SYSTEM_ORDER` / `#runTick` | source-verified | Pass |
+| Observable / recoverable | Enabling tools named on rejections; status tools reflect new state. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Capital/cost posted once; optional seams invariant-checked. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second enterprise structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_bees action=establish`, `manage_poultry` action, `buy_livestock`.
-- **Registration and availability predicate:** Enterprise-specific domain/cash gates.
-- **Handler:** Handlers write live enterprise state.
-- **Engine mutation:** New domain present; `createStandardSystems` + `createSession` keep system set static.
-- **Scheduler / Night caller:** Canonical `runTick` advances new domain in its slot; species-chore Night pass wired (F15-01).
-- **Persisted state and invariants:** `assertStateInvariants`, `assertLivestock` hold after pivot.
-- **Observation / alert:** New domain observable; opportunities rotate into slice.
-- **Ledger / NAV / settlement:** Purchase cash posts once; assets enter NAV.
-
-Exact source symbols: src/farmbench/engine/active-domains.ts#activeDomains; src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/runner/dispatcher.ts#createSession; src/farmbench/engine/labor-system.ts#runNightDomainPasses:701.
+- **Public tool / action and schema:** `manage_bees(establish/place)`, `manage_poultry`, `buy_livestock`.
+- **Registration / availability predicate:** domain activation from new state; skills/cash.
+- **Handler:** appends enterprise records.
+- **Engine mutation:** apiary/livestock/poultry state created.
+- **Scheduler / Night caller:** canonical tick; species chores Night pass (F15-01 fixed).
+- **Persisted state / invariants:** domain capabilities asserted after mutation.
+- **Observation / alert:** status reflects new enterprise.
+- **Ledger / NAV / settlement:** purchase/setup costs posted once.
 
 ## Positive path
 
-Establish bees mid-season; assert `activeDomains` gains `apiary`, canonical tick set unchanged and next tick simulates pollination.
+Establish bees mid-season; assert apiary domain active and simulated on next tick.
 
 ## Negative / guard path
 
-Attempt a gated enterprise without cash/prerequisites; assert specific rejection with unchanged domains.
+Establish without cash/skill; assert typed rejection and no new domain state.
 
 ## Findings raised in this stage
 
-None (F15-01 fixed and re-verified). See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

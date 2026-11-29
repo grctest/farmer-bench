@@ -1,46 +1,37 @@
-# Verification — market analyst
+# Verification — market analyst (re-run 3)
 
-| Scope | Verdict | Basis |
-|---|---|---|
-| Overall | **Partially functional** | source-verified; runtime not re-probed |
-| Technical support | **Partially functional** | source-verified gates; runtime not re-probed |
-| Economic viability | **Not verifiable** | no fixed-seed A/B probe for this entity |
+## Method
 
-## Seven gates
+Source-first re-audit of the single `market_analyst` provider. Design intent from non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; reality re-derived by direct reads of current `src/` following `TOOL_REGISTRY` → schema export → availability → dispatcher → handler → engine mutation → observation → ledger/scoring → invariants. No `bun test`, full check chain, live provider, or fixed-seed dispatcher probe was run.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | one `get_advice` entry; schema admits source/sourceId/source_id/topic/signalRef/adviceReadId |
-| Reachable | Pass | no hidden availability predicate; cash/hour/topic guards inside handler |
-| Executed | Pass | validation, dedupe, ledger posting, Night delivery via finance-system.ts:146 |
-| Effective | Partial | `price` signal moves `sell_spot`; all other topics advisory-only (MA-01) |
-| Observable + recoverable | Pass | reads/pending/signal in observe; six registered rejection codes |
-| Settled + durable | Pass | balanced ledger posting, cash from ledger, bounded advice state in invariants |
-| Repeatable + economical | Not verifiable | mechanically repeatable; economics not measured (MA-04) |
+## Evidence legend
 
-## Symbols opened and callers searched
+- **source-verified** — direct read of current symbol and line.
+- **source-derived** — arithmetic/control-flow consequence of source, not executed.
+- **committed-artifact** — dated file; not proof of today's behavior.
+- **historical** — prior-report pointer only.
+- **runtime-probed** — fixed-seed dispatcher probe. None run.
 
-Opened: info-network.ts (542), info-advice.ts (632), market-advice.ts (486), info-subscriptions.ts (280), finance-system.ts, tick.ts, sell-spot:130-179,520-575, tool-codes.ts, observe/observe-views/observe-alerts, invariants-extra.ts:1191
+## Claim verification results
 
-Callers searched: advanceAdviceNight, adviceSalePriceMultiplier, adviceSaleDecision, signalRef, get_advice, adviceRequestKey, chargeAdviceHours, adjustReputation (absent)
+| Claim | Source symbol / citation | Evidence class | Result |
+|---|---|---|---|
+| Analyst profile 0.60 / 0.10 / 50,000¢ / 1-day / 0.25h / no conflict | `info-network.ts#PUBLISHED_ADVICE_SOURCES:115-123` | source-verified | Confirmed |
+| All seven topics grounded in state | `market-advice.ts#adviceTopicTruth:213-284` | source-verified | Confirmed |
+| Only `price` topic can move a sale | `market-advice.ts#adviceSalePriceMultiplier:438-455`; `markets-tool-sell-spot.ts:568-575` | source-verified | Confirmed — MA-01 open |
+| Fee waived by subscription, not caller-set | `info-subscriptions.ts:165-175`; `info-advice.ts:393-398,620-622` | source-verified | Confirmed — MA-02 open |
+| Two freshness clocks | `info-advice.ts:69,530`; `market-advice.ts:60,419-421` | source-verified | Confirmed — MA-03 open |
+| 100 bps cap on advice-led price | `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68` | source-verified | Confirmed — MA-04 (economics not verifiable) |
+| Standing-neutral posture | `info-advice.ts:270`; no standing write in handler | source-verified | Confirmed — MA-05 open |
+| Idempotency, Night delivery, persisted signal | `info-advice.ts:402`; `finance-system.ts:146`; `market-advice.ts:368-393` | source-verified | Confirmed fixed |
+| Rejection codes registered | `tool-codes.ts` codes | source-verified | Confirmed |
 
-## Now-fixed items
+## Changes from prior audit
 
-- No idempotency / no Night delivery / no persisted signal — fixed (adviceRequestKeys, advanceAdviceNight, deliveredSignals).
-- Missing sourceId alias — fixed (stringArgAny + input-schema-fallbacks).
-- Unregistered result codes — fixed (tool-codes.ts registry).
+- **No regressions found** on the current tree for the five findings; all re-confirmed.
+- **Previously resolved items** (idempotency, Night delivery, persisted signal, `sourceId` alias, rejection codes, negative-cash free reads) re-verified as fixed and retained under Now-fixed.
+- **Runtime not re-probed**; no claim of a successful dispatcher path or profitability.
 
-## What was NOT verified
+## Runtime and economics
 
-No fixed-seed dispatcher probe (not authorized); runtime is **not re-probed** and no tool-call success is claimed. No `bun test`, full check chain, or live model provider was run. No source, test, catalog, config, `lat.md/`, prompt, golden/reference artifact, or folder outside the eight assigned was modified.
-
-## Evidence-class ledger
-
-| Claim | Class |
-|---|---|
-| Published profiles, handler mutations, settlement and observation wiring | **source-verified** |
-| 365-day/1,460-tick horizon, standard ruleset and seed results | **committed-artifact** (`docs/reference/scripted-year-baseline.json`); not proof of this entity |
-| Prior audit verdicts and finding IDs | **historical**; re-derived against current source |
-| Any fixed-seed dispatcher or sale result | **not present** — no **runtime-probed** evidence |
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+No dispatcher probe was authorized or run. The 50,000¢ fee posts once from state; the 100 bps cap bounds any advice-led price change. A fixed-seed season A/B is required to establish economic viability, which remains **Not verifiable**.

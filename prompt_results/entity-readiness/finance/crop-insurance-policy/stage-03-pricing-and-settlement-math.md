@@ -1,42 +1,31 @@
-# Stage 3: Pricing and settlement math — `crop insurance policy`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 3 — Pricing and settlement math — crop insurance policy
 
-`indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live.
-## Gate classification
+Verdict: **Functional**. Indemnity and prevented-planting are computed from persisted policy and harvest state with integer cents; a caller label cannot price the claim. Evidence: source-verified.
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | partial | source-verified | See trace/evidence matrix. |
-| Reachable | partial | source-verified | See trace/evidence matrix. |
-| Executed | partial | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
-
-**Stage findings:** CI-01.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public tool / action + schema | Settlement/exercise tools; no caller price or premium accepted. |
-| Registration and availability predicate | Pricing helpers are engine-authoritative and bounded. |
-| Handler | `creditDecision`, `indemnityCents`, `settleOptionPosition`, `optionPremiumCentsPerUnit` from persisted state. |
-| Engine mutation | Integer-cent cash legs; no caller-supplied rate/premium/posting. |
-| Scheduler / Night caller | Night settlement calls the same helpers. |
-| Persisted state and invariants | Balanced ledger; safe-integer amounts enforced at `ledger.ts#validateEntries:398-415`. |
-| Observation / alert | Quote basis disclosed. |
-| Ledger / NAV settlement | Cash and liabilities post once. |
-| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / artifact | Result |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
-| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
-| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
-| Integer-cent settlement from persisted state | source-verified | engine/ledger.ts#validateEntries:398-415; engine/credit.ts#creditDecision; engine/insurance-engine.ts#indemnityCents; engine/options.ts#settleOptionPosition | present (see findings) |
-## Stage verdict
+| `indemnityCents` live at settlement | source-verified | `insurance-engine.ts#indemnityCents:228`, called at `insurance-night.ts:233-238` | present |
+| Prevented-planting factor 0.55 | source-verified | `insurance-engine.ts#preventedPlantingCents:239-248` | present |
+| Settlement dedupe by year | source-verified | `settledYear` stamp in `insurance-night.ts` | present |
+| Bounded guarantee and acres | source-verified | engine validation in `createInsurancePolicy` | present |
 
-**Partially functional** — technical support and economics reported separately; no runtime-success claim.
+## Complete trace
+
+| Gate | Trace |
+|---|---|
+| Public tool/action | `report_crop_loss`, `settle_insurance` (engine-driven at year end) |
+| Exact schema | caller supplies loss facts only; no indemnity amount argument is admitted |
+| Registration / availability | insurance domain; loss reporting gated by notice window |
+| Handler | `report_crop_loss` records notice; Night computes indemnity |
+| Engine mutation | `indemnityCents(guarantee, actual, price, acres)` plus prevented-planting branch |
+| Scheduler/Night caller | `engine/finance/insurance-night.ts` at year-end settlement |
+| Persisted state / invariants | `settledYear`, `settledCents`, `claimStatus`; `assertInsuranceState` |
+| Observation / alert | claim notices, denial codes, `get_insurance_status` |
+| Ledger / NAV settlement | one balanced cash/crop_sales posting for a paid claim |
+| Exact source symbols | `indemnityCents`, `preventedPlantingCents`, `insurance-night.ts` |
+| Evidence class | source-verified |
+
+## Findings raised here
+None. Note CI-02 (fraud fine) touches the denial branch but not the indemnity formula.

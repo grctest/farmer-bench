@@ -1,18 +1,15 @@
 # Stage 6 — Observation and alerts (`lacewing`)
 
-**Verdict: Partially functional.** `buildObservation` discloses active releases; `scout_field` and the release result do not, and the suppression floor is not published.
+**Gate: pass with Medium gap BEN-04.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
-|---|---|---|---|
-| Observation discloses releases | `observe-alerts.ts:2079` (`fieldDecisionProjection` → `beneficialReleases`), `beneficials.ts:235-264#activeBeneficialReleaseView` | source-verified | id, beneficialId, targets, `daysRemaining`, suppression, `enablingTool: release_beneficials` |
-| Static catalogue visible | `observe.ts:285-292` | source-verified | efficacy/cost/persistence/targets published |
-| `scout_field` omits releases | `field-work.ts:595-646` | source-verified | returns pressure/quality/resistance/advice, no `beneficialReleases` (BEN-04) |
-| Release result omits id | `field-work.ts:1321-1340` | source-verified | returns cost + suppression only, despite description promising "release id" (BEN-09) |
-| Floor not published | `beneficials.ts:66` | source-verified | `MIN_SUPPRESSION` private and absent from status views (BEN-03) |
-| Provenance not linked | `beneficials.ts:221-229` | source-verified | `beneficialProvenanceId` unused (BEN-07) |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| `buildObservation` discloses releases | `beneficials.ts#activeBeneficialReleaseView` (235–264), `observe-alerts.ts:2079` | source-verified |
+| `scout_field` omits release list | `field-work.ts#scout_field` result (645–692) | source-verified |
+| Profile catalog exposed | `observe.ts` (300–307) | source-verified |
 
 ## Complete trace
 
-`release_beneficials` posts → next `buildObservation` → `fieldDecisionProjection` → `activeBeneficialReleaseView(field, clock)` → observation `fields[].beneficialReleases`. A hidden-release path exists only if the agent uses `scout_field` or the tool result as its sole status read. No dedicated alert/deadline is emitted for expiry; `daysRemaining` is the only disclosure.
+`activeBeneficialReleaseView` returns active releases with id, targets, days remaining and settlement suppression, attached to `buildObservation` by `observe-alerts.ts:2079` — so a hidden-release claim is not reproducible there. **BEN-04 [Medium]:** `scout_field` (`field-work.ts:645–692`) returns pressure/quality/resistance/advice but no `beneficialReleases`; an agent scouting a field does not see the active release list unless it reads the observation surface. The scouting `pestQuality` does include the beneficial factor (`field-work.ts:511`), but the release id/targets/days are omitted. Evidence: source-verified; runtime not probed.

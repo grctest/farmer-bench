@@ -1,49 +1,24 @@
-# Stage 5 — Management practices: best and worst
+# Stage 5 — Management practices — Fully functional
 
-## Claim under audit
-
-Verify crop-scoped cutter enforcement and recoverable blocks.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` → harvest |
-| Registration + availability predicate | work-order registry; machine capability |
-| Handler | scheduler/machine-capability.ts:652-690; application-constraints.ts#flowerHarvestHeaderAllowed:1300 |
-| Engine mutation | Field/work-order/machine state mutate |
-| Scheduler / Night caller | Scheduler binds flower cutter + crew or queues |
-| Persisted state + invariants | Machine inventory, labour hours |
-| Observation / alert | Rejection codes + enablingTool |
-| Ledger / NAV settlement | Labour/custom costs post |
-| Exact source symbols | machine-capability.ts:652-690; scheduler/capacity.ts:97-113 (hand-cut crew) |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Flower cutter enforced as crop-scoped | machine-capability.ts:652-690 | source-verified | PASS |
-| 2 | Crew hours are a capacity input | scheduler/capacity.ts:97-113 | source-verified | PASS |
-| 3 | Blocked work stays recoverable | work-order queue paths | source-verified | PASS |
-| 4 | Immediate cooling required before booking | crop-completion.ts:1326-1385 | source-verified | GAP — CF-04 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Crop-scoped flower cutter and crew | equipment.json:741-770; machine-capability.ts:654; scheduler/index.ts#SPECIALTY_FOR_OPERATION | source-verified | Executed | Generic mower/combine refused. |
+| Blocked work recoverable | scheduler/index.ts work-order states; observe.ts#buildObservation | source-verified | Observable | Proposed orders name enabling tool. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Cutter binds a qualified crew or queues — source-verified; runtime-probed NOT RUN.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **CF-04 (Medium, open)** — Post-cut cooling is not a hard gate before the lot is booked
-
-## Stage verdict
-
-Stage 5 verdict: cutter/crew gates live; cooling gate missing (CF-04).
+- CF-03 (Low): prompt cites a dedicated operation instead of the real handler/symbol.

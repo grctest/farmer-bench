@@ -1,48 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_fish_pond_status`, `get_observation`, `get_profit_levers`, `get_enterprise_status`; pond tools and aquaculture domain discoverability before construction; generic enterprise status pond rows.
+`get_fish_pond_status`, `get_observation`, `get_profit_levers`, `get_enterprise_status`; whether pond tools/domain are discoverable before construction. Generic enterprise status must not be treated as a pond catalogue if it omits pond rows.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | pond tools in `cropAnimalExpansionToolEntries` registered once; status reads registered. | source-verified |
-| Reachable | pond tools gated on `hasDomain('aquaculture')` / pond presence; reads provider-visible. | source-verified |
-| Executed | `fishPondStatus` projects persisted pond state. | source-verified |
-| Effective | catalog provisional price resolves from `PROVISIONAL_REGISTER` via `fishProvisionalPrice`. | source-verified |
-| Observable/recoverable | `get_enterprise_status` is generic and may omit pond rows; dedicated `get_fish_pond_status` is the reliable readout. | source-verified |
-| Settled/durable | read-only, no cash effect; NAV buckets for structures/inventory separate. | source-verified |
-| Repeatable/economical | read-only and repeatable. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All seven pond tools registered once in `crop-animal-expansion.ts`; read tools provider-visible. | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`; `registry.ts#TOOL_REGISTRY` | source-verified | Pass |
+| Reachable | Reads available across phases; pond status reads from optional aquaculture seam without requiring construction. | `registry.ts#availableToolsForState` / `#providerVisibleTools` | source-verified | Pass |
+| Executed | Read handlers project persisted pond state through dispatcher validation. | `src/farmbench/runner/dispatcher.ts#invokeTool`; `tool-validation.ts#validateToolArgs` | source-verified | Pass |
+| Effective | `fishPondStatus` derives growth days, season state and catalog-backed price from persisted pond records. | `src/farmbench/engine/animal-enterprises.ts#fishPondStatus` | source-verified | Pass |
+| Observable / recoverable | Status names the next enabling tool (`stock_fish_pond`, `harvest_fish_pond`); notices include `expiresAtTick`. | `src/farmbench/engine/observe.ts#buildObservation`; `observe-alerts.ts` | source-verified | Pass |
+| Settled / durable | Read-only. | README.md | committed-artifact | Pass |
+| Repeatable / economical | Read-only; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
 - **Public tool / action and schema:** `get_fish_pond_status`, `get_observation`, `get_profit_levers`, `get_enterprise_status`.
-- **Registration and availability predicate:** Pond tools in `cropAnimalExpansionToolEntries`; phase M/A/E and N as published; reads phase `'*'`.
-- **Handler:** `fishPondStatus` and `buildObservation` project pond state; `fishProvisionalPrice` tags `source: 'catalog'`.
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** Read-only; canonical `aquaculture` tick advances growth.
-- **Persisted state and invariants:** `assertExpansionState` validates optional pond seams.
-- **Observation / alert:** Dedicated pond status is authoritative; generic enterprise status may omit pond rows (partial observability).
-- **Ledger / NAV / settlement:** Read-only; structures/inventory NAV via `computeDetailedNav`.
-
-Exact source symbols: src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries; src/farmbench/engine/animal-enterprises.ts#fishPondStatus:295-332 / #fishProvisionalPrice:73-100; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState.
+- **Registration / availability predicate:** one registration each; pond domain is optional and activated by pond presence via `activeDomains`.
+- **Handler:** status/observation handlers read `extendedSystems.aquaculture.ponds`.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** none.
+- **Persisted state / invariants:** `assertExpansionState` validates optional pond seam after mutations.
+- **Observation / alert:** pond notices with enabling tools.
+- **Ledger / NAV / settlement:** structure valuation via NAV reads only.
 
 ## Positive path
 
-An agent discovers the seven pond tools and reads `get_fish_pond_status` plus catalog-backed provisional economics before building.
+Before building, an agent can read pond status (empty), profit levers and enterprise status; the pond tool group is visible.
 
 ## Negative / guard path
 
-Do not treat a generic enterprise status with no pond rows as a pond catalogue; use the dedicated status tool.
+Reading pond status with no pond returns an empty projection, not a fabricated pond; generic enterprise status omits pond rows as documented.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

@@ -1,27 +1,30 @@
-# Stage 02 — Inspection and condition decay
+# Stage 2 — Inspection and condition decay (`ditch`)
 
-Verify the seeded inspection draw, failure stamps, Night condition loss and passed-inspection stamps. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict: **Fully functional**. Evidence: **source-verified** (no runtime probe).
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Inspection formula | infrastructure-assets.ts:410-461 `inspectInfrastructureAsset`: `min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)` | source-verified | exact formula |
-| Seeded stream | `uniform(seed,'machinery',...,`infrastructure:<id>`)` | source-verified | deterministic |
-| Failed draw | sets `failed`/`failedYearIndex`/`failedDay`, not the condition penalty | source-verified | as specified |
-| Night loss | infrastructure-assets.ts:1425 `conditionPct: Math.max(0, conditionPct - 15)` | source-verified | at Night |
-| Passed stamp | `lastInspectedDay`/`lastInspectedYearIndex` updated | source-verified | year-boundary safe |
+| Gate | Current source symbol | Result |
+|---|---|---|
+| Exposed | `inspect_infrastructure_asset` (infrastructure.ts:187-226); requires `context.seed` | Pass |
+| Reachable | M/A/E, status tool points overdue assets to this tool | Pass |
+| Executed | `inspectInfrastructureAsset` (infrastructure-assets.ts:657-709) | Pass |
+| Effective | Risk `min(0.95, ((100−c)/100)×0.3 + overdue×0.002)`; failed stamps `failedYearIndex`/`failedDay`; passed draw updates `lastInspectedDay`/`YearIndex` | Pass |
+| Observed | Tool returns `INSPECTION_DEFECT` on failure with the asset record | Pass |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `inspect_infrastructure_asset` in tools/registry/infrastructure.ts
-- **Reachable**: requires a registered asset id; no caller-supplied risk
-- **Executed**: handler calls engine inspector; draw from persisted state + seed
-- **Effective**: failure flag or inspection stamp persisted; condition loss applied only at Night
-- **Observable**: status rows and failure notices disclose state
-- **Settled / durable**: failure feeds NAV once via scoring.ts:557
-- **Repeatable**: one inspection per year via `lastInspectedYearIndex` guard
+- **Public tool/action + schema**: `inspect_infrastructure_asset` / `inspect_infrastructure`, required `assetId` (alias `asset_id`); seed comes from dispatcher context, not the caller.
+- **Availability predicate**: phase M/A/E; no separate state prerequisite beyond an existing asset id.
+- **Handler**: rejects missing seed with `VALIDATION_ERROR`; unknown id → `UNKNOWN_ID`.
+- **Engine mutation**: `uniform(seed,'machinery',day,'infrastructure:<id>',0)`; `draw < risk` sets `failed`, `failedYearIndex`, `failedDay`; otherwise only inspection stamps. The condition penalty itself is *not* applied here — it is applied at Night (`advanceInfrastructureNight`).
+- **Scheduler/Night caller**: Night failure uses the same overdue authority (`infrastructureOverdueDays`, infrastructure-service.ts:95-107), which persists across year boundaries via `registeredYearIndex`/`lastInspectedYearIndex`.
+- **Persisted state/invariants**: inspection dates must be a complete pair (`assertInfrastructureState:1586-1593`); failure requires a date pair (1594-1601).
+- **Observation/alert**: status tool reports `overdueDays`, `daysUntilDue`, `enablingTool`; due notices are emitted at Night (see stage 3).
+- **Ledger/NAV**: no cash posting on inspection; NAV unchanged unless the seeded draw fails (then failure write-down at scoring).
+- **Exact source symbols**: `inspectInfrastructureAsset`, `infrastructureOverdueDays`, `uniform`, `assertInfrastructureState`.
+- **Evidence class**: source-verified; runtime not re-probed.
 
-## Verdict
+## Finding
 
-Fully functional. Finding: none.
+None at this stage. The due-day clock advances across a year boundary because `infrastructureOverdueDays` uses `(yearIndex − origin) × 365 + day − dueDay`.

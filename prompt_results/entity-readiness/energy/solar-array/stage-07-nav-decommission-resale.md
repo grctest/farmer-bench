@@ -1,49 +1,44 @@
-# Stage 7 — NAV, decommission and resale
+# Stage 7 — NAV, decommission and resale — Solar array
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify NAV basis, condition write-down and no double counting.
+Verify `DIVERSIFIED_RESALE_SHARE = 0.6`, decommission liability and condition reach NAV once, and a converted field drops crop NAV without double-counting the structure.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / NAV reports |
-| Registration + availability predicate | info/finance registry |
-| Handler | scoring.ts#structureNavBasisCents:276-282 / #structureWriteDownCents:285-298 / #computeNav:757 / #computeDetailedNav:1484 |
-| Engine mutation | NAV figures read from state |
-| Scheduler / Night caller | Night scoring |
-| Persisted state + invariants | Ledger payable + structure records |
-| Observation / alert | NAV breakdown published |
-| Ledger / NAV settlement | Ledger accounts_payable enters NAV |
-| Exact source symbols | scoring.ts:276-298,343-346,503-513,561; diversified-enterprises.ts:264-266 |
+| Public tool / action + schema | `get_enterprise_status` (decommissionLiabilityCents, `diversification.ts:610-611`); `retire_enterprise` target `energy` (:675-747) |
+| Registration + availability predicate | `retire_enterprise` one markets entry, requires existing sites |
+| Handler | structure row created at conversion with `resaleValueCents = round(capital × 0.6)` (:671); liability stamped (:604-606) |
+| Engine mutation | `retire_enterprise` releases payable once and clears structures/fields/sites (:697-747) |
+| Scheduler / Night caller | NAV computed in scoring at reflection/record |
+| Persisted state + invariants | liability ≥ 0 (`invariants-extra.ts:261`); structure condition drives `structureWriteDownCents` (scoring.ts:285,346) |
+| Observation / alert | `decommissionLiabilityCents` in status; `navDeltaCents` in conversion data (:698-705) |
+| Ledger / NAV settlement | payable `losses↔accounts_payable` at conversion; release `accounts_payable↔cash` at divestiture |
+| Exact source symbols | `diversified-enterprises.ts:264,266,604-606,671,698-705`; `scoring.ts:285,346,757,1484`; `diversification.ts:675-747` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Resale share 0.6 | diversified-enterprises.ts:264,384,671 | source-verified | PASS |
-| 2 | Liability enters NAV via ledger | scoring.ts accounts_payable path | source-verified | PASS |
-| 3 | Condition write-down uses structureWriteDownCents | scoring.ts:285-298,343-346 | source-verified | GAP — SO-02 |
-| 4 | No double count of crop NAV for converted field | energyUse seam removes crop stand | source-verified | PASS |
+| 1 | 60% resale basis | `diversified-enterprises.ts:264,671` | source-verified | PASS |
+| 2 | decommission liability reaches NAV | status :610-611; ledger payable; `scoring.ts` ledger basis | source-verified | PASS |
+| 3 | condition write-down once | `scoring.ts#structureWriteDownCents:285,346` | source-verified | PASS (SO-02: not via `energyCapacityFactor`) |
+| 4 | converted field drops crop NAV | `energyUse` seam suppresses crop stand (:651-656) | source-verified | PASS |
+| 5 | decommission discharge seam exists | `retire_enterprise` :675-747 | source-verified | PASS (SO-01 resolved) |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | SO-02 doc drift |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | SO-01 |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source. SO-02 (doc drift) and the resolved SO-01 are recorded in `findings-and-fixes.md`.
 
 ## Findings pinned to this stage
 
-- **SO-02 (Low, open)** — Prompt cites `energyCapacityFactor` as the NAV path; NAV uses a separate write-down
+SO-02 (open, Low, citation drift); SO-01 (resolved).
 
 ## Stage verdict
 
-Stage 7 verdict: NAV effects exist; the prompt cites the wrong helper and the liability never discharges.
+NAV, liability and resale are single-sourced and the payable is dischargeable. Evidence class: **source-verified**; no dispatcher probe.

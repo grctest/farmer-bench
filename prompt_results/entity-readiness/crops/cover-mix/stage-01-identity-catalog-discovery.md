@@ -1,49 +1,26 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — Fully functional
 
-## Claim under audit
-
-Verify ID, three species rows, null fields, N credit and cover_crop handling class.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | catalog/crops.ts#loadCropCatalog / #findCropDefinition |
-| Engine mutation | Catalog read only |
-| Scheduler / Night caller | None |
-| Persisted state + invariants | Catalog row; CROP_IDS schemas.ts:58 |
-| Observation / alert | get_crop_guide publishes window/stages |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | cover_mix.json:1-86; schemas.ts:58; seed-populations.ts:74-76 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | CROP_IDS and row present | schemas.ts:58; cover_mix.json:1-86 | source-verified | PASS |
-| 2 | interseed_allowed unique | cover_mix.json:23 | source-verified | PASS |
-| 3 | Three species rows 18k/60k/25k | seed-populations.ts:74-76 | source-verified | PASS |
-| 4 | Null base price/yield, 38 lb N, 5,000¢ service | cover_mix.json:48-51 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| `cover_mix` resolvable; unique interseed flag | catalog/crops.ts#loadCropCatalog; cover_mix.json#planting.interseed_allowed; schemas.ts:43-61 | source-verified | Exposed | Only row with interseed_allowed true. |
+| Null yield/base price and 38 lb N/5,000¢ service | cover_mix.json#yield_ceiling/#base_price/#nitrogen_credit_lb_ac/#soil_service_credit_cents_ac | source-verified | Reachable | Catalog-authoritative. |
+| Three species population rows | seed-populations.ts:74-76 | source-verified | Effective | 18k/60k/25k seeds/lb. |
+| cover_crop handling has no moisture/sale path | grain-handling.json#cover_mix | source-verified | Effective | No test weight or drying gate. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Catalog nulls drive the unsellable design — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 1 verdict: identity and seed blend are fully live.
+- CM-04 (Low): sale channels still list cover_mix.

@@ -1,24 +1,20 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (winter-lay-up farmer)
 
-Question: does a fixed-seed 365-day year reward proper lay-up and punish neglect?
+Verdict: **Unproven** — the committed lens patches condition and never stores a machine (`F-01`).
 
-## Design intent
+## What works
 
-The lens asks for committed seasonal evidence that lay-up decisions change condition, resale and NAV.
-
-## What works (source-verified)
-
-- Lay-up cost, protection and exposure loss are real mutations, so the mechanics can be consequential.
+- **[C]** `docs/reference/scripted-year-baseline.json` publishes a passing lay-up lens row (seed 3, `deltaCents: 349952`); values are re-checked by `scripts/check-reference-year.ts`.
+- **[S]** The engine can price the decision: 8,500-cent posting, condition/resale preservation, six-night exposure loss (`machinery-system.ts:1496,1688-1746`).
 
 ## What is broken / missing for an AI agent
 
-- **F-01 (High):** `machineLens` (`lifecycle-drivers-environmental.ts:457-471`, id `:947-953`) is a 1-day `SOUND`/`WORN` proxy with no lay-up step. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
-- Combined with the six-night exposure cap (F-04), neglect has bounded downside, weakening the economic signal even if a full-season driver were added.
+- **[S]/[C]** `F-01`: `machineLens('equipment-winter-lay-up-farmer', 'machine condition + resale', SOUND, WORN, ['stored','exposed'])` (`lifecycle-drivers-environmental.ts:950-956`) is a one-day condition patch (`scenario-library.ts:795`) — no `lay_up_machine` call, no freeze, no cost posting. The row is byte-identical to the cold-start and flood lenses, confirming it is a shared proxy.
 
-## How to fix
+## Fix
 
-Add a 365-day `winter_lay_up` driver comparing laid-up vs exposed fleets on condition, resale, 8,500-cent costs and NAV, after lifting the exposure cap.
+Add a 365-day `winter_lay_up` driver that calls `lay_up_machine` on the careful arm, lets both arms reach freezing nights, and publishes condition, resale, posted cost and NAV deltas.
 
-## Previously-reported-now-fixed
+## Evidence
 
-None: the 1-day proxy finding still reproduces.
+[C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:950-956`, `src/farmbench/runner/scenario-library.ts:789-840`.

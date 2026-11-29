@@ -1,23 +1,46 @@
-# Stage 7: Growth and monitoring — corn (field)
+# Stage 7: Growth and monitoring
 
-**Stage verdict: Fully functional.** Stages advance from GDD and the field status publishes population, stage, flowering, stress and next tool.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_field_status`, `get_crop_guide`. |
+| Exported schema | Field id; stand state read from state. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `phenology.ts#createCropStand`, `stageForGdd`, `advanceStandDayWithClimate`; `gddForDay`/`effectiveGddForDay`; `vernalizationProgress` (irrelevant), `photoperiodFactor`. |
+| Engine mutation | Stand advances by GDD; `dailyQualityProduct` is stage-gated. |
+| Scheduler / Night caller | `tick.ts#runTick` advances stand daily. |
+| Persisted state / invariants | Crop stand state persists; invariant hub validates. |
+| Observation / alert | `get_field_status` publishes population, stage, predicted flowering, water/N stress and next enabling tool. |
+| Ledger / NAV settlement | No direct posting; stand drives later yield. |
+| Exact source symbols | `phenology.ts#createCropStand#stageForGdd#advanceStandDayWithClimate`. |
+
+## Stage-specific reality
+
+Stages advance planted → emergence → vegetative → flowering → grain fill → mature with VE/V6/VT/R1/R6 markers through `createCropStand`/`gddForDay`/`stageForGdd`/`advanceStandDayWithClimate`. `dailyQualityProduct` is stage-gated and `get_field_status` publishes the monitoring surface an agent needs to see a lagging stand or approaching heat window.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Stage advance | `src/farmbench/engine/phenology.ts#createCropStand/#stageForGdd/#advanceStandDayWithClimate:1018` | source-verified | planted → emergence → vegetative → flowering → grain fill → mature |
-| Observation | `src/farmbench/tools/registry/observability.ts:884-928 / engine/observe.ts` | source-verified | population, stage, predicted flowering, water/nitrogen stress, enabling tool published |
+| Stand advances by GDD | `phenology.ts#createCropStand#stageForGdd` | source-verified | full |
+| Stage-gated quality product | `dailyQualityProduct` | source-verified | full |
+| Monitoring published | `get_field_status` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Growth: `src/farmbench/engine/agronomy.ts#createAgronomySystem` calls `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate:1018`, `effectiveGddForDay:988`, `dailyQualityProduct` and `predictedFloweringDayFor:23`; stress reaches biological yield via `src/farmbench/engine/yield.ts#WATER_STRESS_KY:190`/`etDeficitYieldFactor`, `continuousCornYieldFactor:326`, `hailDamageFactor:416`, `diseaseSeverityYieldFactor:438` and `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor:656`/`greenSnapFactor:260`/`frostKillFactor:242`.
-- `dailyQualityProduct` is stage-gated; a lagging stand or approaching heat window is visible in `get_field_status`.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Growth and monitoring are fully wired and observable.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

@@ -1,48 +1,52 @@
 # Stage 6 — Sale
 
-Stage verdict: **Partially functional** (F14-04, Medium). Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Partially functional** (F14-04, Medium).
 
 ## Scope
 
-`sell_fish`; lien guard, integer pounds, exact lot consumption, health-derived grade/value, cash/ledger synchronization and whether the requested `lotId` is honored. No `sell_spot`/`sell_product` substitution.
+`sell_fish`; lien guard, integer pounds, exact lot consumption, health-derived grade/value, cash/ledger synchronization, whether requested `lotId` is honored. No substitution of `sell_spot`/`sell_product` unless proven fish-capable.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `sell_fish` registered once in markets domain. | source-verified |
-| Reachable | Requires a fish lot and lien release. | source-verified |
-| Executed | `sellFish` (976-1069) validates safe-integer positive pounds; rejections non-destructive. | source-verified |
-| Effective | `lotId` used only by `lienSaleGuard`; lots consumed FIFO, so requested lot may not be sold (F14-04). | source-verified |
-| Observable/recoverable | Dead fish and lien blockers give specific codes with enabling tools. | source-verified |
-| Settled/durable | `settledLotPriceCents` derives a graded quote from catalog provisional price; no caller price. | source-verified |
-| Repeatable/economical | Second sale beyond inventory → `INSUFFICIENT_INVENTORY`; cash posts once. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | One registration `sell_fish` with `quantityLb` and optional `lotId`. | `src/farmbench/tools/registry/crop-animal-expansion.ts:600-631` | source-verified | Pass |
+| Reachable | Lien guard applied using requested lot id; fish inventory required. | `crop-animal-expansion.ts:607-618`; `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified | Pass |
+| Executed | `sellFish` validates safe-integer positive quantity and available inventory. | `src/farmbench/engine/animal-enterprises.ts#sellFish:976-1004` | source-verified | Pass |
+| Effective | Grade-adjusted provisional quote reaches cash via `settledLotPriceCents`; caller price not accepted. | `animal-enterprises.ts:1013-1037`; `market-sale-paths.ts#settledLotPriceCents` | source-verified | Partial (F14-04) |
+| Observable / recoverable | `INSUFFICIENT_INVENTORY`, `DEAD_FISH_NOT_SALEABLE`, `SALE_REQUIRES_LIEN_RELEASE` specific and non-destructive. | `animal-enterprises.ts:996-1004`; `crop-animal-expansion.ts:612-617` | source-verified | Pass |
+| Settled / durable | Balanced cash/livestock_sales posting once; cash balance synchronized from ledger. | `animal-enterprises.ts:1047-1067` | source-verified | Pass |
+| Repeatable / economical | Second sale structurally available; provisional-price margin not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `sell_fish` (`quantityLb`, optional `lotId`/`lot_id`) at crop-animal-expansion.ts:600-630.
-- **Registration and availability predicate:** Markets domain; fish inventory present; lien guard.
-- **Handler:** `lotId` read at 607 and passed only to `lienSaleGuard` (608-611); `sellFish` called with quantity only (619-623).
-- **Engine mutation:** `sellFish` filters `productId === 'fish'` lots, consumes FIFO, credits cash via `postLedgerEntry`.
-- **Scheduler / Night caller:** None; synchronous sale.
-- **Persisted state and invariants:** Integer pounds; `consumeInventoryQuantity` removes lots; no caller price/quantity forgery.
-- **Observation / alert:** `DEAD_FISH_NOT_SALEABLE` and `SALE_REQUIRES_LIEN_RELEASE` codes with enabling tools.
-- **Ledger / NAV / settlement:** `settledLotPriceCents` uses catalog quote and lot value; cash posts once.
+- **Public tool / action and schema:** `sell_fish` (`quantityLb`, `lotId`).
+- **Registration / availability predicate:** markets domain; fish lots present.
+- **Handler:** lien guard on requested id, then `sellFish(state, quantityLb, clock)` — **`lotId` is not passed through** (F14-04).
+- **Engine mutation:** fish lots consumed in inventory order; cash posted once.
+- **Scheduler / Night caller:** none (synchronous sale).
+- **Persisted state / invariants:** unique lots; ledger balanced.
+- **Observation / alert:** specific rejection codes.
+- **Ledger / NAV / settlement:** catalog-backed provisional price; `FISH_GRADE_MULTIPLIER` A/C both reach cash.
 
-Exact source symbols: src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:600-630; src/farmbench/engine/animal-enterprises.ts#sellFish:976-1069; src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity; src/farmbench/engine/ledger.ts#postLedgerEntry.
+## F14-04 (Medium) — requested lotId ignored for selection
+
+`crop-animal-expansion.ts:607` reads `lotId` only for `lienSaleGuard` (610); `sellFish` filters fish lots and consumes them in array order (984-1046). A caller naming a specific grade lot can be filled from another lot, so grade/value proration does not follow the requested id. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Positive path
 
-Sell from a specified grade-A fish lot; assert exactly that lot's quantity/value consumed and cash matches its prorated price.
+Sell a quantity from a single fish lot; assert cash ties to its graded provisional price and inventory decremented exactly.
 
 ## Negative / guard path
 
-Request a nonexistent or pledged `lotId`; assert `NO_SUCH_LOT` or `SALE_REQUIRES_LIEN_RELEASE` with unchanged inventory (current source consumes a different lot — F14-04).
+Request a nonexistent/pledged `lotId`; currently the lien guard uses the named id but selection does not — see F14-04 for proposed `NO_SUCH_LOT` behavior.
 
 ## Findings raised in this stage
 
-F14-04. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
+- **F14-04 (Medium)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; fish price and pond-water changes do not touch `sellFish`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

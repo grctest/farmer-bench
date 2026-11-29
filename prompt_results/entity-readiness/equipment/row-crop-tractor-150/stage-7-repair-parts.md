@@ -5,11 +5,28 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: quote/NAV helpers | `engine/machinery.ts#repairQuoteCents:855`, `#repairNetNavCents:912` |
-| source-verified: 2/4 days, parts 0/5/2, −1 express/−1 yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824` |
-| source-verified: express 1.5×; yard half + parts lot + skill ≥0.5/4 h | `tools/registry/machinery-repair.ts#repairToolEntries` |
+| --- | --- |
+| source-verified: `repair_machine` via `repairQuoteCents`/`repairNetNavCents` | `machinery-repair.ts:44`; `machinery.ts:855,912` |
+| source-verified: downtime 2/4 + parts 0/5/2 −1 express −1 yard, floor 1 | `machinery.ts#repairDowntimeDays:824-853`, `#repairPartsDelayDays:810` |
+| source-verified: express 1.5×; yard half quote + spare-parts lot + skill ≥0.5/4 crew-hours | `machinery.ts:858-885` |
+| source-verified: NAV debits true cost once | `machinery.ts#repairNetNavCents:912`; stable basis :400,477 |
 
-## Trace
+## Full implementation trace
 
-`repair_machine` derives cash and NAV from the stable full-condition basis. `repairDowntimeDays` adds parts delay (0/5/2), subtracts 1 for express and 1 for yard, floors at 1 day; express costs 1.5×, yard half the cash quote plus a spare-parts lot and 4 crew-hours of a skill ≥0.5 worker. NAV debits the true cost once and cannot compound from a low resale basis. Rejection data discloses missing prerequisites. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `repair_machine` (`machinery-repair.ts:44`), shop jobs.
+
+**Registration/availability.** Repair tool provider-visible; yard/express paths gated on parts and labour.
+
+**Handler → engine mutation.** `repairQuoteCents` computes cash quote; `repairNetNavCents` debits NAV once; `outOfService` cleared and clocks reset.
+
+**Scheduler/Night.** Shop completion clears service state at Night.
+
+**Persisted state/invariants.** Repair stamp, condition, cash, NAV basis persist.
+
+**Observation/alert.** Status and `get_upkeep` disclose repair state.
+
+**Ledger/NAV/settlement.** One balanced posting; no double NAV from low-condition basis.
+
+## Conclusion
+
+Repair and parts economics are persisted and caller-proof. Evidence class: **source-verified**; no dispatcher probe.

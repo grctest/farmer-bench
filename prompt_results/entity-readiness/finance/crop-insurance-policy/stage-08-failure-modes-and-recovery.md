@@ -1,42 +1,32 @@
-# Stage 8: Failure modes and recovery — `crop insurance policy`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 8 — Failure modes and recovery — crop insurance policy
 
-All named guard paths are specific and non-destructive with an actionable recovery.
-## Gate classification
+Verdict: **Partial**. Insufficient cash, ineligible crop, missed notice, duplicate settlement and blocked sale fail specifically and non-destructively; the cash-poor fraud path posts no payable.
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | partial | source-verified | See trace/evidence matrix. |
-| Reachable | partial | source-verified | See trace/evidence matrix. |
-| Executed | partial | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
-
-**Stage findings:** CI-02.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public tool / action + schema | Guard paths: insufficient cash, ineligible collateral, missed notice, covenant breach, forged price, duplicate settlement, blocked sale. |
-| Registration and availability predicate | Guards precede mutation; enablingTool disclosed. |
-| Handler | Engine validation errors mapped to specific result codes. |
-| Engine mutation | Rejections non-destructive; no cash mint. |
-| Scheduler / Night caller | Night re-evaluates after enabling action. |
-| Persisted state and invariants | `assertStateInvariants` holds across rejection/retry. |
-| Observation / alert | Specific codes and reasons. |
-| Ledger / NAV settlement | No posting on rejection. |
-| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / artifact | Result |
+| Failure | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
-| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
-| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
-| Guard paths specific, non-destructive, recoverable | source-verified | engine/ledger.ts; engine/lender.ts; engine/state/invariants.ts#assertStateInvariants | present (see findings) |
-## Stage verdict
+| Insufficient cash at enrollment | source-verified | `enroll_insurance` funds check | recoverable |
+| Missed notice denies claim | source-verified | `insurance-night.ts` notice window | recoverable, non-destructive |
+| Duplicate settlement | source-verified | `settledYear` stamp | idempotent |
+| Fraud fine with no cash | source-verified | `insurance-night.ts:188` | CI-02 |
+| Blocked sale | source-verified | `lienSaleGuard` | specific code |
 
-**Partially functional** — technical support and economics reported separately; no runtime-success claim.
+## Complete trace
+
+| Gate | Trace |
+|---|---|
+| Public tool/action | `enroll_insurance`, `report_crop_loss`, sale tools |
+| Exact schema | no caller price/amount bypass |
+| Registration / availability | gated by state |
+| Handler | specific codes `VALIDATION_ERROR`, `INSURANCE_FRAUD`, `SALE_REQUIRES_LIEN_RELEASE` |
+| Engine mutation | rejected paths return original state |
+| Scheduler/Night caller | denial logic in Night |
+| Persisted state / invariants | no mutation on rejection |
+| Observation / alert | denial notices with reasons |
+| Ledger / NAV settlement | no posting on rejection; CI-02 exception |
+| Exact source symbols | `insurance-night.ts`, `lienSaleGuard` |
+| Evidence class | source-verified |
+
+## Findings raised here
+CI-02 recurs here (fraud path is non-destructive but waives the published liability when cash is short).

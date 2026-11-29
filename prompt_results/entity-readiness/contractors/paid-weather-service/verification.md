@@ -1,46 +1,37 @@
-# Verification — paid weather service
+# Verification — paid weather service (re-run 3)
 
-| Scope | Verdict | Basis |
-|---|---|---|
-| Overall | **Partially functional** | source-verified; runtime not re-probed |
-| Technical support | **Partially functional** | source-verified gates; runtime not re-probed |
-| Economic viability | **Not verifiable** | no fixed-seed A/B probe for this entity |
+## Method
 
-## Seven gates
+Source-first re-audit of the single `paid_weather_service` provider. Design intent from non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; reality re-derived by direct reads of current `src/` following `TOOL_REGISTRY` → schema export → availability → dispatcher → handler → engine mutation → observation → ledger/scoring → invariants. No `bun test`, full check chain, live provider, or fixed-seed dispatcher probe was run.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | one `get_advice` entry; three source rows distinct; schema admits all weather topics |
-| Reachable | Pass | no hidden predicate; cash/hour/topic guards in handler |
-| Executed | Pass | dedupe, fidelity chain, ledger posting, Night delivery via finance-system.ts:146 |
-| Effective | Partial | forecast/alert produced but no work gate consumes it (PW-01/PW-02) |
-| Observable + recoverable | Pass | topicData + forecast published; six registered rejection codes |
-| Settled + durable | Pass | balanced posting, waiver state-derived, bounded advice state |
-| Repeatable + economical | Not verifiable | repeatable mechanics; no avoided-loss A/B probe (PW-03) |
+## Evidence legend
 
-## Symbols opened and callers searched
+- **source-verified** — direct read of current symbol and line.
+- **source-derived** — arithmetic/control-flow consequence of source, not executed.
+- **committed-artifact** — dated file; not proof of today's behavior.
+- **historical** — prior-report pointer only.
+- **runtime-probed** — fixed-seed dispatcher probe. None run.
 
-Opened: info-network.ts, info-advice.ts (632), info-subscriptions.ts (280), info-sensors.ts, weather.ts#forecastWeatherWithConfidence/tightenForecastInterval, work-windows.ts#workWindowGate, market-advice.ts, finance-system.ts, tick.ts, tool-codes.ts, observe-views.ts, invariants-extra.ts
+## Claim verification results
 
-Callers searched: get_advice, weatherAdviceGround, publishedForecast, advanceAdviceNight, adviceSubscriptionMultiplier, advisedVisitCostCents, workWindowGate callers, frostHarvestGate
+| Claim | Source symbol / citation | Evidence class | Result |
+|---|---|---|---|
+| Paid/bulletin/coffee profiles match prompt | `info-network.ts:53-73,125-133` | source-verified | Confirmed |
+| Weather truth grounded in real gates/weather | `info-advice.ts#weatherAdviceGround:102-151` | source-verified | Confirmed |
+| Fresh paid frost read gates harvest work orders | `registry-work-orders.ts:442-466` (`FROST_RISK`, `activeAdviceReads`, `frostHarvestGate`) | source-verified | Confirmed — PW-01 partially resolved |
+| Storm/heat advice does not gate work | work-order paths call `workWindowGate` directly (:420-436) | source-verified | Confirmed — PW-01 residual |
+| Weather reads produce no delivered signal | `info-advice.ts:564-575,628-639` | source-verified | Confirmed — PW-02 open |
+| 2,000¢ per visit vs 18,000¢ subscription | `info-network.ts:125-133`; `info-subscriptions.ts:46-58,164-175` | source-verified | Confirmed — PW-03 open |
+| Fidelity chain tightens published band only | `info-advice.ts:462-524,184-209` | source-verified | Confirmed — PW-04 open |
+| Free alternatives distinct and reachable | distinct `kind` values; `info-advice.ts:385-391` source list | source-verified | Confirmed |
+| Idempotency, Night delivery, single-source fidelity | `info-advice.ts:402`; `finance-system.ts:146`; `info-subscriptions.ts:245-280` | source-verified | Confirmed fixed |
 
-## Now-fixed items
+## Changes from prior audit
 
-- No idempotency / no Night delivery / no persisted signal — fixed.
-- Uncovered subscriptions wrongly granted `advisory` fidelity — fixed (info-subscriptions.ts:251-257).
-- Zero-cost reads blocked by negative cash — fixed (info-advice.ts:377).
+- **PW-01 downgraded High → Medium and partially resolved**: current source has a live harvest frost gate consuming fresh paid advice (`registry-work-orders.ts:442-466`); the ungated storm/heat topics remain as the residual finding.
+- **No regressions** found in profile, fidelity, idempotency, subscription or settlement on the current tree.
+- **PW-02/PW-03/PW-04 re-confirmed** against current source.
 
-## What was NOT verified
+## Runtime and economics
 
-No fixed-seed dispatcher probe (not authorized); runtime is **not re-probed** and no tool-call success is claimed. No `bun test`, full check chain, or live model provider was run. No source, test, catalog, config, `lat.md/`, prompt, golden/reference artifact, or folder outside the eight assigned was modified.
-
-## Evidence-class ledger
-
-| Claim | Class |
-|---|---|
-| Published profiles, handler mutations, settlement and observation wiring | **source-verified** |
-| 365-day/1,460-tick horizon, standard ruleset and seed results | **committed-artifact** (`docs/reference/scripted-year-baseline.json`); not proof of this entity |
-| Prior audit verdicts and finding IDs | **historical**; re-derived against current source |
-| Any fixed-seed dispatcher or sale result | **not present** — no **runtime-probed** evidence |
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+No dispatcher probe was authorized or run. Fee magnitudes are state-derived; a fixed-seed season A/B comparing avoided weather loss across all three sources is required to establish economic viability, which remains **Not verifiable**.

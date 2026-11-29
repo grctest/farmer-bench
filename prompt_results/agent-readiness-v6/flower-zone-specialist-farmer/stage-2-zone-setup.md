@@ -1,26 +1,16 @@
-# Stage 2 — Zone setup — flower-zone specialist
+# Stage 2 — Zone setup (source-verified, `realism_v1`)
 
-Verdict: **Functional (source-only, `realism_v1`)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard` (zones require opt-in `realism_v1`), `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`** (zone claims qualified as `realism_v1`-gated), scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Zone creation enforces count bounds, acre tolerance, unique ids, and parent-field acre totals.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `createFieldZones`, `buildFieldZonesFromPlan/Samples` | `engine/field-zones.ts#createFieldZones` | single creation path | source-verified |
-| Effective | bounds | `FIELD_ZONES_MIN`, `FIELD_ZONES_MAX`, `ZONE_ACRES_TOLERANCE`, `zoneAcresTotal` | bounded zone count and acreage tolerance vs parent field | source-verified |
-| Settled | invariants | `engine/field-zones.ts#assertFieldZones` | unique ids, total checked | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| create zones | `engine/field-zones.ts#createFieldZones` | source-verified | supported (realism_v1) |
+| count bounds | `FIELD_ZONES_MIN`, `FIELD_ZONES_MAX` | source-verified | supported |
+| acre tolerance / total | `ZONE_ACRES_TOLERANCE`, `zoneAcresTotal` | source-verified | supported |
+| yield factor / invariant | `fieldZonesYieldFactor`, `assertFieldZones` | source-verified | supported |
 
-## Trace
+**Trace:** `createFieldZones` → validate count/acres → persist zone records → `assertFieldZones` invariant → observation. Guard paths (too many zones, acre mismatch) reject non-destructively.
 
-- **Exposed / reachable:** zone creation is available under `realism_v1`.
-- **Executed / effective:** bounds and acre tolerance enforced; unique ids asserted.
-- **Settled / durable:** zone geometry persisted.
-- **Repeatable:** no runtime replay.
-
-## Gaps
-
-- ZO-04 (High): `realism_v1` gate means this stage is unreachable under the recorded `standard` ruleset.
-
-## Verdict rationale
-
-Zone setup is source-complete; "functional" is qualified by the opt-in ruleset and no runtime probe.
+**Verdict: supported (ZO-04 reachability qualifier).** Economics not verifiable from source.

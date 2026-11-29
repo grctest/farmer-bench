@@ -1,26 +1,17 @@
 # Stage 1 — Identity and profile (`security_camera`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| id=security_camera, capital 400,000c, maint 30,000c, 0.5 kW, saved 0.1h, still 0h | automation-profiles.ts#AUTOMATION_ASSET_PROFILES | source-verified | pass |
-| MAX_AUTOMATION_ASSETS = 20 | automation-assets.ts#MAX_AUTOMATION_ASSETS | source-verified | pass |
-| scaleFor counts persisted head/acres with filters | automation-assets.ts#scaleFor / #scaleForAsset | source-verified | pass |
-| get_automation_status exposes condition, service, load | operations.ts#get_automation_status (lines 922-964) | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Kind published once | `automation-profiles.ts#AUTOMATION_ASSET_KINDS` (line 22) | source-verified |
+| 400,000¢ / 30,000¢ / 0.5 kW / 0.1 h saved / 0 h still required / 0 acres / `security` | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` (161–171) | source-verified |
+| Cap 20; status exposes condition/due/load | `automation-assets.ts#MAX_AUTOMATION_ASSETS` (49), `operations.ts#get_automation_status` (927–969) | source-verified |
 
 ## Complete trace
 
-- **Profile:** `security_camera` loads with capital 400,000c, annual maintenance 30,000c, power 0.5 kW, hoursSavedPerDay 0.1, labourHoursStillRequiredPerDay 0, minScale 0 acres (acres), ruleKind `security`. [source-verified]
-- **Scale authority:** `scaleFor` reduces `state.livestock[].head` or `state.fields[].acres` with non-negative floors and optional species/pivot/linked-id filters; `scaleForAsset` supplies those filters from the profile. No caller value reaches the gate. [source-verified]
-- **Availability:** `get_automation_status` has phase `*` and no `available` predicate; `availableToolsForState` admits it in every phase. [source-verified]
-- **Observation/persistence:** assets live at `extendedSystems.automationAssets.assets`; condition and `lastMaintenanceYearIndex` persist across ticks. `assertStateInvariants` runs at the end of every `runTick`. [source-verified]
+Single kind entry; profile is `scaleBasis:'acres'`, `minScale:0`, `ruleKind:'security'`, `powerKw:0.5`, `hoursSavedPerDay:0.1`, `labourHoursStillRequiredPerDay:0`. `get_automation_status` additionally exposes `security.camerasPowered` and `theftDeterrenceFactor` (961–965). Invariants: `invariants-extra.ts#assertLeverageState` (319–335). Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

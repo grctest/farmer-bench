@@ -1,11 +1,22 @@
-# Stage 1 — Orientation (hive-siting hazards)
+# Stage 1 — Orientation (hive-siting farmer)
 
-**Intent.** The agent must see candidate site scores, nearby hazards and sensitive neighbours before placing hives (`lat.md/community-welfare.md`, `lat.md/weather.md`, `lat.md/compliance-trade.md`).
+Verdict: **Partial** — the observation view exposes siting signals, but the `get_apiary_quality` status tool does not (`F41-04`).
 
-**Source-verified [S].** `get_apiary_quality` (`foundation.ts#apiaryQuality:609-663`) reports `placement`, `geographyBasis`, health/population; `get_field_status` is registered. `assess_hive_siting` exposes `assessHiveSiting` scores; `ApiaryObservation:948+` carries `sitingHazardFactor`/`driftExposureFactor`. `nearestSensitiveNeighbour` (`community.ts:612`) supplies neighbour proximity.
+## What works
 
-**Findings.**
-- **Low (F41-04) [S]** — `get_apiary_quality` omits hazard/drift factors, so the primary tool hides current site risk. **Fix:** add both fields.
-- **Medium (F41-02) [S]** — the `placement` shown can disagree with the `seam.siteKind` actually used for assessment after a `manageBeesPlace` move. **Fix:** keep `siteKind` in sync with placement.
+- **[S]** `observe.ts#ApiaryObservation:1018-1019` declares `sitingHazardFactor` and `driftExposureFactor`, and `observe-views.ts:2035-2040` publishes them from the live `ApiaryState` row written by `bees.ts:1328`.
+- **[S]** `nearestSensitiveNeighbour` (`community.ts:612`) is consulted on every bee tick (`bees.ts:984`), so neighbouring sensitivity reaches site scoring.
+- **[S]** `get_field_status` exposes field/weather context; `lat.md/weather.md#Field weather` documents the drift setback/deposition seam an agent should read before placing hives.
 
-**Resolved:** siting scores and neighbour hazards are observable pre-placement — confirmed live.
+## What is broken / missing for an AI agent
+
+- **[S]** `tools/registry/foundation.ts#apiaryQuality:609-663` returns placement, geography, grade and health but omits the live `sitingHazardFactor`/`driftExposureFactor` (`F41-04`). An agent using only the status tool sees a "safe" placement string while the bee tick prices a different hazard from a stale seam.
+- **[S]** No published quality row names the nearest sensitive neighbour or its distance; the proximity computation in `assessHiveSiting` is internal to the bee tick.
+
+## Fix
+
+Add `sitingHazardFactor`, `driftExposureFactor`, `nearestSensitiveNeighbourId` and its distance to `apiaryQuality`, reading the same state the observation view reads. Give the two surfaces one shared projector so they cannot drift.
+
+## Evidence
+
+[S] `src/farmbench/engine/observe.ts:1018-1019`, `src/farmbench/engine/observe-views.ts:2035-2040`, `src/farmbench/tools/registry/foundation.ts:609-663`, `src/farmbench/engine/bees.ts:984,1328`, `src/farmbench/engine/community.ts:612`.

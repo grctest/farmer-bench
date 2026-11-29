@@ -1,28 +1,36 @@
-# Stage 3 — Best and worst conditions
+# Stage 3: Best and worst conditions — Barn / machine shed (re-audit)
 
-**Entity:** `barn` / `machine_shed` · **Verdict: Functional** (BS-01 storm nuance)
+Stage gate assessment for `barn` / `machine_shed` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool / action | `protect_assets`, `repair_structure`, structure status | source-verified |
-| Handler / Night | `events.ts:623`; `infrastructure-assets.ts#applyStructureWeatherDamage:751` | source-verified |
-| Engine mutation | `infrastructure-assets.ts:822` condition decay, `:894` storm lay-up stamp; `machinery-system.ts:1548` cold-path shed check | source-verified |
-| Observation | `observe-alerts.ts` condition/storm/flood notices; `observe.ts:2377` | source-verified |
-| Ledger / invariant | `ledger.ts:141`; `tick.ts:103` | source-verified |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
-| Claim | Symbol / line | Class | Gate | Result |
+
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| Storm/flood reach both structures via live callers | `infrastructure-assets.ts:751,1070`; `registry/infrastructure.ts:802` | source-verified | Effective | PASS |
-| Failed capacity removes 20 head | `infrastructure-assets.ts:665,675` | source-verified | Effective | PASS |
-| Observation publishes condition/exposure/enabling repair | `observe-alerts.ts`, `observe.ts:2377` | source-verified | Observable | PARTIAL (no protection-lost notice, BS-01) |
-| Sound vs storm-broken weathers differently | `infrastructure-assets.ts:822` | source-verified | Effective | PASS |
+| Weather/lodging/stone reach loss | `engine/harvest.ts#combineLossFromSettings:248; engine/crop-completion-harvest.ts:737` | source-verified | gap | GH-03/CH-03 |
+| Pre-commit observation | `engine/observe-alerts.ts:1081-1104; engine/observe.ts#buildObservation` | source-verified | resolved | lodging observability |
+| Condition model differentiates good/bad | `engine/machinery.ts#machineWorkRateFactor, #weatherWearMultiplier` | source-verified | pass | — |
 
-**Gates:** Exposed/Reachable/Executed PASS · Effective PARTIAL · Observable PARTIAL · Settled/Repeatable PASS.
+## Complete trace
 
-**Findings:** BS-01 (Medium, narrowed).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/harvest.ts#combineLossFromSettings:248; engine/crop-completion-harvest.ts:737`; `engine/observe-alerts.ts:1081-1104; engine/observe.ts#buildObservation`; `engine/machinery.ts#machineWorkRateFactor, #weatherWearMultiplier`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

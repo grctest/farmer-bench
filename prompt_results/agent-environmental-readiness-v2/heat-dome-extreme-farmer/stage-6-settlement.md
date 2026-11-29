@@ -1,23 +1,19 @@
 # Stage 6 — Settlement
 
-**Verdict: Effectively dormant at settlement.**
+## What the agent needs
 
-## Design intent
+The extreme's effects must flow into harvested bushels, revenue and any disaster assistance where applicable.
 
-`lat.md/events-markets#Markets and risks#Events` expects extreme effects to flow into bushels, revenue and any disaster assistance.
+## What works
 
-## Traced caller chain
+- Heat-killed stands settle at ~0 via the failed-stand path (`agronomy.ts:1399-1412`); flowering heat reduces `dailyQualityProduct` and therefore `biologicalYield` (`yield.ts:28-33`). [source-verified]
+- `get_disaster_campaign` exposes active stages and compound factor for incident response; disaster-aid paths exist in the wider engine. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/events-markets.md#Markets and risks#Events`. [source-verified]
 
-event → notice/asset loss → NAV; no crop factor path.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Catalogued events post ledger entries and notices when they fire.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [runtime-probed] The dome never fires on seeds 1–3; even if armed, its severity band is not consumed by crop settlement.
+- With the dome trigger unreachable (D-01) and severity uncorrelated to crop stress (D-03), no settlement consequence is actually produced by a dome on the audited seeds. [runtime-probed][source-verified]
 
 ## How to fix
 
-- After the trigger/impact fixes, assert a seeded dome writes crop loss into cash/NAV and check disaster assistance where applicable.
+After D-01/D-02/D-03, assert a seeded dome changes harvested bushels and revenue, and that any applicable assistance is posted once.

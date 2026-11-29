@@ -1,17 +1,25 @@
-# Stage 07 — Failure modes and recovery (nitrogen fertilizer)
+# Stage 7 — Failure modes and recovery
 
-**Intent.** Insufficient inventory/cash, out-of-window, wrong crop/unit, forged rate and duplicate application reject specifically.
+**Stage verdict:** Partial
+**Findings:** F-I1
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Guard | Result | Recovery |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Insufficient cash/inventory | cash gate in `order_input`; inventory gate in work order | `order_input` |
-| Out-of-window | `TOP_DRESS_CUTOFF` (1011-1039) | replan window |
-| Wrong crop/unit | `VALIDATION_ERROR` (926-940) | corrected product |
-| Forged rate / expiry | caller-supplied rate/expiry/override accepted | F-I1, F-I2 |
-| Duplicate application | work-order/effect guards in scheduler | replay-safe |
+| Rejection codes | `registry-work-orders.ts / registry-work-order-lime.ts` | source-verified |
 
-**Non-destructive (source-verified):** validation returns original state before ledger/work-order mutation; `placeInputOrder` delivery-lot guard prevents double posting.
+## Complete trace
 
-**Evidence matrix:** state guards [source-verified Pass]; caller-label gaps [source-verified F-I1/F-I2]; non-destructive [source-verified Pass].
+- **Exposed:** work-order tool
+- **Reachable:** all guards reachable
+- **Executed:** rejections post nothing
+- **Effective:** no minted effect on rejection
+- **Observable:** specific codes
+- **Settled:** no destructive side effect
+- **Repeatable:** guards fail closed
 
-**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + each guard named + enabling tool; - rejected application leaves soil/cash unchanged.
+## Fix / next step
+
+Remove caller-controlled expiry override.

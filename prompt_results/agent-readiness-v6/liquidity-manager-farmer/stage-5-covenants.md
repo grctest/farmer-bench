@@ -1,28 +1,19 @@
-# Stage 5 — Covenants (liquidity-manager farmer)
+# Stage 5 — Covenants
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
-
-`file_lender_package`, `pledge_collateral`, `release_lien` and `get_lender_status` cover documents, borrowing base, collateral headroom, lien-sale guards, review windows, covenant tests/remedies and rollover. The read tool's what-if path can display caller-fabricated covenant state (V34-02).
+**Verdict:** Partially functional. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `file_lender_package` / `pledge_collateral` / `release_lien` (M/A/E) | `finance-credit.ts#financeCreditToolEntries` | source-verified |
-| `get_lender_status` what-if | `finance.ts:1065-1098` | source-verified |
-| Covenants / base / lien | `lender.ts#checkLenderCovenants:795/#covenantRemedy:401/#borrowingBaseCents:199/#lienSaleGuard:661` | source-verified |
-| Night covenants | `finance/lending-night.ts#covenantsNight` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `finance-credit.ts#file_lender_package/#pledge_collateral/#release_lien`; `finance.ts#get_lender_status` | one entry each, M/A/E | source-verified |
+| Reachable | `lender.ts#borrowingBaseCents/#eligibleCollateralCents/#lienSaleGuard` | state/catalog-derived | source-verified |
+| Executed | `checkLenderCovenants/#covenantRemedy` Night | live | source-verified |
+| Effective | headroom/review window/rollover/standing band | state-derived on mutating path | source-verified |
+| Observable | `get_lender_status` | visible | source-verified |
+| Settled | collateral/lien ledger once | source-verified |
+| Repeatable | parity across crop/machine/lot disposals | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** three M/A/E mutations plus one `*` read.
-- **Registration & availability:** `finance-credit.ts`/`finance.ts`; gated by documents/collateral.
-- **Handler:** collateral/lien mutations persist; `get_lender_status` default uses state-derived values, what-if recomputes from caller inputs (V34-02).
-- **Engine mutation:** pledge/release and package filings mutate programs state.
-- **Scheduler/Night caller:** `covenantsNight` tests breaches and remedies.
-- **Persisted state/invariants:** unique collateral IDs; lien guards on all sale outlets.
-- **Observation/alert:** `get_lender_status` discloses line limit/standing; what-if not clearly distinguished.
-- **Ledger/NAV settlement:** no direct posting; base/lien gates affect sales.
-- **Exact source symbols:** `lender.ts#checkLenderCovenants/#lienSaleGuard`, `finance.ts#get_lender_status`, `finance-credit.ts#financeCreditToolEntries`.
-
-**Finding:** V34-02 (Medium) — add `basis:'hypothetical'` and separate recorded/what-if sub-objects. Lien enforcement parity across sale outlets is source-supported.
+Covenant tests/remedies and collateral headroom are live; all sale/disposal outlets share `lienSaleGuard`. The read-only what-if branch recomputes covenants from caller inputs and returns the same shape as the recorded status (only `whatIf` differs), which is **V34-02 (Medium)**. Three of its caller keys are blocked by the closed schema but the main ones are admitted.

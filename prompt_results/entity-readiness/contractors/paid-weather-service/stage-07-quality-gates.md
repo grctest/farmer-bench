@@ -1,24 +1,47 @@
-# Stage 7: Service quality and gates — paid weather service
+# Stage 7: Service quality and gates
 
-**Stage verdict: Partially functional.** Accuracy/bias and every multiplier are applied to the read, but alerts never gate work orders.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(weather topics)`, `harvest` work order. |
+| Exported schema | `storm`, `frostGate`, `heatRisk`, `forecast` returned. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | Fidelity chain `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate(1,flags)` (:462-486) feeds `adviceObservation` and `publishedForecast` (:514-524,184-209). |
+| Engine mutation | Fresh paid frost read blocks harvest (`FROST_RISK`, `registry-work-orders.ts:442-466`); heat sets `heatRisk` label only. |
+| Scheduler / Night caller | `finance-system.ts:146` for market topics. |
+| Persisted state / invariants | `AdviceRead.minTempC` persists, enabling the frost gate. |
+| Observation / alert | `heatRisk` boolean, `storm`, `frostGate`, forecast confidence returned. |
+| Ledger / NAV settlement | No cash effect from a false forecast other than the fee. |
+| Exact source symbols | `info-advice.ts:462-486,514-524`; `registry-work-orders.ts:442-466`. |
+
+## Stage-specific reality
+
+The accuracy/bias draw and each multiplier are applied, and a low sensor multiplier degrades the published band; the chain tightens forecast confidence intervals but never a physical storm/frost probability (PW-04). Heat/cold indices and the storm flag are notices — only frost has a real work-order consequence; a false storm forecast has no defined consequence beyond the fee (PW-01 residual).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Draw + multipliers | `src/farmbench/engine/info-network.ts#adviceObservation:315-354` | source-verified | poor accuracy roll degrades value and widens band; low sensor multiplier narrows it less |
-| Alert fields | `src/farmbench/tools/registry/info-advice.ts:107-151,624` | source-verified | `storm`, `workWindowCode`, `frostGate`, `frostQualityRisk`, `heatRisk` published as `topicData` |
-| No work consumer | `src/farmbench/tools/registry/info-advice.ts:532-543` | source-verified | no work-order tool accepts a weather `signalRef` |
+| Fidelity chain applied | `info-advice.ts:462-486` | source-verified | full |
+| Chain tightens band, not physical risk | `publishedForecast:184-209` | source-verified | partial — PW-04 |
+| Frost gates work; storm/heat do not | `registry-work-orders.ts:442-466` vs `:420-436` | source-verified | partial — PW-01 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- A false forecast has a defined consequence only as a misleading observation: the engine storm/frost gate is unchanged.
-- Heat index uses `ADVICE_HEAT_TRIGGER_C=32` (`info-advice.ts:85-124`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
-## Findings at this stage
+## Findings
 
-PW-01/PW-04 apply here.
+- **PW-01 (Medium)** — Storm/heat alerts advisory-only.
+- **PW-04 (Low)** — Chain is a confidence tightener.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Frost quality is consequential; the rest of the weather surface is advisory-only or band-tightening.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

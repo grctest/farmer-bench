@@ -1,19 +1,27 @@
-# Stage 5 — Nightly losses (seasonal predation)
+# Stage 5 — Nightly losses
 
-## Intent
+Purpose: check predation plus disease mortality settle by calendar day. **Verdict: mostly works**
 
-`lat.md/livestock.md` intends nightly predation plus disease mortality to settle by calendar day with real head loss.
+## Design intent
 
-## Verified implementation
+`lat.md/livestock.md#Herds`:11.
 
-- `predation.ts:595-714` settles kill/injury events with movement records, using `PREDATOR_PROFILES` kill/injury probabilities (`:628-645`). `source-verified`.
-- `predationIntroductionMultiplier` feeds disease mortality in the tick (`livestock-tick.ts:906`). `source-verified`.
-- Lost head/value are written through the shared proportional write-down path (`engine/livestock-value.ts#removeHeadAndValue`, referenced by v6 settlement docs). `committed-artifact`.
+## Source verification
 
-## Verdict
+- `predation.ts:595-714` nightly settlement `[source-verified]`.
 
-**Partial.** Losses settle, but there is no `predationLossCents` attribution in observation (grep: zero matches). Finding **F5** (LOW) — the agent cannot verify that guarding paid off in cash terms.
+## What works
 
-## Fix
+Losses are real head movements and debt.
 
-Add `predationLossCents` to the herd observation from the settled movement/ledger seam.
+## What is broken or missing for an AI agent
+
+No realized-loss readout in observation.
+
+## How to fix
+
+See F5.
+
+## Evidence
+
+All `[source-verified]`.

@@ -1,48 +1,48 @@
-# River surface right (`river_surface_right`) — current-source audit
+# River surface right (`river_surface_right`) — current-source re-audit
 
 ## Verdicts
 
 | Dimension | Verdict |
 |---|---|
 | Overall | **Partially functional** |
-| Technical support | **Partially functional** — catalog-backed surface source, `WR-<fieldId>` right with acreage gate, deterministic drought cutoff, tariff, frost/burst/setback/drainage and ledger settlement are live; two medium gaps remain. |
-| Economic viability | **Not verifiable** — no fixed-seed dispatcher probe authorized. |
+| Technical support | **Partially functional** — catalog-backed source/right, exact feasibility codes, capacity/drought/energy math, hazards and once-only settlement are live; the gaps below remain. |
+| Economic viability | **Not verifiable** — no fixed-seed dispatcher probe was authorized; README/CHANGELOG baselines are `committed-artifact`, not a per-entity margin. |
 
 ## Frame / evidence labels
 
-Seed **7**, ruleset `standard`, opening: one irrigable field with cash, no right, horizon 365 days / 1460 ticks. **source-verified** = direct `src/farmbench/**` read; **committed-artifact** = `lat.md/land-water.md`, `lat.md/catalog-domains.md`, README, CHANGELOG; **runtime-probed** = none; **historical** = prior reports. No dispatcher, `bun test`, check chain or live provider. Runtime **not re-probed**.
+Seed **7**, ruleset `standard`, opening: default farm with irrigable fields and cash, horizon **365 days / 1,460 ticks**. Evidence labels: **source-verified** = direct `src/farmbench/**` read; **committed-artifact** = `lat.md/**`, `README.md`, `CHANGELOG.md`; **runtime-probed** = none (no dispatcher probe authorized); **historical** = prior audit folders. No `bun test`, check chain or model provider was run. Runtime **not re-probed**; economic viability is therefore **Not verifiable**.
 
-## Live authority (source-verified)
+## Entity under audit
 
-Catalog row `river_surface_right` (`catalog/data/water/water.json:16-25`): surface, 420 LPM, 80 ML/yr, 0.9 kWh/ML, 11¢/kWh, 75% reliability. Reliable flow 315 LPM (`catalog/water.ts#waterSourceReliableFlowLpm:49`). Surface drought availability `0` at severity ≥ `0.35 + (1 − 0.75) × 0.5 = 0.475`, else `1 − severity / cutoff` (`#waterSourceDroughtAvailability:76-78`). `selectWaterSource:118-151` filters annual limit/availability/daily capacity and sorts cost → reliability → id, so the larger 80 ML right wins capacity needs but is cut off under severe drought. `acquireWaterRight:209` uses `WR-<fieldId>` (`:85`), `wellCapacityMm:270` applies the same 1,440-min × `(1 − 0.25·drought)` basis to the purchased capacity. Tools `tools/registry/water.ts#buy_water_right/#get_water_status`.
+`river_surface_right` (surface, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11¢/kWh). Live sources: `catalog/data/water/water.json`, `catalog/water.ts#selectWaterSource`, `engine/water-rights.ts#acquireWaterRight` / `#checkIrrigationFeasibility` / `#applyIrrigateCompletion`, `tools/registry/water.ts#buy_water_right` / `#get_water_status`, `engine/water-operations.ts#advanceWaterOpsNight`, `engine/scoring.ts#waterRightCapitalCents`. Focus: the single surface source and its `WR-<fieldId>` right; the 80 ML limit, acreage gate, `0.35 + (1−reliability)·0.5` drought cutoff and the 11¢ surface tariff.
 
 ## Top findings
 
-| ID | Sev | Summary |
+| ID | Severity | Summary |
 |---|---|---|
-| RS-01 | Medium | `PIPE_BURST_ACTIVE` not returned by upfront feasibility; deferred to completion |
-| RS-02 | Medium | `get_water_status` omits winterisation due day and burst-pipe state |
-| RS-03 | Low | Energy tariff locked into the right at purchase; later catalog changes do not propagate |
+| WF-01 | High | Caller-understated acres buy a full-field right at a discounted price |
+| WF-02 | Medium | Setback gate is live but its three distance inputs have no producer |
+| WF-03 | Medium | Missing or expired right at irrigation completion silently no-ops |
 
-## Now-fixed
+## Now-fixed / resolved
 
-`fieldWaterBudgetView` has a live caller (`observability.ts:566`); `frostGuardActiveOn` has live callers (`water-operations.ts:339`, `tools/registry/water-operations.ts:215`); `applyWinteriseCompletion`, frost protection, burst repair and drainage are wired. Prompt's "no production caller" premises are stale.
+Prior WA-01/RS-01 ("burst pipe not an upfront feasibility rejection") is resolved: `checkIrrigationFeasibility` now returns `PIPE_BURST_ACTIVE` before all other gates. The prompt's "no production caller" claims for `frostGuardActiveOn` and `fieldWaterBudgetView` are false in current source; `applyWinteriseCompletion`, capacity-clamp disclosure and caller-override guards are live. See `findings-and-fixes.md`.
 
 ## Stage index
 
 Files: [01 identity](stage-01-identity-catalog.md), [02 right/cost](stage-02-right-acquisition-cost.md), [03 feasibility](stage-03-feasibility-gates.md), [04 selection/drought](stage-04-source-selection-drought.md), [05 volume/energy](stage-05-volume-energy-stage-weights.md), [06 yield/uniformity](stage-06-yield-effect-uniformity.md), [07 frost/winter/burst](stage-07-frost-winterisation-burst.md), [08 setbacks](stage-08-setbacks-environmental.md), [09 drainage](stage-09-drainage-interaction.md), [10 observation](stage-10-observation-alerts.md), [11 ledger/NAV](stage-11-ledger-nav-settlement.md), [12 profit](stage-12-profit-invariants-repeatability.md). Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-| # | Bottom line |
-|---|---|
-| 1 | PASS |
-| 2 | PASS |
-| 3 | PARTIAL (RS-01) |
-| 4 | PASS |
-| 5 | PASS |
-| 6 | PASS |
-| 7 | PASS |
-| 8 | PASS |
-| 9 | PASS |
-| 10 | PARTIAL (RS-02) |
-| 11 | PASS |
-| 12 | NOT VERIFIABLE |
+| # | Stage | Bottom line |
+|---|---|---|
+| 1 | Identity, catalog and discovery | PASS |
+| 2 | Right acquisition and cost | PARTIAL (WF-01, WF-06) |
+| 3 | Feasibility gates | PARTIAL (WF-02, WF-03) |
+| 4 | Source selection under drought | PARTIAL (WF-04, WF-07) |
+| 5 | Volume, energy and stage weights | PASS |
+| 6 | Yield effect and uniformity | PASS (advisory aliases noted) |
+| 7 | Frost, winterisation and burst pipe | PASS |
+| 8 | Setbacks and environmental gates | PARTIAL (WF-02, WF-09) |
+| 9 | Drainage interaction | PARTIAL (WF-09 observation drift) |
+| 10 | Observation and alerts | PARTIAL (WF-04, WF-05) |
+| 11 | Ledger, NAV and settlement | PASS |
+| 12 | Profit, invariants and repeatability | NOT VERIFIABLE (economics) |

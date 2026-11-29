@@ -1,48 +1,30 @@
-# Verification — IPM threshold-scout farmer
+# Verification — IPM threshold-scout farmer (re-run 2026-11-29)
 
-**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. Prior v6 deliverables dated 2026-11-27. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`; `agronomy.ts` (+32) and `registry-work-order-activation.ts` (+69) changed in between. No source, test, config, catalog, `lat.md/`, prompt or reference artifact modified.
 
 ## Documents read (committed-artifact)
+`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `precision-agronomy.md`, `compliance-trade.md`, `crops.md`, `weather.md`, `crop-operations.md`, root `README.md`, `CHANGELOG.md`.
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
-- `lat.md/precision-agronomy.md`, `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/crop-operations.md`
-- `README.md`, `CHANGELOG.md`
-
-## Source modules read or symbol-inspected (source-verified)
-
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#availableToolsForState` / `#exportToolSchemas`
-- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` / `#fallbackArgKeysFor`
-- `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `tools/registry-types.ts#normalizeToolArgKeys`, `runner/dispatcher.ts#invokeTool`
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/info-economy.ts#infoEconomyToolEntries`; `engine/scouting.ts#createScoutingRecord` / `#appendScoutingRecord`
-- `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107`; `engine/pests.ts#pestDegreeDayPressure:543` / `#diseaseInfectionPressure:504` / `#pestTreatmentDecision:583` / `#projectResistanceTrajectory:815`
-- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`; `tools/work-order-label-checks.ts#applySprayLabelChecks` / `#checkStandardSprayBlocks`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock:101` (with `scoutingApplicable:107-114`) / `#withRecordedSprayMode:36`
-- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder:970`; `engine/crop-interventions.ts#sprayCoverageEfficacy`; `engine/agronomy.ts#fieldMoaResistance`; `engine/application-constraints.ts#resistanceFactorAfterSpray`
-- `src/farmbench/engine/beneficials.ts#releaseBeneficials` / `#beneficialSuppression`; `tools/registry-work-orders.ts#createOperationWorkOrder`; `engine/agronomy.ts#weedCompletionCharges:412`
-- `src/farmbench/engine/agronomy.ts#fieldPestQuality` / `#createAgronomySystem`; `engine/harvest.ts#harvestGrade`; `engine/markets.ts#sellSpotLot`; `engine/observe.ts#buildObservation`
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`
+## Source modules inspected (source-verified)
+- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts:901`.
+- `tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/info-economy.ts#scout_field_visit:548`; `engine/scouting.ts#createScoutingRecord:237`, `#appendScoutingRecord:262`.
+- `tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107` (degree-days `:145-150`, leaf wetness `:137-144`, pressure fallback `:157`, decision `:163-168`); `engine/pests.ts#diseaseInfectionPressure:504`, `#pestDegreeDayPressure:543`, `#pestTreatmentDecision:583`, `#projectResistanceTrajectory:815`.
+- `tools/registry-work-orders.ts#createOperationWorkOrder:290`, `#createSprayWorkOrder:1411`, label checks `:1645,1667`; `tools/work-order-label-checks.ts#applySprayLabelChecks:91`, `#checkStandardSprayBlocks:514`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder:129`; `tools/registry/field-work-resistance.ts#sprayThresholdBlock:102`, `withRecordedSprayMode:36`.
+- `engine/crop-operations.ts#applySprayWorkOrderCore:534`, `#applySprayWorkOrder:970`, `#applyFieldOperationCompletion:1208`; `engine/crop-interventions.ts#sprayCoverageEfficacy:214`; `engine/agronomy.ts#fieldMoaResistance:300`, `#fieldPestQuality:557`, `#weedCompletionCharges:411`.
+- `engine/application-constraints.ts#checkApplicationLabel:343`, `#resistanceFactorAfterSpray:1527`; `engine/beneficials.ts#releaseBeneficials:119`, `#beneficialSuppression:345`.
+- `engine/harvest.ts#harvestGrade:172`; `engine/markets.ts#sellSpotLot:794`; `engine/observe.ts#buildObservation:2702`; `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#scoreFarmRun:968`; `engine/state/invariants.ts#assertStateInvariants:115`.
 
 ## Method
+Direct reads and whole-tree caller searches along registration → schema → dispatcher → handler → engine → Night → observation → ledger/scoring → invariants. Whole-tree grep confirmed `pestDegreeDayPressure` has no caller; prior findings re-opened in current owners.
 
-Traced schema/availability → dispatcher → handler → engine mutation → Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. `pestDegreeDayPressure` was confirmed to have zero callers by whole-tree grep; `sprayThresholdBlock` was re-read in its current owner.
+## Evidence classes
+**source-verified** for traces/statuses; **committed-artifact** for docs/baseline; **historical** for prior leads; **runtime-probed** none.
 
-## Evidence classes used
-
-- **source-verified** for all current traces and finding statuses.
-- **committed-artifact** for `lat.md/` docs, root `README.md`, `CHANGELOG.md`.
-- **historical** for prior-audit claims retained only as leads.
-- No **runtime-probed** evidence.
-
-## Re-status of prior audit findings
-
-- **H-40-1 — STILL OPEN. M-40-2 — STILL OPEN. M-40-3 — STILL OPEN (partial mitigation added).**
+## Re-status of prior findings
+H-40-1, M-40-2, M-40-3 still open (M-40-3 partially mitigated); E-40-1 not verifiable; no prior finding silently dropped.
 
 ## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability are not runtime-probed.
-- No `bun test`, check chain, script or live provider was run.
+No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
 
 ## Caveat
-
-Source snapshot only at commit `b22a8a34`. Persona params recorded in every artifact: seed `--seed 1` (not executed), `standard` rulesetId, default opening, 365-day horizon (1460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
+Source snapshot at `b170effb`. Persona params: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.

@@ -1,10 +1,15 @@
-# Stage 3 — Feed shortfall (winter colony survival)
+# Stage 3 — Feed shortfall (winter-colony-survival farmer)
 
-**Intent.** Running out of feed should weaken/kill colonies (`lat.md/nutrient-herd-detail.md`).
+**Purpose.** Does running out of feed actually kill or weaken colonies (day-60 ration penalty, `beeFeedTicksRemaining`)?
 
-**Source-verified [S].** `beeFeedTicksRemaining(reserveKg, dailyFeedKg)` (`operational-rule-helpers.ts:78`) feeds the ETA at `bees.ts:1320`. Day-365 settlement divides `calibratedRationKg` across winter phases (`:1241`), consumes honey then syrup and accumulates `winterFeedDeficitKg` (`:1242-1263`). `starvationTicks` debits health with grace/limits (`:1263-1321`) and starvation alerts fire (`:803-826`). `winterLossFraction` takes `feedDeficitKg` at loss (`:1383-1387`).
+## What works
 
-**Findings.**
-- **Low (F37-04) [S]** — reserve/deficit/starvation quantities are absent from `get_apiary_quality`; the agent sees only an ETA. **Fix:** add `syrupReserveKg`, `winterFeedDeficitKg`, `starvationTicks`.
+Catalog `winter_feed_target_kg=15` (`apiary.json:19`) is the single ration basis via `winterFeedRationKg` (`bees.ts:86-92`). Outside nectar season the tick consumes honey then syrup and accumulates `winterFeedDeficitKg` (`bees.ts:1245-1273`). `settleApiaryWinterAndStorage` assesses the deficit at day 365 Night and at nectar-season start (subtracting `shortfallFraction * 100` health and proportional population), then drives starvation ticks while `beeFeedTicksRemaining <= 0` (`bees-winter-storage.ts:56-88`; `beeFeedTicksRemaining` at `operational-rule-helpers.ts:78-92`). Alerts report low feed ETA and sustained dearth (`bees.ts:807-838`). Extra syrup genuinely reduces the winter-loss deficit snapshot (`bees.ts:1270-1273,1387-1393`). `source-verified`; `lat.md/livestock.md#Apiary#Winter ration and honey storage`.
 
-**Resolved:** feed-tick countdown genuinely drives starvation loss — confirmed live; previously reported as fixed, no regression.
+## What is broken / missing
+
+No open finding. Feed shortage is a real health/population debit and raises the winter-loss roll.
+
+## How to fix
+
+No feed-shortfall fix required (F37-04 only improves perception of the reserve quantities).

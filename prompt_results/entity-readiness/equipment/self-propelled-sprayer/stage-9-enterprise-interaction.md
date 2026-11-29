@@ -5,11 +5,28 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: calibration failures post to crop_protection and publish drift notice | `engine/machinery-system.ts:1011-1062` |
-| source-verified: buildObservation discloses sprayer state | `engine/observe.ts#buildObservation`; `engine/observe-views.ts` |
-| source-verified: contractor fallback | `engine/scheduler/index.ts:1198-1201`; `profit-opportunities.ts:311` |
+| --- | --- |
+| source-verified: calibration failures post to `crop_protection`; uncalibrated drift notice published | `machinery-system.ts:972,1058` |
+| source-verified: `buildObservation` and work-order binding make state visible | `observe.ts#buildObservation`; scheduler capability gates |
+| source-verified: `hire_contractor` genuine fallback | contractor capacity substitute |
+| source-verified: blocked spray pass fails safe, no free chemical | `entity-readiness-implementation.md:41`; spray gates |
 
-## Trace
+## Full implementation trace
 
-The sprayer is the capacity behind crop protection: calibration failures post `crop_protection` waste and a drift notice, and `buildObservation`/work-order binding make that state visible. `hire_contractor` is a genuine fallback when the unit or applicator is unavailable, and a blocked spray pass fails safe rather than applying chemical for free. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** Spray work-order tools, `hire_contractor`, `get_observation`.
+
+**Registration/availability.** Capacity derives from serviceable delivered fleet plus certification; no phantom applicator.
+
+**Handler → engine mutation.** A spray pass binds machine and applicator or fails safe; calibration waste posts to crop_protection at Night.
+
+**Scheduler/Night.** Paused orders resume when repaired/fuelled/certified; the drift notice carries an enabling tool.
+
+**Persisted state/invariants.** Bound machine/applicator, crop_protection state, notices persist.
+
+**Observation/alert.** Observation and status disclose spray state and drift notice.
+
+**Ledger/NAV/settlement.** No free chemical application; contractor cost posts when hired.
+
+## Conclusion
+
+The sprayer is real capacity whose failures post to crop protection and fail safe. Evidence class: **source-verified**; no dispatcher probe.

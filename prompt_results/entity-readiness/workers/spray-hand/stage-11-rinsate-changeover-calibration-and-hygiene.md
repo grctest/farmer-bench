@@ -1,31 +1,27 @@
-# Stage 11 — Rinsate Changeover Calibration And Hygiene
+# Stage 11: Rinsate, changeover, calibration and hygiene — Spray hand
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | hygiene tools once |
-| Reachable | PASS | machine state reachable |
-| Executed | PASS | calibration consumes state |
-| Effective | PASS | changeover residue persists |
-| Observable/recoverable | PASS | observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Sprayer hygiene/calibration state on machine and work order | `src/farmbench/engine/sprayer-hygiene.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Calibration & tank mix | `field-work.ts:218` nozzleId/pressurePsi/boomHeightM/waterVolumeLPerAc/tankMixIds (max 4 compatible); streaky setup loses efficacy, under-rate trains resistance. | source-verified | pass |
+| Sprayer state on machine | `machinery.ts` machine condition/configuration and `calibration.ts` carry calibration state; changeover residue reaches efficacy through ticket terms (`spray-ticket-terms.ts`). | source-verified | partially fixed |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `sprayer-hygiene.ts` persists calibration/cleanout state on machine and work order. _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Calibration and changeover affect applied rate and persist on the machine/work order.
+Setup and mix are consumed at execution; a dedicated persisted cleanout record with cross-product carry-over on the lot is not separately exposed — document or add it.

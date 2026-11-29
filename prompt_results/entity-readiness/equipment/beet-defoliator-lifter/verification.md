@@ -1,32 +1,30 @@
-# Verification record — Beet defoliator + lifter set
+# Verification — Beet defoliator + lifter set (re-audit)
 
-Persona fixed for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No dispatcher probe was authorized or run; no seed-1 or reference-profitability figure is used as evidence.
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
 
-**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic, hidden state or agent friction; Low = localized schema/document/helper drift.
+## What was verified
 
-## What was re-verified
+- Catalog identity, literals and lead for `beet_defoliator_lifter` against `catalog/data/equipment.json` and `catalog/equipment.ts#parseEquipmentCatalog`.
+- `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys` and `invokeTool` for exposed/reachable gates.
+- Each named engine helper → live caller → Night/tick → observation → ledger/scoring → invariants, including every prior finding's exact symbol and line.
+- Post-invoke invariants (`runner/dispatcher.ts:1579`) and per-tick invariants (`engine/tick.ts:103`).
+- `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` as the implementation map.
 
-1. Catalog identity: one `beet_defoliator_lifter` row with all prompt literals in `src/farmbench/catalog/data/equipment.json` — source-verified.
-2. Operation membership in `EQUIPMENT_OPERATIONS` and provider-visible machinery tool entries — source-verified.
-3. Every symbol cited in the prompt was located in current `src/farmbench/**/*.ts` and its body read; absent symbols were recorded as gaps, not assumed.
-4. Each stale COMMON and entity finding was re-checked; resolved claims were moved to `now-fixed`, residuals retained with corrected scope.
-5. Ranked findings each carry an exact file/symbol fix and a positive and negative regression scenario.
+## What was NOT verified
 
-## Evidence classification of the material claims
+- No fixed-seed dispatcher run: success paths, idempotency under `invokeTool` and multi-season persistence are **not runtime-probed**.
+- No `bun test`, no full check chain, no live model provider.
+- Economic profitability: not inferred from the scripted reference or one seed.
 
-- source-verified: catalog literals, function bodies, guard codes, constants, registration/alias structure, ledger/NAV seams.
-- source-derived: 3 ac/h × 365-day horizon arithmetic where relevant; no economic conclusion is drawn from it without a runtime run.
-- committed-artifact: README/CHANGELOG/lat.md design statements consulted for intent only.
-- runtime-probed: none. A fixed-seed public-dispatcher probe was not authorized for this re-run.
+## Deliverable completeness
 
-## Limits
+- README.md, findings-and-fixes.md, verification.md and 13 stage documents are present and rewritten against current source.
+- Every open finding carries an exact file/symbol fix plus positive and negative regression scenarios (see `findings-and-fixes.md`).
 
-- No `bun test`, full check chain, or live model provider was run.
-- Second-season persistence and true 365-day terminal-state reachability remain unverified.
-- Economic viability is reported separately from technical support and is not established here.
+## Consistency checks
 
-## Integrity
-
-- Only the 16 files in this folder were written; source, tests, config, `lat.md/`, prompts, golden/reference artifacts and all other folders were left untouched.
+- All 8 assigned folders were rewritten; no folder outside the assignment was touched.
+- No source, test, config, prompt, `lat.md/` or golden/reference artifact was modified.
+- Evidence labels are applied per claim; resolved findings are marked, not silently dropped.

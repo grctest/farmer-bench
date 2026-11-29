@@ -1,51 +1,49 @@
-# Audit: Barley (spring type) (`barley`) entity readiness
+# Audit: Barley (spring type) (`barley`) entity readiness — re-run against current source
 
-**Overall verdict: Partially functional.** Technical support: Partially functional — N-driven protein/malting grading is live and observable, but a 3 C shared spring-grain gate and straw other-income timing remain.  Economic result: Not verifiable — no fixed-seed probe; 95 bu/ac x 450¢/bu and the malting premium are references, not realised profit.
+**Overall verdict: Partially functional.** Technical support: **Partially functional** — the malting/feed loop is live (N-driven protein, DON rejection, grade-aware sale), but a 3 °C calibrated spring-grain gate conflicts with the published 4 °C contract and straw byproduct revenue posts at harvest. Economic result: **Not verifiable** — no fixed-seed dispatcher probe; 95 bu/ac × 450¢/bu and the malting premium are references, not realised profit.
 
 ## Auditor persona and evidence boundary
 
-- Fixed seed `farmbench-crop-audit-barley`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
-- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
-- Labels used: **source-verified**, **committed-artifact**, **historical**; **runtime-probed** appears only as `NOT RUN` rows.
+- Seed `farmbench-entity-audit-barley`, ruleset `standard`, opening scenario `standard`, horizon 365 days. `runtime-probed: NOT RUN` (no operator authorization for a public-dispatcher probe); no `bun test`, full check chain or live model provider.
+- Source-first: every claim re-derived from current `src/farmbench/**` and the permitted non-test `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
+- Labels: **source-verified**, **committed-artifact** (prior folder + design docs), **historical** (stale prompt text), **runtime-probed: NOT RUN**.
 
-## Entity facts verified at source
+## Entity facts (source-verified)
 
-- Catalog `barley`/`Barley (spring type)`; `CROP_IDS` includes `barley`; `catalog/data/crops/barley.json`.
-- Seed 90 lb/ac (provenance fs25_reference); stand 0.85; GDD 4/28 C, 1,100 C-days, no vernalization.
-- Planting Mar 20-Apr 25 (opt Mar 25-Apr 10); `FINAL_PLANTING_DAYS.barley`=125; harvest Jul 5-Aug 10.
-- Grain profile: 48 lb/bu; ideal 12.5-13%; safe 12-13%; severe/gate 13.5%.
-- N 80 lb/ac; feed bid 450¢/bu; ceiling 95 bu/ac; flags stubble_crop/storage_sensitive/straw_yielding; programme `malting_barley`.
-- `maltingBarleyQuality` grades malting only at protein 9-12.5%, moisture <=13.5%, germination >=95%, quality >=0.75; DON rejects; `barleyProteinPctFromNitrogen` lives in crop-nutrients.ts.
+- `CROP_IDS` includes `barley`; catalog `barley.json`: `Barley (spring type)`, GDD 4/28 °C, 1,100 °C-days, 90 lb/ac seed, 0.85 stand, 265 L/ha fs25 reference, Mar 20–Apr 25 window (opt Mar 25–Apr 10), Jul 5–Aug 10 harvest, 95 bu/ac ceiling, 450¢/bu feed bid, 80 lb N/ac, flags `stubble_crop`/`storage_sensitive`/`straw_yielding`.
+- Handling profile: 16–20% field moisture, 12.5–13% ideal, 12–13% safe, 15% severe gate, 48 lb/bu test weight.
+- `malting_barley` programme resolves in `SPECIALTY_PROGRAMME_TERMS`; `maltingBarleyQuality` accepts 9–12.5% protein, ≤13.5% moisture, ≥95% germination, ≥0.75 quality and rejects Fusarium/DON; `barleyProteinPctFromNitrogen` lives in `crop-nutrients.ts:127`.
+- Final planting day 125; `FINAL_PLANTING_VOID_FACTOR = 0.7`; mulch bonus includes barley.
 
 ## Stage index
 
 | Stage | Subject | Verdict | Document |
 |---|---|---|---|
 | 1 | Identity, catalog and discovery | Fully functional | stage-01-identity-catalog-discovery.md |
-| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
-| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
-| 4 | Weather and climate - good and bad | Fully functional | stage-04-weather-and-climate.md |
-| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
-| 6 | Planting calendar - right, too early, too late | Partially functional | stage-06-planting-calendar.md |
+| 2 | Site and soil — best and worst ground | Fully functional | stage-02-site-and-soil.md |
+| 3 | Nutrition — good and bad | Fully functional | stage-03-nutrition.md |
+| 4 | Weather and climate | Fully functional | stage-04-weather-and-climate.md |
+| 5 | Management practices | Fully functional | stage-05-management-practices.md |
+| 6 | Planting calendar | Partially functional | stage-06-planting-calendar.md |
 | 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
-| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
-| 9 | Harvest execution and quality grading | Fully functional | stage-09-harvest-execution-grading.md |
-| 10 | Sale economics by quality grade | Fully functional | stage-10-sale-economics.md |
-| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
+| 8 | Harvest timing | Fully functional | stage-08-harvest-timing.md |
+| 9 | Harvest execution and grading | Fully functional | stage-09-harvest-execution-grading.md |
+| 10 | Sale economics by grade | Fully functional | stage-10-sale-economics.md |
+| 11 | Storage, rot and price | Fully functional | stage-11-storage-spoilage-price.md |
 | 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
-| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
+| 13 | Profit, invariants, repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
 
 ## Current findings (4)
 
-- **F-BAR-01 (Low)**: Prompt cites barleyProteinPctFromNitrogen in crop-quality.ts; the live symbol is in crop-nutrients.ts
-- **F-BAR-02 (Medium)**: Calibrated spring-grain gate is 3 C, not the published 4 C
-- **F-BAR-03 (Low)**: Malting band source/plan discrepancy not reconciled from plans (out of scope)
-- **F-BAR-04 (High)**: Straw byproduct posts other_income at harvest
+- **F-BAR-01 (Low)** — prompt cites `barleyProteinPctFromNitrogen` in `crop-quality.ts`; live owner is `crop-nutrients.ts`.
+- **F-BAR-02 (Medium)** — calibrated spring-grain soil gate 3 °C vs published 4 °C.
+- **F-BAR-03 (Low)** — 11.5–13.5% vs 9–12.5% malting-band discrepancy remains out of scope (`plans/` excluded).
+- **F-BAR-04 (High)** — straw byproduct posts `other_income` at harvest.
 
-## Now-fixed items (not counted as current findings)
+## Now-fixed items (not counted)
 
-- Nitrogen-driven protein is wired: barleyProteinPctFromNitrogen lives in crop-nutrients.ts and maltingBarleyQuality grades malting vs feed in crop-completion.ts.
-- The 48 lb/bu profile, malting_barley programme, stubble/straw/mulch flags and protein projection in observation are all live.
-- Fusarium/DON rejection blocks the malting price (crop-completion.ts#harvestCompletion).
+- N-driven protein is live and observed: `crop-nutrients.ts#barleyProteinPctFromNitrogen`, `crop-quality.ts#maltingBarleyQuality`, field-status protein projection at `observability.ts:639`.
+- 48 lb/bu profile, `malting_barley` programme, stubble/straw/mulch flags and Fusarium/DON rejection are live (source-verified).
+- `advanceStoredCropQuality`, dryer/aeration/mycotoxin chain and 15% severe-moisture gate persist on the lot (source-verified).
 
-See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.
+See `findings-and-fixes.md` for fixes/regressions and `verification.md` for the evidence boundary.

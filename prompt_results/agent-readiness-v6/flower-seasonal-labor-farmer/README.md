@@ -1,37 +1,33 @@
-# The flower seasonal-labor farmer — agentic-readiness audit (v6 re-run)
+# Audit index — The flower seasonal-labor farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No probe or live provider (no authorization) — runtime **not runtime-probed**. Evidence **source-verified**, **committed-artifact** or **historical**.
+**Overall verdict: Partially functional.** Hiring/ramp, crew development, fatigue/PPE/safety, payroll/compliance, and per-cut labour charges are live; the florist delivery/shortfall contract exists but is not bound to cutting-crew availability. Economics are **not verifiable** from source alone.
 
-## Overall verdict
+Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-- **Technical support: Partially functional.** Labor systems are implemented generally: hire market and peak hiring, ramp/onboarding, standing duties, training/performance/morale, fatigue/rest, PPE/safety, payroll/comp and deadline alerts all have live callers, and crew skill/fatigue changes flower lot value through `workerSkillFactor`. Missing: a flower cutting task, per-cut labour charge, florist delivery commitment tied to the crew, cull outlet, flower heat rule; no runtime replay.
-- **Economic viability: Not verifiable.** Per-cut cost and bunch revenue cannot be reconciled without a fixed-seed run; flower prices are provisional (committed-artifact).
+## Stage index
 
-## Premise correction (source-verified)
-
-Flowers are implemented; `lat.md/flowers.md` and `lat.md/machinery-labor.md` are the design maps. Labor mechanics are generic but live.
-
-## Severity counts — Critical 0, High 3, Medium 2, Low 0
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | Focus | Stage verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Peak hiring | Functional (source-only) | [stage-2-peak-hiring.md](stage-2-peak-hiring.md) |
-| 3 Scheduling cuts | Partially functional | [stage-3-scheduling-cuts.md](stage-3-scheduling-cuts.md) |
-| 4 Crew development | Functional (source-only) | [stage-4-crew-development.md](stage-4-crew-development.md) |
-| 5 Fatigue, PPE and safety | Functional (source-only) | [stage-5-fatigue-ppe-and-safety.md](stage-5-fatigue-ppe-and-safety.md) |
-| 6 Payroll and compliance | Functional (source-only) | [stage-6-payroll-and-compliance.md](stage-6-payroll-and-compliance.md) |
-| 7 Per-cut cost and delivery | Partially functional | [stage-7-per-cut-cost-and-delivery.md](stage-7-per-cut-cost-and-delivery.md) |
-| 8 Profit and repeatability | Not verifiable | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) |
+| [1 — Orientation](stage-1-orientation.md) | hire market, org chart, exposure, performance, capacity | Supported |
+| [2 — Peak hiring](stage-2-peak-hiring.md) | candidate pool, peak premium, hiring cost, rollback | Supported |
+| [3 — Scheduling cuts](stage-3-scheduling-cuts.md) | standing duty, skill factor, qualified binding | Supported (SL-05 caveat) |
+| [4 — Crew development](stage-4-crew-development.md) | training, performance, morale | Supported |
+| [5 — Fatigue, PPE, safety](stage-5-fatigue-ppe-and-safety.md) | rest, PPE, incidents, owner exposure | Supported |
+| [6 — Payroll and compliance](stage-6-payroll-and-compliance.md) | deposit, penalty, workers' comp, filings | Supported |
+| [7 — Per-cut cost and delivery](stage-7-per-cut-cost-and-delivery.md) | cut charge, crew vs delivery | Partial (SL-05) |
+| [8 — Profit and repeatability](stage-8-profit-and-repeatability.md) | labour reconciliation, second cycle | Source-supported; economics unverifiable |
 
-## Top open issues
+## Findings summary
 
-1. **SL-04 (High):** no flower cutting task or per-cut labour charge.
-2. **SL-06 (High):** no cull outlet for crew-cut rejects.
-3. **SL-05 (Medium):** no florist delivery commitment tied to a cutting crew.
+- **SL-05 — Medium** (partially resolved): florist slots/shortfall are live but not bound to cutter availability.
+- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup`/`FLOWERING_HEAT_RULES` (bloom peak that sets cutting demand).
+- **AUD-01 — Low** (not a source defect): prompt premise "no flower-specific cutting task / per-cut rate" is stale.
 
-Now-fixed: **AUD-03** (`sell_direct` standing block live).
+## Now-fixed since the prior audit (do not re-report)
+
+- **SL-04** per-cut labour charge — `crop-completion.ts:1359-1399` posts a `Flower cut labour` ledger line sized by `workerSkillFactor`.
+- **SL-06** cull outlet — `flower_cull` channel (`markets.json:108-122`).
+- **AUD-03** buyer standing — `market-channels.ts:359`.
+- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

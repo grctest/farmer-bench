@@ -1,45 +1,41 @@
-# Stage 6: Cash-crop interplay — intercrop-grazing-farmer
+# Stage 6 — Cash-crop interplay (Intercrop-grazing farmer)
 
-## Stage verdict
+Current-source snapshot for stage 6. Verdict: **Partially functional**.
 
-Partially functional (source-verified).
+## Public surface and exact trace
 
-## Scope
-
-`intercropFactor` into `createAgronomySystem` for the early competition window; termination N/residue into soil, yield and quality; `cerealRyeImmobilizationPenaltyLbAc` and `applyCropNutrientUptake` callers.
+- **Public tool/action:** intercropFactor into createAgronomySystem; termination N/residue into soil/yield/quality; cerealRyeImmobilizationPenaltyLbAc; applyCropNutrientUptake
+- **Registration / availability / phase:** Competition window ends at implemented age; credit paths distinct
+- **Handler → engine mutation:** intercropping.ts#intercropFactor → agronomy.ts#createAgronomySystem; soil.ts#coverCropNitrogenCredit; nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc; crop-nutrients.ts#applyCropNutrientUptake
+- **Scheduler / Night caller:** Night crop passes apply competition and nutrient uptake
+- **Persisted state and invariants:** soil N/residue and crop stand state persisted
+- **Observation / alert:** field status discloses soil N/residue; no caller credit accepted
+- **Ledger / NAV settlement:** yield/quality priced at harvest from persisted state
+- **Exact source symbols:** engine/intercropping.ts#intercropFactor; engine/agronomy.ts#createAgronomySystem; engine/soil.ts#coverCropNitrogenCredit; engine/crop-nutrients.ts#applyCropNutrientUptake
 
 ## Evidence matrix
 
-| Gate | Current source | Evidence |
-|---|---|---|
-| Exposed | Companion quality factor is published in status/observation | source-verified |
-| Reachable | Active companion seam gates the factor | source-verified |
-| Executed | `fieldPestQuality`/`createAgronomySystem` consumes `intercropFactor` through the per-field quality index | source-verified |
-| Effective | Competition applies only while `age <= 60`; post-termination N via `applyNutrients`; residue added | source-verified |
-| Observable | `qualityFactor`, `nitrogenCreditKgHa` in status | source-verified |
-| Settled | Yield/quality feed crop sale gates; no caller-supplied credit accepted | source-verified |
-| Repeatable | Year-aware age math in `intercropFactor`/`coverTerminationReady` | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Positive path
+## Seven-gate classification
 
-Early competition depresses cash-crop quality for the first 60 days; after termination, N and residue enter soil and quality recovers.
+- **Exposed:** helpers, not standalone tools (source-verified).
+- **Reachable:** field/crop prerequisites apply.
+- **Executed:** agronomy/nutrient callers live.
+- **Effective:** competition and N/residue change persisted soil/yield.
+- **Observable and recoverable:** field status discloses effects.
+- **Settled and durable:** settlement uses persisted yield/quality.
+- **Repeatable and economical:** credit mismatch on rye (L-60-4); no season run.
 
-## Negative / guard path
+## Findings touching this stage
 
-A field with no companion has factor exactly 1. **C-60-1** blocks reaching the termination payoff through the public tool. **L-60-4:** companion rye termination does not apply `cerealRyeImmobilizationPenaltyLbAc` while standard advice does.
+- **C-60-1 [Critical]** direct companion termination is unreachable behind a work-order prerequisite — see findings-and-fixes.md.
+- **L-60-4 [Low]** companion rye termination bypasses immobilization advice — see findings-and-fixes.md.
 
-## Exact source citations
-
-- src/farmbench/engine/intercropping.ts#intercropFactor#INTERCROP_PROFILES#terminateIntercrop
-- src/farmbench/engine/agronomy.ts#createAgronomySystem#fieldPestQuality
-- src/farmbench/engine/soil.ts#coverCropNitrogenCredit; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake
-- src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **C-60-1 (Critical):** termination payoff unreachable.
-- **L-60-4 (Low):** companion vs standard cover credit mismatch.
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

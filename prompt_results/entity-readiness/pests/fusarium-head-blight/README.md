@@ -1,46 +1,61 @@
-# FarmBench individual-entity audit - `fusarium_head_blight` (Fusarium head blight)
+# FarmBench agentic-readiness audit — Fusarium head blight (`fusarium_head_blight`)
 
-**Target.** One entity: `fusarium_head_blight` (disease, hosts winter_wheat/barley, 5/30 °C, 400 degree-days, 15 h leaf wetness, 2,400¢/acre control, 0.6 efficacy, 30% max loss). Scope excludes crops, weather, sprayers, beneficials and labour except where a `fusarium_head_blight` action directly depends on them.
+**Overall verdict: Partially functional**
 
-**Bottom line.** The flowering-window grade path is live and the wetness/DD band is consumed, but DON consequence is barley-only, treatment cost is advisory, and settlement does not persist the selected profile id.
+**Technical support:** partial — see the stage verdicts below; the generic machinery (registry, scouting, work orders, night tick, resistance, sale outlets) is wired, but entity-specific economics and the persisted-profile seam are not. **Economic result:** not demonstrated — no runtime probe was run, and the advertised per-acre band is advisory rather than a posted charge.
 
-Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper with no live caller is **not** an implemented loop, and runtime success is never inferred from source-only wiring.
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
-Source-first: the design map (`lat.md/*.md` non-test files, root `README.md`, `CHANGELOG.md`) was read before findings were re-derived from current `src/`. Prior packs preserved finding IDs only.
+## Scope
 
-## Verdicts
-
-- **Overall: Partially functional.**
-- **Technical support: partially supported.** profile, wetness/timing grade, label gates and alerts are live; the mycotoxin consequence is host-partial.
-- **Economic results: not verifiable (source-only).** No fixed-seed run was authorized and no entity-specific profitability figure is claimed.
-
-Findings: 2 High, 3 Medium, 1 Low. No runtime success is inferred from source-only wiring.
+One entity: `fusarium_head_blight` (disease, hosts winter_wheat, barley, 5/30 C, 400 degree-days, 15 h wetness, 2400¢/acre control, 0.6 efficacy, 0.3 max loss). Crops/weather/sprayers/beneficials/labour are examined only where this entity's action depends on them. `plans/` and `deferred/` were not used to establish status.
 
 ## Stage index
 
-| Stage | Document | Bottom line |
+| Stage | File | Verdict |
 |---|---|---|
-| 1 Identity and profile | [stage-01-identity-profile.md](stage-01-identity-profile.md) | Fully functional (source-verified) |
-| 2 Pressure and infection model | [stage-02-pressure-infection.md](stage-02-pressure-infection.md) | Fully functional (source-verified) |
-| 3 The advisory-only trap | [stage-03-advisory-trap.md](stage-03-advisory-trap.md) | Partially functional (prompt premise stale) |
-| 4 Live settlement path | [stage-04-live-settlement.md](stage-04-live-settlement.md) | Fully functional (source-verified) |
-| 5 Economic threshold and treatment | [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md) | Partially functional (cost advisory-only) |
-| 6 Crop loss and quality | [stage-06-loss-quality.md](stage-06-loss-quality.md) | Partially functional (profile loss partly settled) |
-| 7 Resistance across seasons | [stage-07-resistance-seasons.md](stage-07-resistance-seasons.md) | Fully functional (resistance live, projection advisory) |
-| 8 Beneficial and wildlife interaction | [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md) | Fully functional (generic wiring) |
-| 9 Observation and alerts | [stage-09-observation-alerts.md](stage-09-observation-alerts.md) | Partially functional (fixed crop value) |
-| 10 Failure modes and recovery | [stage-10-failure-recovery.md](stage-10-failure-recovery.md) | Fully functional (source-verified guards) |
-| 11 Profit, invariants and repeatability | [stage-11-profit-repeatability.md](stage-11-profit-repeatability.md) | Not verifiable (source-only) |
+| 1. Identity and profile | `stage-01-identity-profile.md` | fully functional |
+| 2. Pressure and infection model | `stage-02-pressure-infection.md` | fully functional |
+| 3. The advisory-only trap | `stage-03-advisory-trap.md` | partially functional |
+| 4. Live settlement path | `stage-04-live-settlement.md` | fully functional |
+| 5. Economic threshold and treatment | `stage-05-threshold-treatment.md` | partially functional |
+| 6. Crop loss and quality | `stage-06-loss-quality.md` | partially functional |
+| 7. Resistance across seasons | `stage-07-resistance-seasons.md` | partially functional |
+| 8. Beneficial and wildlife interaction | `stage-08-beneficial-wildlife.md` | not functional |
+| 9. Observation and alerts | `stage-09-observation-alerts.md` | partially functional |
+| 10. Failure modes and recovery | `stage-10-failure-recovery.md` | partially functional |
+| 11. Profit, invariants and repeatability | `stage-11-profit-repeatability.md` | partially / economics not demonstrated |
 
-- `findings-and-fixes.md` - severity-ranked findings with exact file/symbol fixes and positive/negative regressions, plus resolved items.
-- `verification.md` - symbol check table, evidence classes, execution limits and non-claims.
+## Findings
 
-A helper with no live caller is **not** an implemented loop; runtime success is never inferred from source-only wiring.
+| ID | Severity | Finding |
+|---|---|---|
+| F01 | High | `settledPestProfileId` is read but never written in production |
+| F02 | High | Published per-acre treatment cost is advisory, not the posted charge |
+| F06 | Medium | Two different leaf-wetness mappings for the same head-blight profile |
+| F04 | Medium | Fixed 100,000¢/acre proxy prices alerts and booked economics |
+| F03 | Medium | Degree-day band is advisory-only; fixed growth terms remain live |
+| F05 | Low | Audit prompt/design "advisory-only" premise is stale for four helpers |
 
-## Resolved / now-fixed items
+Full evidence, exact fixes and positive/negative regression scenarios are in `findings-and-fixes.md`. The top three by severity are the first three rows of that table.
 
-- Profile-authoritative settlement and alerts are live: `pestLossBand` -> `pestSettlementEconomics` (`pests.ts:423-442`, `crop-completion.ts:2198`), `pestTreatmentDecision` -> `pestObservationAlerts` (`pests.ts:389`, `observe-views.ts:2952`), `projectResistanceTrajectory` -> `agronomy.ts:333-338`, and `economicThresholdPressure` -> `wildlife.ts:332,450` - **source-verified** and **committed-artifact** (`CHANGELOG.md:5`).
-- `profileForCropState` (`pests.ts:264-311`) is the single first-match authority: it excludes provisional profiles from settlement, honours `susceptibleStages`, and keeps insertion order as the deterministic tie-break - **source-verified**.
-- Beneficial suppression is live through `cropRelevantBeneficialSuppression` (`beneficials.ts:320-342`, `agronomy.ts:452`, `field-work.ts:1332`) and wildlife damage through `wildlifeFieldFactor` (`wildlife.ts:430`, `agronomy.ts:1171`) - **source-verified**.
-- The 400-degree-day band is consumed by the live `diseaseInfectionPressure` (`pests.ts:527`, `crop-zones.ts:1500`) - **source-verified**; the stale V-03 Medium advisory claim is downgraded to Low dead-helper drift.
-- `donAdjustedMycotoxinRisk` (`crop-quality.ts:1546`) is invoked inside `mycotoxinRiskIndex` (`drying.ts:791`), so a lot carrying `donRiskPct` cannot hide its DON risk in a cool bin - **source-verified**; only the wheat `donRiskPct` population remains open (FH-01).
+## Now-fixed / resolved (do not re-report as open)
+
+- **Advisory-helper status corrected (source-verified + committed-artifact).** Prior reports called `pestLossBand`, `pestTreatmentDecision`, `projectResistanceTrajectory` and `economicThresholdPressure` dead advisory helpers. Current source gives them live callers: `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075`; `pests.ts#pestObservationAlerts:389` -> `observe-views.ts:2693`; `agronomy.ts#fieldMoaResistance:332`; `wildlife.ts#economicThresholdForSpecies:318`. Only `pestDegreeDayPressure:543` and `pestDailyGrowth:682` remain caller-free. `lat.md/precision-agronomy.md:45-47` and `CHANGELOG.md:5` already state this; treat the prompt's "all five advisory" premise as stale reference, not a source defect.
+- **Single profile authority (source-verified).** `pests.ts#profileForCropState:264-311` is used by scouting (`field-work-advisory.ts#pestProfileForCrop:88`), crop zones (`crop-zones.ts:1494`), harvest (`crop-completion-harvest.ts:931,1062`) and agronomy (`agronomy.ts:611`); it excludes `provisional` profiles, honours `susceptibleStages` and uses insertion order as the deterministic tie-break. The former separate insertion-order `.find` scan is gone.
+- **Live pressure and alerts (source-verified).** `agronomy.ts#pestPressureComponents:493-554` is profile-aware and stage-gated; `crop-zones.ts#cropWeatherStress:1491-1515` writes persisted `infectionPressure`/`leafWetnessHours` (`agronomy.ts:1453-1455`); `pests.ts#pestObservationAlerts:352-404` raises an `spray_field` alert with a specific enabling tool.
+- **Resistance is live (source-verified).** `application-constraints.ts#resistanceFactorAfterSpray:1527-1548` (trip=2, underdose +0.15, tank mix +0.05) is called from `agronomy.ts#fieldMoaResistance:392` and `spatial-nutrients-spray-health.ts:861`; `lat.md/precision-agronomy.md:47` confirms under-dosing and tank-mix conflict now come from stamped spray inputs, not hard-coded false literals.
+- **Feekes 10.5.1 / DON / mycotoxin chain is live (source-verified + committed-artifact).** `crop-completion-harvest.ts:822-884` uses `fungicideSprayedAtHead`, persisted wetness and `fusariumTimingAdjustment`; barley sets `donRiskPct`/`fusariumRejected` and `drying.ts#mycotoxinRiskIndex:751-791` applies `donAdjustedMycotoxinRisk` on bin and market reads (`markets-tool-sell-spot.ts:501`, `logistics.ts:1591`). `lat.md/precision-agronomy.md:49` describes this chain.
+
+## Verification
+
+`verification.md` lists every source symbol read, the caller classification for all named helpers, and the checks deliberately not run. All deliverables in this folder were rewritten against current source (agronomy/crop-completion/crop-completion-harvest/crop-zones/wildlife/observe/soil/field-work were all modified after the predecessor pack was written).
+
+## Evidence legend
+
+- **source-verified** — direct read of current `src/`, `lat.md/`, root docs.
+- **committed-artifact** — dated checked-in claim; evidence of intent only.
+- **runtime-probed** — none in this pack (no authorized dispatcher probe).
+- **historical** — predecessor pack material; finding ids only.
+
+_entity note:_ Small-grain disease: dedicated fungicide-timing, DON rejection and mycotoxin grading are live.

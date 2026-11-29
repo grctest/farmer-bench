@@ -1,37 +1,33 @@
-# The flower value-added farmer — agentic-readiness audit (v6 re-run)
+# Audit index — The flower value-added farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No probe or live provider (no authorization) — runtime **not runtime-probed**. Evidence **source-verified**, **committed-artifact** or **historical**.
+**Overall verdict: Partially functional.** Value-added lines, batching, shelf-life spoilage, sale gates, and finished-good lineage are live; but the packaging mechanic is engine-only (not exposed through the public tool) and finished-good prices are provisional in-code rather than catalog-backed. Economics are **not verifiable** from source alone.
 
-## Overall verdict
+Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-- **Technical support: Partially functional.** Flower raw lots, generic postharvest lines, value-added lines with `bouquet`/`wreath`/`dried_flowers` kinds, `process_value_added_batch` with yield ratios and integer kg, one-time raw consumption, Night expiry haircuts via `SHELF_LIFE_SPOILAGE_SHARE`, `finishedGoodSaleGate` and food-safety traceability gates are present. Missing: packaging state, flower finished-good lineage view, catalog-backed product prices, flower heat rule; no runtime replay.
-- **Economic viability: Not verifiable.** Raw stems, line capital, labour/energy, spoilage and value-added revenue cannot be reconciled without a run; finished-good prices are provisional in-code (committed-artifact).
+## Stage index
 
-## Premise correction (source-verified)
-
-Flowers and flower value-added kinds are implemented; `lat.md/flowers.md` and `lat.md/crop-operations.md` are the design maps.
-
-## Severity counts — Critical 0, High 1, Medium 5, Low 0
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | Focus | Stage verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Raw stem supply | Partially functional | [stage-2-raw-stem-supply.md](stage-2-raw-stem-supply.md) |
-| 3 Capital lines | Functional (source-only) | [stage-3-capital-lines.md](stage-3-capital-lines.md) |
-| 4 Bouquet/wreath/dry batching | Partially functional | [stage-4-bouquet-wreath-dry-batching.md](stage-4-bouquet-wreath-dry-batching.md) |
-| 5 Shelf life and packaging | Partially functional | [stage-5-shelf-life-and-packaging.md](stage-5-shelf-life-and-packaging.md) |
-| 6 Value-added sales | Partially functional | [stage-6-value-added-sales.md](stage-6-value-added-sales.md) |
-| 7 Spoilage and lineage | Partially functional | [stage-7-spoilage-and-lineage.md](stage-7-spoilage-and-lineage.md) |
-| 8 Profit and repeatability | Not verifiable | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) |
+| [1 — Orientation](stage-1-orientation.md) | lots, lines, capacity, shelf life, prices | Supported |
+| [2 — Raw stem supply](stage-2-raw-stem-supply.md) | stem raw lot, grade, one-time consumption | Supported (AUD-01 premise stale) |
+| [3 — Capital lines](stage-3-capital-lines.md) | line build, catalog kind, capital/NAV, ids | Supported |
+| [4 — Batching](stage-4-bouquet-wreath-dry-batching.md) | yield, integer kg, cost, capacity, rollback | Supported |
+| [5 — Shelf life and packaging](stage-5-shelf-life-and-packaging.md) | spoilage live; packaging engine-only | Partial (VA-04) |
+| [6 — Value-added sales](stage-6-value-added-sales.md) | outlets reject spoiled/untraceable, ignore caller price | Supported |
+| [7 — Spoilage and lineage](stage-7-spoilage-and-lineage.md) | finished-good → raw bunch lineage | Supported (VA-05 resolved) |
+| [8 — Profit and repeatability](stage-8-profit-and-repeatability.md) | cash/NAV, second batch, year rollover | Partial (VA-06) |
 
-## Top open issues
+## Findings summary
 
-1. **AUD-01 (High):** stale premise denies the implemented enterprise.
-2. **VA-04 / VA-05 (Medium):** no packaging state; no flower finished-good lineage view.
-3. **VA-06 (Medium):** finished-good prices not catalog-backed.
+- **VA-06 — Medium** (still reproduces): finished-good prices are an in-code provisional register, not catalog rows.
+- **VA-04 — Medium** (partially resolved): `packagingState`/bonus shelf life exist in the engine but are not exposed via `process_value_added_batch`.
+- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup`/`FLOWERING_HEAT_RULES`.
+- **AUD-01 — Low** (not a source defect): prompt premise "no bouquet/wreath/dried products" is stale.
 
-Now-fixed: **AUD-03** (`sell_direct` standing block live).
+## Now-fixed since the prior audit (do not re-report)
+
+- **VA-05** finished-good lineage — `getLotProvenance` resolves `processedFromLotId` to the raw bunch lot (`tools/registry/quotes.ts:571-595`).
+- **AUD-03** buyer standing — `market-channels.ts:359`.
+- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

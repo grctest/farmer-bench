@@ -1,42 +1,42 @@
-# Stage 4: Shortage tiers — body-condition and reserve farmer
+# Stage 4: Shortage tiers — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium BC-02.
+Partially functional (Medium BC-02)
 
-## Scope
+## Scope and gates
 
-Sequential allocation, hunger/thirst tiers, cohort/individual attribution, condition drift and production loss from real shortfalls.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Reserve alerts published | source-verified |
-| Reachable | Shortfall seam in herd state | source-verified |
-| Executed | `allocateSequentialShares` distributes deterministically | source-verified |
-| Effective | `hungerTierForShare`/`thirstTierForShare` drive condition drift in realism detail | source-verified |
-| Observable | Standard status omits worst tier/affected heads | source-verified |
-| Settled | Production loss settled at Night | source-verified |
+| Exposed | Tier helpers exist | source-verified |
+| Reachable | Realism per-head allocation only | source-verified |
+| Executed | `allocateSequentialShares` consumes tiers | source-verified |
+| Effective | Condition drift + production loss from real shortfalls | source-verified |
+| Observable | Standard status omits tiers (BC-02) | source-verified |
+| Settled | Shortfall production effect live | source-verified |
 | Repeatable | Deterministic allocation | source-verified |
+
+## Trace (source-verified)
+
+Sequential allocation, hunger/thirst tiers and condition drift produce real production loss, but the tier that drives mortality is published only in realism cohort detail, not in standard `herdStatus` (BC-02).
 
 ## Positive path
 
-A short herd's per-head shares produce the correct hunger/thirst tier and condition drift.
+A realism-detail short herd shows worst tier and affected heads.
 
 ## Negative / guard path
 
-**BC-02:** in `standard` detail the agent cannot see the tier that drives mortality; only cohort/individual detail exposes it.
+A standard-detail short herd hides the tier driving loss (BC-02).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares#hungerTierForShare#thirstTierForShare#conditionDrift
-- src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency#settleMortality
+- `engine/livestock-reserves.ts#allocateSequentialShares#hungerTierForShare#thirstTierForShare#conditionDrift`
+- `engine/livestock-tick-helpers.ts#herdSufficiency`
+
+## Stage finding
+
+**BC-02 (Medium):** tier view hidden in standard.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **BC-02 (Medium):** standard-detail tier blindness.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,42 +1,38 @@
-# Stage 4: Scheduling, capacity, fatigue and overtime
+# Stage 4 — Scheduling, capacity, fatigue and overtime
 
-## Auditor stance
-
-Seed `farmbench-audit-049-operator`, 365 days. **Stage verdict: Functional (OPE-03 FIXED, OPE-05 Low).** Evidence: source-verified + committed-artifact. Runtime not re-probed.
+Scope: verify operator hours in capacity, fatigue accrual/recovery, `OPERATOR_EXHAUSTED`, day cap, and 1.5× overtime on all mutation paths. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Operator hours in capacity | `capacityResourcesForState` (`scheduler/capacity.ts:193-230`) | source-verified | crew = 1 + employed hands |
-| Fatigue accrual/recovery | `updateWorkerDay` (`labor.ts:112-132`), `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (`:141`) | source-verified | 5×(hours−8) capped 100; nightly recovery |
-| `OPERATOR_EXHAUSTED` | `delegation.ts:620`, `workforce.ts:255,419`, `tools/registry/field-work.ts:813`, `tools/registry/labor.ts:1139-1150` | source-verified | fatigue ≥90 removes availability with specific code |
-| Daily cap | `withinOperatorDailyShiftCap` (`labor.ts:337-348`), `recordOperatorHoursWorked` (`:355-386`) | source-verified | shiftHours×1.5 enforced across the day |
-| Overtime 1.5x | Night `labor-system.ts:894`, machinery-configure `tools/registry/machinery-configure.ts:632`, `assign_task` `tools/registry/field-work.ts:826` | source-verified + committed-artifact | OPE-03 FIXED in `b22a8a34` |
+| Operator hours in capacity | `capacityResourcesForState` (`scheduler/capacity.ts`) | source-verified | crew = owner + employed hands |
+| Fatigue/recovery | `fatigueGainForHours` (`labor.ts:136-141`), `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (`:289`) | source-verified | `5×max(0,hours−8)`, nightly −12 |
+| `OPERATOR_EXHAUSTED` | `delegation.ts`, `workforce.ts`, `tools/registry/field-work.ts`, `tools/registry/labor.ts` | source-verified | fatigue ≥90 removes availability |
+| Daily cap | `withinOperatorDailyShiftCap` (`labor.ts:485-496`), `recordOperatorHoursWorked` (`:503-534`) | source-verified | shiftHours×1.5 across the day |
+| Overtime 1.5× | Night `labor-system.ts:894-898`, machinery-configure, `assign_task` `tools/registry/field-work.ts:826` | source-verified | OPE-03 fixed on all three paths |
 | Night pass | `createLaborSystem` (`labor-system.ts:719`), private `runNightDomainPasses` (`:678`) | source-verified | OPE-05 citation drift |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | Work-order/field-work/advance-one-day tools registered once; no caller-settable overtime flag. |
-| Reachable | Operator qualified and within daily cap; over-cap work queues. |
-| Executed | Handlers call `updateWorkerDay` with catalog overtime multiplier; Night resets daily seam (`resetOperatorDailyHoursNight`, `labor.ts:389-403`). |
-| Effective | Overtime premium accrues once on all three mutation paths after the Nov-28 fix; fatigue ≥90 blocks binding. |
-| Observable/recoverable | `get_worker_exposure` publishes fatigue/hours; `rest_worker`/`rest_until_fit` recover; `OPERATOR_EXHAUSTED` names next tool. |
-| Settled/durable | Seams persist through Night; runtime survival not probed. |
-| Repeatable/economical | Deterministic fatigue/overtime; no run executed. |
+| Public tool/action + schema | work-order/field-work/advance-one-day tools |
+| Registration / availability | no caller-settable overtime flag |
+| Handler | `updateWorkerDay` with catalog multiplier on each path |
+| Engine mutation | overtime premium accrues once; fatigue persisted |
+| Scheduler/Night caller | `resetOperatorDailyHoursNight` (`labor.ts:536-551`) |
+| Persisted state / invariants | day-keyed hour seam; fatigue 0..100 |
+| Observation / alert | fatigue/hours published; `OPERATOR_EXHAUSTED` names next tool |
+| Ledger/NAV settlement | overtime settled through `settleWorkerPay` at Night |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
+## Findings
 
-The stale OPE-03 defect is resolved: `assign_task` now computes `overtimeAllowed: workerHours > worker.shiftHours` and uses `OWNER_OPERATOR_BANDS.overtimeMultiplier` (`tools/registry/field-work.ts:826`, commit `b22a8a34`), matching the Night path (`labor-system.ts:894`) and machinery-configure (`tools/registry/machinery-configure.ts:632`). `runNightDomainPasses` remains module-private (OPE-05), with `createLaborSystem` as the public entry point.
+OPE-05 (Low); OPE-03 resolved. See `findings-and-fixes.md`.
 
-## Stage findings and fixes
+## Regression scenarios
 
-OPE-03 resolved (committed-artifact), OPE-05 (Low). See `findings-and-fixes.md`.
-
-## Positive / negative regression scenarios
-
-- Positive: a 10 h operator day on an 8 h shift pays 2 h at 1.5x once via `assign_task`.
-- Negative: hours within shift pay plain rate; fatigue ≥90 returns `OPERATOR_EXHAUSTED` with unchanged hours.
+- Positive: 10 h operator day on 8 h shift pays 2 h at 1.5× once via `assign_task`.
+- Negative: within-shift hours pay plain rate; fatigue ≥90 returns `OPERATOR_EXHAUSTED` with unchanged hours.
 - Probe status: **not run**.

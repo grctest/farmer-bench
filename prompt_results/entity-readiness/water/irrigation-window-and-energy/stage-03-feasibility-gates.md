@@ -1,32 +1,28 @@
-# Stage 03 — Feasibility gates
+# Feasibility gates — Irrigation window, stage weights and energy — current-source re-audit
 
-**Gate bottom line:** PASS with one inert sub-gate
-
-a stage-weighted mm decision becomes litres, kWh and cents, changes persisted field water and is priced once at the catalog tariff.
-
-## Trace
-
-- **Exposed** — `irrigate_field` and `schedule_irrigation` share `assertIrrigationOrderGates` (`tools/registry/field-work-irrigation-gates.ts`); result codes are registered in `tools/tool-codes.ts`.
-- **Reachable** — The order-time gate resolves parcel features from state and passes state-derived `droughtSeverityForState`.
-- **Executed** — `checkIrrigationFeasibility` (`water-rights.ts#checkIrrigationFeasibility`) returns exactly `NO_WATER_RIGHT`, `SOIL_SATURATED`, `BELOW_WILTING_POINT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, plus `PIPE_BURST_ACTIVE` (`PIPE_BURST_IRRIGATION_CODE`, `:779`), each with typed `data`.
-- **Effective** — Soil and right checks precede entitlement accounting; capacity subtracts `pumpedTodayLitres`; failed assets gate with `IRRIGATION_ASSET_FAILED` + `repair_infrastructure_asset`.
-- **Observable** — Rejections carry field/permit ids, remaining mm/capacity and reason; the burst rejection names `repair_burst_pipe` (`water-rights.ts:795-809`).
-- **Settled** — Every rejection branch returns without mutating water, soil, ledger or work-order status.
-- **Repeatable** — Guard paths fail closed and can be retried after the enabling tool is used. The setback sub-gate cannot breach because the three distances have no producer — WF-02.
+**Stage bottom line: PARTIAL (WF-02, WF-03).** Entity: irrigation scheduling (window advice, stage weights, volume, energy). Findings carried into this stage: WF-02, WF-03, RESOLVED-1.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Seven named codes are specific and non-destructive | `water-rights.ts#checkIrrigationFeasibility:399-471,779` | source-verified | PASS |
-| Drought is applied at order time too | `field-work-irrigation-gates.ts#assertIrrigationOrderGates` | source-verified | PASS (previously fixed) |
-| Burst rejection enables repair_burst_pipe | `water-rights.ts#pipeBurstIrrigationGate:795-809` | source-verified | PASS |
-| Setback distance inputs have no producer | `field-state.ts:189-191 vs scenario/facade/catalog` | source-verified | FAIL — WF-02 |
+| Exposed | covered by trace fact 1 | engine/water-rights.ts#checkIrrigationFeasibility:360-489, :348-355 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | :373-388, :404-436, :437-463, :464-479 | source-verified (structure) |
+| Executed | covered by trace fact 3 | tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates:70-84, :85-141 | source-verified (structure) |
+| Effective | covered by trace fact 4 | :1110-1117 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | :1110-1117 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | :1110-1117 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | :1110-1117 | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-01 (High)** — discounted full-field entitlement. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-02 (Medium)** — setback gate has no distance producer. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `engine/water-rights.ts#checkIrrigationFeasibility:360-489` returns the exact codes `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`, `BELOW_WILTING_POINT` (union `:348-355`); each branch is non-destructive and carries data for the next enabling tool.
+2. The burst gate runs first (`:373-388`); soil bounds run before accounting (`:404-436`); acreage and volume gates follow (`:437-463`), then available well capacity under drought (`:464-479`).
+3. Order-time gate `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates:70-84` reuses feasibility and adds failed-infrastructure and setback checks (`:85-141`).
+4. RESOLVED-1: burst is now an upfront rejection, not just a completion notice. WF-02: setback distances have no producer. WF-03: at completion an expired/missing right returns state unchanged with no notice (`:1110-1117`).
+
+## Verdict for this stage
+
+PARTIAL (WF-02, WF-03). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

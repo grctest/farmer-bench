@@ -1,24 +1,25 @@
-# Stage 1 — Orientation (Fully functional)
+# Stage 1 — Orientation (advanced-reproduction farmer)
 
-`get_advanced_reproduction_status`, `get_herd_status` and `get_genetics` disclose protocol state, pending AI and transfers.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_advanced_reproduction_status`, `get_herd_status`, `get_genetics` registered |
-| Reachable | Pass | source-verified | livestock domain; `availableToolsForState` `registry.ts:714` |
-| Observable | Pass | source-verified | `advancedReproductionAlerts` (`advanced-reproduction.ts:430-456`) and status projection |
-
-## Trace
-
-`advancedReproductionAlerts` reports timed AI due/overdue per herd (`advanced-reproduction.ts:448-451`); `get_genetics` exposes breedable status and replacement pressure (`registry-livestock-depth.ts:713-759`). Protocol records carry `{protocolId,aiYearIndex,aiDay,completed,succeeded}`. No orientation gap found.
+**Stage verdict: Fully functional.** Breedable species, age/condition, open status, pending AI and transfers are visible through three provider-visible read tools.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Alerts observable | source-verified | `advanced-reproduction.ts#advancedReproductionAlerts:430` |
-| Genetics/herd status observable | source-verified | `registry-livestock-depth.ts:713-759` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Advanced-reproduction status readable (`get_advanced_reproduction_status`) | `advancedReproductionToolEntries` `tools/registry/advanced-reproduction.ts:16`, handler `:88-95` | source-verified | pass |
+| Breedable species gate and readiness | `breedable` `engine/advanced-reproduction.ts:116` | source-verified | pass |
+| Pending AI / transfers recorded | `advancedReproductionAlerts:431`; protocol/transfer records | source-verified | pass |
+| Herd/genetics context readable | `get_herd_status` (`foundation.ts:1021`), `get_genetics` (`registry-livestock-depth.ts:163`) | source-verified | pass |
 
-No open findings. No runtime probe.
+## Complete trace
+
+- **Public tools / schema:** `get_advanced_reproduction_status`, `get_herd_status`, `get_genetics`; provider schemas from `exportToolSchemas` `tools/registry.ts:807` / `toolViewFor:760`.
+- **Registration / availability:** `TOOL_REGISTRY:579`, `availableToolsForState:715`, `providerVisibleTools:741`.
+- **Handler → engine:** read-only handlers call `advancedReproductionAlerts:431` and buildObservation `engine/observe.ts:2702`.
+- **Scheduler / Night caller:** n/a for orientation; `advanceReproductionNight:214` drives pending-AI state.
+- **Persisted state / invariants:** `herd.advancedReproduction` protocols/transfers; `assertStateInvariants` `engine/state/invariants.ts:115`, `assertExpansionState`.
+- **Observation / alert:** pending/overdue AI alerts published.
+- **Ledger / NAV:** read-only.
+- **Repeatability:** safe to repeat.
+
+No open finding at this stage.

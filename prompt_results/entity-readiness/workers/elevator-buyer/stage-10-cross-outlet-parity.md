@@ -1,27 +1,27 @@
-# Stage 10 — Cross-outlet parity with the co-op
+# Stage 10: Interaction with the co-op, neighbour and diseases of grading — Elevator buyer
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Shared graded quote `spotQuoteForLot` | `src/farmbench/tools/registry/community.ts:526`; `engine/market-sale-paths.ts#settledLotPriceCents` | source-verified |
-| Same ticket math both outlets | `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `community.ts:572-577` | source-verified |
-| Shared buyer standing authority | `src/farmbench/engine/buyer-standing.ts:81-126` | source-verified |
-| Co-op premium conditional | `src/farmbench/tools/registry/community.ts:534-542` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Same truth | `buildSettlementTicket` and `buyer-standing.ts#getBuyerStanding` are used across spot/direct/elevator/forward/auction/custom/co-op/finished-good outlets. | source-verified | pass |
+| No premium bypass | No outlet accepts a caller-supplied grade or premium; standing does not bypass quality gates. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `spot_elevator` and `coop_contract` both use the graded quote and `buildSettlementTicket`; caller premium/price cannot bypass grade truth.
-- Buyer standing and blacklist shared; `npc-prairie` classified `npc_farm` and does not inherit member terms.
-- Co-op premium gated by buyer band (co-op CR-01), not a caller label; no outlet accepts a forged grade.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Same grade/dockage/moisture truth — yes. No bypass — yes. Competitor separation — yes.
-
-## Findings raised here
-
-- EL-04 (Low) (preview ticket at co-op).
+Neighbour and NPC deliveries are graded identically to player deliveries.

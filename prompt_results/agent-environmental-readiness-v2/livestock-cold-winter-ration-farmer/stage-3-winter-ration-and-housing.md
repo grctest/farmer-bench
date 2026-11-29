@@ -1,30 +1,19 @@
-# Stage 3 — Winter ration and housing: do actions mutate state or just warn?
+# Stage 3 — Winter ration and housing
 
-Purpose: verify `winterRationForHousing` and housing placement settle. **Verdict: ration/housing mutate state, but the ration read assumes heated water incorrectly.**
+**Verdict: Rations mutate state; water-heated assumption is wrong for confined housing.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/community-welfare.md#Housing and pasture`:59.
-
-## Source verification
-
-- `grazing.ts:459-499` computes hay/silage, frozen-water fraction and ice-breaking hours and feeds the tick's reserve top-up (`livestock-tick.ts:991-1046`) `[source-verified]`.
-- `grazing.ts:470` sets `heated = housing === 'confined'`, so confined rations always report zero frozen water (H1) `[source-verified]`.
-- `tools/registry/field-work.ts:1387` `get_winter_ration` exposes the read; `move_herd` (registered) changes housing `[source-verified]`.
-- Tick freeze uses the separate water-ops seam (`livestock-tick.ts:886`) `[source-verified]`.
+`lat.md/community-welfare.md#Housing and pasture` expects winter housing and rations to mutate herd state, not merely warn.
 
 ## What works
 
-Moving stock into housing changes the ration and reserve draw; the tick top-up consumes inventory and books cost.
+- [source-verified] `winterRationForHousing` (`grazing.ts:459-499`) computes hay/silage/bedding demands from tMin and housing; the tick debits inventory via `topUpWinterReserve` (`livestock-tick.ts:1000-1032`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1:** the agent reads zero frozen-water risk for a confined herd even when no heater was bought, then the tick freezes that water — a fatal planning mismatch `[source-verified]`.
+- [source-verified] `winterRationForHousing` has no `waterHeated` input and sets `const heated = input.housing === 'confined'` (`grazing.ts:467`), reporting `frozenWaterFraction = 0` for every confined herd (`:471,498-499`). The tick's own freeze check uses the separately purchased `herd.waterQuality?.heated || heatedTroughs` (`livestock-tick.ts:886`), so the ration read and settlement disagree (H1).
 
 ## How to fix
 
-Add `waterHeated` to the ration input from the water-ops seam, default false. See `findings-and-fixes.md` H1.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Add `waterHeated: boolean` (default false) to `winterRationForHousing`, sourced from `herd.waterQuality?.heated` / `extendedSystems.waterOps.heatedTroughs`, and pass it from `get_winter_ration` (`tools/registry/field-work.ts:1387`).

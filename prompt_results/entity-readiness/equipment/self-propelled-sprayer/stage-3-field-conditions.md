@@ -5,12 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: wear formula and 5-point cap | `engine/machinery.ts#applyMachineWear:232-255` |
-| source-verified: mud/frost/forced multipliers and wind consideration | `engine/machinery.ts#weatherWearMultiplier:152` |
-| source-verified: grounding below 40 | `engine/machinery.ts#machineGrounded:578`, `#GROUNDED_CONDITION:509` |
-| source-verified: 12 L/h against 400 L tank | `catalog/data/equipment.json`; `engine/machinery.ts#machineFuelBurnL:1280` |
+| --- | --- |
+| source-verified: `wearPoints = min(5, hours × wearFactor × 0.1 × weatherMultiplier)` | `machinery.ts#applyMachineWear:232-245` |
+| source-verified: mud ≥0.85 → 2.5; frozen <2 °C → 1.6; forced → 1.5; high wind drift | `machinery.ts:132-170`; weather spray gates |
+| source-verified: cold-season wearFactor 2 / warm 0.5 | `machinery.ts` wearFactor inputs |
+| source-verified: `GROUNDED_CONDITION = 40` stops work | `machinery.ts:509,578,286` |
+| source-verified: `machineFuelBurnL` debits 12 L/h against 400 L tank | `machinery.ts#machineFuelBurnL:1280`; `equipment.json:177,192` |
 
-## Trace
+## Full implementation trace
 
-`applyMachineWear` derives wear from persisted weather (mud ×2.5, frost ×1.6, forced ×1.5; cold-season factor 2 vs 0.5), caps at 5 points, and recomputes resale. Trafficability/grounding refuses impossible work; wind contributes drift conditions at the spray gate. `machineFuelBurnL` debits 12 L/h against the 400 L tank. Night notices publish wear/reserve/grounding with actionable enabling tools. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** Work-order tools; observation exposes trafficability and wind.
+
+**Registration/availability.** Trafficability/wind gates handler-side and state-derived.
+
+**Handler → engine mutation.** `applyMachineWear` writes condition; `machineWorkRateFactor` returns 0 below 40; `machineGrounded` refuses bind; wind can block a spray pass.
+
+**Scheduler/Night.** A machine crossing 40 mid-order pauses with `MACHINE_GROUNDED`; dry tank pauses before wear/hours.
+
+**Persisted state/invariants.** Condition, tank, engine hours; invariant bounds.
+
+**Observation/alert.** `get_machinery_status`, trafficability/wind alerts, pause reasons.
+
+**Ledger/NAV/settlement.** Wear changes condition → resale/NAV basis; no cash effect.
+
+## Conclusion
+
+Best/worst field conditions and wind feed real wear and spray gating. Evidence class: **source-verified**; no dispatcher probe.

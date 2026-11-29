@@ -1,44 +1,28 @@
-# Verification record — Grain truck + trailer (25 short tons) (`grain_truck_25t`)
+# Verification — Grain truck + trailer (25 short tons)
 
-## Method
+## Method and labels
 
-Source-first re-audit. Design docs under `lat.md/` (non-test) plus root `README.md` and `CHANGELOG.md` were treated as the implementation map; `plans/` and `deferred/` were not used to establish status. Current `src/farmbench/**` was read directly and every prior finding was re-derived before any prior report was consulted.
+Source-only re-audit of current `src/farmbench/**` and non-test `lat.md/` (2026-11-28). No `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.** Persona: `standard`, 365-day horizon; starting-fleet truck condition 60 / 6,500 h / 2,200,000¢, T1, 7-day lead, 0.35 L/km, 300 L; seed not probed.
 
-## Evidence classes used
+## Claims verified
 
-- **source-verified** — direct read of current `src/farmbench/**` on 2026-11-28 (all active findings).
-- **committed-artifact** — dated `lat.md/` design-doc statement read directly (notably `machinery-labor.md:61`).
-- **runtime-probed** — none. No dispatcher/engine run was authorized.
-- **historical** — prior stale audit text, retained only where independently re-verified.
+| Claim | Current source | Label |
+|---|---|---|
+| Truck catalog, prices/lead, 25-ton payload, 3 capabilities; starting 60/6,500 h/2.2M | `catalog/data/equipment.json` | source-verified |
+| Load/validation/status | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#validateMachine:213`; `machinery.ts:755-785` | source-verified |
+| Catalog tank stamped at buy/lease | `machinery.ts#catalogFuelStamp:149` (`:1183`, `:1813`) | source-verified |
+| Compliance gates (payload/GVW/axle/CDL) | `crop-haul.ts#haulLoadGate:60`; `scheduler/index.ts:455` | source-verified |
+| 56 lb/bu hardcode; distance burn per tick | `crop-haul.ts:82,91`; `machinery-system.ts:629-664`; `scheduler/index.ts:2107` | source-verified |
+| Wear/fuel/service/breakdown; nightly odometer | `machinery.ts:232,152,578,1280,213,223,266`; `machinery-system.ts:525,1501` | source-verified |
+| Configure/calibration observability | `machinery.ts:758-759`; `calibration.ts:45,82,302` | source-verified |
+| Repair/auction/lien/fee economics | `machinery.ts:824,855,912,1560,1711`; `machinery-auction.ts:221-270` | source-verified |
+| Tick/ledger/scoring/invariants | `tick.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts` | source-verified |
 
-## Seed / ruleset / scenario / horizon
+## Not verified / explicitly not claimed
 
-No fixed seed / ruleset / opening scenario / horizon was bound: the prompts allow a public-dispatcher probe only with explicit operator authorization, which was not given. All claims below are source-derived (or dated-doc / prior-audit evidence); runtime success is explicitly NOT re-probed. Source arithmetic is used only to establish that a mechanism is wired or that a defect exists, never to assert a dispatch succeeds.
+- No fixed-seed 365-day run; no runtime success, profitability or terminal-state claim.
+- No catalog, config, test, source or `lat.md/` file modified; no file outside the eight assigned folders touched.
 
-## Scope guardrails honoured
+## Scope guardrails
 
-Only systems a direct action depends on were traced: catalog/acquisition, work-order and capability gates, wear/service/repair/lay-up, the downstream storage/dairy/crop/field chain, resale/auction/NAV, observation, ledger/scoring and invariants. Broader farm strategy, household and contractor-management mechanics were not audited except as a capacity/fallback for this entity.
-
-## Doc/source reconciliation
-
-`lat.md/machinery-labor.md:61` (updated after the prior audit) now documents that `applyMachineOdometer` runs unconditionally at Night in every ruleset and that `recordMachineDistanceKm` is the realism-only writer. The prior `odom-drift` finding is therefore **resolved** and removed from active findings for this entity. The same doc line documents that the 7,500¢ failed-sale fee is posted in `settle_machine_auction` and relisting is free, so `auction-fee` remains only a prompt-wording divergence.
-
-## What was verified, and what was not
-
-- Verified in source: catalog identity/prices/lead/capabilities, registry exposure, handler → engine mutation → Night/scheduler, persisted state, rejection codes, observation, ledger/NAV/scoring and invariants for every stage.
-- Not probed: dispatcher success, fixed-seed 365-day economics, two-truck parallel throughput, parlor-condition milk delta, TMR ration milk response, dumped-milk loss.
-- No source, test, config, `lat.md/`, prompt, golden/reference artifact or folder outside this entity folder was modified.
-
-## Stable source anchors
-
-- `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` / `#parseEquipmentCatalog` / `#validateMachine`
-- `src/farmbench/engine/machinery.ts#applyMachineWear` / `#weatherWearMultiplier` / `#breakdownHazard` / `#machineGrounded` / `#machineFuelBurnL` / `#machineHoursUntilService` / `#machineMaintenanceCostCents` / `#checkMachineConfigure` / `#repairDowntimeDays` / `#repairQuoteCents` / `#repairNetNavCents` / `#resaleValueAtCondition` / `#realisticResaleValueCents` / `#auctionRealisedGrossCents` / `#auctionSettlement` / `#coldStartFailureRisk` / `#machineColdExposureLossPct`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / `#workOrderFuelBurnL` / `#fuelCapacityFor` / `#MACHINE_LAY_UP_COST_CENTS` / `#applyCalibrationConsequences`
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine` / `#sellMachine` / `#leaseMachineCostCents`
-- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` / `#CALIBRATION_INTERVAL_DAYS`
-- `src/farmbench/engine/dairy-operations.ts#dailyMilkKg` / `#dairyTankTick` / `#tankDumpNotice`
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+Bins, elevators, buyers, dryer and contractors examined only as truck dependencies.

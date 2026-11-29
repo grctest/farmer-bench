@@ -1,48 +1,48 @@
 # Stage 2 — Build
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F14-01 fixed and re-verified).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source** (F14-01 re-verified fixed).
 
 ## Scope
 
-`build_fish_pond fieldId=... acres=...`; owned/unoccupied field requirement, capital and structure postings, unique pond/structure ids, NAV and the exact enabling-tool response.
+`build_fish_pond(fieldId, acres)`; owned/unoccupied field requirement, capital and structure postings, unique pond/structure IDs, NAV, exact enabling-tool response.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `build_fish_pond` registered once with field/acres schema. | source-verified |
-| Reachable | Requires an owned, unoccupied parcel; lease is not sufficient. | source-verified |
-| Executed | `buildFishPond` posts capital and creates pond + structure ids. | source-verified |
-| Effective | Pond appears in `extendedSystems.aquaculture.ponds`; structure in NAV. | source-verified |
-| Observable/recoverable | Non-owned field → `FIELD_NOT_OWNED` with `enablingTool: 'buy_land'` (animal-enterprises.ts:627-630). | source-verified |
-| Settled/durable | Capital posted once; unique id per pond/structure. | source-verified |
-| Repeatable/economical | Second build on the same field rejected; third pond within `MAX_FISH_PONDS`. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | One registration with required `fieldId`/`acres`; aliases normalized. | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:417-490`; `TOOL_ARG_KEYS_BY_NAME` | source-verified | Pass |
+| Reachable | Requires an owned, unoccupied field; lease is rejected (`FIELD_NOT_OWNED`, enabling `buy_land`). | `src/farmbench/engine/animal-enterprises.ts#buildFishPond:627-631` | source-verified | Pass |
+| Executed | Handler calls engine `buildFishPond`, which posts capital and creates a structure/pond with unique ids. | `crop-animal-expansion.ts:417-490`; `animal-enterprises.ts#buildFishPond` | source-verified | Pass |
+| Effective | Pond enters optional aquaculture seam; structure value enters NAV; stocking tool becomes enabling next step. | `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState`; `scoring.ts#computeDetailedNav` | source-verified | Pass |
+| Observable / recoverable | Rejection names `buy_land`; insufficient cash/occupied field returns specific code without mutation. | `animal-enterprises.ts#buildFishPond` | source-verified | Pass |
+| Settled / durable | Capital posted once; structure/pond ids unique and invariant-checked. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Repeatable / economical | Additional ponds possible on other owned fields; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `build_fish_pond` (`fieldId`, `acres`) in `cropAnimalExpansionToolEntries`.
-- **Registration and availability predicate:** Aquaculture domain and owned/unoccupied field.
-- **Handler:** `buildFishPond` (609-692) validates tenure, posts capital, creates structure and pond state.
-- **Engine mutation:** Pond added to `extendedSystems`; structure added to `structures`.
-- **Scheduler / Night caller:** None at build; canonical tick takes over after pond presence activates the domain.
-- **Persisted state and invariants:** `assertExpansionState` validates optional seam; unique ids.
-- **Observation / alert:** `FIELD_NOT_OWNED` names registered `buy_land` enabling tool.
-- **Ledger / NAV / settlement:** Pond capital posted once; structure in NAV structures bucket.
-
-Exact source symbols: src/farmbench/engine/animal-enterprises.ts#buildFishPond:609-692; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState; src/farmbench/engine/scoring.ts#computeDetailedNav.
+- **Public tool / action and schema:** `build_fish_pond` (`fieldId`, `acres`); phase M/A/E.
+- **Registration / availability predicate:** owned-field precondition enforced in handler.
+- **Handler:** calls `buildFishPond`, which validates parcel tenure, posts structure capital and appends pond.
+- **Engine mutation:** pond + structure created; cash debited.
+- **Scheduler / Night caller:** none at construction; pond advances in Night growth once stocked.
+- **Persisted state / invariants:** expansion invariants validate optional seam.
+- **Observation / alert:** enabling tool `stock_fish_pond` named on success.
+- **Ledger / NAV / settlement:** capital posted once; structure in NAV.
 
 ## Positive path
 
-Build a pond on an owned unoccupied field; assert capital posting, structure id and pond status.
+Build on an owned, empty field; assert pond id, structure id, NAV effect and `stock_fish_pond` as next tool.
 
 ## Negative / guard path
 
-Build on a leased field; assert `FIELD_NOT_OWNED` with `buy_land` enabling tool and unchanged state/ledger.
+Build on a leased or occupied field; assert `FIELD_NOT_OWNED`/field-occupied rejection with unchanged state and ledger.
 
 ## Findings raised in this stage
 
-None (F14-01 fixed and re-verified). See `findings-and-fixes.md`.
+None (F14-01 re-verified fixed). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

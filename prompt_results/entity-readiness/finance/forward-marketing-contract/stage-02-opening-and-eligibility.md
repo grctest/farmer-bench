@@ -1,25 +1,30 @@
-# Stage 02 — Opening and eligibility
+# Stage 2 — Opening and eligibility — forward marketing contract
 
-Verify engine-set price, unique ids and non-posting rejection at signing. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Signing checks capacity/cash and records unique ids and delivery dates; rejected opens post nothing. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Sign tool | markets.ts:435-445 engine sets price; caller price keys rejected | source-verified | caller-proof |
-| Record | unique contract id with delivery/payment dates | source-verified | unique |
-| Rejection | ineligible crop or cash returns specific code; no posting | source-verified | non-destructive |
+| Unique contract id and delivery dates | source-verified | `markets.ts` / signing handler | present |
+| Caller cannot set settlement price | source-verified | settlement handler | present |
+| Rejected signing posts nothing | source-verified | handler return paths | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `sign_forward_contract`
-- **Reachable**: eligibility + capacity
-- **Executed**: handler mutates `state.market.contracts`
-- **Effective**: contract persisted at engine price
-- **Observable**: read tool lists it
-- **Settled / durable**: fee ledger entry once
-- **Repeatable**: new id per contract
+| Gate | Trace |
+|---|---|
+| Public tool/action | `sign_forward_contract` |
+| Exact schema | crop, quantity, delivery day; no price argument authority |
+| Registration / availability | markets domain |
+| Handler | resolves catalog/market price |
+| Engine mutation | contract entry with status open |
+| Scheduler/Night caller | delivery due checks |
+| Persisted state / invariants | contract ids unique |
+| Observation / alert | contract_delivery deadline |
+| Ledger / NAV settlement | no posting at signing |
+| Exact source symbols | `ForwardMarketingContract` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None.

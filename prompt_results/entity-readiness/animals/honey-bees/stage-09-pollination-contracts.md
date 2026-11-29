@@ -1,29 +1,24 @@
-# Stage 9 — Pollination contracts and crop sensitivity
+# Stage 9 — Pollination contracts and crop sensitivity (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No finding (verified current).
+Verified current: `pollinationFactor`/`effectiveHives` consume persisted colony count/health/bloom; sensitivities match the brief; bloom spray and mowed-strip starvation breach contracts; rent-out contracts now post income. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `pollinationFactor` + `effectiveHives` read persisted colonies/health/bloom | `engine/bees.ts:574/:667` | source-verified |
-| Sensitivities pumpkin 1, canola/sunflower/potato/alfalfa 0.5, soybean 0.25 | `catalog` / `engine/bees.ts` | source-verified |
-| Spraying own bloom kills colonies and breaches contracts | `engine/bees.ts`, `engine/apiary-quality.ts:913` (`beekeeperFallout`) | source-verified |
-| Mowing strips in 45-day regrowth causes starvation (stage 3) | `engine/bees.ts:608`, `apiary-quality.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Sensitivity table | `bees.ts#POLLINATION_EFFECT_SENSITIVITY` (pumpkin 1, canola/sunflower/potato/alfalfa 0.5, soybean 0.25) | source-verified | pass |
+| Effective hives | `bees.ts#effectiveHives`, `pollinationFactor` | source-verified | pass |
+| Bloom-spray breach | `apiary-gates.ts#contractBloomSpray`, `bees.ts#createApiarySystem` | source-verified | pass |
+| Starvation breach | `apiary-gates.ts#FORAGE_DEARTH_*` | source-verified | pass |
+| Rent-out income | `bees.ts` posts `Apiary pollination income` for `direction:'rent-out'` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** pollination offer/contract tools; crop spray/mow tools (cross-system seam).
-- **Registration/availability:** contracts require colonies + bloom; spray/mow tools gated by crop state.
-- **Handler:** `pollinationFactor` (`:574`) and `effectiveHives` (`:667`) compute service from persisted colonies; `beekeeperFallout` (`apiary-quality.ts:913`) applies spray harm.
-- **Engine mutation:** crop yield changes by sensitivity; colony deaths/breach penalties persist.
-- **Scheduler/Night:** yield effect at crop settlement; colony effect nightly (`runTick`).
-- **Persisted state/invariants:** contract/breach state; `assertApiaryContracts`.
-- **Observation/alert:** pollination overlap disclosures in `buildObservation`.
-- **Ledger/NAV:** fee at calibrated band; breach penalty posts once.
-- **Exact symbols:** `pollinationFactor` `bees.ts:574`; `effectiveHives` `:667`; `beekeeperFallout` `apiary-quality.ts:913`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** pollination contract tools; spray/mow work orders.
+- **Handler:** contract settlement from persisted overlap/forage/coordination/spray evidence; booking-fee fallback when no delivery.
+- **Night:** crop yield consumes `pollinationFactor` via `agronomy.ts`/`crop-completion*.ts`.
+- **Ledger:** rent-out revenue to cash/custom_work; rent-in cost path unchanged.
 
-## §3 checks
+## Findings / now-fixed
 
-Service reaches crop yield by sensitivity (pass). Spraying own bloom kills colonies and breaches contract (pass at source). Mowed-strip starvation reaches colony health (pass). No advertised-capability-dead finding here.
+- No current finding at this stage. New rent-out posting and `contractBloomSpray` are source-verified seam strengthenings.

@@ -1,18 +1,29 @@
 # Stage 3 — Tending
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Label/REI/buffer gates and work windows apply to spray and irrigate. | src/farmbench/engine/application-constraints.ts#checkApplicationLabel | source-verified | Pass |
-| Executed | `applySprayWorkOrder` and operation completion persist blight pressure and nutrient effects. | src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion | source-verified | Pass |
-| Effective | `harvestAllowed`/label checks gate later harvest; soil water and nutrients consume persisted truth. | src/farmbench/engine/application-constraints.ts#harvestAllowed | source-verified | Pass |
-| Observable / recoverable | Work-window and label refusals are specific with enabling tools. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Nutrient/input postings balanced; invariants at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable tending; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Label/REI/buffer gates and work windows apply; `harvestAllowed` gates later harvest; soil water/nutrients consume persisted truth. | src/farmbench/engine/application-constraints.ts#checkApplicationLabel / #harvestAllowed | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field`.
+- **Registration and availability predicate** — Label/REI/buffer gates and work windows apply to spray/irrigate.
+- **Handler** — `applySprayWorkOrder` and operation completion persist blight pressure and nutrient effects.
+- **Engine mutation / Night caller** — Work orders settle via scheduler.
+- **Persisted state and invariants** — Nutrient/input postings balanced; invariants at commit.
+- **Observation/alert** — Work-window and label refusals specific with enabling tools.
+- **Ledger/NAV settlement** — Input postings balanced.
+- **Exact source symbol / evidence class** — engine/crop-operations.ts#applyFieldOperationCompletion, engine/application-constraints.ts — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

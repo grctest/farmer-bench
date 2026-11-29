@@ -1,26 +1,45 @@
-# Stage 3: Best time to engage — market analyst
+# Stage 3: Best time to engage
 
-**Stage verdict: Fully functional.** Fee, lag, freshness and both clocks are published before purchase; advice is useful only when consumed fresh.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (lag 1, fee 50,000¢), `sell_spot(signalRef)`. |
+| Exported schema | `adviceReadId`, `signalRef`, `expiresAt`, `freshnessDays`. |
+| Registration / availability | Registered once; freshness enforced via expiry checks. |
+| Handler / dispatcher | `advisedLagDays` from state (:456-461); retained read `expiresAt = current+3` (:530); signal expiry 3 days after `dueAt` (`market-advice.ts:60`). |
+| Engine mutation | Night delivery at `dueAt`; `adviceSaleDecision` checks freshness before applying (:299-313). |
+| Scheduler / Night caller | `finance-system.ts:146`. |
+| Persisted state / invariants | `deliveredSignals`, `adviceReads` persist. |
+| Observation / alert | `alerts: adviceAlerts(...)` (:642); two distinct clocks returned. |
+| Ledger / NAV settlement | Fee posts at request; a sale inside both windows can use the signal. |
+| Exact source symbols | `info-advice.ts:69,456-461,530,642`; `market-advice.ts:60,299-313`. |
+
+## Stage-specific reality
+
+With lag 1 and `ADVICE_FRESHNESS_DAYS=3`, advice is usable only within three days; best practice is to request before a planned sale and act while fresh. The agent can see lag, fee and freshness, and a stale report is rejected via `adviceReadId`/`signalRef` (`STALE_ADVICE`). However, the retained-read clock and the delivered-signal clock are published without distinct labels (MA-03), so planning D+1..D+4 is left to inference.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Fee/lag/freshness disclosure | `src/farmbench/tools/registry/info-advice.ts:588-610` | source-verified | `costCents`, `publishedCostCents`, `lagDays`, `publishedLagDays`, `expiresAt`, `freshnessDays:3` returned |
-| Freshness predicate | `src/farmbench/engine/info-state.ts#infoNotExpired / market-advice.ts:194-206,419-421` | source-verified | stale delivered signal → `STALE_ADVICE` |
-| Stale read | `src/farmbench/tools/registry/info-advice.ts:180-198,256-267` | source-verified | `adviceReadId` past expiry returns `STALE_ADVICE` with enabling tool |
+| Lag and freshness enforced | `info-advice.ts:456,530,291`; `market-advice.ts:60` | source-verified | full |
+| Two clocks not distinctly labelled | tool data `:630-643` | source-verified | partial — MA-03 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Handler gates: topic validation → `INVALID_TOPIC` (`:296-312`), `adviceSource` unknown → `UNKNOWN_ID` (`:351-360`), dedupe by `adviceRequestKeys` → `DUPLICATE_ADVICE_REQUEST` (`:367-376`), cash gate → `INSUFFICIENT_FUNDS` (`:377-386`), 16-hour owner gate → `NO_OPERATOR` (`:387-398`); all codes registered in `src/farmbench/tools/tool-codes.ts`.
-- The no-source branch publishes every source profile and the three-day freshness window (`:313-350`).
-- Night: `advanceAdviceNight` (`src/farmbench/engine/market-advice.ts:318-397`) resolves due requests into `deliveredSignals`/`lastPriceSignal`, called from `src/farmbench/engine/finance-system.ts:146` inside `runTick` (`src/farmbench/engine/tick.ts:99-104`).
-- Observation: `adviceSignalView` via `src/farmbench/engine/observe-views.ts:1253`, stale-read alert with enabling tool at `src/farmbench/engine/observe-alerts.ts:1749-1766`, retained reads at `src/farmbench/engine/observe.ts:2490-2491`; the no-source branch publishes every source profile (`:313-350`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | partial | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect; the two clocks are published but not labelled distinctly (see MA-03).
+- **MA-03 (Medium)** — Two freshness clocks published but not labelled distinctly.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Freshness is enforced but its two clocks need distinct disclosure.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

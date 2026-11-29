@@ -1,34 +1,39 @@
-# Verification — `flower_cutter`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Evidence classes used here
+# Verification — `flower_cutter` (current-source re-run, 2026-11-28)
 
-- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
-- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
-- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
-- **historical** — prior report content; cannot establish current status.
 ## Method
+Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Claims labelled by evidence class.
 
-Source-first direct reads of current `src/`; no `bun test`, full check chain or live model provider; no fixed-seed dispatcher probe authorized. Runtime success is not claimed.
-## Symbol verification
-
-| Claim | Source | Evidence class | Result |
+| Check | Source symbol | Class | Result |
 |---|---|---|---|
-| Single `flower_cutter` catalog entry + exact crop scope | `catalog/data/equipment.json:741-766` | source-verified | present |
-| `cut_flowers` in `EQUIPMENT_OPERATIONS` | `catalog/equipment.ts:29` | source-verified | present |
-| `cut_flowers` in `WORK_ORDER_OPERATIONS` / `SPECIALTY_FOR_OPERATION` | `scheduler/work-orders.ts:16-45`, `scheduler/index.ts:234` | source-verified | absent — FC-01 |
-| No-combine fallback at activation | `scheduler/machine-capability.ts:652-695` | source-verified | present |
-| Per-cut crew/hours/cost published | `scheduler/capacity.ts#HAND_HARVEST_LABOUR:87-115` | source-verified | present |
-| `stemCutRate` / worker-skill per-cut wage | engine grep | source-verified | absent — FC-03 |
-| `mower` calibration only fires for `mow_forage` | `machinery-system.ts:1118` | source-verified | present — FC-04 |
-| Tankless implement / tractor fuel authority | `equipment.json:751,765`, `machinery-system.ts#fuelCapacityFor/#workOrderFuelBurnL` | source-verified | present — FC-05 |
-| Grade/cold-chain booking and survival | `crop-completion.ts`, `flower-contract.ts`, `flower-quality.ts` | source-verified | present |
-| Resale/auction/lien/NAV | `machinery.ts#resaleValueAtCondition/#auctionRealisedGrossCents`, `lender.ts#lienSaleGuard`, `scoring.ts#computeNav` | source-verified | present |
-| Per-cutter entity margin | `README.md:3-5`, `docs/reference/scripted-year-baseline.json` | committed-artifact | absent — FC-06 |
+| Single catalog entry / scope / lead / prices | `equipment.json:741-766`; `equipment.ts#parseEquipmentCatalog:177` | source-verified | PASS (FC-02 premise stale) |
+| `cut_flowers` in operations catalog | `equipment.ts#EQUIPMENT_OPERATIONS:29` | source-verified | PASS |
+| `cut_flowers` schedulable / specialty | `scheduler/work-orders.ts:17-46`; `scheduler/index.ts:235-255` | source-verified | FAIL (FC-01) |
+| No-combine fallback / scope gate | `scheduler/machine-capability.ts:652-695`; `application-constraints.ts:1298` | source-verified | PASS (resolved) |
+| Crew / per-cut labour | `scheduler/capacity.ts:101-114`; `registry-work-order-harvest.ts` | source-verified | PARTIAL (FC-03) |
+| Trafficability / weather gates | `machinery.ts#applyMachineWear:232`, `#machineGrounded` | source-verified | PASS |
+| Calibration grade consequence | `calibration.ts:45-58`; `machinery-system.ts:1118` | source-verified | PARTIAL (FC-04) |
+| Capacity / buffers / refuel | `storage-logistics.ts#storageCapacityAvailable`; `machinery.ts#machineFuelBurnL:1280` | source-verified | PASS (FC-05 boundary) |
+| Wear / service / breakdown | `machinery.ts:232,266`; `machinery-system.ts`, `machinery.ts:855` | source-verified | PASS |
+| Repair bands / tool paths | `machinery-repair.ts#repairToolEntries:44` | source-verified | PASS |
+| Lay-up / cold start | `machinery-system.ts#applyMachineLayUp`; `machinery.ts#coldStartFailureRisk` | source-verified | PASS |
+| Cut booking / enterprise interaction | `crop-completion.ts`, `crop-operations.ts`, `flower-quality.ts` | source-verified | PASS |
+| Resale / auction / NAV | `machinery.ts:400,477,1560`; `scoring.ts#computeNav` | source-verified | PASS |
+| Ledger / invariant / observation / tick | `ledger.ts`, `invariants.ts`, `observe.ts#buildObservation`, `tick.ts#runTick` | source-verified | PASS |
+| Per-entity economics | `README.md:3-5` | committed-artifact | NOT VERIFIABLE (FC-06) |
 
-## What source-only evidence cannot establish
+## Evidence classes
+- **source-verified** — current `src/` during this re-run.
+- **committed-artifact** — catalog/reference JSON values, dated only.
+- **historical** — prior finding IDs / stale status only.
+- **runtime-probed** — none (probe not authorized).
 
-Dispatcher success, runtime idempotency and entity profitability are not claimed; committed artifacts are dated evidence only.
+## Explicit non-probes
+No fixed-seed season run; no cutter profitability claim; no runtime cut/grade measurement; no reference/seed inference.
 
-## Verdict
+## Now-fixed items (verified against current source)
+1. **Catalog-entry absence premise** — `equipment.json:741-766` contains exactly one `flower_cutter` entry.
+2. **No-combine fallback** — `machine-capability.ts:652-695` refuses grain headers and requires a flower-scoped cutter.
+3. **Flower enterprise lifecycle** — repeat-cut crops, bunch inventory, grading and cold-holding decay present.
 
-**Partially functional** — the flower enterprise and no-combine fallback are source-verified present; the advertised `cut_flowers` operation is not schedulable and the per-cut worker-skill/calibration-grade seams described by the prompt are not implemented. Economic viability is not evidenced.
+## Still-open claims (re-verified, not inherited)
+FC-01 through FC-06 reproduce against current source; no gap was newly resolved beyond the three already-recorded items.

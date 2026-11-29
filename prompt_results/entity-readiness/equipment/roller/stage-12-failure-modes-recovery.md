@@ -1,32 +1,40 @@
-# Stage 12: Failure modes and recovery — Roller
+# Stage 12 — Failure modes and recovery (Roller)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-Entity facts: `roller`, roller, tier T1, operation(s) `roll`, 75 hp tractor, 6.1 m, width-derived (acres_per_hour null), 0 days (yard-immediate) lead, 700,000¢ new / 367,500¢ used / 15,750¢ lease.
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
+
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Technical | A fixed-seed 365-day run can reach terminal state through buy/lease, configure, work orders, tick/Night systems, observation and sale. Runtime was not re-probed in this audit. | `src/farmbench/engine/tick.ts#runTick; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified (runtime not re-probed) |
-| Economic | Entity-specific profitability was not measured. Published reference flags are verified bidirectionally and all three seeds are unprofitable (committed-artifact). | `docs/reference/scripted-year-baseline.json; scripts/check-reference-year.ts` | committed-artifact |
-| Repeatability | Condition, calibration day, odometer and field state persist across tick/phase/year boundaries; a second season reuses them. | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Guard paths | Cash shortfall, capacity, no-till, trafficability and domain refusals fail safely; no partial posting. | `src/farmbench/engine/machinery-system.ts:1809-1832; src/farmbench/tools/registry-work-orders.ts` | source-verified |
-| Separation | Technical support is not the same claim as economic viability; neither one seed nor the reference margin proves this entity profitable. | `lat.md/remediation-state.md#Baselines` | committed-artifact |
+- **Public tool / exact schema:** all guards above (rejection paths) — schema guard-specific codes: BELOW_STONE_CEILING / LIME_SPREADER_REQUIRED / CROP_SCOPE_MISMATCH / HOE_* / DUPLICATE_* / LEAD_TIME_EXCEEDS_HORIZON / STALE_ADVICE
+- **Registration & availability predicate:** each guard lives at its handler/activation; no caller-forged economics
+- **Handler:** dispatcher validation + handler refusals
+- **Engine mutation:** non-destructive refusals return unchanged state with `enablingTool`
+- **Scheduler / Night caller:** queued orders keep an actionable activation path
+- **Persisted state & invariants:** `assertStateInvariants` holds on every refusal (`dispatcher.ts:1579`)
+- **Observation / alert:** observations disclose the next enabling tool
+- **Ledger / NAV settlement:** no cash mint on any failure/retry path
+- **Exact source symbols:** `dispatcher.ts#invokeTool`, `tools/tool-codes.ts`, `engine/state/invariants.ts#assertStateInvariants`
+- **Entity-specific reality at this stage:** No entity-specific deviation re-verified at this stage; the shared machinery loop applies.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
+| Gate | Current-source determination | Evidence class |
 |---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
 
-## Findings in this stage
+## Findings open at this stage
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+No open finding is attributed to this stage on this re-run.
 
-## Recently fixed items relevant to this stage
+## Non-claims
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

@@ -1,21 +1,22 @@
-# Stage 3 — Lay-up action
+# Stage 3 — Lay-up action (winter-lay-up farmer)
 
-Question: can the agent fog and store machines at a real cost?
+Verdict: **Works; two authorities and two ignored arguments** (`F-02`, `F-03`, `F-05`).
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` defines winter lay-up as a paid storage-prep action.
-
-## What works (source-verified)
-
-- `lay_up_machine` (`machinery-logistics.ts:1114-1293`) posts an 8,500-cent balanced `repairs`/`cash` entry, stamps `laidUp`, `layUpThroughYearIndex`, `sprayerLayUp` and a `MACHINE_LAID_UP` notice, and validates covered-shed capacity and funds.
+- **[S]** `lay_up_machine` (`tools/registry/machinery-logistics.ts:1136-1293`) checks id, `ALREADY_LAID_UP`, covered-shed availability/condition/capacity, catalogue and funds, then posts a balanced 8,500-cent entry and stamps the through-year seam.
+- **[S]** The Night pass (`machinery-system.ts:1582-1665`) performs the same service with `MACHINE_LAY_UP_NOTICE` and a drained-sprayer seam; both are gated by `layUpProtectionActive`.
 
 ## What is broken / missing for an AI agent
 
-- **F-02:** `applyMachineLayUp` (`:1582`) is private and the tool duplicates its logic, creating two authorities.
-- **F-03:** `fuelLitres` and live `daysUntilFreeze` are accepted but ignored.
-- **F-05:** no busy-work-order guard, so an active machine can be laid up.
+- **[S]** `F-02`: `applyMachineLayUp` is private (`:1582`) while the tool reimplements it — drift risk on cost/stamps.
+- **[S]** `F-03`: `fuelLitres` is accepted (`:1132`) but never read; `daysUntilFreeze` only drives the preview.
+- **[S]** `F-05`: no busy-work-order guard in the tool, unlike the Night helper (`:1598-1599`).
 
-## How to fix
+## Fix
 
-Unify both paths on one exported lay-up function; implement or drop the two schema arguments; mirror the Night busy-order check.
+Extract one exported `layUpMachine` used by both callers; implement or drop the two arguments; mirror the busy-order guard.
+
+## Evidence
+
+[S] `src/farmbench/tools/registry/machinery-logistics.ts:1131-1293`, `src/farmbench/engine/machinery-system.ts:1582-1665`.

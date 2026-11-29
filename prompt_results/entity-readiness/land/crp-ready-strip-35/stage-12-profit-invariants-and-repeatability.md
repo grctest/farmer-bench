@@ -1,43 +1,34 @@
-# Stage 12 — Profit, invariants and repeatability (CRP-ready strip 35 (`crp_ready_strip_35`))
+# Stage — Profit, invariants and repeatability — CRP-ready strip 35 — Partially functional
 
-**Stage verdict:** Partially functional
-
-## Scope
-Reconcile a fixed-seed 365-day ownership path and second-season persistence; report technical vs economic support.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `engine/state/invariants.ts#assertStateInvariants` is live in the tick/phase boundary chain (12 call sites) (source-verified).
-- Soil, four-season history, zone histories and tenure persist in state across ticks (source-verified).
-- No fixed-seed dispatcher probe was run; profitability is not established and must not be inferred from the scripted reference (`README.md:3-5`, committed-artifact) (source-verified/historical).
+Audited against current `src/` for entity `crp_ready_strip_35`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Invariants live | engine/state/invariants.ts#assertStateInvariants | source-verified | yes |
-| 365-day terminal run | none — not re-probed | runtime-probed | not probed |
+| Tick/Night settlement and invariants live | SV | `engine/tick.ts#runTick; invariants.ts#assertStateInvariants` | PASS |
+| NAV includes parcel assets and obligations once | SV | `scoring.ts#computeNav/#computeDetailedNav` | PASS |
+| Second-season persistence of soil/history/zones/tenure | SV | `field-state.ts; field-history.ts; field-zones.ts` | PASS by source traversal |
+| Fixed-seed economic viability isolated to parcel | SV/CA | `docs/reference/scripted-year-baseline.json` | NOT ESTABLISHED — whole-farm baseline only; runtime not re-probed |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Reconcile a fixed-seed 365-day ownership path and second-season persistence; report technical vs economic support.
+- **Tool**: No single profit tool; the loop is composed of land, crop and finance tools.
+- **Schema**: All argument aliases admitted; no caller-supplied economics survive into settlement.
+- **Availability**: A correct agent can reach buy/lease, improve, plant/harvest and sell through the phase clock.
+- **Handler**: Work orders and Night drivers mutate state; `runTick` advances the four-phase clock.
+- **Mutation**: State persists across ticks, phases and the year boundary; snapshots survive.
+- **Night**: financial-lifecycle.ts, lending-night.ts and crop-completion Night systems post settlement.
+- **State**: `assertStateInvariants` holds for the traversed paths; no history-ordering guard (L-06).
+- **Observation**: Score and NAV are observable; alerts disclose enabling tools.
+- **Ledger**: Each action posts once; no double-post path found in the audited seam.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | NOT VERIFIED | no runtime probe; economics not established |
+## Open findings for this stage
 
-## Linked findings
-- F-01: Capital gain is inert in the 365-day horizon; the year>=1 revaluation is an unpersisted jump
-- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
-- F-04: Field-level rotation quality is live, but per-zone rotation memory is never mirrored into the live penalty
+- `L-03` (see `findings-and-fixes.md`)
+- `L-06` (see `findings-and-fixes.md`)
 
-## Conclusion
-CRP-ready strip 35 (`crp_ready_strip_35`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

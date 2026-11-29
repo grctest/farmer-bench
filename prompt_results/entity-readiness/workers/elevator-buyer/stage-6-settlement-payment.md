@@ -1,28 +1,28 @@
-# Stage 6 — Payroll analogue: receipt, payment and settlement
+# Stage 6: Payroll analogue: receipt, payment and settlement — Elevator buyer
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `buildSettlementTicket` line items | `src/farmbench/engine/elevator.ts:871-935` | source-verified |
-| 3¢/bu handling applied | `src/farmbench/engine/elevator.ts:53`, queue/settlement callers | source-verified |
-| Ledger post once and cash refresh | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `advanced-systems.ts:625-641` | source-verified |
-| NAV includes settled revenue | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
-| Replay guard in one tool | `src/farmbench/tools/registry/logistics.ts:1325-1351`; `invariants.ts:553-584` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Authoritative ticket | `elevator.ts:871-935` `buildSettlementTicket` applies shrink, drying, grade, dockage, inspection and queue-idle deductions; handling `ELEVATOR_HANDLING_CENTS_PER_BU=3` (`:53`). | source-verified | pass |
+| Single posting | `tools/registry/logistics.ts` `settle_elevator` posts cash/receivables once through `postLedgerEntry`; `scoreFarmRun` includes the result. | source-verified | pass |
+| Replay guard | `elevator.ts#elevatorSettlementTicketId`, `ALREADY_SETTLED` in logistics, and duplicate-ticket invariant (`state/invariants.ts:644-674`). | source-verified | pass / gap EL-04 |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Ticket sums shrink, drying, grade, cracked-grain/bin-mixing/mycotoxin/inspection dockage and queue cost into an exact net; handling cents applied at the sale path.
-- `sellSpotLot` posts a balanced cash/crop-sales entry; `recordBuyerSale` updates standing.
-- Ticket has no id (EL-04); replay protection depends on `settle_elevator`'s ticket-id guard and the duplicate-ticket invariant.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Receipt/payment authoritative — yes. Handling applied — yes. Replay blocked in `settle_elevator` — yes; elsewhere preview only (EL-04).
-
-## Findings raised here
-
-- EL-04 (Low).
+A ticket cannot be replayed for double payment through `settle_elevator`; the co-op preview carries no persisted ticket id.

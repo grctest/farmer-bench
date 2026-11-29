@@ -1,32 +1,34 @@
-# Stage 5 — Coverage protection (planting-window farmer)
+# Stage 5 — Coverage protection
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-Insurance enrollment, acreage filing, prevented-planting claims and status reads are source-supported with Night settlement and ledger/NAV posting. Partial because the final-planting override (V28-01) voids coverage protection through a caller flag, and ownership citations are stale (V28-03).
+## Trace and evidence matrix
 
-## Evidence matrix
-
-| Item | Current source | Evidence class |
-|---|---|---|
-| `enroll_insurance` (M/A/E) | `insurance.ts#insuranceToolEntries:66` | source-verified |
-| `file_acreage_report` (M/A/E) | `finance.ts#financeToolEntries:1280` | source-verified |
-| `claim_prevented_planting` (M/A/E) | `insurance.ts#insuranceToolEntries:459` | source-verified |
-| `get_insurance_status` (`*`) | `observe.ts#observeToolEntries:1134` | source-verified |
-| Coverage-void helper | `insurance-engine.ts#coverageVoidForFilings` | source-verified |
-| Prevented-planting settlement | `insurance-engine.ts#settleDuePreventedPlanting`; `finance/insurance-night.ts#insuranceSettlementNight` | source-verified |
-| Filed acreage | `programs.ts#filedAcreageFor` | source-verified |
-| Final coverage | `timing-curves.ts#finalPlantingCoverage:969-979` | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `enroll_insurance`, `file_acreage_report`, `claim_prevented_planting` settle indemnities at Night; final-planting void now enforced (V28-01 fixed); owner citations stale (V28-03). | src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting / #coverageVoidForFilings; src/farmbench/tools/registry/finance.ts#financeToolEntries | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool/action & schema:** the four tools above, correct phases; `activate_work_order` at `scheduler.ts:335` for queued orders.
-- **Registration & availability:** single entries at the listed owners; claim requires real policy + active event + filed acreage (handler guards).
-- **Handler:** enrollment/filing/claim handlers mutate programs/insurance state; `get_insurance_status` is read-only.
-- **Engine mutation:** prevented-planting claims create scheduled indemnity items.
-- **Scheduler/Night caller:** `settlementSweepsNight` (`finance/lending-night.ts`) and `insuranceSettlementNight` post due indemnities once.
-- **Persisted state/invariants:** policies, filings and claims persist across ticks/year; `assertStateInvariants` checks one-time settlement.
-- **Observation/alert:** `get_insurance_status` discloses coverage and enabling tools; deadlines from `buildObservation`.
-- **Ledger/NAV settlement:** indemnity posts to ledger and NAV once.
-- **Exact source symbols:** `insurance-engine.ts#settleDuePreventedPlanting/#coverageVoidForFilings`, `programs.ts#filedAcreageFor`, `finance/insurance-night.ts#insuranceSettlementNight`, `finance/lending-night.ts#settlementSweepsNight`.
+- **Public tool/action + schema** — `enroll_insurance` (M/A/E), `file_acreage_report` (M/A/E, actually in finance.ts), `claim_prevented_planting` (M/A/E), `get_insurance_status` (*).
+- **Registration and availability predicate** — Insurance registry with policy, event and filed-acreage prerequisites.
+- **Handler** — Handlers file policy/acreage and schedule prevented-planting claims.
+- **Engine mutation / Night caller** — `settleDuePreventedPlanting` runs in `lending-night.ts`; `insuranceSettlementNight` runs.
+- **Persisted state and invariants** — One-time indemnity validated at commit.
+- **Observation/alert** — Rejection codes name enabling tools; deadlines published.
+- **Ledger/NAV settlement** — Indemnity ledger/NAV posted once.
+- **Exact source symbol / evidence class** — engine/insurance-engine.ts#settleDuePreventedPlanting, engine/finance/lending-night.ts, engine/finance/insurance-night.ts, engine/programs.ts#filedAcreageFor — source-verified
 
-**Findings:** V28-01 (High) — caller override restores coverage after the final date; V28-03 (Low) — stale owner citations for `file_acreage_report`/`get_insurance_status`. One-time indemnity, date units and enabling tools are otherwise source-supported.
+## Stage verdict
+
+Partially functional only on stale citations (V28-03, Low); coverage penalty is now enforced.
+
+## Findings touching this stage
+
+- **V28-03 (Low):** stale registry-owner citations for coverage tools.

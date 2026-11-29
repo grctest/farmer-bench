@@ -1,21 +1,17 @@
 # Stage 2 — Release action and cost (`lacewing`)
 
-**Verdict: Partially functional.** The cash charge, cap and dated release are live; the advertised persisted-lot purchase path is not reachable from the public tool.
+**Gate: pass with gaps BEN-02 (High), BEN-09 (Low).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
-|---|---|---|---|
-| Tool exposed once, admitted schema | `field-work.ts:1294-1316`, `registry.ts:339-342` | source-verified | `release_beneficials`, domain `field_work`, phase `M/A/E`; schema groups `fieldId/field_id`, `beneficialId/beneficial_id` only |
-| Cost charged | `beneficials.ts:157-163,174-186` | source-verified | `Math.round(field.acres × 2200)` → `88,000¢` on 40-acre opening field; ledger debit `crop_protection`/credit `cash`; cash recomputed from ledger |
-| Dated release, 35-day window | `beneficials.ts:167-173` | source-verified | `untilDay = min(365, day+35)`, unique id via `uniqueBeneficialReleaseId` |
-| Six-release cap | `beneficials.ts:137-143` | source-verified | active-only count; `RECORD_CAP_EXCEEDED` |
-| Persisted input lot | `beneficials.ts:105-111,144-156,187,209-218` | source-verified | `options.lotId` supported in engine; **handler passes no options** (`field-work.ts:1311-1316`) |
-| Purchasable lot | `catalog/data/products/*.json` | source-verified | no `beneficial:*` product row exists (directory-wide grep) |
-| Rejection posts nothing | `beneficials.ts:130-163` | source-verified | all guards return before ledger/inventory writes |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Public tool and charge/cap/record | `field-work.ts#release_beneficials` (1339–1391), `beneficials.ts#releaseBeneficials` (119–206) | source-verified |
+| Engine accepts `options.lotId` | `beneficials.ts:105–111, 145–156` | source-verified |
+| Tool forwards no `lotId`; schema omits it | `field-work.ts:1348–1364`, `input-schema-fallbacks.json#tools["release_beneficials"]` | source-verified |
+| No `beneficial:*` catalog product | grep of `catalog/data/products/**` | source-verified |
+| Description promises release id not returned | `field-work.ts:1346–1347` vs result (1373–1385) | source-verified |
 
 ## Complete trace
 
-`TOOL_REGISTRY` → `invokeTool` → `release_beneficials.invoke` (`field-work.ts:1300`) → `stringArgAny` field/beneficial id → `releaseBeneficials(state, fieldId, beneficialId, state.clock)` **without `options`** → guards → `postLedgerEntry` → `consumeBeneficialLot(no-op)` → `fields[fieldIndex].beneficials = [...active, release]` → returned state. Scheduler/Night: none for the release itself. Observation: result returns `costCents` and `suppression` but **not** `releaseId` (BEN-09). No runtime probe; charge figure is source-derived arithmetic, not a posted transaction.
-
-**Findings:** BEN-02 (High), BEN-01 (Low, reclassified), BEN-09 (Low).
+The engine charges `round(acres × 2200)`, enforces the active cap, writes a dated 35-day release, consumes an optional lot and returns `releaseId`/`costCents`. **BEN-02 [High]:** the tool calls `releaseBeneficials` with no `options`, the generated closed schema admits only field/beneficial ids, and no `beneficial:lacewing` product exists in the catalog — so the persisted lot path and its `INSUFFICIENT_INVENTORY` rejection are unreachable to an agent; releases are cash-only. **BEN-09 [Low]:** the description says "Returns cost, release id and damage factor", but result data returns only `costCents` and `suppression` — no `releaseId`. See `findings-and-fixes.md`. Evidence: source-verified; runtime not probed.

@@ -1,36 +1,27 @@
-# Stage 1: Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — Fully functional
 
-**Crop**: Potatoes (`potato`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-potato`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Verdict: Fully functional.** All claims below are labelled **source-verified** from direct reads of the current working tree; `runtime-probed: NOT RUN` where a dispatcher path would be needed. Design-map context came from the permitted `lat.md/` implementation docs (committed-artifact), never from `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
-|---|---|---|---|
-| Catalog id/name, 2,200 lb/ac seed pieces and null stand load | `catalog/crops.ts#loadCropCatalog; schemas.ts#CROP_IDS; seed-populations.ts#seedPopulationForCrop; crops/potato.json` | source-verified | confirmed |
-| root_crop/row_crop/pollination_dependent, CONTRACT_GATED_CROPS and SPECIALTY_CROP_IDS memberships live | `catalog/crops.ts#SPECIALTY_CROP_IDS; timing-curves.ts#CONTRACT_GATED_CROPS; bees.ts#CROP_POLLINATION.potato` | source-verified | confirmed |
-| Tuber profile with cure/holding and day-140 deadline | `grain-handling.json (potato root, cure 10-15 C / 95% RH 10-14 days); timing-curves.ts#FINAL_PLANTING_DAYS.potato` | source-verified | confirmed |
-| ware_potato programme resolves | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| `potato` resolves from catalog | catalog/crops.ts#loadCropCatalog; catalog/data/crops/potato.json | source-verified | Exposed | `get_crop_guide` reads all rows. |
+| Root/row/pollination flags live | potato.json#flags/#pollination_effect; bees.ts:518; crop-completion-harvest.ts:1004 | source-verified | Effective | Boost reaches harvest value factor. |
+| 2200 lb/ac seed, 3733 seed pieces/ha fs25, null stand | potato.json#planting; seed-populations.ts:79,142 | source-verified | Reachable | 8 seeds/lb provisional. |
+| Tuber profile 75–80%, 4–10 °C/90–95% RH, 7–14 d, cure | grain-handling.json#potato | source-verified | Observable | Cure notes 10–15 °C. |
+| CONTRACT_GATED_CROPS/SPECIALTY_CROP_IDS membership | timing-curves.ts:991,1016; catalog/crops.ts:218 | source-verified | Effective | Fallback semantics, not hard gate. |
 
 ## Complete trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Catalog-authoritative; no caller-supplied identity — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → tool handler → engine mutation → scheduler (`createSchedulerSystem`, src/farmbench/engine/scheduler/index.ts) → Night (`runTick`, src/farmbench/engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Membership changes settlement mode and specialty programme access — source-verified.
+- **observable** — `buildObservation` (src/farmbench/engine/observe.ts:2702), `get_field_status` (src/farmbench/tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (src/farmbench/engine/ledger.ts:141), `scoreFarmRun` (src/farmbench/engine/scoring.ts:968), `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); a second-season or terminal-state claim is `runtime-probed: NOT RUN` and is not asserted. Source paths for replay guards are listed per stage.
 
-### Tool / action and availability
+## Stage findings
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
-
-## Stage conclusion
-
-Identity and the tuber profile are present; fs25_boosted pollination is live but agronomically vestigial for a tuber crop (F-POT-03).
+- F-POT-01 (High): contract membership is a price fallback, not a hard prerequisite.

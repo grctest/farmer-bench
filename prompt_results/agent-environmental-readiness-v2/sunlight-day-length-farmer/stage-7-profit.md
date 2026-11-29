@@ -1,24 +1,22 @@
 # Stage 7 — Profit
 
-**Verdict: Not demonstrated: day length is cosmetic to the published economics.**
+## What the agent needs
 
-## Design intent
+A fixed-seed 365-day year must reward synchronising sensitive stages with light and thermal time through yield.
 
-`lat.md/validity.md` expects a fixed-seed year to reward synchronising stages with light/thermal time.
+## What works
 
-## Traced caller chain
+- A paired counterfactual is published for `sunlight-day-length-farmer`: seed 3, metric `nav`, delta **1,600,000**, `pass:true` (`docs/reference/scripted-year-baseline.json`). [committed-artifact]
 
-`cropLens("sunlight-day-length-farmer", …, 160, 60, …)` → `cropTransform` → NAV delta in the committed baseline.
+## What is broken or missing
 
-## What works (evidence)
-
-- [committed-artifact] Lens counterfactual passes (deltaCents 1,600,000) — but prices an injected corn yield, not a light decision.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [committed-artifact] Seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812 cents; all `profitable:false`.
-- [source-verified] `cropLens(160,60)` injects a fixed corn stand (`runner/lifecycle-drivers-environmental.ts:744-747,272-304`).
+- **S-05 (High):** no light-driven profit proof. `cropLens('sunlight-day-length-farmer', 'growing crops yield', 160, 60, ['long-days','short-days'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:747-750`) injects a yield number the engine never produced from light; the delta is an artifact of the injected 160 vs 60 bu/ac. Seeds 1/2/3 are all `profitable:false` in the reference artifact. [committed-artifact][source-verified]
+- **S-02 (Critical):** even with real mechanics, a winter-wheat light strategy cannot produce a mature saleable lot in-year ([runtime-probed] 249/1650 GDD). [source-verified]
 
 ## How to fix
 
-- Replace the proxy with a real light/thermal driver and paired scenario, and rebalance seed economics to a NAV floor.
+Implement S-01 and S-02, then run a real long-day-vs-short-day driver that changes planting date and observed light, publish its NAV band, and establish a profitable fixed seed.
+
+## Previously reported — now resolved
+
+Predicted flowering day is derived and published; chill is cumulative and irreversible; `get_field_status` publishes vernalization state; solar generation is seeded/cloud-coupled/Ames-anchored and `solarMjToday` is observed. [source-verified]

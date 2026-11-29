@@ -1,28 +1,23 @@
-# Stage 4 — Weather and thermal conditions
+# Stage 4 — Weather and thermal (guardian dog, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding GD-04 (generic thermal model).
+Verified current: yard-housed dogs face thermal effects through generic herd reserves and persisted shelter/water state; no dedicated working-dog thermal curve. Verdict: mostly functional (GD-04).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Thermal path applies via generic `heatIntakeFactor` for yard-housed dog | `engine/livestock-ration.ts:800`, `livestock-tick.ts:236` | source-verified |
-| Heat/cold changes health through persisted state, not notice-only | `livestock-tick.ts`, `livestock-welfare.ts:88-133` | source-verified |
-| Observation warns of thermal problem before health loss | `engine/observe-alerts.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Thermal path applies | `livestock-ration.ts#heatIntakeFactor` + `livestock-tick.ts` generic herd path | source-verified | pass |
+| Shelter/water persisted | buy handler siting flags; `livestock-welfare.ts#herdWelfare` | source-verified | pass |
+| Observation warns before loss | `observe.ts#buildObservation` thermal notices | source-verified | pass |
+| Dedicated working-dog curve | absent | source-verified | GD-04 |
 
 ## Full trace
 
-- **Public tool/schema:** forecast tools + shelter/water husbandry levers.
-- **Registration/availability:** weather provider-visible; levers require owned herd.
-- **Handler:** `heatIntakeFactor` reads seeded weather; tick applies reserves/health; no species-specific curve.
-- **Engine mutation:** health/welfare/feed need change with thermal state.
-- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** health, shelter state; `state/invariants.ts:104`.
-- **Observation/alert:** heat/cold alerts in `observe-alerts.ts`.
-- **Ledger/NAV:** effect via herd value; no cash post.
-- **Exact symbols:** `heatIntakeFactor` `livestock-ration.ts:800`; `advanceHerdForTick` `livestock-tick.ts`; `herdWelfare` `livestock-welfare.ts:88`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:microclimate/shelter/water`.
+- **Handler:** writes persisted shelter/water; no caller thermal label.
+- **Night:** generic thermal effect reaches health via persisted state.
+- **Observation:** thermal alerts with enabling tools.
 
-## §3 checks
+## Findings / now-fixed
 
-Thermal conditions change persisted health (pass). Observation discloses before loss (pass). No dedicated working-dog thermal profile (GD-04). Shelter intervention reaches next tick (pass at source).
+- GD-04 (Low): no dedicated thermal profile; generic seam is live and consequential.

@@ -1,34 +1,22 @@
-# Stage 8 — Winter lay-up and cold start (irrigation pivot)
+# Stage 08 — Winter lay-up and cold start — Irrigation pivot
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Partially functional (source-verified).** Machine lay-up posts 8,500¢; field winterisation posts 6,000¢ without a pivot binding (active finding).
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Deadline | source-verified | `field-work.ts:260-268` `winterise_irrigation` description states the day-280 deadline and deterministic Night burst when overdue + freeze. |
-| Defect | source-verified | `winter-fee`: the tool posts 6,000¢ from `water-rights.ts:656` and can complete with no pivot binding or `laidUp` stamp; the 8,500¢ machine lay-up seam is a different tool. |
+| `lay_up_machine` posts 8,500¢ at Night | `machinery-system.ts:1496`, `applyMachineLayUp` | source-verified |
+| `winterise_irrigation` work order charges 6,000¢ and can complete with no machine binding | `registry-work-orders.ts#createWinteriseIrrigationWorkOrder:1859-2009`; `water-rights.ts#WINTERISATION_COST_CENTS:656` | source-verified |
+| Missed deadline bursts pipes as a Night state consequence | `water-rights.ts:373-385`; `field-work.ts:296-301` | source-verified |
+| Cold-start 0.25; exposure ≤8%/night, ≤6/yr | `machinery.ts:1307,1331` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **winter-fee** (Medium) — Field winterisation charges 6,000¢ and can complete without a pivot binding. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `lay_up_machine`, `winterise_irrigation`.
+- **Registration/availability:** distinct tools; winterise gates on field `hasIrrigationSystem`, not a delivered pivot.
+- **Handler:** winterise posts 6,000¢ utilities/cash (`:1944-1949`); with no machineId/operatorId it marks complete and stamps field, not pivot `laidUp`.
+- **Engine mutation:** `applyWinteriseCompletion` stamps field `winterisedYearIndex`; Night burst fires when overdue + freeze.
+- **Scheduler/Night:** burst check at `water-rights.ts`; machine lay-up at Night.
+- **Persisted state/invariants:** field winterisation stamp; pivot `laidUp` seam untouched by the field tool.
+- **Observation/alert:** winterisation deadline/deadline observable (`observe.ts:2062-2070`).
+- **Ledger/NAV:** 6,000¢ vs 8,500¢ different postings (finding `winter-fee`, Medium).
+- **Evidence class:** source-verified.

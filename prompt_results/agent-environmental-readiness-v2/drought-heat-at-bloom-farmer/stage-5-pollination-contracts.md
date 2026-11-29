@@ -1,13 +1,15 @@
-# Stage 5 — Pollination contracts (drought-heat at bloom)
+# Stage 5 — Pollination contracts (drought-heat-at-bloom farmer)
 
-**Intent.** Heat/drought-scaled pollination should reduce settlement on active contracts (`lat.md/livestock.md#Apiary`, `lat.md/events-markets.md#Events`).
+**Purpose.** Does heat-scaled pollination actually reduce settlement on active contracts?
 
-**Source-verified chain [S].** `bees.ts#createApiarySystem:1455-1570` settles contracts at night on/after `endDay`: delivered colonies require live population/health, a sensitive crop, `stage === 'flowering'` or `stageForGdd(...) === 'flowering'`, and `bloomOverlapDays > 0`. Settlement applies `feeFactor = (1 - beekeeperFallout.feeDockShare) * forageScale * coverage`, where `forageScale = clamp(forageIndex(...droughtSeverity...), 0.4, 1)` (`bees.ts:1510-1530`). Misaligned rentals settle at `POLLINATION_BOOKING_FEE_SHARE=0.25` (`apiary-booking-fee.ts`).
+## What works
 
-**Runtime probe [R].** Drought severity 0.8 → forage 0.44 → `forageScale` 0.44, so a delivered bloom contract settles at ~44 % of full fee vs 1.0 under clean forage. Heat does not directly enter settlement; it reaches contracts indirectly via desiccated forage.
+Contract settlement (`bees.ts:1459-1600`) computes `forage = forageIndex({...wx, blooming:true, smokeIndex, droughtSeverity})` (`:1522-1530`), scales it to `forageScale = clamp(0.4,1,forage)`, then `feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage` (`:1531-1536`) and `settlementCents = round(feeCentsPerHive * fulfilledColonies * feeFactor)` (`:1538-1547`). Because `forageIndex` applies the bloom temperature band (tMax > 35 °C → tempScore 0.2; `apiary-quality.ts:381-387`), extreme heat at settlement cuts the fee. Drought severity also flows in (stage 3). A heat-killed stand fails the flowering check and collapses settlement to the booking fee. The basis is published in `deliveryBasis` (`bees.ts:1559-1566`). `source-verified`; `lat.md/livestock.md#Pollination booking-fee fallback`.
 
-**Findings.**
-- **Medium (F34-05) [S]** — the advisory `manage_bees action:forage` path (`registry-livestock-bees-actions.ts:1513`) omits drought severity, so the agent cannot pre-compute the settlement scale it will actually receive. **Fix:** shared `forageIndexForState` helper.
-- **Medium (F34-06) [S]** — `get_apiary_quality` carries no `bloomOverlapDays`/drought basis needed to judge contract risk. **Fix:** add settlement-basis fields to the quality row.
+## What is broken / missing
 
-**Resolved (verified):** bloom-overlap settlement with `stageForGdd`, full-fee gating and booking-fee fallback are live — previously flagged concerns no longer reproduce.
+No open finding specific to settlement scaling. The heat response at settlement is indirect (through `forageIndex`'s generic temperature band) rather than the crop-specific `floweringHeatYieldFactor` band; that is a calibration refinement, not a dead path. The `manage_bees action:forage` advisory still omits drought (F34-05), so an agent previewing forage before accepting a contract can get an optimistic index.
+
+## How to fix
+
+After F34-05 lands, reuse `forageIndexForState` in both the contract preview and settlement; optionally feed the crop-specific flowering heat factor into `feeFactor` for fields whose stand is in anthesis.

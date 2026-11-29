@@ -1,44 +1,43 @@
-# Stage 2: Colostrum — colostrum-and-neonatal farmer
+# Stage 2: Colostrum — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium CN-D for missing cost trace.
+Partially functional (Medium CN-D)
 
-## Scope
+## Scope and gates
 
-`give_colostrum` and `manage_livestock action=colostrum` aliases: herd selection, litres/calves args, two-day window, reserve consumption, fed/missed counts and survival effect.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Standalone `give_colostrum` registration (order) and `colostrum` action aliases (`colostrum`, `give_colostrum`, `feed_colostrum`) | source-verified |
-| Schema | `litres`/`calves`/`litresPerCalf` aliases | source-verified |
-| Reachable | Herd with colostrum reserve inside the window | source-verified |
-| Executed | `giveColostrum` consumes reserve and sets fed/missed counts; survival effect wired | source-verified |
-| Effective | `COLOSTRUM_WINDOW_DAYS = 2`; `resetColostrumForYear` rolls over | source-verified |
-| Observable | Window status and chain audit published | source-verified |
-| Settled | No ledger entry; no replacer lot consumed | source-verified |
-| Repeatable | Second feeding bounded by reserve/window | source-verified |
+| Exposed | Standalone `give_colostrum` + `manage_livestock action=colostrum` aliases | source-verified |
+| Reachable | Herd, reserve, window prerequisites | source-verified |
+| Executed | `giveColostrum` mutates reserve + fed/missed counts | source-verified |
+| Effective | Two-day window changes neonatal mortality; no cash trace | source-verified |
+| Observable | Fed/missed/litres returned | source-verified |
+| Settled | No ledger/lot posting (CN-D) | source-verified |
+| Repeatable | Counters reset across years | source-verified |
+
+## Trace (source-verified)
+
+`give_colostrum` routes to state-derived `COLOSTRUM_WINDOW_DAYS = 2` logic that changes live mortality, with partial/missed feeding counted and counters reset at year rollover (CN-A closed). But neither the foundation nor follow-up handler posts a ledger entry or consumes a replacer lot (CN-D).
 
 ## Positive path
 
-A timely feeding consumes reserve, increments fed calves and improves neonatal survival.
+A fed calf within the window improves survival and reports fedCalves/litresUsed.
 
 ## Negative / guard path
 
-Outside the window returns `VALIDATION_ERROR` with reason; zero reserve yields missed calves. **CN-D:** the intervention posts no cash/cost.
+A missed window produces no charge and no survival boost; no lot is consumed (CN-D).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/foundation.ts#give_colostrum (line 892)
-- src/farmbench/tools/livestock/registry-livestock-followups.ts#colostrumFollowup#FOLLOWUP_ALIASES (lines 1387-1389)
-- src/farmbench/engine/livestock-nutrition.ts#giveColostrum#colostrumStatus#COLOSTRUM_WINDOW_DAYS#resetColostrumForYear#colostrumMortalityInputs
+- `engine/livestock-nutrition.ts#COLOSTRUM_WINDOW_DAYS#giveColostrum#colostrumMortalityInputs`
+- `tools/registry/foundation.ts#give_colostrum`
+- `tools/livestock/registry-livestock-followups.ts#colostrumFollowup`
+
+## Stage finding
+
+**CN-D (Medium):** intervention has no cash trace.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **CN-D (Medium):** no ledger/cost trace for colostrum.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

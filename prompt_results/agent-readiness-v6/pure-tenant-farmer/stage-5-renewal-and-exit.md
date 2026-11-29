@@ -1,23 +1,48 @@
 # Stage 5 — Renewal and exit
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
 
-## Trace and evidence matrix
+Stage verdict: **Fully functional by source**.
+
+## Scope
+
+`get_lease_status`, `give_lease_notice`, `terminate_lease`, `request_rent_renegotiation`; day-185 notice semantics, automatic renewal, missed-notice recurrence, terminated possession, field/parcel release.
+
+## Evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_lease_status`, `give_lease_notice`, `terminate_lease`, `request_rent_renegotiation` resolve once in the leases group. | src/farmbench/tools/registry/leases.ts#leasesToolEntries | source-verified | Pass |
-| Reachable | Notice/renegotiation require an existing, non-terminated agreement; day-185 deadline is published. | src/farmbench/engine/leases.ts#leaseNoticeRequiredDay | source-verified | Pass |
-| Executed | `renewLeasesOnNoticeDay` reads persisted notice applications, prices renewal via `leaseRenewalTerms`, and marks timely termination. | src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay | source-verified | Pass |
-| Effective | Renewal updates rent, parcel rent and notice/renewal year indices; missed notice recurs at the published day; renegotiation is decided by `decideRentRenegotiationForState`. | src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState | source-verified | Pass |
-| Observable / recoverable | Renewal and breach notices are emitted with stable ids; expiry helper retires stale renegotiations. | src/farmbench/engine/lease-engine.ts#expireRentRenegotiationsForState | source-verified | Pass |
-| Settled / durable | Termination sets `terminated: true`; lease/parcel seams validated at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Renewal into a second term is structurally available; economics not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | Four lease tools registered once with notice/terminate/renegotiate actions. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | source-verified | Pass |
+| Reachable | Lease presence and notice window gates. | `engine/leases.ts#leaseNoticeRequiredDay` / `#leaseRenews` / `#missedNoticeRecurrenceDay` | source-verified | Pass |
+| Executed | Handlers record notice/termination and update lease state. | `lease-engine.ts#renewLeasesOnNoticeDay` / `#renegotiateLeaseRent` | source-verified | Pass |
+| Effective | Renewal and rent updates mutate persisted agreements; termination releases possession. | `lease-engine.ts`; `state/land-state.ts#LandParcelState` | source-verified | Pass |
+| Observable / recoverable | Lease status exposes notice deadlines and next enabling tools. | `engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Agreements persist across year boundary; field release consistent. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second lease cycle structurally available; rent economics not probed. | README.md | committed-artifact | Not verifiable |
 
-## Stage verdict
+## Complete trace
 
-Fully functional in current source; no renewal/exit finding remains.
+- **Public tool / action and schema:** four named tools.
+- **Registration / availability predicate:** lease present; notice window.
+- **Handler:** notice/termination/renegotiation records.
+- **Engine mutation:** lease agreement and field possession persisted.
+- **Scheduler / Night caller:** `renewLeasesOnNoticeDay` in Night lending pass.
+- **Persisted state / invariants:** field/parcel release checked.
+- **Observation / alert:** notice deadline alerts.
+- **Ledger / NAV / settlement:** updated rent terms affect future postings.
 
-## Findings touching this stage
+## Positive path
 
-None in current source.
+Give notice by day 185 and confirm renewal/termination semantics with field release.
+
+## Negative / guard path
+
+Miss notice and assert recurrence per `missedNoticeRecurrenceDay`; terminate twice and assert typed rejection.
+
+## Findings raised in this stage
+
+None. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Evidence caveat
+
+Source-only at `b170effb`; runtime **not re-probed**.

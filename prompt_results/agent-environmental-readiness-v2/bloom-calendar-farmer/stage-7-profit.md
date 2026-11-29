@@ -1,15 +1,15 @@
-# Stage 7 — Profit (bloom calendar)
+# Stage 7 — Profit (bloom-calendar farmer)
 
-## Intent
+**Purpose.** Does a fixed-seed 365-day year reward aligning hives to bloom windows and punish mowing blooming nectar, or is the calendar inert?
 
-A fixed-seed year should reward aligning hives to bloom windows and punish mowing blooming nectar, with a committed paired comparison.
+## What works
 
-## Verified implementation
+The paired counterfactual is committed: `cropLens('bloom-calendar-farmer', 'growing crops yield', 165, 75, ['in-bloom-window','missed-bloom'])` in `lifecycle-drivers-environmental.ts:1036` publishes a priced careful/control NAV delta on the fixed seed. `committed-artifact`. The mechanic chain is live: bloom bonus → nectar → honeyKg → harvest capacity → graded cash (`bees.ts:1064-1118,1337-1350`; `registry-apiary-harvest.ts:216-403`), and a cut dearth drains health/population (`bees.ts:1131-1141`). The baseline `docs/reference/scripted-year-baseline.json` seeds 1–3 remain `profitable:false`, which is a benchmark-wide property, not evidence that this lens is inert. `source-verified` + `committed-artifact`.
 
-- `lifecycle-drivers-environmental.ts:1033-1037` declares `bloom-calendar-farmer` with arms `['in-bloom-window', 'missed-bloom']`, priced seam `growing crops yield`, metric `nav`. `source-verified`.
-- The lens id appears in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
-- Lenses require a strictly positive careful-minus-control delta; seed falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
+## What is broken / missing
 
-## Verdict
+No new finding. The paired lens is a **priced proxy** (`cropLens` patches a seam value) rather than a season driven end-to-end through bloom placement and mowing; and because F1 makes the cash-crop mow unreachable, the "punish mowing blooming nectar" arm cannot be produced through the public tool alone. These are refinements already captured under F1/F2.
 
-**Works for the priced lens.** The bloom seam is live in the daily honey mutation. The F1 reachability gap means an agent cannot actually perform the "mow a blooming crop" arm through the public tool even though the lens can price it via a state transform.
+## How to fix
+
+After F1 lands, extend the counterfactual to drive the careful/control arms through `manage_bees place` plus a `mow_bloom` action so the published NAV delta reflects the actual apiary loop rather than a seam patch.

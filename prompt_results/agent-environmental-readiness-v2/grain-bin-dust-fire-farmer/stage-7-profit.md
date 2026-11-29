@@ -1,16 +1,19 @@
 # Stage 7 — Profit
 
-**Verdict: mechanically rewarded; no dedicated full-season proof.** The published counterfactual prices the exact `smoke_damaged` downgrade, but the committed reference year is loss-making on all seeds. **[source-verified] / [committed-artifact]**
+Question: does a fixed-seed 365-day year reward cooling and drying and punish hot bins?
 
-**Design intent.** The prompt asks whether a fixed-seed 365-day year rewards cooling/drying. `lat.md/validity.md` describes paired careful/neglect lenses.
+## Design intent
 
-**Current source trace.**
-- `runner/lifecycle-drivers-environmental.ts:972-978` registers a `lotLens` for `grain-bin-dust-fire-farmer` on `grain lot value`, careful `{valueCents:120_000, grade:'US No. 1'}`, neglect `{valueCents:30_000, grade:'smoke_damaged'}`, arms `['safe-bin','dust-fire']` — the exact grade this engine emits.
-- Economics: 10% value + 2% bushel loss per qualifying entry (`bin-entry.ts:314-318`), 0.35 smoke discount (`grade-discounts.ts:43`), nightly spoilage (`wetBinSpoilageBu`).
-- `docs/reference/scripted-year-baseline.json`: seed 1 −20,105,289 / seed 2 −26,548,381 / seed 3 −13,077,812 cents, all `profitable:false`. **[committed-artifact]**
+`lat.md/validity.md` defines priced counterfactual evidence; `lat.md/environmental-systems.md` defines the bin-safety edge.
 
-**Runtime probe.** No full CLI season (`bun` unavailable); artifact values read from the checked-in file.
+## What works (source-verified + committed-artifact)
 
-**What works / gaps.** The lens is well-aligned. Gaps: it is a state-transform counterfactual, not a 365-day "cool and dry" policy run; the shipped driver never exercises bin entry or aeration; all reference seeds lose money overall.
+- `runner/lifecycle-drivers-environmental.ts:975-981` registers a `lotLens('grain-bin-dust-fire-farmer', 'grain lot value', {valueCents:120_000, grade:'US No. 1'}, {valueCents:30_000, grade:'smoke_damaged'}, ['safe-bin','dust-fire'])`, so the published evidence does price a safe-vs-smoke-damaged lot-value delta.
 
-**Fix (Medium).** Add a scripted/environmental driver that dries and aerates a wet lot and compares NAV to a hot-bin control, published as separate evidence beside the reference artifact.
+## What is broken / missing for an AI agent
+
+- The lens sets grades directly rather than driving them through hot-bin weather, drying and a real Night fire. Because no spontaneous dust-fire event exists (finding 1), the 'dust-fire' arm is a constructed end state, not an emergent consequence of an unmanaged hot bin over a season.
+
+## How to fix
+
+Keep the lot-value lens, but add a scripted lane that holds a wet lot in hot humid weather and shows the Night fire/dock path, so the careful/control difference is earned rather than injected.

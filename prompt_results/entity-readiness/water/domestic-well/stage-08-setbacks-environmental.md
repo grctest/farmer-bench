@@ -1,13 +1,27 @@
-# Stage 8 — Setbacks and environmental gates
+# Setbacks and environmental gates — Domestic well (`domestic_well`) — current-source re-audit
 
-Verifies setbacks are consumed at settlement and advisory readers are labeled.
+**Stage bottom line: PARTIAL (WF-02, WF-09).** Entity: `domestic_well` (well, 150 LPM, 25 ML/yr, 92% reliability, 1.8 kWh/ML at 12¢/kWh). Findings carried into this stage: WF-02, WF-09.
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Setback rule | `engine/water-rights.ts#fieldWaterSetbackCheck:1035-1075` (well <30m & >15mm; water <10m & >20mm; house <15m & >25mm; efficacy 0.7) | source-verified |
-| Consumed at settlement | `applyIrrigateCompletion:1186-1199` folds `setback.efficacyFactor` into `deliveryFactor` | source-verified |
-| Advisory reader | `fieldWaterBudgetView:1417-1477` is read-only, with a live caller at `observability.ts:566` — prompt premise resolved | source-verified |
-| No bypass | caller cannot change distances via irrigation args (field state only) | source-verified |
+## Evidence matrix
 
-**Trace:** field setback distances → `fieldWaterSetbackCheck` → `deliveryFactor` → effective mm → soil/water logging. A documented reader that gates nothing is not present here.
-**Verdict:** PASS.
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
+|---|---|---|---|
+| Exposed | covered by trace fact 1 | engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071, :1198-1199 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | setbackUnknown:true, tools/registry/field-work-irrigation-gates.ts:85-141 | source-verified (structure) |
+| Executed | covered by trace fact 3 | slopePct:2 | source-verified (structure) |
+| Effective | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
+
+## Complete trace
+
+1. `engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071` enforces well <30 m & >15 mm, water <10 m & >20 mm, house <15 m & >25 mm and efficacy 0.7 on breach; settlement folds efficacy into `deliveryFactor` at `:1198-1199`.
+2. Order time re-checks the same gate and emits `setbackUnknown:true` when all three distances are absent (`tools/registry/field-work-irrigation-gates.ts:85-141`).
+3. WF-02: no producer writes the optional distance fields, so breach is always false and efficacy always 1 in live state. WF-09: `get_drainage_status` hardcodes `slopePct:2` and omits `outletBlocked` while the Night roll uses field slope and blockage.
+
+## Verdict for this stage
+
+PARTIAL (WF-02, WF-09). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

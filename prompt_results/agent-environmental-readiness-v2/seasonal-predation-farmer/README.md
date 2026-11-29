@@ -1,35 +1,42 @@
-# Seasonal-predation farmer — audit index (re-run)
+# seasonal-predation farmer — audit index (re-run)
 
-## Scope and evidence basis
+**Lens:** Predator activity peaks on seeded seasonal bands and introductions drive disease, so nightly losses vary with the calendar.
 
-Re-run of prompt 30 against current source at commit `b22a8a34`. Narrow lens: predator activity peaks on seeded seasonal bands and introductions drive disease, so nightly losses vary with the calendar. Breeding/genetics, ration and marketing are out of scope.
+**Verdict:** Seeded risk bands, event flags and nightly kill settlement are live; seasonal observation is fixed. 4 open findings (2 medium, 2 low) are about divergent projections, hygiene scope and missing observed flags/losses; one prior high item resolved.
 
-**Evidence labels**
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
 
-- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
-- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
-- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
+## Evidence legend
 
-## Verdict
+- `[source-verified]` — direct read of the cited symbol in current `src/` at commit `b170effb`.
+- `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
+- `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-Predation and disease mortality are **live and consequential**: seeded seasonal bands drive a real `predationRisk`, event flags are wired into the herd system, nightly kills settle with movements, and the agent now sees a **forward** risk band from `predationRiskView`. Residual gaps are concentrated in read-tool divergence, hygiene not affecting kills, and missing event/loss attribution in observation.
-
-**Current open finding count: 4** (2 MEDIUM, 2 LOW). See `findings-and-fixes.md`.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
 
 ## Stage map
 
-| Stage | Document | Bottom line |
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | `buildObservation` now uses forward `nightlyRiskPct` + `daysToPeak`. Works. |
-| 2. Seasonal risk | [stage-2-seasonal-risk.md](stage-2-seasonal-risk.md) | Seeded `PREDATOR_PROFILES` bands live. Works. |
-| 3. Introductions | [stage-3-introductions.md](stage-3-introductions.md) | Flags wired; not surfaced in observation. |
-| 4. Housing and hygiene | [stage-4-housing-and-hygiene.md](stage-4-housing-and-hygiene.md) | Hygiene feeds disease only, not kills; tools mutate real state. |
-| 5. Nightly losses | [stage-5-nightly-losses.md](stage-5-nightly-losses.md) | Kills/injuries settle with movements; no cash readout. |
-| 6. Observation | [stage-6-observation.md](stage-6-observation.md) | Two projections still disagree; event flags absent. |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired lens exists. |
+| Stage 1 — Orientation | Partial | Calendar and seasonal band are available, but event flags are not observed (F4). |
+| Stage 2 — Seasonal risk | Works-with-caveat | Seeded bands are live, but two read tools disagree on the band (F2). |
+| Stage 3 — Introductions | Partial | Introduction multiplier is live, but the flag is not observed (F4). |
+| Stage 4 — Housing and hygiene | Partial | Guarding and hygiene mutate state, but hygiene does not reduce kills (F3). |
+| Stage 5 — Nightly losses | Works-with-caveat | Kills and disease settle nightly; loss attribution is missing (F5). |
+| Stage 6 — Observation | Partial | Seasonal band now surfaces, but flags/losses and duplicate bands remain (F2,F4,F5). |
+| Stage 7 — Profit | Works | A fixed-seed year rewards guarding and punishes exposure. |
 
-## Previously reported, now fixed
+## Design docs consulted
 
-- **Observation risk band was historical, not seasonal (was HIGH).** `observe-views.ts:2104,2249-2256` now derives the band from `predationRiskView(...).nightlyRiskPct` and publishes `daysToPeak` + `historicalEvents`. `source-verified`.
+`lat.md/livestock.md#Herds`:11; `lat.md/community-welfare.md#Housing and pasture`:59; `lat.md/events-markets.md#Events`:25; `lat.md/tool-domains.md#Schema fallbacks`:47, `lat.md/tool-catalog.md#Field and animals`:17; `lat.md/livestock-systems.md#Predation and barn hygiene`:105; `README.md`.
 
-Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-seasonal-risk.md` — Stage 2 — Seasonal risk.
+- `stage-3-introductions.md` — Stage 3 — Introductions.
+- `stage-4-housing-and-hygiene.md` — Stage 4 — Housing and hygiene.
+- `stage-5-nightly-losses.md` — Stage 5 — Nightly losses.
+- `stage-6-observation.md` — Stage 6 — Observation.
+- `stage-7-profit.md` — Stage 7 — Profit.
+- `findings-and-fixes.md` — severity-ranked findings, exact file/symbol fixes, and re-verified resolved items.

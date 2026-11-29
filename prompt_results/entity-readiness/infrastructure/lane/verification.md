@@ -1,30 +1,18 @@
-# Verification — lane
+# Verification — `lane` re-run
 
-## Audit posture
+Direct reads of current `src/farmbench/**` and permitted `lat.md/**` docs on 2026-11-28. No `bun test`, check chain, provider or dispatcher probe (no operator authorization). Persona: seed from `context.seed`/`automation.ts`, ruleset `standard`, canonical opening with registered lane (due 150, 100,000c), horizon 365 days. All claims **source-verified**; prior packs **historical/committed-artifact**; runtime **not re-probed**.
 
-- **Date**: 2026-11-28. **Mode**: source-only; no `bun test`, no full check chain, no live model provider, no dispatcher probe (not authorized).
-- **Seed / ruleset / opening scenario / horizon**: seed not fixed (no runtime run); ruleset: current source; opening scenario: one registered `{kind}` on a field; horizon 365 days (day 1-365, four phases).
-- **Evidence labels used**: source-verified for every material claim below; committed-artifact only where noted; **runtime-probed: none**.
-- **Scope**: the single `lane` infrastructure asset; other assets, machines and crops only where a `lane` action depends on them.
+| Check | Result | Source |
+|---|---|---|
+| Kind, due 150, cost, bounds | Pass | `infrastructure-service.ts#infrastructureDueDay/infrastructureRegistrationCostCents`, `infrastructure-assets.ts#assertInfrastructureState` |
+| Inspection + seed stream | Pass | `infrastructure-assets.ts#inspectInfrastructureAsset` |
+| Night risk/15-point loss | Pass | `infrastructure-assets.ts#advanceInfrastructureNight:1644-1746`, `automation.ts:385` |
+| Field/access block + structured gate | Pass | `infrastructureBlocksField`, `infrastructureFieldGate`, `scheduler/index.ts:826-862`, `housing.ts:431`, `field-work-irrigation-gates.ts:46` |
+| Direct repair + NAV restore | Pass | `repairInfrastructureAsset`, `scoring-nav-helpers.ts` |
+| Construct work order | Fail | LANE-02 |
+| Storm damage to asset | Fail | LANE-01 |
+| Flood protection tool | Fail | LANE-03 |
+| Observation disclosure | Partial | LANE-04/05 |
+| Single NAV pricer | Fail (low) | LANE-08 |
 
-## What was verified
-
-- Registry/export/availability path, handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants, re-derived from direct reads of current `src/farmbench/**` and `lat.md/`.
-- Every named helper/constant was searched for live callers; absent or dead seams are reported as findings, not assumed present.
-- Prior findings were re-checked against current source; none of the prior claims were accepted on date alone.
-
-## Results
-
-- **Overall verdict**: **Partially functional**.
-- **Technical support**: partial — registration/inspection/night failure/repair/NAV live; storm damage, flood ids, drainage service and notice cadence defective.
-- **Economics / repeatability**: not established — no fixed-seed dispatcher run authorized; source-derived gaps only.
-- **Open findings**: LANE-01..LANE-05 (5 open).
-- **Now-fixed / resolved this re-run**: none — every prior finding re-verified as still present.
-
-## Notes and guardrails
-
-- `lane` kind and due day 150 confirmed in current source.
-- Service derate for `lane` is 0.75 (`infrastructure-service.ts:150-153`).
-- Configured evidence labels: source-verified only; committed-artifact and runtime-probed not used.
-- Guardrail: `extendedSystems.power.availabilityFactor` has no producer; not credited.
-- Lat semantic search unavailable (no API key); grounding used direct reads and `lat locate`.
+**Resolved since prior packs**: structured scheduler block names the failed asset (prior F-03); fallback schema no longer over-advertises ignored keys (prior F-06 schema leg). Source arithmetic establishes defects but cannot prove dispatcher success; economics remain not verifiable.

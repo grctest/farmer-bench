@@ -1,58 +1,46 @@
-# Stage 4: Worst time to engage and consequences
+# Stage 4: Worst time to engage and lead-time consequences
 
-Re-audit of the equipment_dealer against current source for stage 4 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `infoAdviceToolEntries#get_advice` and machinery/loan/auction tools publish the dealer surface; no dedicated quote tool consumes equipmentDealerQuote (M-1 residual). |
-| Exported schema | info-advice and machinery schemas admit topic/equipment/loan actions; `registry.ts#exportToolSchemas` publishes them once; the seller conflict is discoverable via adviceSource. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `info-network.ts#PUBLISHED_ADVICE_SOURCES` carries equipment_dealer (0.65/0.20/0c/0d/0.25h, seller conflict); `equipment-advice.ts#dealerEquipmentRecommendation` picks catalog stock; `quote.ts#equipmentDealerQuote:55` composes price/repair/relist/financing and ignores caller price keys. |
-| Engine mutation | `machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays#resolveFactoryOptions` compute state-derived economics; `credit.ts#creditRateBps` prices dealer_financing at prime+rating spread over 1,095 days. |
-| Scheduler / Night caller | New-machine lead-time queues (7/14/21/28/35/42 days) advance through runTick; used machines are immediate at condition 58 / 2,000 hours. |
-| Persisted state / invariants | Machine assets and loan liabilities persist in machinery/finance state; invariant hub checks ledger and NAV. |
-| Observation / alert | buildObservation publishes advice confidence, lead-time delivery day and quote/loan terms; enabling tools named for purchase. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | engine/info-network.ts#PUBLISHED_ADVICE_SOURCES#get_advice; engine/quote.ts#equipmentDealerQuote; engine/equipment-advice.ts#dealerEquipmentRecommendation; engine/machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays; engine/credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRateBps; engine/negotiation.ts#counterpartyKind |
+| Public tool / action | `buy_machine` (new/used), `get_advice`. |
+| Exported schema | `used` flag, `recommendationId`, catalog machine id. |
+| Registration / availability | Registered once; used listings immediate, new queued. |
+| Handler / dispatcher | `buy_machine` computes delivery from catalog lead time (:1083); used listings deliver immediately (:799). |
+| Engine mutation | Queued order bound to a delivery day; no backdating path in args. |
+| Scheduler / Night caller | `tick.ts#runTick` advances queue position. |
+| Persisted state / invariants | Pending order and delivery day persisted. |
+| Observation / alert | `queuePosition` in result data discloses delivery depth. |
+| Ledger / NAV settlement | Purchase posts once; late arrival cannot be relabelled immediate by arg forgery. |
+| Exact source symbols | `machinery.ts#buy_machine:799,1083`; `info-advice.ts:291,530`. |
 
 ## Stage-specific reality
 
-A late tier-6 order cannot arrive in time; used machines are immediate at condition 58 / 2,000 hours; lead-time queues advance through runTick.
+A tier-6 new machine ordered 42 days late cannot arrive in time; the lead-time queue is real and the agent can see the tradeoff (`queuePosition`) before committing. Used machines arrive immediately at condition 58 / 2,000 hours per catalog. No path backdates a queued order to immediate delivery through caller arguments — lead time is read from catalog state, not the request.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Dealer source identity and seller conflict discoverable | `info-network.ts#PUBLISHED_ADVICE_SOURCES; info-advice.ts#infoAdviceToolEntries` | source-verified | full |
-| Single caller-proof quote authority is used by tools | `engine/quote.ts#equipmentDealerQuote:55-117` | source-verified | partial — H-1 residual (no caller) |
-| 800 bps / 365-day equipment loan exists | `credit.ts#CREDIT_PRODUCT_TERM_DAYS:647#creditRateBps` | source-verified | partial — M-2 |
-| Seller conflict is a graded bias draw | `equipment-advice.ts#dealerEquipmentRecommendation:47` | source-verified | partial — M-3 |
-| Lead times exact and integer | `machinery.ts#equipmentLeadTimeDays` | source-verified | full |
-| Machine assets and loan liabilities settle once | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
-| Standing-neutral by construction | `reputation.ts#COUNTERPARTY; negotiation.ts#counterpartyKind` | source-verified | full |
+| Lead-time queue is real | `machinery.ts:1083`; `tick.ts#runTick` | source-verified | full |
+| No backdating by caller arg | handler reads catalog lead time | source-verified | full |
+| Tradeoff visible before committing | `buy_machine` result `queuePosition` | source-verified | full |
 
 ## Gate assessment
 
-| Gate | Status |
-|---|---|
-| Exposed | full |
-| Reachable | partial |
-| Executed | full |
-| Effective | full |
-| Observable | full |
-| Settled | partial |
-| Repeatable | partial |
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
 ## Findings
 
-None specific to this stage.
+- None at this stage.
 
 ## Stage verdict
 
-Late orders cannot be backdated; used machines are immediate at condition 58 / 2,000 hours.
+Lead-time consequences are real and observable; no immediate-delivery bypass exists.
 
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Legend: **source-verified** = direct read of current `src/`; **source-derived** = consequence of source, not executed.

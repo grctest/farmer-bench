@@ -1,33 +1,29 @@
-# Stage 2 — Best And Worst Assignment And Working Conditions
+# Stage 2: Best and worst assignment and working conditions — Milker
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | manage_workforce once |
-| Reachable | PASS | 0.5 floor enforced |
-| Executed | PASS | binding gates |
-| Effective | PARTIAL | no dedicated rested-milker readout |
-| Observable/recoverable | PASS | skill/fatigue observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `WORKER_SPECIALTIES.milker` label 'Milking and parlor care', minSkill 0.5 | `src/farmbench/engine/workforce.ts:30` | source-verified |
-| Underlying worker fatigue/pay/injury via `updateWorkerDay`/`rollInjury`/`settleWorkerPay` | `src/farmbench/engine/labor.ts:112,169; src/farmbench/engine/labor-system.ts:184` | source-verified |
-| Milker skill floor gates milking binding at 0.5 | `src/farmbench/engine/scheduler/index.ts:253,357-360` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Skill floor enforced | `src/farmbench/engine/workforce.ts:942-944` returns `SKILL_TOO_LOW` below 0.5; `src/farmbench/engine/scheduler/index.ts:356-360` re-checks the floor at booking/tick. | source-verified | pass |
+| Missing specialty blocks parlour | `scheduler/index.ts:347-352` returns false when required specialty absent; `src/farmbench/engine/observe-views.ts:2374-2378` publishes `parlorQualified` so the agent sees the gate before binding. | source-verified | pass |
+| Availability, fatigue & Night recovery | `src/farmbench/engine/labor.ts:144-164,289,418` `updateWorkerDay` / `workerAvailable`; `src/farmbench/engine/labor-system.ts:876-893,1020-1044` Night forces `orderHours=0` and applies −12 recovery to ordinary hands; skipped for overtime, injury and outstanding `nightWorkExposure` (+5/chore instead). | source-verified | partially fixed |
+| Best/worst conditions | `parlorHoursForState` (`src/farmbench/engine/scheduler/capacity.ts:246-268`) derives hours from herd head/cadence; a serviceable parlor or robotic milker is required — no parlor means no hours reserved. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** Skill floor at assignment and binding (src/farmbench/engine/scheduler/index.ts:357-360). _[source-verified]_
-- **Engine mutation.** `updateWorkerDay` fatigue (src/farmbench/engine/labor.ts:112-131). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Skill floor and fatigue are live; a consolidated parlour-crew readiness view is missing (MK-02).
+A rested skilled hand works; a sub-0.5 or unassigned hand is refused rather than silently defaulted. Recovery still exempts overtime/injured/night-exposed hands.

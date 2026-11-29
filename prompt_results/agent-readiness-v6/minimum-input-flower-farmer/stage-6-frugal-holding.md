@@ -1,27 +1,17 @@
-# Stage 6 — Frugal holding — minimum-input flower farmer
+# Stage 6 — Frugal holding (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Shelf life and one-time spoilage are live, but the no-cooler variant cannot be selected through the public surface.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `get_storage_status`, `hold_flowers` | `tools/registry/storage.ts#holdFlowers` | ornamental bunch lots accepted; catalog handling defaults | source-verified |
-| Effective | shelf life | `engine/flower-quality.ts#advanceFlowerQuality` | default 12°C/70% RH when no profile; vase-life/damage downgrades | source-verified |
-| Effective | one-time spoilage | `engine/flower-quality.ts#advanceFlowerQuality`, `crop-quality.ts#harvestQualityOverlay` | decay is monotonic per Night, keyed on persisted snapshot | source-verified |
-| Reachable | hidden cooler prerequisite | `tools/registry/storage.ts` | none — no cooler gate blocks sale | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| holding status observable | `get_storage_status`, `tools/registry/storage.ts` | source-verified | supported |
+| shelf-life constant / one-time decay | `engine/postharvest.ts#POSTHARVEST_GRADED_SHELF_LIFE_DAYS`; `crop-quality.ts:1030-1035` `lastFlowerDecayOrdinal` guard | source-verified | supported |
+| Night decay | `engine/flower-quality.ts#advanceFlowerQuality`, `advancePostharvestNight` | source-verified | supported |
+| no-hidden-cooler sale gate | graded sale does not require a cooler; `hold_flowers` is optional for sale | source-verified | supported |
+| explicit no-cooler holding mode | `flower-quality.ts:127,145-152` models it; live caller `crop-quality.ts:1040-1049` never sets `holdingMode`; `hold_flowers` requires a serviceable cooler (`flowerCoolingGate`) | source-verified | **MI-05 (open, partial)** |
 
-## Trace
+**Trace:** Night pass → `crop-quality.ts` one-time decay (ordinal guard prevents double haircut) → persisted grade/turgor/vase days → observation/alert. A genuinely cooler-less holding path is absent from the public surface; the "no cooler" persona decays via default setpoints only.
 
-- **Exposed / reachable:** holding is optional; no hidden cooler prerequisite blocks the sale.
-- **Executed / effective:** an unheld lot decays from default conditions; this is implicit, not a selectable `no_cooler` mode (MI-05).
-- **Settled / durable:** vase-life starting point persists.
-- **Repeatable:** Night decay repeats; no runtime replay.
-
-## Gaps
-
-- MI-05 (Medium): add `holdingMode`/`no_cooler` and expose it via `holdFlowers`.
-
-## Verdict rationale
-
-A no-cooler path effectively exists as default decay, but it is not a first-class, observable mode.
+**Verdict: partial — MI-05 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.

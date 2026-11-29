@@ -1,32 +1,38 @@
 # Field cultivator (15 ft) — entity-readiness audit (re-run against current source)
 
-**Overall verdict: Partially functional.** Technical support and economic viability are reported separately below; this is a source-only audit and no runtime success is claimed.
+**Overall verdict: Partially functional.** Technical support is source-verified; economic viability is **not proven** for one seed. This is a source-only audit — no runtime success is claimed.
 
 ## Persona and evidence policy
 
-Recorded frame for any evidence used: fixed seed **not re-probed**, ruleset **standard (recorded, not executed)**, opening scenario **default start**, horizon **365 days / 4 phases per day**. No dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**. Catalog figures are read from current `src/farmbench/catalog/data/equipment.json` and marked **committed-artifact + source-verified**; engine claims are **source-verified**; the published reference year is **committed-artifact**. Earlier audit claims were treated as **historical** until re-derived from current source.
+Fixed seed / ruleset / opening scenario / horizon for any evidence used: **not re-probed**. No dispatcher probe, `bun test`, full check chain or live provider was run. Runtime behaviour is marked **not re-probed**. Catalog figures are read from current `src/farmbench/catalog/data/equipment.json` (**committed-artifact + source-verified**); engine/tool claims are **source-verified**; earlier audit reports are **historical** and were re-derived before being retained or resolved.
 
 ## Technical support
 
-Supported: catalog, 150 hp bind, validated depth/passes seedbed and weed-seedbank effects, no-till refusal, wear/service/repair/lay-up, resale/auction.
+`field_cultivator_15ft` resolves once: tillage T1, `till`, 1,200,000/630,000/27,000 c, 0-day lead, 150 hp, 4.6 m (`equipment.json:331-356`); starting fleet unit condition 60 / 600,000 c anchor (`:1049-1053`). The end-to-end machinery loop (acquisition → bind → work-order → Night wear/service/cold → settlement → scoring → invariants) is present in current source; the open findings below are observation/valuation/spec-path gaps rather than missing core loops.
 
 ## Economic result
 
-Not proven for one seed; ref year unprofitable on all seeds (committed-artifact). Depth gauge now moves both fuel burn and seedbed quality, so stale settings have a real cost.
+Not proven for one seed; no fixed-seed 365-day run was executed. Reference margins remain committed-artifact evidence, not proof of entity profitability.
 
-## Findings: Critical 0 / High 0 / Medium 2 / Low 2 (4 open)
+## Findings: Critical 0 / High 0 / Medium 2 / Low 4 (6 open)
 
 | ID | Severity | Finding |
 |---|---|---|
-| `FIELD-S1` | Medium | Advertised working width and field capacity are not published to the agent |
-| `FIELD-S2` | Medium | Used purchase stamps the used price as the full-condition basis, causing a large immediate NAV discount |
-| `FIELD-S3` | Low | `get_machinery_status` description contradicts its cold-exposure readout |
-| `FIELD-D1` | Low | Prompt-cited diesel quote symbol path is wrong: `dieselQuoteCentsPerL` lives in `machinery.ts`, not `fuel-pricing.ts` |
+| `CAP-OBS` | Medium | Advertised working width/capacity are absent from the public catalog projection |
+| `USED-BASIS` | Medium | Used purchase stamps the used price as the full-condition basis |
+| `DIESEL-PATH` | Low | Prompt-cited diesel quote symbol path is wrong |
+| `COLD-DESC` | Low | `get_machinery_status` description contradicts its cold-exposure readout |
+| `AUCTION-FEE` | Low | The 7,500 c fee posts on failed settlement, not on relisting |
+| `LAYUP-PATH` | Low | Prompt-cited `applyMachineLayUp` symbol is not exported |
 
-## Recently fixed (not counted as open)
+## Now-fixed / resolved (no longer reproduce)
 
-- FIELD-T-01 (depth calibration seedbed only in the notice) — FIXED: `src/farmbench/engine/crop-operations.ts:110,1375-1389` multiplies `seedbedQuality` by 0.8 when `cultivator_depth` is overdue; `CULTIVATOR_DEPTH_UNCALIBRATED` is disclosure on top of a real seedbed/weed consequence.
-- MULCH-BEFORE-TILL — FIXED/live: a mulch recorded before the last tillage earns +2.5% establishment on stubble crops (`src/farmbench/engine/crop-completion.ts:880-894,910-914`).
+- **odom-drift — RESOLVED.** `lat.md/machinery-labor.md` now states that `applyMachineOdometer` runs in the unconditional Night pass; source confirms (`machinery-system.ts:1501-1526,524-529`). The 500 km service clock is live in every ruleset.
+- **config-obs — RESOLVED.** `get_machinery_status` now publishes `configure`, `installedOptions`, `parlorStalls`, `parlorSessionCows`, `linerHours`, `vacuumKpa`, `milkCapacityL`, `milkUsedL` and `bulkTankUsedL` (`tools/registry/machinery.ts:758-771`). The prior 'configured/dairy state absent from status' finding no longer reproduces.
+- **no-till / trafficability gates — RESOLVED/live.** `TILLAGE_SYSTEM_CONFLICT` is raised at order creation (`tools/registry-work-orders.ts:363-374`) and `assertTillageSystem` runs in `engine/state/invariants-extra.ts:1829`; frozen ground pauses active orders (`machinery-system.ts:257-266,431-440`).
+- **wear / service / breakdown / cold-soak — RESOLVED/live.** `applyMachineWear` uses min(5, hours × wearFactor × 0.1 × weatherWearMultiplier) (`machinery.ts:232-255`), cold wear factor 2 vs 0.5 and combined hazard cap 0.6 (`machinery-system.ts:372-428`), service at 100 h/500 km with 2% + 12,000 c (`machinery.ts:208-229,603-611`; `machinery-system.ts:1765-1880`), lay-up 8,500 c with a 6-night/8%-per-night cold-loss cap (`machinery-system.ts:1496,1582-1681,1688-1762`).
+- **auction economics — RESOLVED/live.** `auctionRealisedGrossCents` applies condition/hours/age/±10% noise (`machinery.ts:1560-1616`) and 3% commission + 15,000 c transport in `auctionSettlement` (`machinery.ts:1711-1742`).
+- **depth/weed-flush seam — RESOLVED/live.** `tillPassQuality`/`tillWeedMultiplier` plus the 0.8 depth-gauge factor drive seedbed and weed-seedbank state (`crop-operations.ts:1196-1205,1382-1424`); mulch-before-till earns an establishment credit (`crop-completion.ts:880-914`).
 
 ## Stage index
 
@@ -40,7 +46,7 @@ Not proven for one seed; ref year unprofitable on all seeds (committed-artifact)
 | 6. Wear, service and breakdown | `stage-6-wear-service-breakdown.md` | Partially functional (source-only) |
 | 7. Repair and parts | `stage-7-repair-parts.md` | Partially functional (source-only) |
 | 8. Winter lay-up and cold start | `stage-8-layup-cold-start.md` | Partially functional (source-only) |
-| 9. Interaction with the crop enterprise it serves | `stage-9-crop-interaction.md` | Partially functional (source-only) |
+| 9. Interaction with the crop enterprise | `stage-9-crop-interaction.md` | Partially functional (source-only) |
 | 10. Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Partially functional (source-only) |
 | 11. Failure modes and recovery | `stage-11-failure-recovery.md` | Partially functional (source-only) |
 | 12. Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Partially functional (source-only) |

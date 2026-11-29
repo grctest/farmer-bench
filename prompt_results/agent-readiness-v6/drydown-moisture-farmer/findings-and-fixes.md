@@ -1,47 +1,44 @@
 # Findings and fixes — grain dry-down and moisture farmer
 
-Severity-ranked findings re-derived from current source at commit `b22a8a34`. Each fix names the owning symbol and carries a positive and negative regression.
+Severity-ranked findings re-derived from current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e`. Each fix names the owning symbol and carries a proposed positive and negative regression.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). All evidence below is **source-verified**; no runtime probe was run.
+**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks). All evidence **source-verified**; no runtime probe.
 
 | ID | Severity | Status | Title | Primary evidence |
 |---|---|---|---|---|
-| V31-01 | Low | STILL OPEN | `resolveAerationHumidity` is an uncalled helper | `harvest-moisture.ts#resolveAerationHumidity:323` (definition only); `storage-logistics.ts#storageAirForDay:213-243` |
-| V31-02 | Low | STILL OPEN | Harvest moisture discount is preview-only; disclosure not mirrored in `sell_spot` | `harvest.ts#moistureDiscountCents:193`; `observability.ts:1777`; `logistics.ts:1982-1983` |
-| V31-03 | Low | STILL OPEN | Moisture-source precedence in docs contradicts the live aeration path | `harvest-moisture.ts:323-345`; `storage.ts#aerateStorage:983`; `storage-logistics.ts:208-243` |
+| V31-01 | Low | STILL OPEN | `resolveAerationHumidity` is a definition-only helper | `harvest-moisture.ts:323`; `storage-logistics.ts#storageAirForDay:213-243` |
+| V31-02 | Low | STILL OPEN | Moisture discount preview disclosure not mirrored in `sell_spot` | `harvest.ts:193`; `observability.ts:1777`; `logistics.ts:1982-1983` |
+| V31-03 | Low | STILL OPEN | Docs contradict the live humidity authority | `harvest-moisture.ts:323-345`; `storage.ts#aerateStorage:982` |
+| V31-04 | Low | NEW | Dryer target/hours/max-moisture args rejected by closed validation schema | `storage.ts:624-642,1321-1325`; `registry.ts:594-631`; `input-schema-fallbacks.ts` (0 hits) |
 
-## V31-01 — `resolveAerationHumidity` is an uncalled helper (Low, STILL OPEN)
+## V31-01 — `resolveAerationHumidity` uncalled (Low, STILL OPEN)
 
-**Evidence class:** source-verified.
+**Evidence class:** source-verified. A whole-tree search finds only `harvest-moisture.ts:323`. The live path calls `storageAirForDay` (`storage.ts:988`, `storage-logistics.ts:213-243`) which resolves RH from seeded weather and reports caller RH in `ignoredArgs` (`:1018-1026`). No caller-trust leak exists today; the seam is latent.
 
-`resolveAerationHumidity` would let caller RH win over weather RH, but a whole-tree caller search finds only its definition (`harvest-moisture.ts:323`). The live aeration path calls `storageAirForDay` (`storage.ts:983`, `infrastructure.ts:454`), which resolves RH from seeded weather and ignores caller overrides via `void overrides` (`storage-logistics.ts:234`). No live caller-trust leak exists today; the seam is latent.
+**Fix:** Remove the helper or make it delegate to `storageAirForDay`.
 
-**Fix:** Remove `resolveAerationHumidity` or make it delegate to `storageAirForDay` so future wiring cannot reintroduce caller RH dominance.
+**Positive regression:** Aeration with caller RH `5` yields the same equilibrium as without it. **Negative regression:** Any future caller wired to the helper asserts `source === 'weather'` and caller RH in `ignoredArgs`.
 
-**Positive regression:** Aeration with caller `relativeHumidityPct:5` yields the same equilibrium moisture as without it.
+## V31-02 — Preview-only moisture discount (Low, STILL OPEN)
 
-**Negative regression:** If a future caller is wired to `resolveAerationHumidity`, a regression must assert `source === 'weather'` and caller RH in `ignoredArgs`.
+**Evidence class:** source-verified. `moistureDiscountCents` (`harvest.ts:193`) is a preview estimate; cash dockage comes from buyer terms/scale ticket. `observability.ts:1777` carries the explicit disclosure; `sell_spot` renames the field to `moistureDiscountPreviewCents` (`logistics.ts:1982-1983`) without that text, so an agent summing preview and ticket dockage can double-count.
 
-## V31-02 — Harvest moisture discount is preview-only (Low, STILL OPEN)
+**Fix:** Add the same preview-only disclosure to the `sell_spot` response.
 
-**Evidence class:** source-verified.
+**Positive regression:** A wet-lot sale posts exactly ticket dockage with the preview field present but unposted. **Negative regression:** A caller-supplied `moistureDiscountCents` cannot change posted cash.
 
-`moistureDiscountCents` (`harvest.ts:193`) produces a preview estimate; cash dockage is computed by buyer terms and the scale ticket in `settle_elevator`/`sell_spot`. `observability.ts:1777` carries the explicit disclosure string; `sell_spot` renames the field to `moistureDiscountPreviewCents` (`logistics.ts:1982-1983`) but does not carry the same disclosure text, so an agent summing preview and ticket dockage could double-count. The source partially discloses this (field label + one tool's note).
+## V31-03 — Humidity precedence contradiction (Low, STILL OPEN)
 
-**Fix:** Add the same preview-only disclosure to the `sell_spot` response so both outlets describe the preview identically.
+**Evidence class:** source-verified. Caller `airflowHours`/`exchangeRatePerHour` are accepted (`storage.ts:994-995`) but RH is resolved only from seeded weather (`storage-logistics.ts:230-237`); the unused helper documents the opposite precedence.
 
-**Positive regression:** A wet lot sale posts exactly the ticket dockage, with `moistureDiscountPreviewCents` present but not posted.
+**Fix:** Document `storageAirForDay` as the sole RH authority; delete or deprecate the helper comment.
 
-**Negative regression:** A caller cannot pass a `moistureDiscountCents` argument to change posted cash; it must appear in `ignoredArgs`.
+**Positive regression:** Weather RH changes equilibrium, caller RH does not. **Negative regression:** A stale doc link to the helper fails documentation validation.
 
-## V31-03 — Moisture-source precedence in docs contradicts the live aeration path (Low, STILL OPEN)
+## V31-04 — Dryer target/hours rejected by schema (Low, NEW)
 
-**Evidence class:** source-verified.
+**Evidence class:** source-verified. `dryBatch` reads `targetMoisturePct` (`storage.ts:624-626`) and `availableHours` (`:638-642`); `estimateStorage` reads `maxMoisturePct` (`:1321-1325`). None of these keys occurs in `input-schema-fallbacks.ts` or `registry.ts`, so the generated closed `validationInputSchema` (`registry.ts:594-631`, `tool-validation.ts:59-68`, `dispatcher.ts:1291`) rejects them; the handler falls back to profile-derived safe targets and provisional hours. This blocks caller-directed batch sizing/target moisture but keeps engine-derived safe defaults.
 
-The prompt asks to trace aeration with caller airflow/exchange/current weather. The live path accepts caller `airflowHours`/`exchangeRatePerHour` (`storage.ts:989-990`) but resolves humidity only from seeded weather (`storage-logistics.ts:230-237`); the unused helper `resolveAerationHumidity` documents the opposite precedence, so prose and live behavior can diverge.
+**Fix:** Add the three keys to `schemaWithExtraArgs('manage_storage', 'storage', {...})` in `storage.ts`, with numeric bounds mirroring the handler.
 
-**Fix:** Document `storageAirForDay` as the single humidity authority and delete or deprecate the contradicting helper comment.
-
-**Positive regression:** Weather RH changes equilibrium moisture; caller RH does not.
-
-**Negative regression:** A stale doc link to `resolveAerationHumidity` must fail documentation validation.
+**Positive regression:** `manage_storage action=dry_batch` with `targetMoisturePct:14` and `availableHours:8` validates and plans capacity-limited drying. **Negative regression:** Out-of-range values fail `validateToolArgs` before the handler, with no lot mutation.

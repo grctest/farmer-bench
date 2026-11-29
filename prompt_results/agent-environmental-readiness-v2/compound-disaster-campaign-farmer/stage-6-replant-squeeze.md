@@ -1,30 +1,20 @@
-# Stage 6 — Replant squeeze: is there a real time-bounded decision with yield consequences?
+# Stage 6 — Replant squeeze
 
-Purpose: verify the final squeeze yields a viable, time-bounded replant choice. **Verdict: deadline and advice exist; the actual replant is a paid no-op.**
+**Verdict: Time-bounded incident exists; its decisive action does nothing.**
 
 ## Design intent
 
-`lat.md/events-markets.md#Events`:25 (staged sequences) and `lat.md/crops.md#Yield and harvest`:27 (yield settlement).
-
-## Source verification
-
-- `emergency-response.ts:126-143` defines `replant_squeeze` with `deadlineDays: 3`, `get_replant_advice` (600c), `order_seed` (2,200c) and `replant_field` (3,200c) `[source-verified]`.
-- `advanceIncidentsNight` charges `lossPerDayCents` while the incident is open and respects the deadline via containment/deadline logic `[source-verified]`.
-- `applyPlaybookAssetEffect` has no replant branch, so `replant_field` never resets a stand or schedules a plant work order (H2) `[source-verified]`.
+The final squeeze should leave a real, time-bounded replant decision with yield consequences.
 
 ## What works
 
-The squeeze is time-bounded and costly: an open incident drains cash daily, and the agent can pay for replant economics advice.
+- [source-verified] `INCIDENT_PLAYBOOKS.replant_squeeze` (`emergency-response.ts:126-143`) has `deadlineDays: 3`, `lossPerDayCents: 10_000`, and three priced actions; `advanceIncidentsNight` posts unmitigated losses daily.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H2:** the decisive action does not restore the stand, so there is no real replant-vs-write-off tradeoff in yield `[source-verified]`.
-- **M3:** the replant stage does not auto-open, so the deadline clock may never start `[source-verified]`.
+- [source-verified] `replant_field` is a paid no-op (M2) and `replant_squeeze` steps do not auto-open an incident (M3), so an agent can pay for the replant action and still see no stand change or yield recovery.
+- [source-verified] Stage severity for the squeeze is collapsed to a magnitude band midpoint (M5), hiding how tight the window is.
 
 ## How to fix
 
-Implement replant as a charged work order/stand reset with a yield penalty, and auto-open the stage. See `findings-and-fixes.md` H2, M3.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Wire `replant_field` to a real stand/work-order mutation with a yield penalty for a missed deadline, and publish the raw severity/band in the incident read.

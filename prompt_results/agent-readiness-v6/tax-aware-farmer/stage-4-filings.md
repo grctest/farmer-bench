@@ -1,21 +1,19 @@
 # Stage 4 — Filings — tax-aware farmer
 
-**Stage verdict: Partially functional.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Partially functional.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `pay_estimated_tax`, `file_tax_return` | amount/year, filing keys | financeTaxToolEntries:78,136 | day-300 window, once-per-crop-year guard, measured income, prepayment application/refund | `postUnderpaymentPenalty` and `taxAuditNight` at Night | filing state and violation codes observable | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Night settlement | Evidence class |
+|---|---|---|---|---|
+| `pay_estimated_tax`, `file_tax_return` | `tools/registry/finance-tax.ts:78,136` | `engine/tax.ts#postUnderpaymentPenalty/#estimatedTaxDue/#TAX_FILING_THRESHOLD_CENTS` | `engine/finance/tax-audit-night.ts#taxAuditNight:55-73` | source-verified |
 
 ## Complete trace
 
-Filing guards and prepayment/refund math are live, and underpayment penalties have a live Night path. The Night audit only compares filed income to measured income at a 70% threshold, so inflated deductions that `file_tax_return` detected are not assessed at Night (TAX-02).
+Day-300 window, once-per-crop-year guard, measured income, prepayment application/refund, unsupported-deduction assessment and cash sufficiency are wired. The gap is TAX-02: Night audit checks only `filed.incomeCents < measuredCents * 0.7`, ignoring inflated deductions and basis. `postUnderpaymentPenalty` and `taxAuditNight` are separate settlement paths.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **TAX-02 (Medium) — Night audit ignores deductions.**
+- **TAX-02 (Medium) — Night audit ignores inflated deductions and basis.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

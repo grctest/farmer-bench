@@ -1,29 +1,29 @@
-# breeding and genetics farmer — agent readiness v6
+# breeding and genetics farmer — agent readiness v6 (current-source re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC) after commits `d65e9624` and `b22a8a34`. The prior v6 folder was committed at `265dcc16`; all deliverables here were fully rewritten. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Re-audited 2026-11-29 against current source at commit `b170effb` (HEAD), after commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed over the prior audit's `b22a8a34`. All 10 deliverables were fully rewritten from direct `src/` and `lat.md/` reads; prior text is retained only as **historical** leads. No protected folder was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: Genetics reads, state-derived mating recommendations, breeding windows, sync/timed-AI/embryo transfer, culling gates and a bounded genetics ledger are source-supported. Gaps are a missing NAV/counterfactual lane and timed-AI alerts without a named enabling tool.
+**Technical support:** Genetics reads, pedigree/inbreeding math, mating plans, breeding windows, assisted reproduction, culling gates and genetics-ledger paging are source-supported. One gap remains: timed-AI due/overdue alerts omit `enablingTool`, so the resolving action is not named (BG-16).
 
-Economic viability: Not verifiable from source alone. A partial cull/auction value adjustment exists, but `scoreFarmRun` reads no EPD/inbreeding field and no fixed-seed genetics lane is committed. Multi-year gain cannot be asserted inside 365 days.
+**Economic viability:** Not verifiable from source alone. The prior "no genetics lane / no NAV bucket" high finding (BG-14) is **RESOLVED** in its lane sub-claim — `v6-genetics-index-selection-farmer` is now registered (`src/farmbench/validity/persona-lanes.ts:56`, spread at `runner/lifecycle-drivers-environmental.ts:1746`). The lane is `proxy: true`, prices a synthetic `CF-PERSONA-LOT`, runs only `end_phase`, and spans 90 days (`persona-lanes.ts:20,131,146`); it does not compare index-selected versus random matings or settle an EPD premium. `scoreFarmRun` still reads no EPD/inbreeding field, so multi-year genetic gain remains unpriced. Neither seed 1 nor the generic reference establishes persona profitability; no dispatcher run was executed.
 
 ## Persona parameters and evidence policy
 
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+Recorded parameters (not probed): `--seed 1`, `standard` ruleset, default opening scenario, 365-day horizon / 1,460 ticks.
 
-Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **committed-artifact** (dated `lat.md/`, README, CHANGELOG, reference baseline), **historical** (prior text as leads only). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run (no operator authorization).
 
 ## Scope
 
-Selection-index matings under an inbreeding ceiling, timed breeding windows, assisted reproduction and value-based culling. Out of scope: ration formulation, grazing, housing and price strategy (prompt section 5).
+Genetic gain within a 365-day horizon. Out of scope: ration formulation, grazing, housing and price strategy except where a breeding decision changes them (prompt section 5).
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
+| High | 0 |
 | Medium | 0 |
 | Low | 1 |
 
@@ -41,13 +41,13 @@ Selection-index matings under an inbreeding ceiling, timed breeding windows, ass
 
 ## Top open issues
 
-1. **BG-14 (High, design):** no dedicated genetics NAV bucket or counterfactual lane; `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) reads no EPD/inbreeding field, though a partial sale-value path exists via `geneticsBookValueAdjustment`.
-2. **BG-16 (Low):** `advancedReproductionAlerts` (`src/farmbench/engine/advanced-reproduction.ts:431-466`) emits timed-AI due/overdue events without an `enablingTool`.
+1. **BG-16 (Low):** `engine/advanced-reproduction.ts#advancedReproductionAlerts:431-457` emits timed-AI due/overdue events with only `id`/`kind`/`message`/`severity`; no `enablingTool` names the resolving `manage_livestock action=breed method=ai` or `transfer_embryo`.
 
 ## Now-fixed / re-verified items
 
-- **BG-17 — RESOLVED (re-verified, source-verified).** `sellLivestock` is present at `src/farmbench/tools/livestock/registry-livestock.ts:2151` and mapped as `sell` at `:2502`; the stale 'absent symbol' claim is false. It is a private handler, not a separate exported public registration, so the correct public surface remains `manageLivestock`/`sellLivestockProduct` (`registry-livestock-sales.ts:356`).
-- **BG-07 — FIXED (re-verified, source-verified).** `donorGeneticsStamp` (`advanced-reproduction.ts:289`) stamps donor EPDs/inbreeding on embryo-transfer pregnancies and is called at `:358`.
-- **BG-15 — FIXED (re-verified, source-verified).** `ledgerBreedingCandidates` (`livestock-genetics.ts:553`) is hypothetical-only; caller candidate overrides never mutate breeding state.
+- **BG-14 — RESOLVED (source-verified + committed-artifact).** `REAL_TOOL_PERSONA_LENSES` (`persona-lanes.ts:41,56`) contains `v6-genetics-index-selection-farmer`, wired into `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1746`) and run by `runV6PersonaCounterfactuals` (`scenario-library.ts:847`). It is a `proxy:true` 90-day synthetic-lot lane, so it resolves the missing-lane sub-claim but does not price EPD gain.
+- **BG-17 — RESOLVED.** `sellLivestock` exists in `tools/livestock/registry-livestock.ts`; public surface remains `manageLivestock`/`sellLivestockProduct`.
+- **BG-07 — FIXED.** `donorGeneticsStamp` stamps donor EPDs/inbreeding on embryo-transfer pregnancies.
+- **BG-15 — FIXED.** `ledgerBreedingCandidates` is hypothetical-only; caller overrides never mutate breeding state.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

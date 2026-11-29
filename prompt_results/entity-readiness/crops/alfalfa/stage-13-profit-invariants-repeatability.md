@@ -1,49 +1,26 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability — Not verifiable
 
-## Claim under audit
-
-Verify NAV persistence, stand-age decay to floor and +2% rotation across seasons.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / ledger reads |
-| Registration + availability predicate | info/finance registry |
-| Handler | tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; invariants.ts#assertStateInvariants |
-| Engine mutation | Postings persist across tick/year |
-| Scheduler / Night caller | Night settlement/year rollover |
-| Persisted state + invariants | Ledger, receivables, inventory, NAV |
-| Observation / alert | Period reports |
-| Ledger / NAV settlement | postLedgerEntry once |
-| Exact source symbols | tick.ts/ledger.ts/scoring.ts/invariants.ts; crop-quality.ts:606-611,1322 |
-| Evidence class | source-verified |
+**Verdict: Not verifiable.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Persistence helpers live | tick/ledger/scoring/invariants | source-verified | PASS |
-| 2 | Stand-age floor 0.65 and +2% successor bonus live | crop-quality.ts:536,606-611 | source-verified | PASS |
-| 3 | 12% vs 8% decay changes multi-year economics | crop-quality.ts:536 | source-verified | GAP — AF-01 |
-| 4 | Fixed-seed multi-season run | not executed | runtime-probed | NOT VERIFIED |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Cost/revenue seams | agronomy-charges.ts; forage.ts; market-sale-paths.ts; scoring.ts#scoreFarmRun | source-verified | Settled | Engine posts both sides. |
+| Reference is stale paper gross | alfalfa.json#base_price=15000; prompt says 20000 | source-verified | N/A | Not realised profit. |
+| Multi-year stand memory | crop-quality.ts#alfalfaStandAgeFactor; field-history.ts#withFieldHistory | source-verified | Repeatable | runtime-probed NOT RUN. |
+| Fixed-seed 365-day proof | runner/dispatcher.ts#invokeTool | runtime-probed: NOT RUN | Not verifiable | No authorized probe. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | GAP | NOT VERIFIED |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **AF-01 (Medium, open)** — Stand-age decay is 12%/year in source, 8%/year in the prompt
-
-## Stage verdict
-
-Stage 13 verdict: persistence live; profitability not claimed.
+- AF-01 (Medium), AF-02 (Medium): published magnitudes disagree with source.

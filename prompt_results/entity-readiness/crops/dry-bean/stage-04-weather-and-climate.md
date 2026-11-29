@@ -1,36 +1,29 @@
-# Stage 4: Weather and climate - good and bad
+# Stage 4: Weather and climate: good and bad — Dry beans
 
-**Crop**: Dry beans (`dry_bean`). **Stage verdict**: Partially functional. **Persona**: Fixed seed `farmbench-crop-audit-dry-bean`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Fully functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| 10/30 C, 1,100 GDD, F->C scaling, flowering date published | `crops/dry_bean.json; core/units.ts; phenology.ts#predictedFloweringDayFor` | source-verified | confirmed |
-| Ky stage key 'pod_fill' does not match the catalog 'pod set' peak label | `yield.ts#WATER_STRESS_KY.dry_bean,#waterStressStageFor (grain_fill->pod_fill); crops/dry_bean.json#water_sensitivity_peak='pod set'` | source-verified | finding F-BEAN-02 |
-| Smoke/humidity/leaf-wetness reach Sclerotinia/spray gates | `crop-quality.ts#diseaseSeverityYieldFactor; agronomy-spray-efficacy.ts; application-constraints.ts` | source-verified | confirmed |
-| Rain pushing a mature crop past 18% is graded high-moisture | `harvest-moisture.ts#estimateFieldHarvestMoisturePct; elevator.ts#elevatorReceivingGateFor` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Ky stage | yield.ts:203,266 vs dry_bean.json:70 | source-verified | pod_fill vs pod set |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Agronomy folds daily weather (rain, heat, ET, frost, hail) into `dailyQualityProduct`; flowering heat and water stress reach the realised yield factor.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+- **F-BEAN-02 (Low, Current)** — catalog 'pod set' vs Ky key 'pod_fill'. Evidence: `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1311` maps sunflower and dry_bean to 'sclerotinia' with a 3-year interval (`:1320`); `crops/dry_bean.json#water_sensitivity_peak='pod set'` (`:70`) while `yield.ts#WATER_STRESS_KY.dry_bean` uses `pod_fill` (`yield.ts:203`) and `waterStressStageFor` maps `grain_fill -> pod_fill` (`:266`).
+  - Fix: Align the catalog label or the Ky stage key (and `waterStressStageFor`) so the published peak and the applied band share one name.
+  - Positive: Drought at pod set applies the 1.15 Ky. Negative: The legume-credit and rotation paths remain unchanged.
 
-## Stage conclusion
-
-Weather is live; a label mismatch between the Ky stage key and catalog peak is documentation-level.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

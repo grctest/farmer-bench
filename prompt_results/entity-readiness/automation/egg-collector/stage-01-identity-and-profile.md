@@ -1,26 +1,18 @@
 # Stage 1 — Identity and profile (`egg_collector`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| id=egg_collector, capital 3,200,000c, maint 200,000c, 2 kW, saved 1.25h, still 0.5h | automation-profiles.ts#AUTOMATION_ASSET_PROFILES | source-verified | pass |
-| MAX_AUTOMATION_ASSETS = 20 | automation-assets.ts#MAX_AUTOMATION_ASSETS | source-verified | pass |
-| scaleFor counts persisted head/acres with filters | automation-assets.ts#scaleFor / #scaleForAsset | source-verified | pass |
-| get_automation_status exposes condition, service, load | operations.ts#get_automation_status (lines 922-964) | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Kind published once | `automation-profiles.ts#AUTOMATION_ASSET_KINDS` (line 20) | source-verified |
+| 3,200,000¢ / 200,000¢ / 2 kW / 1.25 h / 0.5 h / 200 head / `overnight_work_continuation` | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` (136–147) | source-verified |
+| `targetSpeciesIds:['layer']` scopes flock | same (145), `automation-assets.ts#scaleForAsset` (117–124) | source-verified |
+| Cap 20; status exposes condition/due/load | `automation-assets.ts#MAX_AUTOMATION_ASSETS` (49), `operations.ts#get_automation_status` (927–969) | source-verified |
 
 ## Complete trace
 
-- **Profile:** `egg_collector` loads with capital 3,200,000c, annual maintenance 200,000c, power 2 kW, hoursSavedPerDay 1.25, labourHoursStillRequiredPerDay 0.5, minScale 200 head (head (layer)), ruleKind `overnight_work_continuation`. [source-verified]
-- **Scale authority:** `scaleFor` reduces `state.livestock[].head` or `state.fields[].acres` with non-negative floors and optional species/pivot/linked-id filters; `scaleForAsset` supplies those filters from the profile. No caller value reaches the gate. [source-verified]
-- **Availability:** `get_automation_status` has phase `*` and no `available` predicate; `availableToolsForState` admits it in every phase. [source-verified]
-- **Observation/persistence:** assets live at `extendedSystems.automationAssets.assets`; condition and `lastMaintenanceYearIndex` persist across ticks. `assertStateInvariants` runs at the end of every `runTick`. [source-verified]
+Single kind entry; profile is `scaleBasis:'head'`, `minScale:200`, `targetSpeciesIds:['layer']`, `ruleKind:'overnight_work_continuation'`, `powerKw:2`, `hoursSavedPerDay:1.25`, `labourHoursStillRequiredPerDay:0.5`. `scaleForAsset` counts only layer head (117–124), so a beef herd cannot qualify. Invariants: `invariants-extra.ts#assertLeverageState` (319–335) via `invariants.ts:133`. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

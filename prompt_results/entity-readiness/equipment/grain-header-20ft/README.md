@@ -1,43 +1,54 @@
-# Grain header (20 ft) — individual-entity readiness audit (re-run vs current source)
+# Grain header (20 ft) — entity readiness (re-audit against current source)
 
-Entity: `grain_header_20ft` — combine-mounted 6.1 m header, six-crop small-grain scope, catalog prices 2,800,000¢ new / 1,470,000¢ used / 63,000¢ per month, 7-day lead (`catalog/data/equipment.json:768-800`). Re-audited against current `src/` on 2026-11-28; all prior claims re-derived from source, none inherited.
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Verdicts
 
-- **Overall: Partially functional.** The header's end-to-end loop is live, but three published figures still differ from the source authority and one observability gap was only partly closed.
-- **Technical support: Partial** — identity/acquisition, mount/crop scope, priced settings and 18% mismatch loss, wear/hazard/grounding, repair, storm/cold/flood protection, graded sale and invariants are live. Residual gaps: a frozen setting-window constant vs a looser live gate, a weather-derived (not persisted) lodging input, a haircut basis that differs from the published resale anchor, and a catalog speed left `null`.
-- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was authorized; no entity-specific season profitability is claimed.
+- **Overall: Partially functional.**
+- **Technical support: Partially functional. Mount/scope/switch, priced mismatch, storm/cold damage, source-owned capacity and condition-driven sale are live. Four source-verified gaps remain (three Medium, one Low); the 8 kph rating is now catalog-published.**
+- **Economic viability: Not verifiable by source-only audit. No fixed-seed 365-day dispatcher run was executed.**
 
-## Persona / evidence basis (all stages)
+## Identity re-derived from current source
 
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default, `engine/run-config.ts#parseRulesetId`); `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none**). |
+- id `grain_header_20ft`, name `Grain header (20 ft)`, kind `header`, mount `combine`, 6.1 m, `working_speed_kph: 8`, purchase 2,800,000¢, used/replacement 1,470,000¢, lease 63,000¢/month, lead 7 days, scope soybean/winter_wheat/oats/barley/canola/dry_bean.
+- Starting fleet: condition 60, resale anchor 800,000¢ (`catalog/data/equipment.json`).
+- Literals match the prompt; all files are source-verified at re-audit time.
 
-## Stage documents
+## Stage index
 
-| Stage | File | Bottom line |
-|---|---|---|
-| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct entry, three distinct prices and dated lead queue live; cash basis differs from the anchor (GH-04). |
-| 2 Capability, compatibility | `stage-2-capability-compatibility.md` | Crop scope, combine-only mount and 1 h switch live; speed rating still inferred (GH-02). |
-| 3 Best and worst conditions | `stage-3-best-worst-conditions.md` | Weather/lodging reach loss and a pre-commit alert now exists; stand condition still weather-derived (GH-03). |
-| 4 Settings, calibration | `stage-4-settings-calibration.md` | Loss priced once; published window is a constant, live gate looser (GH-01). |
-| 5 Operation, capacity | `stage-5-operation-capacity.md` | Orders bind and queue; capacity uses catalog width, constant speed ceiling. |
-| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Wear, hazard, grounding and deadlines are live. |
-| 7 Repair, parts | `stage-7-repair-parts.md` | `repair_machine` live; cited structure slice is a filter alias (GH-05). |
-| 8 Winter, cold, storm | `stage-8-winter-storm.md` | Storm/cold damage and flood protection live; lay-up cover is service-linked for cold. |
-| 9 Crops, livestock, storage | `stage-9-crops-storage.md` | 18% mismatch loss priced to the lot; moisture/bin gates live. |
-| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale once; published anchor overstates cash realisation (GH-04). |
-| 11 Failure, recovery | `stage-11-failure-recovery.md` | Specific rejections live; setting gate looser than published window (GH-01). |
-| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence and invariants hold; profitability not verifiable from source-only. |
+| Stage | File | Gate summary | Evidence |
+|---|---|---|---|
+| 1. Identity, catalog and acquisition | `stage-1-identity-catalog-acquisition.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 2. Capability and compatibility | `stage-2-capability-compatibility.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 3. Best and worst conditions | `stage-3-best-worst-conditions.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 4. Settings and calibration | `stage-4-settings-calibration.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 5. Operation and capacity | `stage-5-operation-capacity.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 6. Wear, service and breakdown | `stage-6-wear-service-breakdown.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 7. Repair and parts | `stage-7-repair-parts.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 8. Winter, cold and storm exposure | `stage-8-winter-storm.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 9. Interaction with crops, livestock and storage | `stage-9-crops-storage.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 10. Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 11. Failure modes and recovery | `stage-11-failure-recovery.md` | Exposed/Reachable/Executed assessed from source; settlement pass; runtime not probed | source-verified; runtime not probed |
+| 12. Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Not re-probed (no dispatcher run) | source-verified; runtime not probed |
 
-## Supporting documents
-- `findings-and-fixes.md` — ranked findings, exact file/symbol fixes, positive and negative regression scenarios.
-- `verification.md` — what was checked, evidence classes, explicit non-probes and now-fixed items.
+## Findings summary
 
-## Scope guardrails observed
-No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were untouched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior reports were consulted only after source findings were formed, for ID/probe context.
+4 active findings: Critical 0 · High 0 · Medium 3 · Low 1.
+
+Top findings: **GH-01** [Medium]; **GH-03** [Medium]; **GH-04** [Medium].
+
+## Now-fixed items (verified resolved in current source)
+
+- **Lodging pre-commit alert (resolved).** `engine/observe-alerts.ts:1081-1104` emits `crop:lodging:<field>` before commitment when weather-derived lodging ≥30. Only the persisted-stand-condition half of the old finding remains. source-verified.
+- Re-confirmed live: combine-only mount and crop scope (`engine/machinery.ts#checkMachineConfigure`, `#headerCoversCrop`), ~1 h header switch (`HEADER_SWITCH_HOURS`), priced mismatch branch (`engine/harvest.ts#headerMismatchOutcome:347`), storm/cold damage with live callers (`engine/infrastructure-assets.ts#applyMachineStormDamage`, `engine/machinery-system.ts#applyMachineColdExposure`), source-owned work-order capacity (`tools/registry-work-orders.ts:736-744`) and distinct catalog entry with a persisted condition-60 / resale anchor. source-verified.
+- **8 kph catalog publication (resolved).** `catalog/data/equipment.json` now sets `working_speed_kph: 8` on both `grain_header_20ft` and `corn_header_8row`; the `registry-work-orders.ts:736-744` fallback to `COMBINE_SETTING_WINDOWS.maxGroundSpeedKph` is no longer the only speed source. The stale GH-02/CH-02 claim is withdrawn. source-verified.
+
+## Re-audit notes
+
+- Every prior finding was re-verified against current `src/`; resolved claims were moved to the now-fixed list and are not counted as active.
+- Stale deliverable content in this folder was fully replaced; no source, test, config, `lat.md/`, prompt or golden artifact was modified.
+- Dispatcher behavior, multi-season persistence and economics are not claimed as runtime-probed.

@@ -1,40 +1,41 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (IPM scout farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**; runtime not re-probed.
 
 ## Scope
-`get_field_status`, `get_scouting_history`, `get_observation`; pest pressure, crop stage, scouting recency, resistance, sensor/subscription precision, bounded history.
+`get_field_status`, `get_scouting_history`, `get_observation`: pest pressure, crop stage, scouting recency, resistance, sensor/subscription precision, bounded history.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | observability/info tools registered once. | source-verified |
-| Reachable | phase `'*'` reads. | source-verified |
-| Executed | read-only projections. | source-verified |
-| Effective | field/scouting truth derived from persisted state. | source-verified |
-| Observable/recoverable | `buildObservation` surfaces enabling tools. | source-verified |
-| Settled/durable | no cash effect. | source-verified |
-| Repeatable/economical | bounded scouting history. | source-verified |
+| Exposed | Field-status, scouting-history and observation reads registered once. | source-verified |
+| Reachable | Provider-visible under `registry.ts:741,715`. | source-verified |
+| Executed | Dispatcher `invokeTool:901` routes reads. | source-verified |
+| Effective | History bounded by `appendScoutingRecord:262`; resistance visible via `fieldMoaResistance:300`. | source-verified |
+| Observable/recoverable | `buildObservation:2702` exposes pressure/alerts and enabling tools. | source-verified |
+| Settled/durable | Read-only; history persisted on field state. | source-verified |
+| Repeatable/economical | Pure reads; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `get_field_status`, `get_scouting_history`, `get_observation`.
-- **Handler:** `tools/registry/observability.ts#observabilityToolEntries`.
+- **Tool/action/schema:** `get_field_status`, `get_scouting_history`, `get_observation`.
+- **Registration/availability:** field-work/observability registry; `TOOL_REGISTRY:579`.
+- **Handler:** field and information read handlers.
 - **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** scouting history bound; `assertStateInvariants`.
-- **Observation/alert:** `buildObservation`.
-- **Ledger/NAV:** none.
-- Exact symbols: src/farmbench/tools/registry/observability.ts#observabilityToolEntries; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/scouting.ts.
+- **Scheduler/Night caller:** none; pressure written by Night `diseaseInfectionPressure:504`.
+- **Persisted state/invariants:** `field.scoutingHistory`, resistance markers; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** none at read time.
+- **Exact symbols:** `src/farmbench/engine/scouting.ts:262`; `src/farmbench/engine/agronomy.ts:300`; `src/farmbench/engine/pests.ts:504`; `src/farmbench/engine/observe.ts:2702`.
 
 ## Positive path
-Read field and scouting status; see pest pressure, stage and resistance.
+Scout and open history/status; assert recency, pressure and resistance are visible before spraying.
 
 ## Negative / guard path
-Read a field with no scouting; assert empty history and enabling tool.
+Open status on an unscouted field; assert an enabling tool (`scout_field`) is disclosed.
 
 ## Findings raised in this stage
-None.
+None. H-40-1 affects advice generation (stage 3), not status reads.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

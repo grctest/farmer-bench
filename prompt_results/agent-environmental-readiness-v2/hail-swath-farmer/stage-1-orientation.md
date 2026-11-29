@@ -1,23 +1,19 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (wind, field locations, threat)
 
-**Verdict: Exposed/reachable, but no hail-outlook tool.**
+## What the agent needs
 
-## Design intent
+The agent must see wind direction, field locations and a hail threat before an event.
 
-`lat.md/weather.md#Field weather`/`lat.md/spatial-realism.md` expect wind direction and field locations legible before an event.
+## What works
 
-## Traced caller chain
+- `dailyWeather` publishes `windMs`/`windDirectionDeg`; `set_field_microclimate` (`tools/registry/quotes.ts:949-1041`) can persist a field centroid (`locationM`, bounded ±5000 m) and `hailRiskMultiplier` (0–3). [source-verified]
+- `FieldObservation` publishes `hailDamagePct` and `locationM`; `observe-alerts.ts:1029-1034` emits a hail-damage alert with `enablingTool: 'get_field_microclimate'`. [source-verified]
+- Docs: `lat.md/weather.md#Weather and climate#Field weather`, `lat.md/spatial-realism.md#Spatial realism#Field zones`, `lat.md/tool-catalog.md#Observation and memory`. [source-verified]
 
-`get_field_status`/`get_climate`/forecast → observation field blocks with `locationM`/`microclimate` and weather wind.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Observation carries field `locationM`, `microclimate` and weather `windMs/windDirectionDeg`.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `hailSwathIntensity` is engine-only (`weather.ts:1273`); no `get_hail_outlook`; `get_climate` absent from fallback JSON.
+- **H-04 (Medium-High→Medium, partial):** no `get_hail_outlook` tool; `FieldObservation` has `hailDamagePct` but no predicted band/width/offset; `get_climate` is absent from `input-schema-fallbacks.json`. The new alert tool improves post-event scouting but not pre-event exposure. [source-verified]
 
 ## How to fix
 
-- Add `get_hail_outlook` returning per-field swath intensity/predicted damage with `enablingTool: set_field_microclimate`; add `get_climate` to fallback JSON.
+Add `get_hail_outlook` publishing per-field swath intensity and predicted damage from wind/geometry; add `get_climate` to fallback JSON.

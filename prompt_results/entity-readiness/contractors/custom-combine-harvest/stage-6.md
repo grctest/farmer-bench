@@ -1,31 +1,27 @@
 # Stage 6: Quality of service and enabling-tool gates
 
-This document audits the **quality of service and enabling-tool gates** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify that real work cannot bypass the quality/compliance gates that an owned operation must pass.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Maturity gate | `machinery.ts:2624-2638` returns `CROP_NOT_MATURE` with `advance_one_day` when `stage !== 'mature'` | source-verified |
-| Real effect | `WO-CONTRACTOR-HARVEST` `machinery.ts:2742-2763` → `applyCropWorkOrderCompletion:2764-2771` with state-derived header and combine settings (`:2654-2741`) | source-verified |
-| Enabling | `ENABLING_TOOL_REQUIRED` at `machinery.ts:2079-2100` (plant/drill immediate) and `:2858-2874` (spray without product/rate) | source-verified |
+Future work is bound to persisted truth: `coop-system.ts#boundSprayApplication:690-701` and `#boundPlantApplication:711-722` require a completed work order with matching field and `bookingId`; a harvested booking defers until `cropStand.stage === 'mature'` (`:1059-1106`). `settleDueContractorBookings` charges only after the bound effect exists (`:1107-1140`). Service-specific gate coverage is recorded in the stage verdict and findings.
 
-## Gate assessment
-
-Gate failure(s): CH-01 — see findings-and-fixes.md.
-
-**Stage verdict:** Partially functional
+Service-specific note: Header-to-crop compatibility (`headerCoversCrop`, `hire-contractor.ts:796-833`), combine settings (`:834-873`) and grain quality/moisture inside `applyCropWorkOrderCompletion` remain live for the synthetic order; no caller-supplied quality label bypasses them. A caller with no crops catalog does bypass them entirely (CH-01).
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Maturity gate | `machinery.ts:2624-2638` | source-verified |
-| Real effect | `WO-CONTRACTOR-HARVEST` | source-verified |
-| Enabling | `ENABLING_TOOL_REQUIRED` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `ENABLING_TOOL_REQUIRED` codes | Gate codes published | source-verified |
+| Reachable | `boundSprayApplication:690-701`; maturity gate `:1059-1106` | Enabling tool prerequisites | source-verified |
+| Executed | `contractorBookingFieldEffect:750-801` | Work-order completion or deferral | source-verified |
+| Effective | gate-specific engine writer | Quality gates on live path | source-verified |
+| Observable and recoverable | `noticeEnablingTool` / `NOTICE_TOOL_BY_CODE:2215` | Missing gate names next tool | source-verified |
+| Settled and durable | one charge after binding | No double charge | source-verified |
+| Repeatable and economical | guard path defers/refuses | Guard path fails safely | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-CH-01
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

@@ -1,18 +1,28 @@
-# Stage 3 — Introductions (seasonal predation)
+# Stage 3 — Introductions
 
-## Intent
+Purpose: check introductions drive disease and fox/wildlife flags. **Verdict: partial**
 
-`lat.md/events-markets.md` intends fox raids and wildlife introductions to drive disease and losses, with the flags visible to the agent.
+## Design intent
 
-## Verified implementation
+`lat.md/events-markets.md#Events`:25.
 
-- `livestock.ts:357-368` resolves `wildlife`, `foxRaid` and `diseaseOutbreak` event flags via `isEventActive` and feeds them into herd pressure. `source-verified`.
-- `predationIntroductionMultiplier(herd)` (`predation.ts:718`) is consumed by the nightly tick for disease (`livestock-tick.ts:906`). `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock.ts:355-368` event flags `[source-verified]`.
+- `livestock-tick.ts:906` `predationIntroductionMultiplier` `[source-verified]`.
 
-**Partial.** The flags are wired into simulation but **absent from observation**: grep finds no `activeFoxRaid` / `activeWildlife` in `observe.ts`, `observe-views.ts` or `foundation.ts`. Finding **F4** (LOW) — the agent cannot see an active raid before losses.
+## What works
 
-## Fix
+Introductions genuinely raise disease pressure.
 
-Add `activeFoxRaid` / `activeWildlife` to the herd view from the same event flags resolved in `livestock.ts:357-368`.
+## What is broken or missing for an AI agent
+
+No observed flag to let the agent anticipate them.
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+All `[source-verified]`.

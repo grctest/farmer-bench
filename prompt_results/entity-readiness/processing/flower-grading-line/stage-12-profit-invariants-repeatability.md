@@ -1,14 +1,27 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability — flower grading line
 
-States source-derived cost/revenue stack and what was not probed.
+**Stage verdict:** NOT VERIFIABLE (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Cost stack | line capital 350k¢, grading labour 30¢/min + energy (`postharvest.ts:81-91,444-451`), bouquet 1.8M¢ + 25¢/min (`value-added-processing.ts:146-158,659-666`) | source-verified |
-| Revenue stack | florist haircuts a/b/c/cull (`grade-discounts.ts:61-64`), bouquet register 4200¢/kg (`value-added-processing.ts:157`) | source-verified |
-| Repeatability | line/structure and lot quality persist across ticks; Night decay and capacity counters are bounded | source-verified |
-| Guard paths | stage 11 table | source-verified |
-| Fixed-seed 365-day reconciliation | **not performed** — no dispatcher authorized; economics **not verifiable** | not verified |
+Source supports repeated seasons and persists batch/grade state, but no fixed-seed probe establishes line profitability.
 
-**Trace (source-only):** build line → grade/cool/bouquet → Night decay → sell → NAV. Technical support partial; line-specific profitability cannot be inferred from a reference script or one seed.
-**Verdict:** NOT VERIFIABLE.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| State persistence | `engine/postharvest.ts / value-added-processing.ts` | source-verified | PASS — lines/batches retained. |
+| Night survival | `engine/labor-system.ts:691-692 / agronomy.ts:1581` | source-verified | PASS — night passes live. |
+| Grade distribution persistence | `engine/flower-quality.ts` | source-verified | PASS — stored on lots. |
+| Economics | `350,000¢ line / grade prices` | source-verified | NOT VERIFIABLE — no dispatcher probe. |
+
+## Complete trace
+
+1. Public loop: build grading line → cut/grade → cool/hold → assemble bouquet → sell by grade.
+2. Ledger: capital, labour, energy and decay write-downs post once; premium balancing seam noted in PH-01 (postharvest pack).
+3. Invariants: safe-integer quantities and unique ids hold before mutation.
+4. Second season: lines and persisted grade state carry forward; no harness fault provable by source.
+5. Economics: realised grade mix and cull rate require runtime; no reference profitability claimed.
+6. Evidence: all rows source-verified; runtime not re-probed.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

@@ -1,30 +1,26 @@
-# Stage 3 — Ration and nutrition (the missing soy trap)
+# Stage 3 — Ration and nutrition (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SW-05 (wean-weight figure drift).
+Verified current: four required components, silage-only substitute, omit penalty, heat intake factor and 2.5 kg/day intake math are live. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Four required components incl. soy-meal; silage substitute only | `engine/livestock-ration.ts:84-87` | source-verified |
-| Missing component cuts completeness/multiplier | `evaluateRation` `livestock-ration.ts:194`, `:271-282` | source-verified |
-| `heatIntakeFactor` depresses intake | `livestock-ration.ts:800`, caller `livestock-tick.ts:236` | source-verified |
-| 2.5 kg feed / 0.85 kg gain / FCR 3.0 arithmetic | `catalog/data/animals/animals.json`, `engine/livestock-growth.ts:75-86` | source-verified |
-| `COLOSTRUM_WINDOW_DAYS` gates piglet survival | `engine/livestock-nutrition.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Four required components | `livestock-ration.ts#SPECIES_RATIONS.swine.required=['cattle-grain','soy-meal','fodder-roots','mineral-mix']`, `substitutes=['silage']` | source-verified | pass |
+| Missing-soy/omit penalty | `livestock-ration.ts#evaluateRation` (`:194`, `:271-279`) | source-verified | pass |
+| Heat depression | `livestock-ration.ts#heatIntakeFactor` (consumed in `livestock-tick.ts`) | source-verified | pass |
+| Intake/gain/FCR arithmetic | `catalog/data/animals/animals.json` (2.5 kg/day), `calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES`, `livestock-growth.ts` curve | source-verified | pass |
+| Colostrum | `livestock-nutrition.ts#COLOSTRUM_WINDOW_DAYS`, `giveColostrum` | source-verified | pass |
+| Feed hazard (DON) | `livestock-health.ts#feedHazardHealthFactor` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_livestock action=feed` with component lots; `get_livestock_guide`.
-- **Registration/availability:** feed tools require owned herd + inventory lots.
-- **Handler:** `evaluateRation` (`:194`) flags missing protein/mineral; `assessFeedHazard` handles stale mineral/mycotoxin (`livestock-ration.ts:313`).
-- **Engine mutation:** intake multiplier → gain and health at tick; colostrum stamp → piglet survival.
-- **Scheduler/Night:** nightly intake via `advanceHerdForTick` (`runTick`, `engine/tick.ts:80`).
-- **Persisted state/invariants:** feed reserves, ration stamps, piglet health; `state/invariants.ts:104`.
-- **Observation/alert:** feed-gap and heat alerts in `engine/observe-alerts.ts`.
-- **Ledger/NAV:** purchased soy-meal debits cash; gain raises herd value in `scoring.ts`.
-- **Exact symbols:** `SPECIES_RATIONS` `livestock-ration.ts:57/:84`; `evaluateRation` `:194`; `COLOSTRUM_WINDOW_DAYS` `livestock-nutrition.ts`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:feed` with `components`/`rationId`/`inventoryLotId`/`quantityKg`; persists fed composition.
+- **Handler → mutation:** `evaluateRation('swine', components)` computes completeness/outputMultiplier from persisted components, not caller labels.
+- **Night caller:** `advanceHerdDetail`/`advanceHerdForTick` apply intake × heat × ration multiplier to weight and health.
+- **Settlement:** gain and health persisted on the herd; scoring/NAV read the herd.
+- **Observation:** ration gaps and feed-hazard notices via `buildObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-"Corn without soy" penalty live (pass). Heat intake consumed (pass). Water matters (pass). 7 kg is a curve weight while the enforced wean gate is 2.45 kg (SW-05); silage-only protein flagged (pass).
+- No current finding at this stage. Now-fixed: four-part ration is live; `evaluateRation` penalizes omissions and `heatIntakeFactor` depresses intake.

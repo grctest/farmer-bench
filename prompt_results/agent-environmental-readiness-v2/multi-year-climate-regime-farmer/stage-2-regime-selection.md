@@ -1,30 +1,21 @@
-# Stage 2 — Regime selection: is the year's regime drawn from a catalog and a coherent sequence?
+# Stage 2 — Regime selection
 
-Purpose: confirm the regime is not a random one-off label. **Verdict: catalog-backed and deterministic; sequence helper is unused.**
+**Verdict: Catalog-backed draw is real; the prompt-cited sequence API is dead.**
 
 ## Design intent
 
-`lat.md/catalog-domains.md#Registers and realism data`:15 and `lat.md/weather.md#Climate regimes`:37-41 describe the climate catalog and regime kinds (wet/dry/heat/cool/neutral/variable).
-
-## Source verification
-
-- `catalog/climate.ts:9` `loadClimateCatalog` loads `catalog/data/climate/regimes.json`; `catalog/loader.ts:247` and `engine/systems.ts:53,92,106,169` wire it into live runs `[source-verified]`.
-- `weather.ts:955-1005` `climateRegimeStateForYear` picks the catalog definition by kind and uses `min_years`/`max_years`, precipitation multiplier, temperature delta and season shift from it `[source-verified]`.
-- `weather.ts:880-900` `climateRegimeSequence` maps raw draws through `climateToWeatherRegime` → `coherentRegimeSequence` → `weatherToClimateRegime`, but has no caller (H2) `[source-verified]`.
+`lat.md/weather.md#Climate regimes` and `lat.md/catalog-domains.md#Registers and realism data` expect a coherent, catalog-backed regime sequence.
 
 ## What works
 
-Year 0 is regime-labelled from the catalog; regime kind, duration, severity and definition are persisted in `state.climate`. Draws use seeded `uniform` coordinates, so a fixed seed replays.
+- [source-verified] `climateRegimeForYear` (`engine/weather.ts:851-875`) prefers the catalog's `annual_probability` bands (`catalog/data/climate/regimes.json`) and falls back to fixed probabilities; `createClimateSystem` (`:1079+`) is the catalog-aware authority and `agronomy.ts` consumes the persisted regime.
+- [source-verified] `loadClimateCatalog` (`catalog/climate.ts`) loads the regimes; `lat.md/weather.md:41` documents neutral 0.50 / drought 0.12 / wet 0.10 / heat 0.08 / cool 0.06 / variable 0.04.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H2:** the coherent sequence function is dead code; `advanceClimateState` suppresses whiplash inline instead `[source-verified]`.
-- **M5:** the fallback `CLIMATE_REGIME_SHAPE.cool` disagrees with the catalog entry (1.1/−2/−4 vs 0.95/−2/−5), so catalog-less tests see different physics `[source-verified]`.
+- [source-verified] `climateRegimeSequence` (`weather.ts:894-914`) has **no callers** (H2); `advanceClimateState` reimplements suppression inline via `isWhiplashSequence` (`:1047-1049`), so the named, testable API can drift.
+- [source-verified] `weatherYear(seed)` (`weather.ts:1400-1406`) generates 365 days with raw `dailyWeather` and accepts no climate/catalog argument; it has no callers either (H1). A caller planning from it gets neutral baseline weather while live runs use `weatherForRunDay`.
 
 ## How to fix
 
-Make `advanceClimateState` use `climateRegimeSequence` (or a shared suppression helper) and add a catalog/fallback drift assertion. See `findings-and-fixes.md` H2, M5.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Have `advanceClimateState` call `climateRegimeSequence` (or extract a shared `suppressWhiplash` helper); add `weatherYearFor(seed, climate?, catalog?)` delegating to `weatherForRunDay` and deprecate the raw form.

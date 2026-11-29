@@ -2,12 +2,14 @@
 
 Applied N minus uptake, export and losses must reconcile with the measured pool.
 
-**Design intent:** `lat.md/crops.md#Soil` states `nutrientMassBalance` reconciles pools; `lat.md/design-decisions.md#Evidence over claims` requires the read to be auditable.
+## What works
+`nutrientMassBalance` (`soil.ts:903-967`) computes residuals for N/P/K including active-organic N, and `assertNutrientMassBalance` (`:1004-1018`) now fails closed inside `updateSoilWithFlux` (`:602`) at 1e-6 tolerance. This resolves the former "no production caller" finding.
 
-**What works (source-verified):** the flux bookkeeping inside `updateSoilWithFlux` accumulates applied, uptake and loss terms (`soil.ts:994`) into a ledger, so the underlying data needed for a budget exists.
+## What is broken or missing for an agent
+`NitrogenProcessLedger` and `accumulateNitrogenProcessFlux` (`soil.ts:970-998`) have no production caller, so season-to-date mineralized/denitrified/leached totals are neither persisted nor published; `get_nitrogen_balance` is a snapshot. Wet-spring retention is stored on the work order (`registry-work-orders.ts:1297`) but never passed to `fertilizerNutrientApplication` (`crop-operations.ts:261-265`).
 
-**What is broken (source-verified, High):** `nutrientMassBalance` (`soil.ts:902-966`), `accumulateNitrogenProcessFlux` (`:987`) and `assertNutrientMassBalance` (`:1003-1017`) have no production caller in `src/` — only definitions and public re-exports. `get_nitrogen_balance` (`observability.ts:2407-2443`) returns a snapshot, not applied/uptake/denit/leach/measured reconciliation. The audit seam described in `lat.md/crops.md#Soil` is not enforced or exposed (F-2).
+## Fix
+Accumulate the ledger in the nightly write-back, expose it in the read tool, and pass the retention factor as the fourth fertilizer argument (`findings-and-fixes.md#F1,F2`).
 
-**Fix:** call `assertNutrientMassBalance(before, after, flux)` inside `updateSoilWithFlux`; persist a per-field nitrogen ledger; extend `get_nitrogen_balance` with applied, uptake, denitrification, leaching and measured-pool fields.
-
-**Verdict:** data exists; reconciliation and assertion are dead code.
+## Evidence
+[S] source-verified. `lat.md/crops.md#Soil` names `nutrientMassBalance` as the reconciliation authority.

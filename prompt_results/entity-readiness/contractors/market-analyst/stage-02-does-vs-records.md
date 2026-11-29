@@ -1,26 +1,45 @@
-# Stage 2: What it actually does versus what it only records — market analyst
+# Stage 2: What it actually does versus what it records
 
-**Stage verdict: Partially functional.** A fresh `price` signal genuinely moves a `sell_spot` quote, but every other topic is memo-only.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (market topic) → delivered signal → `sell_spot(signalRef)`. |
+| Exported schema | `topic`, `signalRef`, `adviceReadId` fallbacks. |
+| Registration / availability | Registered once; signal delivered after lag. |
+| Handler / dispatcher | `adviceTopicTruth` grounds seven topics (:213-284); `makePendingAdviceRequest` stages a signal (:564-575). |
+| Engine mutation | `advanceAdviceNight` stores `deliveredSignals` (`market-advice.ts:368-393`); `sell_spot` applies `adviceSalePriceMultiplier` (:568-575). |
+| Scheduler / Night caller | `finance-system.ts:146`. |
+| Persisted state / invariants | `deliveredSignals`, `adviceReads` persist. |
+| Observation / alert | `adviceSignalView` in observe-views (:984); `decisionUsableAt`/`signalRef` in tool data. |
+| Ledger / NAV settlement | Only a `price` signal changes settled cash; others append a memo. |
+| Exact source symbols | `market-advice.ts#adviceTopicTruth#adviceSalePriceMultiplier`; `markets-tool-sell-spot.ts:132-155,568-575`. |
+
+## Stage-specific reality
+
+A forecast is produced and persisted, but only the `price` topic changes a marketing outcome: `adviceSalePriceMultiplier` returns 1 for basis/hta/options/supply_shock/buyer_reputation, so those reports are memo-only (MA-01, High). A low-quality price draw changes the bounded multiplier rather than only a label, but the other advertised guidance cannot change a sell/hold decision in settled terms.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Grounded price topic | `src/farmbench/engine/market-advice.ts#adviceTopicTruth:213-284` | source-verified | seven topics derive from real price, standing, shock or fee tables |
-| Decision bridge | `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier:438-455` | source-verified | returns 1 unless `topic==='price'`; capped at ±100 bps |
-| Sale consumer | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:148-155,568-575` | source-verified | non-price topics only append a memo; no HTA/basis contract tool consumes a signal |
+| Forecast grounded in real state | `market-advice.ts#adviceTopicTruth:213-284` | source-verified | full |
+| Only price topic changes settlement | `market-advice.ts:438-455`; `sell-spot:568-575` | source-verified | partial — MA-01 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Handler stages a pending request only for `isAdviceTopic(topic)` (`info-advice.ts:296-408,532-543`).
-- Night: `advanceAdviceNight` (`src/farmbench/engine/market-advice.ts:318-397`) resolves due requests into `deliveredSignals`/`lastPriceSignal`, called from `src/farmbench/engine/finance-system.ts:146` inside `runTick` (`src/farmbench/engine/tick.ts:99-104`).
-- Sale path resolves `signalRef` through `adviceSaleDecision` (`markets-tool-sell-spot.ts:130-147`) and applies `adviceSalePriceMultiplier` to the engine quote (`:568-575`); the caller never supplies a value.
-- Low-quality report: `adviceObservation` pulls the value toward bias with noise scaled by `1-accuracy` (`info-network.ts:328-344`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
-## Findings at this stage
+## Findings
 
-MA-01: only `price` reaches settlement; basis/HTA/options/supply-shock/buyer-reputation stay advisory.
+- **MA-01 (High)** — Non-price advice cannot change any settlement.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Advice is record-plus-price-effect only; the broader advertised guidance is advisory-only.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

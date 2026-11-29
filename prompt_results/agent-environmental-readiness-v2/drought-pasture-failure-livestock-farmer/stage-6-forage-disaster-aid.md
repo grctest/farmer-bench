@@ -1,18 +1,29 @@
-# Stage 6 — Forage disaster aid (drought–pasture failure)
+# Stage 6 — Forage disaster aid
 
-## Intent
+Purpose: check disaster-aid eligibility and payout settlement. **Verdict: mostly works**
 
-`lat.md/compliance-trade.md` intends disaster-aid eligibility checks and a payout that settles cash.
+## Design intent
 
-## Verified implementation
+`lat.md/compliance-trade.md#Compliance filings`:9.
 
-- `FORAGE_DISASTER_EVENTS` and `evaluateDisasterAid` (`engine/disaster-aid.ts:12,147`) implement eligibility against event id, loss/report day, acres, documents and pool remaining. `source-verified`.
-- The tool `claim_disaster_aid` (`tools/registry/disaster-aid.ts:141-174`) calls the authority and settles an eligible claim; `file_acreage_report` / `enroll_insurance` are enabling tools in the registry. `source-verified`.
+## Source verification
 
-## Verdict
+- `disaster-aid.ts:12` `FORAGE_DISASTER_EVENTS`; `:147` `evaluateDisasterAid` `[source-verified]`.
+- `tools/registry/disaster-aid.ts` settled claim with enabling tools `[source-verified]`.
+- `tools/registry/disaster-aid.ts:157-162` generic validation error `[source-verified]`.
 
-**Partial.** `disaster-aid.ts:157-162` catches any `RangeError` from `evaluateDisasterAid` and returns generic `VALIDATION_ERROR` with only `errorMessage`, hiding which day/acres was invalid. Finding **F3** (LOW).
+## What works
 
-## Fix
+Aid pays out and is settled with prerequisites.
 
-Validate `lossDay`/`reportedDay` bounds in the tool before calling, and echo the failing field path in `data.field`.
+## What is broken or missing for an AI agent
+
+Field-level validation detail is lost.
+
+## How to fix
+
+See F3.
+
+## Evidence
+
+All `[source-verified]`.

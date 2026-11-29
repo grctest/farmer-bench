@@ -1,13 +1,27 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — flower grading line
 
-Verifies the intended line id, construction cost and tool exposure against current source.
+**Stage verdict:** PASS (FG-03) (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Line exists as `flower_grading` | `engine/postharvest.ts#POSTHARVEST_LINES:81-91` (350k¢, 300kg/day, 15% premium, `florist_a`) | source-verified |
-| Built once as NAV-bearing structure | `build_postharvestLine` (`:320-394`) via `tools/registry/crop-animal-expansion.ts#build_postharvest_line:68-93` | source-verified |
-| Stages grade→cool→pack reachable | grade via `process_harvest_lot`, cool via `hold_flowers` (`storage.ts:1034`), pack/bouquet via `process_value_added_batch` | source-verified |
-| Prompt's `flower_grading_line` id absent | `PROCESSING_LINES` has `bouquet`/`wreath`/`dried_flowers` only (`value-added-processing.ts:141-185`) — FG-03 | source-verified |
+The intended line exists as `POSTHARVEST_LINES.flower_grading`, not as the prompt's `PROCESSING_LINES.flower_grading_line`.
 
-**Trace:** `POSTHARVEST_LINES.flower_grading` → `build_postharvest_line` → `buildPostharvestLine` → structures + `extendedSystems.postharvest.lines` → `get_postharvest_status`.
-**Verdict:** PASS with FG-03 (doc/id drift; capability present).
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Line profile | `engine/postharvest.ts#POSTHARVEST_LINES:82-92` | source-verified | PASS — 350,000¢/300kg/florist_a. |
+| Build tool | `tools/registry/crop-animal-expansion.ts:68-93` | source-verified | PASS — build_postharvest_line. |
+| Id drift | `engine/value-added-processing.ts#PROCESSING_LINES:44-185` | source-verified | FAIL — FG-03: no flower_grading_line key. |
+| Grade ladder | `engine/flower-quality.ts#flowerHarvestGrade:53-65` | source-verified | PASS — a/b/c/cull exists. |
+
+## Complete trace
+
+1. Public tools: `build_postharvest_line`, `process_harvest_lot`, `get_postharvest_status`.
+2. Registration: one entry each in `cropAnimalExpansionToolEntries`; no placeholder.
+3. Availability: no domain prerequisite; reachable once a grading line is installed.
+4. Engine: profile is priced/NAV-bearing with a 300 kg/day capacity.
+5. Persistence: line record on `extendedSystems.postharvest.lines` plus a structure.
+6. Observation: status publishes profiles and remaining capacity.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: FG-03. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

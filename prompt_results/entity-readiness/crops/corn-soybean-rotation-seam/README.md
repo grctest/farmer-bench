@@ -1,35 +1,39 @@
-# Entity-readiness audit index — Corn to soybean rotation seam (`corn→soybean seam`)
+# Audit: Corn → soybean rotation seam (`corn → soybean seam`) — re-run against current source
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: **Partially functional** — field history, bounded sequence and two-way nutrient hand-off are wired, but the documented continuous-corn penalty has no production caller at harvest, rotation acceptance gives only penalty relief, and the once-per-crop-year history helper is unused. Economic result: **Not verifiable** — no fixed-seed probe; no profitability claim is made.
 
-- **Technical support:** History write, 4-season bound, rotation acceptance and the soybean N credit are live, but the advertised 5/10/15% continuous-corn penalty has no live caller in the harvest completion, and the once-per-crop-year dedupe helper is unwired.
-- **Economics:** No sale-price claim is audited here. The observed gap is biological/quality carry-over: a continuous-corn yield haircut is not applied to realised harvest in the path read, so a paper penalty does not move cash.
-- **Audit record:** seed `fixed seed not executed (source-only)`, ruleset `current working-tree src/ + lat.md/ implementation map`, opening scenario `agent runs corn → soybean → corn → soybean on one field and audits the hand-off`, horizon `four field-years; no runtime season executed`. These are the persona parameters the source-first audit assumes; no runtime run was executed.
-- **Evidence policy:** All material claims are source-verified by direct reads of current src/ and lat.md/; runtime behavior is not re-probed; prior deliverables are committed-artifact evidence only.
+## Auditor persona and evidence boundary
 
-## Findings summary
+- Seed `farmbench-entity-audit-corn-soybean-seam`, ruleset `standard`, opening scenario `standard`, horizon 365 days (repeated crop years). `runtime-probed: NOT RUN`; no `bun test`, check chain or live provider.
+- Source-first re-derivation; prior folder text is `committed-artifact` evidence (2026-11-28) only.
 
-| ID | Severity | Status | Finding |
-| --- | --- | --- | --- |
-| CS-01 | High | open | Continuous-corn 5/10/15% penalty has no live caller at harvest |
-| CS-02 | Medium | open | Rotation acceptance gives only a penalty; no absolute legume establishment bonus |
-| CS-03 | Medium | open | Once-per-crop-year history dedupe helper has no external caller |
+## Entity facts (source-verified)
 
-## Now-fixed / resolved
+- `withFieldHistory` keeps the most recent four seasons; `cropHistorySequence` and `yearsSinceHistoryCrop` read them across year boundaries (field-history.ts:17-29,65-89).
+- `continuousCornYieldFactor` publishes 5/10/15% penalties (yield.ts:326-340) but is applied only through `harvestedYield`'s optional `rotation` argument (:75-86), which the single production caller omits (crop-completion-harvest.ts:539-543).
+- `rotationAcceptance`/`plantingRotationQuality` return `penaltyFactor ≤ 1` (field-history.ts:107-157,567-583); `refinedRotationQualityFactor` gives +2% after a legume predecessor (crop-quality.ts:606-611).
+- Harvest debits corn N/P/K through `settleCropNutrientsAtHarvest` (crop-completion-harvest.ts:544); soybean banks its catalog N credit into field soil (:551-565), damped by `cropNitrogenFixationFraction` (nutrient-demand.ts:522+).
 
-- CS-R1: History write and bounded sequence are live — `withFieldHistory` keeps the most recent four rows (field-history.ts:17-29); `cropHistorySequence` (:65-69) and `yearsSinceHistoryCrop` (:73-89) survive the year boundary in field state.
-- CS-R2: Nutrient hand-off is live in both directions — `settleCropNutrientsAtHarvest` debits removal (crop-nutrients.ts:336; called crop-completion.ts:1349,1667); the soybean legume N credit banks to the field soil at crop-completion.ts:1674+; `cropNitrogenFixationFraction` is state-suppressed by soil N (nutrient-demand.ts:522-551).
-- CS-R3: Final-planting deadlines share one RMA authority — `FINAL_PLANTING_DAYS` merges RMA_CROP_PROFILES (timing-curves.ts:931-940; calibrated-finance.ts:135,161) and `finalPlantingCoverage` (:969-979) uses it. Prior structural finding is not a defect; no runtime claim test was run.
+## Stage index
 
-## Stage documents
+| Stage | Subject | Verdict | Document |
+|---|---|---|---|
+| 1 | History write | Fully functional | stage-01-history-write.md |
+| 2 | Continuous-corn penalty | Not functional | stage-02-continuous-corn-penalty.md |
+| 3 | Rotation acceptance | Partially functional | stage-03-rotation-acceptance.md |
+| 4 | Nutrient hand-off | Fully functional | stage-04-nutrient-hand-off.md |
+| 5 | Repeatability | Partially functional | stage-05-repeatability.md |
 
-1. [History write](stage-01-history-write.md) — `withFieldHistory` writes one row per crop year and keeps the most recent four seasons.
-2. [Continuous-corn penalty](stage-02-continuous-corn-penalty.md) — 5/10/15% penalties are published but not applied in the live harvest path.
-3. [Rotation acceptance](stage-03-rotation-acceptance.md) — Soybean after corn gets relief from a penalty, not an absolute establishment bonus.
-4. [Nutrient hand-off](stage-04-nutrient-hand-off.md) — Corn N/P/K debit and soybean N fixation credit reconcile across seasons.
-5. [Repeatability](stage-05-repeatability.md) — Corn→soy→corn→soy twice; missing/out-of-order history fails non-destructively.
+## Current findings (3)
 
-## Cross-cutting documents
+- **CS-01 (High)** — continuous-corn 5/10/15% penalty never reaches harvested yield in the live path.
+- **CS-02 (Medium)** — rotation acceptance provides only penalty relief, not an absolute legume establishment bonus.
+- **CS-03 (Medium)** — `withFieldHistoryOncePerCropYear` has no external caller.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — method, evidence classes, what was not run, and limitations.
+## Now-fixed items (not counted)
+
+- History write, bounded sequence and years-since functions are live and read persisted field state (source-verified).
+- Nutrient hand-off is live in both directions without a minted credit (source-verified).
+- Final-planting deadlines share one canonical authority (source-verified).
+
+See `findings-and-fixes.md` and `verification.md`.

@@ -1,33 +1,29 @@
-# Stage 4 — Scheduling Capacity And Fatigue
+# Stage 4: Scheduling, capacity and fatigue — Machine operator specialty
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | scheduling tools once |
-| Reachable | PASS | duty gate reachable |
-| Executed | PASS | daily cap enforced |
-| Effective | PARTIAL | contractor fallback partly |
-| Observable/recoverable | PASS | fatigue observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `operatorQualifiedForOperation` checks specialty, 0.6 floor, fatigue/injury, daily shift cap, spend authority | `src/farmbench/engine/scheduler/index.ts:270-393` | source-verified |
-| Cold-start risk, lay-up, trafficability and 5 L reserve live | `src/farmbench/engine/machinery.ts:1186-1346; src/farmbench/engine/scheduler/index.ts` | source-verified |
-| `noShowProbFor`/`reliabilityScoreFor`/`ORG_OWNER_ID` wired | `src/farmbench/engine/task-assignments.ts:409,422; src/farmbench/engine/delegation.ts:30` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Standing duty & rest | `workforce.ts:296` `setStandingDuty`; `labor-system.ts:719,1261` Night domain pass advances rest/availability. | source-verified | pass |
+| One operator, one machine | `scheduler/index.ts:1100-1138` `usedOperatorIds`/`usedMachineIds` prevent double-booking; truck slots for haul (`:1093-1097`). | source-verified | pass |
+| Availability, fatigue & Night recovery | `src/farmbench/engine/labor.ts:144-164,289,418` `updateWorkerDay` / `workerAvailable`; `src/farmbench/engine/labor-system.ts:876-893,1020-1044` Night forces `orderHours=0` and applies −12 recovery to ordinary hands; skipped for overtime, injury and outstanding `nightWorkExposure` (+5/chore instead). | source-verified | partially fixed |
+| Contractor overflow | `scheduler/index.ts:1211-1214` surfaces `hire_contractor` as enabling tool; `contractor-capacity.ts#bookContractor` enforces capacity/ceiling. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** Daily shift cap (src/farmbench/engine/scheduler/index.ts:318-322); `noShowProbFor`/`heatInjuryFactor`. _[source-verified]_
-- **Night caller.** Recovery conditional (src/farmbench/engine/labor-system.ts:1015+). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-One operator cannot drive two machines; over-capacity routes to contractors partly.
+Over-capacity requests queue or route to a contractor rather than being paid and dropped.

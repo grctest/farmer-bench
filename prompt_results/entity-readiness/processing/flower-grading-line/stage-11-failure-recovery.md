@@ -1,17 +1,29 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11 — Failure modes and recovery — flower grading line
 
-Forces each guard and checks rejection specificity and recoverability.
+**Stage verdict:** PASS (FG-01 resolved) (source-verified)
 
-| Guard | Evidence | Class |
-|---|---|---|
-| Insufficient cash/capacity | `INSUFFICIENT_FUNDS`/`CAPACITY_EXCEEDED` (`postharvest.ts:452-454,439`) before mutation | source-verified |
-| Wrong crop | `NON_ORNAMENTAL_LOT` (`:417-420`) | source-verified |
-| Forged grade/price | caller keys ignored (`crop-animal-expansion.ts:104-111`, `market-channels.ts:689-699`) | source-verified |
-| Warm/skipped cool | warm lot downgrades via `advanceFlowerQuality` (`crop-quality.ts:1040-1049`) | source-verified |
-| Bouquet without input | `UNKNOWN_ID`/`INVALID_QUANTITY`/`NO_PROVENANCE` (`value-added-processing.ts:588-613,687-689`) | source-verified |
-| Over-capacity batch | `CAPACITY_EXCEEDED` (`:644-653`) | source-verified |
-| Stale shelf life | `EXPIRED_PRODUCT` via `gradedLotSaleGate` | source-verified |
-| Rejected cull sale | **no guard** — cull sells at 0.65 haircut — FG-01 | source-verified |
+All enumerated guards reproduce from source with specific, non-destructive codes; cull sale is rejected at premium outlets.
 
-**Trace:** every rejection returns unchanged `state`; enabling tools disclosed. No path mints cash/lots, duplicates a batch, upgrades a cull or strands bunches — except FG-01 permits a cull sale.
-**Verdict:** PARTIAL — FG-01.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Insufficient cash/capacity | `engine/postharvest.ts:435-455` | source-verified | PASS — specific codes. |
+| Wrong crop | `engine/postharvest.ts:418-421` | source-verified | PASS — NON_ORNAMENTAL_LOT. |
+| Caller grade/price | `tools/registry/*` | source-verified | PASS — ignored keys. |
+| Warm/skipped cool | `engine/crop-quality.ts:1040-1049` | source-verified | PASS — quality decays, no free upgrade. |
+| Bouquet without inputs | `engine/value-added-processing.ts:698-700` | source-verified | PASS — NO_PROVENANCE. |
+| Rejected cull sale | `market-channels.ts:536-551 / markets-specialty.ts:1151-1173` | source-verified | PASS — UNACCEPTED_GRADE. |
+
+## Complete trace
+
+1. Public tools: all build/process/hold/sell tools.
+2. Every rejection returns the incoming state unchanged.
+3. Retry: acquire cooler capacity, re-grade from persisted quality, supply input bunch, or use the cull disposal channel.
+4. Night: expired lots are rejected with EXPIRED_PRODUCT.
+5. Observability: specific codes with data and enabling tools.
+6. Invariants: no cash mint, duplicate lot, cull upgrade or stranded bunch from a rejected call.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

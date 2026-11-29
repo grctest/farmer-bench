@@ -1,21 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (flood-emergency farmer)
 
-Question: does the agent see flood risk, incident status and at-risk assets/cold stores?
+Verdict: **Works with a dead seam** (`F-02`).
 
-## Design intent
+## What works
 
-`lat.md/environmental-systems.md` and `lat.md/compliance-trade.md` describe environmental assets at risk and incident reporting.
-
-## What works (source-verified)
-
-- Observation publishes incidents, flood-protected counts and structure cause/damage (`observe.ts:2032-2044`).
-- `INCIDENT_PLAYBOOKS` and `EVENT_MAGNITUDES` expose trigger calibration.
+- **[S]** Incident status, `floodSafe`/`floodProtected` counts and structure cause/damage are published in observation; `emergency-response.ts#INCIDENT_PLAYBOOKS:29+` defines response actions and enabling tools.
+- **[S]** `lat.md/weather.md#Climate regimes` documents calibrated flood extremes; `lat.md/environmental-systems.md` documents at-risk environmental assets.
 
 ## What is broken / missing for an AI agent
 
-- **F-02:** `coldStore` is never published, so the agent cannot identify which structures are cold stores at risk.
-- No `floodProtectedThroughDay` readout despite the field being stamped.
+- **[S]** `F-02`: `coldStore` (`emergency-response.ts:23,196-205`) is stamped but never read or published, so an agent cannot identify or protect a cold store specifically.
+- **[S]** No `remainingProtectionNights` readout, so the one-night nature of flood protection (`F-04`) is invisible.
 
-## How to fix
+## Fix
 
-Publish `coldStore` and `floodProtectedThroughDay` per structure in the infrastructure view.
+Publish `coldStore` and `floodProtectedThroughDay` in the infrastructure/incident views.
+
+## Evidence
+
+[S] `src/farmbench/engine/emergency-response.ts:23,29+,196-205`, `src/farmbench/engine/infrastructure-assets.ts:64-68`, `lat.md/environmental-systems.md`.

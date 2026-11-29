@@ -1,25 +1,43 @@
-# Stage 4 — Downstream reads (Partially functional)
+# Stage 4: Downstream reads — routine-procedures-farmer
 
-Procedure records feed welfare and an observation multiplier, but no sale outlet consumes the multiplier.
+## Stage verdict
 
-## Gate matrix
+Partially functional (High RP-01)
 
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Effective | Partial | source-verified | `husbandryProcedureScore` → `herdWelfare` (`livestock-welfare.ts:190`) and `procedureSaleMultiplier` (`:230`) |
-| Settled | Fail | source-verified | `procedureSaleMultiplier` sole consumer `observe.ts:492`; absent from `livestockSaleGate` and processing pricing |
-| Observable | Pass | source-verified | `observe.ts:486,492` publishes the multiplier |
+## Scope and gates
 
-## Trace
-
-`livestock-welfare.ts` imports `husbandryProcedureScore` (`:15`) and uses it in `herdWelfare` and `procedureSaleMultiplier`. `observe.ts` imports both (`:54`) and publishes `procedureSaleMultiplier` in a cull/sales slice. Repo-wide search finds no other consumer of the multiplier; `engine/livestock-sale-gate.ts` and `engine/livestock-processing.ts` do not import it.
-
-## Evidence matrix
-
-| Claim | Class | Source |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Score feeds welfare | source-verified | `livestock-welfare.ts:15,190` |
-| Score feeds sale multiplier | source-verified | `livestock-welfare.ts:226,230` |
-| Multiplier only observed, never settled | source-verified | `observe.ts:54,486,492` only |
+| Exposed | Welfare + observation reads | source-verified |
+| Reachable | Procedure records present | source-verified |
+| Executed | `husbandryProcedureScore` feeds `herdWelfare`/`procedureSaleMultiplier` | source-verified |
+| Effective | Multiplier published but not settled (RP-01) | source-verified |
+| Observable | `observe.ts:507` publishes multiplier | source-verified |
+| Settled | No sale-outlet consumer | source-verified |
+| Repeatable | Record cap bounds score | source-verified |
 
-Finding RP-01 (high). No runtime probe.
+## Trace (source-verified)
+
+`livestock-welfare.ts` imports `husbandryProcedureScore` and uses it in `herdWelfare` and `procedureSaleMultiplier`; `observe.ts:507` publishes the multiplier. Repo-wide search finds no other consumer; `livestock-sale-gate.ts` and processing pricing do not import it (RP-01).
+
+## Positive path
+
+A clean history would yield a bounded higher live-animal sale price at equal health.
+
+## Negative / guard path
+
+No sale outlet applies the multiplier today, so a clean history cannot change realized price (RP-01).
+
+## Exact source symbols
+
+- `engine/livestock-welfare.ts#procedureSaleMultiplier#herdWelfare`
+- `engine/observe.ts:54,486,492,507`
+- `engine/livestock-sale-gate.ts#livestockSaleGate`
+
+## Stage finding
+
+**RP-01 (High):** multiplier never settled.
+
+## Evidence labels
+
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

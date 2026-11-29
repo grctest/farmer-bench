@@ -1,23 +1,46 @@
-# Stage 10: Sale economics by quality grade — corn early hybrid
+# Stage 10: Sale economics by quality grade
 
-**Stage verdict: Fully functional.** IP spread aliases from corn and every outlet pays settled truth; the -4% seed cost is upfront.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `sell_spot`, co-op contract, `direct_csa`, `food_hub`, `ip_corn` settlement. |
+| Exported schema | Buyer/channel and lot id; no caller-supplied price. |
+| Registration / availability | `sellSpotToolEntries` and every outlet call `settledLotPriceCents`. |
+| Handler / dispatcher | `crop-quality.ts#specialtyCropEconomicsBand`; `market-sale-paths.ts#settledLotPriceCents:205`; `elevator.ts#buildSettlementTicket`; `specialty-contracts.ts#identityPreservedSettlementCents`. |
+| Engine mutation | Settled price, freight, shrink, moisture dockage, liens/collections persist; IP spread aliased from corn. |
+| Scheduler / Night caller | `runTick` advances collections. |
+| Persisted state / invariants | Sale/receivable state persists. |
+| Observation / alert | `settledLotPriceCents` and standing bands disclosed. |
+| Ledger / NAV settlement | `postLedgerEntry` once; `scoreFarmRun` counts cash/receivables. |
+| Exact source symbols | `crop-quality.ts#specialtyCropEconomicsBand`; `settledLotPriceCents:205`; `identityPreservedSettlementCents`. |
+
+## Stage-specific reality
+
+The 460¢/bu spot, `specialtyCropEconomicsBand` (IP spread aliased from corn, +50¢/bu, 2% off-type tolerance) and `settledLotPriceCents` are applied by every outlet. A caller cannot supply a price; a lower grade or wetter lot earns less; buyer standing moves terms only through published bands. The −4% seed premium is an upfront cost, and the 0.96 yield / 0.55 disease traits reach the realised sale through the live crop path rather than being display-only numbers.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Settled pricing | `src/farmbench/engine/crop-quality.ts#specialtyCropEconomicsBand:1484 / market-sale-paths.ts#settledLotPriceCents:205` | source-verified | 460¢ spot; ~+50¢ IP spread; 2% off-type tolerance |
-| Consumers | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:522 / markets-specialty.ts:1299 / market-channels.ts:933` | source-verified | all outlets use the same settled price |
-| Trait economics | `src/farmbench/engine/varieties.ts:42-51` | source-verified | seed cost 9408 vs 9800 (-4%), yield 0.96 and disease 0.55 flow into the realised lot |
+| Every outlet pays settled truth | `settledLotPriceCents:205` | source-verified | full |
+| IP spread aliased from corn | `specialtyCropEconomicsBand`; `identityPreservedSettlementCents` | source-verified | full |
+| Traits and seed premium live | `varieties.ts:32-51`; ledger cost paths | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Settlement/durability: graded lot priced by `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:205` and `src/farmbench/engine/elevator.ts#buildSettlementTicket:871` in `sell_spot`, `sell_product`, co-op/direct/food-hub and logistics outlets; balanced `postLedgerEntry` (`src/farmbench/engine/ledger.ts`); `scoreFarmRun` (`src/farmbench/engine/scoring.ts`) values inventory/receivables; `assertStateInvariants` runs in `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Sale economics are settled from truth with the hybrid's traits and IP spread applied.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

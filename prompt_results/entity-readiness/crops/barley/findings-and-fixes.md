@@ -1,62 +1,62 @@
-# Findings and fixes: Barley (spring type) (`barley`)
+# Findings and fixes — Barley (spring type) (`barley`)
 
-Severity rubric: Critical (core-loop blocker/state corruption/money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localised schema/document/helper drift).
-Every current finding is **source-verified** against the checked-out source; no finding depends on a runtime probe that was not run. Items previously reported but now fixed are listed at the end and are not counted as current findings.
+Severity rubric: **Critical** (core-loop blocker/state corruption/money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-## F-BAR-01 - Prompt cites barleyProteinPctFromNitrogen in crop-quality.ts; the live symbol is in crop-nutrients.ts
+Every current finding is **source-verified** against the checked-out source; no finding depends on a runtime probe that was not run. Prior text in this folder is a `committed-artifact` (2026-11-28) used only to preserve IDs.
 
-**Severity**: Low. **Evidence class**: source-verified.
+## F-BAR-01 — Prompt cites crop-quality.ts for barley protein; live owner is crop-nutrients.ts
 
-**Evidence**: crop-nutrients.ts#barleyProteinPctFromNitrogen = 9.5 + (effectiveN-60)*0.022 clamped 7-16, consumed by crop-completion.ts; crop-quality.ts#maltingBarleyQuality owns the 9-12.5% acceptance.
+**Severity:** Low. **Evidence class:** source-verified.
 
-**Fix**: Update the prompt/design citation to crop-nutrients.ts; no code fix needed.
+**Evidence:** Prompt cites `barleyProteinPctFromNitrogen` in `crop-quality.ts`; the live owner is `src/farmbench/engine/crop-nutrients.ts:127` (callers at crop-completion-harvest.ts:683, crop-operations.ts:347, observability.ts:643). `crop-quality.ts` owns the 9–12.5% acceptance band (`MALTING_PROTEIN_BAND_PCT:1535`, `maltingBarleyQuality:1561`).
 
-**Regression scenarios**:
+**Exact fix:** Update the citation; no code fix.
 
-- Positive: a metered 80 lb N program lands protein in band
-- Negative: a heavy early dose pushes protein above 12.5% and loses malting
+**Regression scenarios:**
 
-## F-BAR-02 - Calibrated spring-grain gate is 3 C, not the published 4 C
+- Positive: A metered 80 lb/ac N plan lands protein in 9–12.5% and grades malting.
+- Negative: A heavy early N dose pushes protein above 12.5% and the lot grades feed.
 
-**Severity**: Medium. **Evidence class**: source-verified.
+## F-BAR-02 — Calibrated spring-grain soil gate is 3 C, not the published 4 C
 
-**Evidence**: timing-curves.ts#CALIBRATED_PLANTING_WINDOWS.spring_grain.minSoilTempC=3 and calibratedPlantingCropForCrop('barley')->spring_grain, while PLANTING_SLOPES.barley.minSoilTempC=4 and barley.json#gdd.base_c=4.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-**Fix**: Set spring_grain.minSoilTempC to 4 or add per-crop calibrated groups.
+**Evidence:** `CALIBRATED_PLANTING_WINDOWS.spring_grain.minSoilTempC = 3` (timing-curves.ts:341-346) while `PLANTING_SLOPES.barley.minSoilTempC = 4` (timing-curves.ts:~80), catalog `gdd.base_c = 4` (barley.json:4-9), and `calibratedPlantingCropForCrop('barley') -> 'spring_grain'` (:395). The calibrated 3 °C gate can admit a seedbed the published 4 °C contract refuses.
 
-**Regression scenarios**:
+**Exact fix:** Set `spring_grain.minSoilTempC` to 4 or add a distinct small-grain calibrated group keyed to barley.
 
-- Positive: a 4.5 C seedbed passes for barley
-- Negative: a 3.5 C seedbed is refused
+**Regression scenarios:**
 
-## F-BAR-03 - Malting band source/plan discrepancy not reconciled from plans (out of scope)
+- Positive: A 4.5 °C seedbed passes and GDD accrues.
+- Negative: A 3.5 °C seedbed is refused at planting and does not bank thermal time.
 
-**Severity**: Low. **Evidence class**: source-verified (historical).
+## F-BAR-03 — Malting protein-band plan discrepancy cannot be reconciled from plans
 
-**Evidence**: crop-quality.ts#MALTING_PROTEIN_BAND_PCT={min:9,max:12.5}; maltingBarleyQuality also enforces moisture<=13.5%, germination>=95%, quality>=0.75 and DON reject at >=50. The prompt cites a plan saying 11.5-13.5%; plans/ were excluded.
+**Severity:** Low. **Evidence class:** source-verified.
 
-**Fix**: Reconcile the plan text to the source 9-12.5% band; no source change intended.
+**Evidence:** The prompt records a plan text stating an 11.5–13.5% malting spec; source contract is 9–12.5% (`MALTING_PROTEIN_BAND_PCT`). `plans/` is excluded by the prompt's own evidence rule, so the discrepancy cannot be reconciled inside this audit.
 
-**Regression scenarios**:
+**Exact fix:** Reconcile the plan text to the 9–12.5% source band outside this audit; no source change.
 
-- Positive: 12.5% protein grades malting
-- Negative: 13% protein grades feed
+**Regression scenarios:**
 
-## F-BAR-04 - Straw byproduct posts other_income at harvest
+- Positive: 12.5% protein grades malting.
+- Negative: 13.0% protein grades feed.
 
-**Severity**: High. **Evidence class**: source-verified.
+## F-BAR-04 — Straw byproduct posts other_income at harvest
 
-**Evidence**: crop-completion.ts#harvestCompletion strawLot (~2504-2531) books other_income on creation for barley (straw_yielding); crop-operations.ts#applyFieldOperationCompletion (bale_straw ~1795) repeats it.
+**Severity:** High. **Evidence class:** source-verified.
 
-**Fix**: Defer other_income to sale; keep only an inventory entry at creation and add a double-count guard at settledLotPriceCents.
+**Evidence:** At barley harvest the `straw_yielding` flag creates a `straw-bedding` lot and posts `inventory` debit / `other_income` credit immediately (crop-completion-harvest.ts:283-311, recovered straw from :1260). The byproduct is counted as revenue before any straw sale; a later sale can count it again.
 
-**Regression scenarios**:
+**Exact fix:** Defer the `other_income` posting to a straw sale; keep an inventory-only entry at creation and add a double-count guard at `settledLotPriceCents`.
 
-- Positive: harvest a straw-yielding barley field and assert zero other_income until a straw sale settles
-- Negative: double harvest/bale produces no second income credit
+**Regression scenarios:**
 
+- Positive: Harvest a straw-yielding barley field and assert zero `other_income` until a straw sale settles.
+- Negative: A replayed harvest or bale produces no second income credit.
 ## Now-fixed items (removed from the current finding count)
 
-- Nitrogen-driven protein is wired: barleyProteinPctFromNitrogen lives in crop-nutrients.ts and maltingBarleyQuality grades malting vs feed in crop-completion.ts.
-- The 48 lb/bu profile, malting_barley programme, stubble/straw/mulch flags and protein projection in observation are all live.
-- Fusarium/DON rejection blocks the malting price (crop-completion.ts#harvestCompletion).
+- Nitrogen-driven protein is wired: `crop-nutrients.ts#barleyProteinPctFromNitrogen` feeds `crop-quality.ts#maltingBarleyQuality` at `crop-completion-harvest.ts:683-700`, and field status projects protein (`observability.ts:639`).
+- Grain profile, `malting_barley` programme, stubble/straw/mulch flags and DON rejection are live (source-verified).
+- Storage/drying/mycotoxin chain persists lot quality and price (`crop-quality.ts#advanceStoredCropQuality`, `drying.ts#mycotoxinRiskIndex`, `storage-logistics.ts#advanceWetHoldingClocks`).

@@ -1,27 +1,7 @@
-# Stage 02 — Inspection and condition decay
+# Stage 2 — Inspection and condition decay (`lane`)
 
-Verify the seeded inspection draw, failure stamps, Night condition loss and passed-inspection stamps. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+**Verdict: Fully functional.** Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**: Exposed — `inspect_infrastructure_asset` (`infrastructure.ts:187-226`), requires dispatcher `context.seed`: Pass. Executed — `inspectInfrastructureAsset` (`infrastructure-assets.ts:657-709`): Pass. Effective — risk `min(0.95, ((100−c)/100)×0.3 + overdue×0.002)`, draw `uniform(seed,'machinery',day,'infrastructure:<id>',0)`: Pass. Observed — `INSPECTION_DEFECT`/`OK`: Pass.
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Inspection formula | infrastructure-assets.ts:410-461 `inspectInfrastructureAsset`: `min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)` | source-verified | exact formula |
-| Seeded stream | `uniform(seed,'machinery',...,`infrastructure:<id>`)` | source-verified | deterministic |
-| Failed draw | sets `failed`/`failedYearIndex`/`failedDay`, not the condition penalty | source-verified | as specified |
-| Night loss | infrastructure-assets.ts:1425 `conditionPct: Math.max(0, conditionPct - 15)` | source-verified | at Night |
-| Passed stamp | `lastInspectedDay`/`lastInspectedYearIndex` updated | source-verified | year-boundary safe |
-
-## End-to-end trace
-
-- **Exposed**: `inspect_infrastructure_asset` in tools/registry/infrastructure.ts
-- **Reachable**: requires a registered asset id; no caller-supplied risk
-- **Executed**: handler calls engine inspector; draw from persisted state + seed
-- **Effective**: failure flag or inspection stamp persisted; condition loss applied only at Night
-- **Observable**: status rows and failure notices disclose state
-- **Settled / durable**: failure feeds NAV once via scoring.ts:557
-- **Repeatable**: one inspection per year via `lastInspectedYearIndex` guard
-
-## Verdict
-
-Fully functional. Finding: none.
+**Complete trace**: tool (M/A/E) → handler rejects missing seed/unknown id → engine computes overdue via `infrastructureOverdueDays` (`infrastructure-service.ts:95-107`), stamps `lastInspectedYearIndex`/`lastInspectedDay` on pass or `failed`/`failedYearIndex`/`failedDay` on a failed draw; the 15-point loss is applied at Night (`advanceInfrastructureNight:1675`), not here → year-boundary persistence via `registeredYearIndex` → invariants require paired inspection/failure dates (1586-1601) → status tool reports overdue and next tool → no cash posting; NAV moves only via the failure write-down. Exact symbols: `inspectInfrastructureAsset`, `infrastructureOverdueDays`, `uniform`, `assertInfrastructureState`.

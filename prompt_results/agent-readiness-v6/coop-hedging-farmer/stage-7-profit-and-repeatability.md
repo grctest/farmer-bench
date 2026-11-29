@@ -1,22 +1,33 @@
 # Stage 7 — Profit and repeatability
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | All settlement and read tools used for reconciliation resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Patronage, contract, option and negotiation cycles are repeatable through public tools. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `advanceFinancialLifecycles` and Night settlement passes run in `runNightDomainPasses`. | src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles | source-verified | Pass |
-| Effective | Margin/receivable/co-op NAV buckets are computed by `scoreFarmRun`; the residual F21-03 quantity fallback can misstate a negotiated sale. | src/farmbench/engine/scoring.ts#scoreFarmRun | source-verified | Partial |
-| Observable / recoverable | `buildObservation` publishes deadlines and standing changes. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Invariants validated at commit; no year-boundary run executed. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | No fixed-seed run executed; committed baseline unprofitable on seeds 1–3; persona economics unproven. | docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Margin/receivable/co-op NAV buckets are computed by `scoreFarmRun`; F21-03 can misstate a negotiated sale. | src/farmbench/engine/scoring.ts#scoreFarmRun | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — All settlement and read tools used for reconciliation.
+- **Registration and availability predicate** — Patronage/contract/option/negotiation cycles repeatable through public tools.
+- **Handler** — `advanceFinancialLifecycles` and Night passes run in `runNightDomainPasses`.
+- **Engine mutation / Night caller** — Night financial lifecycle sweeps run each tick.
+- **Persisted state and invariants** — Invariants validated at commit; year boundary not runtime-probed.
+- **Observation/alert** — `buildObservation` publishes deadlines and standing changes.
+- **Ledger/NAV settlement** — Ledger/NAV posted once per cycle.
+- **Exact source symbol / evidence class** — engine/financial-lifecycle.ts#advanceFinancialLifecycles, engine/scoring.ts#scoreFarmRun — source-verified
 
 ## Stage verdict
 
-Partially functional: technical loops are wired, but economics are unverified and F21-03 remains.
+Partially functional: technical loops wired, but economics unverified and F21-03 remains.
 
 ## Findings touching this stage
 

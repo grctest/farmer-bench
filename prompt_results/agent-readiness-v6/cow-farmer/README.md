@@ -1,33 +1,34 @@
-# Cow farmer (dairy / beef cattle only) — agent-readiness v6
+# Cow farmer (dairy / beef cattle only) — agent-readiness re-audit (current source)
 
-**Overall verdict: Partially functional.** The cattle loop has strong engine authority (calibrated lactation curves with live callers, state-derived gestation/ration/reserve helpers, four manure paths with invariants, one sale gate and one head/value write-down). Gaps remain in manure-liability observability and in a deliberately disabled synthetic NMP threshold. **Economic viability is not verifiable** from a source-only audit.
+**Overall verdict: Partially functional. Technical support: strong across breeding, lactation, ration and manure. Economic viability: not verifiable.** Evidence class: **source-verified** for all findings; **committed-artifact** for the dated reference; **runtime-probed: none**; **historical** only where a prior audit is named.
 
-**Audit date:** 2026-11-28 (re-run against current source; prior folder stale). **Evidence settings recorded:** seed 1, `standard` ruleset with `--livestock-detail cohort` available under `realism_v1`, livestock-enabled opening scenario, 365-day horizon. No dispatcher/model run (no operator authorization).
+Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, `--livestock-detail cohort|individual` documented but not probed, opening scenario scripted crop-and-layer, horizon 365 days**. No cattle-only fixed-seed driver exists, so no persona profitability is claimed.
 
-**Evidence classes:** source-verified, committed-artifact, runtime-probed (none), historical (prior audit only).
+## Stage index (section 3 of the prompt)
 
-## Stage index
-
-| # | Stage | Verdict | Findings |
+| Stage | File | Verdict | Top finding |
 |---|---|---|---|
-| 1 | [Orientation](stage-1-orientation.md) | Fully functional | — |
-| 2 | [Acquisition](stage-2-acquisition.md) | Fully functional | — |
-| 3 | [Reproduction](stage-3-reproduction.md) | Fully functional | — |
-| 4 | [Feeding and health](stage-4-feeding-and-health.md) | Fully functional | — |
-| 5 | [Milk and growth](stage-5-milk-and-growth.md) | Partially functional | COW-02 (resolved) |
-| 6 | [Manure and compliance](stage-6-manure-and-compliance.md) | Partially functional | COW-03, COW-04 |
-| 7 | [Sale](stage-7-sale.md) | Fully functional | — |
-| 8 | [Profit](stage-8-profit.md) | Not verifiable (runtime) | COW-01 |
+| 1. Orientation | `stage-1-orientation.md` | Fully functional (technical) | COW-01 |
+| 2. Acquisition | `stage-2-acquisition.md` | Fully functional (technical) | COW-01 |
+| 3. Reproduction | `stage-3-reproduction.md` | Fully functional (technical) | COW-01 |
+| 4. Feeding and health | `stage-4-feeding-and-health.md` | Fully functional (technical) | COW-01 |
+| 5. Milk and growth | `stage-5-milk-and-growth.md` | Fully functional (technical) | COW-01 |
+| 6. Manure and compliance | `stage-6-manure-and-compliance.md` | Partially functional | COW-03 (resolved), COW-04 |
+| 7. Sale | `stage-7-sale.md` | Fully functional (technical) | COW-01 |
+| 8. Profit | `stage-8-profit.md` | Not verifiable | COW-01 |
 
-## Findings summary (3 active)
+## Finding summary
 
-| ID | Severity | Finding |
-|---|---|---|
-| COW-01 | High | No fixed-seed cattle-only margin; reference unprofitable (committed-artifact) |
-| COW-03 | Medium | MMP status, field application and storage readouts not merged |
-| COW-04 | Medium | Synthetic NMP threshold enforcement remains `disabled` (now disclosed) |
+**2 open findings** — COW-01 High; COW-04 Medium (reframed). Full fixes and regression scenarios in `findings-and-fixes.md`.
 
-## Now-fixed / resolved since prior audit
-**COW-02 (resolved):** the stale finding that `get_dairy_status`/`cool_tank`/`service_cooler` were undiscoverable actions has been mitigated by the current `get_profit_levers` surface, which explicitly names them as canonical live reads (`src/farmbench/tools/livestock/livestock.ts:69,73,118`) and by `manage_dairy` description (`tools/registry/animal-care.ts:1676`). They remain actions, not standalone tools, but the advertised discovery path now exists. Also re-confirmed: wave-1 cattle age defaults/starter reserves and the unified sale gate.
+## Now-fixed / no-longer-reproducing items
 
-Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+**COW-03 resolved:** the manure-liability split no longer lacks a unified readiness view. `observe.ts#manureReadinessObservation` (`:2612`) builds a `manureReadiness` block combining MMP cadence/plan status, storage `fillPct`/`daysToFull`, and application records, each with a validated enabling tool; it is published at `:2875`. This is exactly the prior proposed fix. [source-verified]
+
+**COW-02 resolved (previous wave):** `get_profit_levers` names `manage_dairy action=get_dairy_status` and `service_cooler` as canonical live reads (`tools/livestock/livestock.ts:69,73,118`); they remain actions rather than standalone tools, matching the documented surface. [source-verified]
+
+Re-confirmed fixed: wave-1 cattle age defaults/starter reserves and the unified sale gate + head/value write-down. [source-verified]
+
+## Evidence limits
+
+No runtime probe, no `bun test`, no full check chain. Cattle-only profitability is not established by the dated mixed-enterprise reference.

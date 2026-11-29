@@ -1,40 +1,41 @@
-# Stage 5 — Alternatives
+# Stage 5 — Alternatives (IPM scout farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`release_beneficials` and `start_work_order operation=weed tool=weeder|hoe` plus activation; target matching, persistence/expiry, spray disruption, crop/tool eligibility, labour/fuel/wear costs, seedbank effects.
+`release_beneficials`, `start_work_order operation=weed tool=weeder|hoe` plus activation: target-pest matching, persistence/expiry, spray disruption, crop/tool eligibility, labour/fuel/wear costs, real seedbank effects.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | beneficial/weed-order tools registered once. | source-verified |
-| Reachable | requires eligible crop/tool and cash/hours. | source-verified |
-| Executed | release/completion mutate field state. | source-verified |
-| Effective | suppression/seedbank change; spray disruption applied. | source-verified |
-| Observable/recoverable | status reads show releases/expiry. | source-verified |
-| Settled/durable | costs posted once. | source-verified |
-| Repeatable/economical | duplicate completion billed once. | source-verified |
+| Exposed | Beneficial release and weed work-order entries registered once. | source-verified |
+| Reachable | Tool/attachment and crop-stage eligibility enforced at booking/activation. | source-verified |
+| Executed | `releaseBeneficials:119` persists beneficials; `applyFieldOperationCompletion:1208` settles weed passes. | source-verified |
+| Effective | `beneficialSuppression:345` affects pest pressure; `weedCompletionCharges:411` prices passes. | source-verified |
+| Observable/recoverable | Field status discloses beneficials/expiry and enabling tools. | source-verified |
+| Settled/durable | Beneficial/seedbank markers persist; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Charges dedupe by order id; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `release_beneficials`, `start_work_order operation=weed tool=weeder|hoe`.
-- **Handler:** `tools/registry/work-order-planning` / `registry-work-orders.ts#createOperationWorkOrder`.
-- **Engine mutation:** `beneficials.ts#releaseBeneficials` / `#beneficialSuppression`; `agronomy.ts#weedCompletionCharges:412`.
-- **Scheduler/Night caller:** `registry-work-order-activation.ts#activateOperationWorkOrder`.
-- **Persisted state/invariants:** unique order ids; bounded releases.
-- **Observation/alert:** field status.
-- **Ledger/NAV:** labour/fuel/wear posted once.
-- Exact symbols: src/farmbench/engine/beneficials.ts#releaseBeneficials / #beneficialSuppression; src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder; src/farmbench/engine/agronomy.ts#weedCompletionCharges:412.
+- **Tool/action/schema:** `release_beneficials(fieldId, pestId, ...)`, `start_work_order(operation=weed, tool=weeder|hoe)`, `activate_work_order`.
+- **Registration/availability:** field-work/beneficial tool entries; `TOOL_REGISTRY:579`.
+- **Handler:** beneficial and work-order handlers.
+- **Engine mutation:** `beneficials.ts#releaseBeneficials:119`, `#beneficialSuppression:345`; weed tool decision at `application-constraints.ts:733`.
+- **Scheduler/Night caller:** scheduler completion calls `crop-operations.ts#applyFieldOperationCompletion:1208`.
+- **Persisted state/invariants:** beneficials, seedbank; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** `agronomy.ts#weedCompletionCharges:411` posts once per order (memo-substring dedupe caveat tracked under prompt 41).
+- **Exact symbols:** `src/farmbench/engine/beneficials.ts:119,273,345`; `src/farmbench/tools/registry-work-orders.ts:290`; `src/farmbench/engine/crop-operations.ts:1208`; `src/farmbench/engine/agronomy.ts:411`.
 
 ## Positive path
-Release target-matched beneficials; assert suppression persists and expires.
+Release target-matched beneficials; assert suppression persists and no spray disruption charge.
 
 ## Negative / guard path
-Start a weed order with an ineligible tool; assert rejection and no charge.
+Release beneficials for a non-target pest or use an ineligible tool; assert rejection with no state mutation.
 
 ## Findings raised in this stage
-None (weedCompletionCharges dedupe finding belongs to weed-program persona).
+None (weed-specific dedupe finding M-41-1 belongs to prompt 41).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

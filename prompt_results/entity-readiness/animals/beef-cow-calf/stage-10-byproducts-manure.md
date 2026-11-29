@@ -1,7 +1,12 @@
 # Stage 10 — Byproducts and manure
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified); C-F5.** 25 kg/head/day is live; pasture-vs-barn split not pinned by a seeded assertion.
 
-Catalog `daily_manure_kg_per_head = 25`; `SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay = 25` (`calibrated-livestock.ts:58-63`) and `manureForDays:117-127` agree. `advanceHerdForTick` accumulates manure; `grazing.ts#manureHandlingEconomics` prices handling and `nutrient-herd-detail.ts` enforces setback/capacity on land application.
+| Claim | Evidence | Source |
+|---|---|---|
+| Manure 25 kg/head/day | source-verified | `calibrated-livestock.ts:58-63`, `animals.json` |
+| Accumulation via tick | source-verified | `livestock-tick.ts` |
+| Land application + setbacks | source-verified | `manure-application.ts`, `registry/manure.ts` |
+| Pasture vs barn flow assertion | **not re-probed** | C-F5 |
 
-The distinction between pasture deposition and confined hay-barn manure is present in the nutrient/grazing seams but was not pinned by a seeded tick assertion (C-F5). Persistence across the phase boundary is source-derived, not runtime-proven.
+No runtime probe.

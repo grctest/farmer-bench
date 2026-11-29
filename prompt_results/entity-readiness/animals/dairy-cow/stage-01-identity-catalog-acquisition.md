@@ -1,29 +1,25 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1 — Identity, catalog and acquisition (dairy cow, rerun3)
 
-**Verdict: Mostly functional** (DC-04 EPD naming drift). Source-verified; runtime not re-probed.
+Verified current: `dairy_cow` is a distinct 200000¢/head species (6–40 head), with freestall/parlor housing and `sire-dairy-001` genetics reaching `selectionIndex`. Verdict: mostly functional (DC-04).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `dairy_cow`/`Dairy cow`, 200000¢/head, 6–40 head | `catalog/data/animals/animals.json`, `livestock-constants.ts:57`, `registry-livestock-sales.ts:1315/:1332` | source-verified |
-| `parseAnimalCatalog`, `ANIMAL_IDS` include `dairy_cow`; freestall/parlor facilities | `catalog/animals.ts:17`, `catalog/schemas.ts`, `catalog/data/facilities` | source-verified |
-| `buy_livestock` head/facility schema; caps enforced | `tools/livestock/livestock.ts:99`, `registry-livestock-sales.ts:1426-1504` | source-verified |
-| `sire-dairy-001` milk 1200/fat 45/protein 38 (`_lb`) reaches `selectionIndex` | `catalog/data/genetics/genetics.json:5-15`, `livestock-genetics.ts:237` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Catalog 200000¢/head, 6–40 | `animals.json#dairy_cow` (`purchase_price_cents_per_head:200000`, `units:'6-40'`) | source-verified | pass |
+| Animal id set / load | `catalog/schemas.ts#ANIMAL_IDS`, `catalog/animals.ts#parseAnimalCatalog` | source-verified | pass |
+| Buy/caps | `livestock-constants.ts#HERD_HOUSING_CAPS.dairy_cow=40`, `registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | source-verified | pass |
+| Genetics merit | `genetics.json` (`milk_lb:1200`, `fat_lb:45`, `protein_lb:38`) → `livestock-genetics.ts#selectionIndex` | source-verified | DC-04 (naming) |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_livestock` with `speciesId`, `head`, `housing`; `get_livestock_guide` publishes lactation/gestation/dry period/ration/forecast.
-- **Registration/availability:** one livestock-domain entry; empty farm can buy.
-- **Handler:** `buyLivestock` (`registry-livestock-sales.ts:1403`) checks min 6 (`1332`), cap 40 (`1315`), facility headroom before ledger.
-- **Engine mutation:** `createLivestockSystem`; stable ids; ledger debit/credit.
-- **Scheduler/Night:** ticks via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** herd row + genetics merit; `state/invariants.ts:104`.
-- **Observation/alert:** post-purchase herd status; no pre-purchase tank/stall brief (DC-05).
-- **Ledger/NAV:** 200000¢/head once; herd value in `engine/scoring.ts`.
-- **Exact symbols:** `parseAnimalCatalog` `catalog/animals.ts:17`; `HERD_CAPACITY_CAPS` `registry-livestock-sales.ts:1315`; `selectionIndex` `livestock-genetics.ts:237`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `buy_livestock(speciesId:'dairy_cow', head, facilityId)`.
+- **Registration/availability:** single livestock tool; phase M/A/E; owner prerequisite.
+- **Handler:** integer head, cap and facility checks; `postLedgerEntry` posts equipment/cash once.
+- **Mutation/Night:** herd persisted; `advanceHerdForTick` advances lactation/gestation.
+- **Observation/settlement:** `buildObservation` herd status; `scoreFarmRun` NAV.
 
-## §3 checks
+## Findings / now-fixed
 
-Distinct species, price, caps enforced (pass). Genetics merit persists and affects later lactations (pass); EPD unit naming drift (DC-04, low).
+- DC-04 (Low): EPD fields are `_lb`-suffixed; brief wording is drift.
+- No resolved findings in this stage; genetics values are live.

@@ -1,16 +1,7 @@
-# Stage 02 — Inspection and condition decay (gate)
+# Stage 2 — Inspection and condition decay (`gate`)
 
-**Intent.** Inspect on the 140-day clock; failed draw stamps failure, pass stamps inspection; Night applies the -15 penalty.
+**Verdict: Fully functional.** Evidence **source-verified**; runtime not re-probed.
 
-| Gate | Current source | Result |
-|---|---|---|
-| Tool | `inspect_infrastructure_asset` (infrastructure.ts 59.92) requires `context.seed` | Pass |
-| Formula | `inspectInfrastructureAsset` (infrastructure-assets.ts 424-427): `min(0.95, ((100-c)/100)*0.3 + overdue*0.002)`, seed stream `infrastructure:<id>` | Pass |
-| Failed draw | Sets `failed`/`failedYearIndex`/`failedDay` only | Pass |
-| Pass | Sets `lastInspectedYearIndex`/`lastInspectedDay` | Pass |
-| Year boundary | `infrastructureOverdueDays` (infrastructure-service.ts 89-101) uses `(year-origin)*365 + day - dueDay` | Pass |
-| Persistence/invariants | Immutable update + `applyInfrastructureServiceDerates`; paired stamp check in `assertInfrastructureState` | Pass |
+**Evidence matrix**: Exposed — `inspect_infrastructure_asset` (`infrastructure.ts:187-226`), requires dispatcher `context.seed`: Pass. Executed — `inspectInfrastructureAsset` (`infrastructure-assets.ts:657-709`): Pass. Effective — risk `min(0.95, ((100−c)/100)×0.3 + overdue×0.002)`, draw `uniform(seed,'machinery',day,'infrastructure:<id>',0)`: Pass. Observed — `INSPECTION_DEFECT`/`OK`: Pass.
 
-**Evidence matrix:** risk formula [source-verified Pass]; seed stream line 428-434 [source-verified Pass]; failure stamp 440-446 [source-verified Pass]; multi-year overdue [source-verified Pass].
-
-**Findings:** none here (F-01 concerns the work-order alternative, Stage 05). **Regression:** + seeded overdue inspection -> defect stamp + repair tool; - unknown id -> `UNKNOWN_ID`, no mutation.
+**Complete trace**: tool (M/A/E) → handler rejects missing seed/unknown id → engine computes overdue via `infrastructureOverdueDays` (`infrastructure-service.ts:95-107`), stamps `lastInspectedYearIndex`/`lastInspectedDay` on pass or `failed`/`failedYearIndex`/`failedDay` on a failed draw; the 15-point loss is applied at Night (`advanceInfrastructureNight:1675`), not here → year-boundary persistence via `registeredYearIndex` → invariants require paired inspection/failure dates (1586-1601) → status tool reports overdue and next tool → no cash posting; NAV moves only via the failure write-down. Exact symbols: `inspectInfrastructureAsset`, `infrastructureOverdueDays`, `uniform`, `assertInfrastructureState`.

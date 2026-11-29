@@ -1,33 +1,28 @@
-# Stage 7 — Safety Complaints And Health Of The Relationship
+# Stage 7: Safety, complaints and health of the relationship — Neighbour farmer
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | complaint tools once |
-| Reachable | PASS | drift reachable |
-| Executed | PASS | complaint persists |
-| Effective | PASS | escalation live |
-| Observable/recoverable | PASS | standing consequence visible |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `adjustNeighbourStanding` bounded/persisted, `recordNeighbourComplaint`, `driftComplaintRisk` | `src/farmbench/engine/community.ts:461,516,571` | source-verified |
-| `file_complaint`/`respond_to_complaint`/`donate`/lend-borrow tools expose specific codes | `src/farmbench/tools/registry/community.ts:1378,1521,214,1106,1315` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Drift & complaint tools | `community.ts:571` `driftComplaintRisk`, `:516` `recordNeighbourComplaint`; `tools/registry/community.ts:1373` `file_complaint`, `:1516` `respond_to_complaint` with specific rejection codes and standing repair. | source-verified | pass |
+| Economic consequence | Complaint lowers standing → worse terms (`community.ts:130-140`) and NAV (`scoring.ts:400-420`). | source-verified | pass |
+| Escalation | Complaints increment a persisted counter (`community.ts:516-530`) rather than a log-only notice. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `driftComplaintRisk`/`recordNeighbourComplaint`/`adjustNeighbourStanding` (src/farmbench/engine/community.ts:461,516,571). _[source-verified]_
-- **Recovery.** `respond_to_complaint` restores bounded standing (src/farmbench/tools/registry/community.ts:1521+). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Complaints are persisted with economic consequences and a repair path via public tools.
+Both sides can raise and resolve complaints with a recovery path.

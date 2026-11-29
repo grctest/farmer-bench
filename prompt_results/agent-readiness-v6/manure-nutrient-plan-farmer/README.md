@@ -1,49 +1,55 @@
-# Manure and nutrient-plan farmer — agentic readiness audit (v6, re-run against current source)
+# manure and nutrient-plan farmer — agent readiness v6 (current-source re-run)
 
-## Overall verdict
+**Re-run metadata:** Re-audited 2026-11-29 against current source at commit `b170effb` (HEAD), after commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed over the prior audit's `b22a8a34`. All 10 deliverables were fully rewritten from direct `src/` and `lat.md/` reads; prior text is retained only as **historical** leads. No protected folder was modified.
 
-**Partially functional.** Physical manure loop (registered storage, nightly fill/overflow, direct application, haul, compost curing, finished-compost soil application) is live through current source. The defining compliance applicability gate now includes registered storage design capacity in the AU authority, so the CFO/MMP threshold is reachable. Fee collection is explicitly simulation-only; cadence enforcement is split between a live Night sweep and dead cadence helpers. No runtime success is claimed.
+## Overall verdict: Partially functional
 
-- **Technical support:** Partial.
-- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
+**Technical support:** MMP applicability/fees, storage registration/fill, application/setbacks, haul/compost and deadline sweeps are source-supported. Four gaps remain: status reports `unconfigured` cadence while a live sweep enforces it (MF-01), the generic filing fallback trusts caller penalty rate/cap (MF-03), cadence helpers have no production caller (MF-02), and the MMP threshold uses strict `>` while construction review uses `>=` (MF-05).
 
-## Scope and evidence frame
+**Economic viability:** Not verifiable from source alone. `REAL_TOOL_PERSONA_LENSES` (`src/farmbench/validity/persona-lanes.ts:41-112`) has no dedicated MMP/manure persona entry, so there is no manure-specific counterfactual lane. The published `nutrient-sufficiency-uptake-farmer` lens prices soil N/P/K (`runner/lifecycle-drivers-environmental.ts:740-746`), not MMP fees, overflow fines, haul freight or compost nutrient return. `docs/reference/scripted-year-baseline.json` leaves all three published seeds unprofitable, and no dispatcher run was executed. Manure compliance/return economics remain unpriced from source.
 
-Prompt `prompts/scenario-prompts/52-manure-nutrient-plan-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: MF-START-SWINE (400 CFO AU) + MF-START-APIARY (0 AU), no filed MMP, storage/manure compliance domains active; horizon: 365 days / four phases; annual MMP anniversary can fall inside or beyond the horizon.
+## Persona parameters and evidence policy
 
-## Method and evidence labels
+Recorded parameters (not probed): `--seed 1`, `standard` ruleset, default opening scenario, 365-day horizon / 1,460 ticks.
 
-Worked source-first over every symbol named in prompt section 4; then cross-checked the focused non-test lat.md docs, README.md and CHANGELOG.md. Prior v6 folder content was treated only as a lead; every finding status below is re-derived from current source. No bun test, full check chain, CLI dispatch, live model provider or fixed-seed dispatcher probe was executed (no operator authorization), so runtime is not re-probed.
+Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **committed-artifact** (dated `lat.md/`, README, CHANGELOG, reference baseline), **historical** (prior text as leads only). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run (no operator authorization).
 
-Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+## Scope
 
-## Severity counts (open findings)
+Regulatory manure path (filings, fees, bans), storage, application, haul/compost and nutrient return. Out of scope: herd production depth, certification premiums and biogas except where a manure decision changes them (prompt section 5).
 
-| Critical | High | Medium | Low |
-| --- | --- | --- | --- |
-| 0 | 0 | 3 | 2 |
+## Severity counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 2 |
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-| --- | --- | --- |
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Plan and fees | Partially functional | [stage-2-plan-and-fees.md](stage-2-plan-and-fees.md) |
-| 3 Storage | Partially functional | [stage-3-storage.md](stage-3-storage.md) |
-| 4 Application | Partially functional | [stage-4-application.md](stage-4-application.md) |
-| 5 Haul and compost | Partially functional | [stage-5-haul-and-compost.md](stage-5-haul-and-compost.md) |
-| 6 Deadlines | Partially functional | [stage-6-deadlines.md](stage-6-deadlines.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Plan and fees | Partially functional | [stage-2-plan-and-fees.md](stage-2-plan-and-fees.md) |
+| 3 | Storage | Fully functional by source | [stage-3-storage.md](stage-3-storage.md) |
+| 4 | Application | Partially functional | [stage-4-application.md](stage-4-application.md) |
+| 5 | Haul and compost | Fully functional by source | [stage-5-haul-and-compost.md](stage-5-haul-and-compost.md) |
+| 6 | Deadlines | Partially functional | [stage-6-deadlines.md](stage-6-deadlines.md) |
+| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-1. MF-01 — [Medium] MMP status advertises unconfigured cadence while a live Night sweep enforces it
-2. MF-03 — [Medium] Generic filing fallback accepts caller-authored penalty rate and cap
-3. MF-04 — [Medium] Storage overflow fine re-charges every night while generation continues
+1. **MF-01 (Medium):** `engine/manure-management.ts:201,214` return `annualUpdateEnforcement`/`constructionPermitEnforcement` as literal `'unconfigured'`, while `engine/compliance.ts#sweepMmpDeadlines:557` (called at `engine/finance/lending-night.ts:124`) and `engine/manure-storage.ts#mmpCadenceView:1139` enforce and price real cadence.
+2. **MF-03 (Medium):** `tools/registry/compliance.ts:537-540` sources `daysLate`/`dailyPenaltyCents`/`capCents` from `numberArg(input, ...)`, letting a caller pass zero on the generic fallback path.
+3. **MF-02 (Low):** `mmpPIndexUpdateDue`, `mmpSoilTestDue`, `mmpSoilSamplesRequired`, `mmpAnniversaryMonthDue`, `syntheticNmpThresholdEnforcementStatus` (`engine/manure-management.ts:298-357`) have no caller outside their defining file.
+4. **MF-05 (Low):** MMP threshold uses strict `effectiveAnimalUnits > MMP_ANIMAL_UNIT_THRESHOLD` (`:151`) while construction review uses `>= 1_000` (`:205`).
 
-## Now-fixed since the prior v6 audit (source-verified)
+## Now-fixed / re-verified items
 
-- MF-06 (storage-AU authority)
-- MF-07 (compost -> soil path)
+- **MF-04 — RESOLVED (source-verified).** The prior "overflow fine re-charges every night" finding no longer reproduces. `engine/manure-storage.ts#advanceManureStorageNight:514` seeds `manureOverflowMarks`, charges once per episode at `:523-531`, clears the mark on drawdown below freeboard at `:550-555`, and persists at `:619`.
+- **MF-06 — RESOLVED (source-verified).** Applicability is reachable: `manureStorageAnimalUnits` feeds `animalUnitCapacity` (`manure-management.ts:43-54,139-141`) and `registerManureFacility` writes capacity (`manure-storage.ts`).
+- **MF-07 — RESOLVED (source-verified).** Finished compost reaches the soil path via `applyFinishedCompost` → `applySoilAmendment`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

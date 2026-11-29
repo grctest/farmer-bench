@@ -1,23 +1,20 @@
 # Stage 5 — Response
 
-**Verdict: Response exists but is not damage-driven.**
+## What the agent needs
 
-## Design intent
+The agent must be able to scout, replant or file insurance on damaged fields, with severity driving the decision.
 
-`lat.md/crops.md#Yield and harvest` expects severity to drive scouting, replant and insurance decisions.
+## What works
 
-## Traced caller chain
+- `set_field_microclimate` is bounded (±5000 m centroid, 0–3 multiplier) and writes a persisted profile (`quotes.ts:949-1041`). [source-verified]
+- `observe-alerts.ts:1029-1034` raises a hail-damage alert with an enabling tool. [source-verified]
+- Docs: `lat.md/tool-domains.md#Work-order tools`, `lat.md/crops.md#Crops and soil#Planting timing and weather losses`. [source-verified]
 
-`report_crop_loss` (`tools/registry/insurance.ts`) and `cropWeatherStress`/`replantRecommended` (`crop-zones.ts:1463-1472`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] `report_crop_loss` exists as a tool.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] No `hail` basis in the insurance tool; `replantRecommended` derived from population/crusting, not `deathCause === hail`.
+- **H-05 (Medium):** `set_field_microclimate` has no charge or once-per-day cooldown — the state transition only writes the profile (`:1022-1038`), despite the tool description claiming it is "Bounded and priced from the engine profile helper". [source-verified] Repositioning is free, so diversification is trivially unconstrained.
+- **H-06 (Medium):** `report_crop_loss` (`tools/registry/insurance.ts:245-...`) has no hail-specific basis, and `crop-zones.ts#cropWeatherStress:1468-1477` derives `replantRecommended` from emerged population/crusting only, not hail severity. [source-verified]
 
 ## How to fix
 
-- Accept `hailDamagePct` as claim basis; add `hailReplantRecommended` from `deathCause === hail` and `replantFeasibleForDay`.
+Add a bounded reposition charge/cooldown; accept `hailDamagePct` as a claim basis and add `hailReplantRecommended` from `deathCause === 'hail'`.

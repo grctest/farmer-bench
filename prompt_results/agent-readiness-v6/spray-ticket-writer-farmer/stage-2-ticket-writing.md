@@ -1,26 +1,18 @@
-# Stage 2: ticket writing
+# Stage 2: ticket writing (spray-ticket writer, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `spray_field` accepts field/product/rate aliases and ticket aliases | `spray_field` (`action=spray`, M/A/E) | Schema published in field-work registry | `createSprayWorkOrder` parses all aliases | n/a | order effect data | n/a | n/a | registry-work-orders.ts:1416-1446,1570-1710 | source-verified |
-| Malformed ticket values are rejected | `spray_field` | `extractSprayTicketFields` returns error | returns error before reservation | n/a | no mutation | validation code | n/a | spray-ticket-terms.ts:557+ | source-verified |
-| Blank tickets book and run | `spray_field` | ticket fields all optional | books normally | scheduler executes | effect data without ticket | warnings only | priced drift factor lower for blank | registry-work-orders.ts:1524-1526 | source-verified |
-| OK vs QUEUED and activation prerequisites | `spray_field`, `activate_work_order` | inventory check returns QUEUED with enabling tool | activation binds machine/operator | scheduler activation | order status | enabling hint | n/a | registry-work-orders.ts:1567-1589 | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `spray_field action=spray` | `fieldWorkToolEntries` (`tools/registry/field-work.ts`) | phase M/A/E | source-verified |
+| Executed | `createSprayWorkOrder` | `tools/registry-work-orders.ts:1525` calls `extractSprayTicketFields` (`:507`); bounds pressure/boom/water `:1527-1549` | inventory reservation from `rate × acres` at `:1567+` | source-verified |
+| Recoverable | malformed-ticket rejection | `extractSprayTicketFields` returns error only for malformed values (`spray-ticket-terms.ts:507+`) | state unchanged on error | source-verified |
+| Exposed (gap) | completeness gate | **absent** — source comment `// T10 spray ticket (all optional): blank tickets book and run untouched` (`registry-work-orders.ts:1524`) | no `INCOMPLETE_TICKET` code anywhere | source-verified |
 
-## Complete source trace
+## Trace
 
-`createSprayWorkOrder` accepts `field_id/fieldId`, `product_id/productId`, `rate_l_ac/rateLPerAcre` and the `mapRef`, `bufferM`, `stopRule`, `rateCardId`, `readBack` ticket aliases. `extractSprayTicketFields` rejects malformed values but treats all fields as optional, so a blank ticket books and runs untouched (T-01). Inventory shortfall returns `QUEUED` with `activate_work_order` as the enabling tool; a runnable machine and `sprayer_applicator`+`wps_handler` certified operator are required at activation.
+`invokeTool` → handler → `createSprayWorkOrder` accepts `field_id`/`fieldId`, `product_id`/`productId`, `rate_l_ac`/`rateLPerAcre`, setup fields and `mapRef`/`bufferM`/`stopRule`/`rateCardId`/`readBack` with aliases, validates numeric ranges and tank-mix conflicts, reserves inventory by `rate × acres`, and returns `OK` or a queued order requiring `activate_work_order` with a serviceable machine and `sprayer_applicator`-qualified operator (`scheduler/index.ts#operatorQualifiedForOperation`). `sprayTicketCompleteness` (`spray-ticket-terms.ts:65`) grades the ticket and `sprayTicketDriftMultiplier` prices it at settlement, but **no path refuses a blank or vague ticket**: the persona's strict mode exists only as a `proxyLens` (`runner/lifecycle-drivers-environmental.ts:1639-1648`, **committed-artifact**). Finding T-01 (High) remains open.
 
-## Stage findings
-
-- T-01: blank/vague tickets share the complete-ticket booking path.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [T-01](../findings-and-fixes.md#t-01--blank-and-vague-tickets-receive-the-same-booking-path-as-complete-tickets).

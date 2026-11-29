@@ -1,24 +1,46 @@
-# Stage 7: Service quality and gates — market analyst
+# Stage 7: Service quality and gates
 
-**Stage verdict: Partially functional.** The accuracy/bias draw is live, but only the price topic reaches a settlement decision.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot(signalRef)`. |
+| Exported schema | `signalRef` consumed by `sell_spot`; topic-specific data returned. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `adviceQualityMultiplier` and fidelity chain shape the observation (:468-519); `sell_spot` applies multiplier only for price (:568-575). |
+| Engine mutation | Signal persisted; memo appended for non-price topics (:148-155). |
+| Scheduler / Night caller | `finance-system.ts:146`. |
+| Persisted state / invariants | Signals and reads persist; invariant hub validates. |
+| Observation / alert | `adviceSignalView` in observe-views (:984). |
+| Ledger / NAV settlement | Only price signal changes settled cash. |
+| Exact source symbols | `info-advice.ts:468-519`; `market-advice.ts#adviceSalePriceMultiplier:438`; `markets-tool-sell-spot.ts:148-155,568-575`. |
+
+## Stage-specific reality
+
+The 0.60/0.10 draw is applied and a poor roll degrades the observation, but a poor report only changes the bounded price multiplier; there is no gate that turns basis/HTA/options/supply-shock guidance into a different sale path. Price-spike and supply-shock advice therefore feed a memo, not a decision (MA-01). The cap prevents an extreme value from minting an outsized sale.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Accuracy/bias draw | `src/farmbench/engine/info-network.ts#adviceObservation:315-354` | source-verified | value pulled toward bias; noise scaled by `1-accuracy`; coarse band floors at 0.15 |
-| Fidelity chain | `src/farmbench/tools/registry/info-advice.ts:430-454` | source-verified | sensor/subscription/quality/flags all tighten the read |
-| Non-price advisory | `src/farmbench/engine/market-advice.ts:442-448` | source-verified | spike/shock/basis/HTA topics leave the quote unchanged |
+| Draw applied to observation | `info-advice.ts:468-519` | source-verified | full |
+| Non-price advice cannot change sale path | `market-advice.ts:438-455` | source-verified | partial — MA-01 |
+| Extreme value bounded | cap `:68,451-454` | source-derived | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Noise is a seeded `uniform` draw, never caller-supplied (`info-advice.ts:465-481`).
-- A poor roll degrades the reported value and widens the published band; the sale bridge caps any price effect at 100 bps.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
-## Findings at this stage
+## Findings
 
-MA-01 applies here; no separate defect.
+- **MA-01 (High)** — Non-price topics are advisory-only.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Quality mechanics are live, but most advertised advice cannot become a decision.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

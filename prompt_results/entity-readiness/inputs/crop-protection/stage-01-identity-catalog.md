@@ -1,32 +1,36 @@
-# Stage — Identity and catalog (crop protection SKUs)
+# Stage 1 — Identity and catalog (`crop protection SKUs`)
 
-`crop_protection.json` supplies the SKUs with validated price/per-L unit; identity is catalog-backed, not caller-supplied.
+Five crop-protection SKUs are validated catalog products; the spray tool resolves labels from that catalog and rejects a caller-supplied price path.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| SKU catalog | catalog/data/products/crop_protection.json (56 lines) | source-verified | present |
-| Schema | products.ts#ProductCatalogSchema (177), #loadProductCatalog (211) | source-verified | present |
-| CROP_IDS | catalog/schemas.ts#CROP_IDS | source-verified | present |
+| SKU catalog | `crop_protection.json`: 5 SKUs, base prices 1850–4800¢/L | source-verified | present |
+| Catalog validation | `ProductCatalogSchema`/`loadProductCatalog` (catalog/products.ts:177,211) | source-verified | present |
+| Label authority | `CROP_PROTECTION_LABELS[productId]` (field-work.ts:232) | source-verified | present |
+| Catalog identity set | `CROP_IDS` (catalog/schemas.ts:43) | source-verified | present |
+| Handler name in prompt | prompt cites `applySpray`; live symbol is `applySprayWorkOrder` (crop-operations.ts:970) | source-verified | gap (F-01) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input`; `spray_field` work order (registry/field-work.ts:186).
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Catalog load validates price/units.
-- **Engine mutation:** None at identity stage.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** Catalog reference data.
-- **Observation:** No identity defect.
-- **Ledger/NAV:** None.
+- **Public tool/action:** `spray_field` (registry/field-work.ts:213); requires `product_id` (crop protection, per L) and `rate_l_ac`.
+- **Registration/availability:** `TOOL_REGISTRY` (tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), dispatcher `invokeTool` (runner/dispatcher.ts:901).
+- **Handler:** `CROP_PROTECTION_LABELS` lookup; `labelRateExceeded` hard-blocks over-rate (:233-248).
+- **Engine mutation:** `createSprayWorkOrder` books; `applySprayWorkOrder` settles at completion.
+- **Scheduler/Night caller:** work-order activation/settlement in scheduler/Night paths.
+- **Persisted state/invariants:** `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** scouting and resistance reads disclose state.
+- **Ledger/NAV:** `postLedgerEntry` (ledger.ts:141), `computeNav` (scoring.ts:757).
 
 ## Related findings
 
-- None: all applicable gates pass source-verified.
+F-01 (stale prompt symbol).
+
+## Resolved / now-fixed
+
+None; five SKUs and label authority confirmed live.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

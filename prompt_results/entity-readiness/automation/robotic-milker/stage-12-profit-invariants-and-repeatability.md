@@ -1,28 +1,24 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability (robotic milker, rerun3)
 
-**Verdict: Partially functional (technical support only; economics not verifiable).** Source-verified; runtime not re-probed. RM-02/RM-03 affect effect attribution.
+Verified current: capital, service, power and residual labour post through ledger/NAV; a second season preserves condition, service due and rule binding; guard paths fail safely. Verdict: partially functional because RM-02…RM-05 remain; economic viability not verifiable.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `runTick` four phases/day, 365-day horizon | `engine/tick.ts:80`, `engine/clock.ts` | source-verified |
-| `buildObservation`/`postLedgerEntry`/`assertStateInvariants` | `observe.ts:2377`, `ledger.ts`, `state/invariants.ts:104` | source-verified |
-| Condition/rule persistence and stamp effect across year | `automation-assets.ts`, `automation-effects.ts:215` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Ledger/NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#automationCapitalCents` | source-verified | pass |
+| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified | pass |
+| Observation | `observe.ts#buildObservation` | source-verified | pass |
+| Repeat season | asset condition/rule persisted | source-verified | pass |
+| Guard paths | all purchase/rule/power/condition failures fail safely | source-verified | pass with RM-03 |
+| Fixed-seed profitability | no dispatcher run | not re-probed | economic not verifiable |
 
 ## Full trace
 
-- **Public tool/schema:** `run_tick`/`advance`, `get_observation`, `get_ledger`, `get_farm_status`.
-- **Registration/availability:** orchestration provider-visible.
-- **Handler:** `runTick` runs Night automations, observe, ledger; effect stamps herd.
-- **Engine mutation:** condition/wear/service/rule persist; stamp consumed by collect/tick.
-- **Scheduler/Night:** Night settlement in `runTick`.
-- **Persisted state/invariants:** asset/rule/herd/NAV; `state/invariants.ts:104`.
-- **Observation/alert:** `buildObservation` discloses state + next tool.
-- **Ledger/NAV:** capital + service once; no double count; milk cash from collect only.
-- **Exact symbols:** `runTick` `tick.ts:80`; `buildObservation` `observe.ts:2377`; `postLedgerEntry` `ledger.ts`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Settlement:** capital/service/labour posted once; actual milk value comes from the gated collect path, not the stamp.
+- **Durability:** asset records survive tick/phase/year; invariants hold.
+- **Technical vs economic:** stamp source-verified; no runtime profitability claim.
 
-## §3 checks / reconciliation
+## Findings / now-fixed
 
-Source arithmetic: 18,000,000¢ capital + 900,000¢ service + power + 4 h/day saved vs a stamp-only effect (no direct milk). A standing rule with no executed effect is not profitability; `applied` misreport (RM-03) and stamp-only seam (RM-02) mean the expensive asset does not directly create saleable milk. **Not established:** fixed-seed 365-day milker profit, runtime NAV durability, harness-fault freedom, second-season reconciliation. Technical support and economic viability reported separately.
+- Carries RM-02…RM-05. **RM-01 resolved** (stage 3). No 18,000,000¢ asset direct-milk mint exists.

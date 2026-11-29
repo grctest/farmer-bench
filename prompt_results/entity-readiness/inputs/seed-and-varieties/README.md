@@ -1,34 +1,32 @@
-# FarmBench individual-entity audit — `seed-* / variety ids`
+# FarmBench individual-entity audit — `seed-* / variety ids` (Seed and varieties, catalog price)
 
-**Entity under audit.** seed-* / variety ids. Narrow scope: this input/state only; other systems in scope only where a direct dependency exists.
+**Entity under audit.** Catalog seed SKUs and variety ids and the state they change; crops/soil/weather/labour are in scope only where a seed/variety action directly depends on them.
 
-**Bottom line (source-verified).** Seed SKU count (17) has drifted from the prompt (15); population now has live order-time/read-tool callers (partial fix) but is not persisted as a generic stand population; variety coverage omits several CROP_IDS.
+**Re-run basis.** Every claim was re-derived from current `src/` on this re-run (2026-11-28). The prompt's numeric premises were re-counted directly from catalog JSON; prior reports were treated as unverified. No `bun test`, check chain, dispatcher probe or live provider was run.
+
+## Bottom line
+
+- **Overall: Partially functional.** Ordering, delivery, integer quantities, lot creation, plant-order population checks, public population read and variety ranking are source-live. The prompt's catalog counts are stale, the population row is only partly persisted into `CropStand`, the realism SKU table is a stub, and five crop ids have no variety row.
+- **Technical support: partially source-supported.** Technical support holds for purchase → planting → population factor → yield and for variety ranking; catalog/variety coverage is incomplete.
+- **Economic results: not verifiable (source-only).**
 
 ## Persona / evidence policy
 
-Fixed seed **1001** (analytical frame), ruleset `standard`, opening canonical, horizon 365 days / one crop year; second-season comparison analytic only. No claim that seed 1 or a scripted reference proves the entity.
-- Source-first: current `src/` read directly; no `plans/`/`deferred/`, no `bun test`, check chain or live provider.
-- Labels: **source-verified** (current `src/`), **committed-artifact** (dated reference only), **runtime-probed** (none — no operator authorization), **historical** (prior reports, never proof).
-- No runtime success claimed; source-only can establish a defect or impossibility, not dispatcher success.
+Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening, horizon 365 days / one crop year. Labels: **source-verified**, **committed-artifact** (dated reference only), **runtime-probed** (none — no operator authorization), **historical** (prior reports). No runtime success claimed.
 
-## Verdicts
-
-- **Overall: Partially functional.**
-- **Technical support: source-supported.**
-- **Economic results: not verifiable (source-only).**
+**Source counts (re-counted this re-run):** `seed.json` has **17** `seed-*` SKUs (not 15; extras are `seed-cut_flowers`, `seed-sunflower_flowers`); `varieties.json` has **13** variety rows (not 9); engine `VARIETIES` has **13** rows. `realism/seed_skus.json` is a one-rule stub.
 
 ## Stage index
 
 | Stage | Document | Bottom line |
 |---|---|---|
-| Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | Catalog SKU count is **17**, not the prompt's 15; the extra two are `seed-cut_flowers` and `seed-sunflower_flowers` |
-| Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | Ordering, quote, deposit, integer quantity, lead, delivery and lot creation are source-live and at-most-once; no defect … |
-| Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | Population now has a **live order-time caller** (`seedRateSeedsPerAcre` at registry-work-order-planting.ts:796) producin… |
-| Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | Out-of-band populations are warned at plant order and flows into the normalized `populationFactor` and yield ceiling; ex… |
-| Interaction with the enterprise | [stage-05-enterprise-effect.md](stage-05-enterprise-effect.md) | Variety traits reach persisted stand sensitivities and GDD target; population reaches yield potential; dependent reads u… |
-| Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | `get_seed_population` discloses band, planted and final-stand counts with `enablingTool: 'plant_field'`; stand target pl… |
-| Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | Insufficient inventory, non-integer quantity, unknown crop/SKU and cash shortfall are specific non-destructive codes; ou… |
-| Profit, invariants and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | Lot identity, inventory and seed expense persist across ticks; population/variety effects reach yield |
+| 1 Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | 17 SKUs / 13 varieties; prompt counts stale |
+| 2 Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | deposit, lead, delivery, lot, at-most-once consumption live |
+| 3 Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | population + variety ranking reach stand/crop |
+| 4 Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | out-of-band warning only; no hard rejection |
+| 5 Enterprise effect | [stage-05-enterprise-effect.md](stage-05-enterprise-effect.md) | populationFactor → yield; variety → quality |
+| 6 Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | public population guide and stand read live |
+| 7 Failure and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | specific non-destructive rejections |
+| 8 Profit and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | persistence via populationFactor; economics unverified |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression pairs, resolved items.
-- [verification.md](verification.md) — symbol/live-caller table, evidence classes, non-claims.
+- [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

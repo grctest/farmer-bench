@@ -1,29 +1,20 @@
-# Stage 1 — Orientation: rain/cold forecast, young-stock counts, bedding and brooder/creep inventory
+# Stage 1 — Orientation
 
-Purpose: the agent must see exposure versus protection. **Verdict: the bedding status read is wrong by five days.**
+**Verdict: Reads understate exposure relative to settlement.**
 
 ## Design intent
 
-`lat.md/livestock.md#Herds`:11; `lat.md/environmental-systems.md` (shelter/bedding); `lat.md/weather.md#Daily weather`:7.
-
-## Source verification
-
-- `foundation.ts:484,496` uses a 2-day bedding-dry window (H1) `[source-verified]`.
-- Engine `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:661`) and observation agree at 7 (`observe-views.ts:2154-2157`) `[source-verified]`.
-- Brooder/creep seams (`brooderTempC`, `creepZoneWarmed`) appear in input-schema fallbacks and observation `[source-verified]`.
+`lat.md/livestock.md#Herds`, `lat.md/nutrient-herd-detail.md#Body condition and hazards` and `lat.md/environmental-systems.md` expect the agent to see exposure versus protection before losses.
 
 ## What works
 
-`get_observation` exposes cold-wet risk, bedding status and young-stock counts with the engine's correct 7-day bedding definition.
+- [source-verified] `buildObservation` publishes young-stock counts, `daysSinceBirth`, `beddingDry`, `coldWetRisk`, shelter and cold-wet assessments (`observe-views.ts:1956`, `foundation.ts:479-500`); `manage_livestock` exposes brooder/creep/bedding seams via `input-schema-fallbacks.ts:316-319,939-940,1035-1036`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1:** `get_herd_status` contradicts observation and can declare bedding dry when losses are already accruing `[source-verified]`.
+- [source-verified] `foundation.ts:484,496` treats bedding dry for `<= 2` days; engine (`BEDDING_DRY_DAYS = 7`, `livestock-husbandry.ts:531,661`) and observation (`observe-views.ts:1933`) use 7 (H1).
+- [source-verified] `foundation.ts:485` and `observe-views.ts:1956` publish only a boolean `coldWetRisk`, while `assessColdWetNewborn` also returns `exposure`, `newbornLossShare` and `healthPenalty` (M6).
 
 ## How to fix
 
-Import `BEDDING_DRY_DAYS` in `foundation.ts`. See `findings-and-fixes.md` H1.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Import `BEDDING_DRY_DAYS` in `foundation.ts`; publish the full assessment fields in both reads.

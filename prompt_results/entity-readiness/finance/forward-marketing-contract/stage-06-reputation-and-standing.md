@@ -1,25 +1,30 @@
-# Stage 06 — Reputation and standing
+# Stage 6 — Reputation and standing — forward marketing contract
 
-Verify default against buyer is remembered and terms come from persisted standing. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. `recordDefaultReputation` remembers buyer defaults and standing multipliers price contracts from persisted state. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Multipliers | reputation.ts:106-126 | source-verified | state-derived |
-| Defaults | reputation.ts:255-267 `recordDefaultReputation` | source-verified | remembered |
-| Marketplace | marketing-contracts.ts buyer default haircut | source-verified | applied |
+| Buyer standing consumed at sales | source-verified | `buyer-standing.ts#getBuyerStanding` (v6) | present |
+| Default remembered | source-verified | `reputation.ts#recordDefaultReputation` | present |
+| Multipliers state-derived | source-verified | `reputation.ts` | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: reputation + contract tools
-- **Reachable**: persisted score
-- **Executed**: haircut applied at settlement
-- **Effective**: default changes future terms
-- **Observable**: standing in read tools
-- **Settled / durable**: score survives year
-- **Repeatable**: second season reflects default
+| Gate | Trace |
+|---|---|
+| Public tool/action | contract signing/settlement |
+| Exact schema | no caller standing label |
+| Registration / availability | markets domain |
+| Handler | resolves buyer standing from state |
+| Engine mutation | default markers on missed delivery |
+| Scheduler/Night caller | standing update at settlement |
+| Persisted state / invariants | reputation |
+| Observation / alert | standing notices |
+| Ledger / NAV settlement | standing-linked terms |
+| Exact source symbols | `getBuyerStanding`, `recordDefaultReputation` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None.

@@ -1,39 +1,39 @@
-# Stage 3: Best and worst time to hire: lag windows — Crop consultant / agronomist
+# Stage 3: Best and worst time to hire: lag windows and scouting — Crop consultant / agronomist
 
-Verdict: Partially functional (source-only). Re-audited against current source on 2026-11-28.
+**Stage verdict:** Partially functional (source-only). Re-derived from current source; no runtime probe was authorized.
 
-`requestConsultation` computes arrival with `addInfoDays(clock, specialist.lagDays)` and refuses a reply that would cross the year boundary (`consultation.ts:404-419`); `advanceConsultationNight` resolves only when `now >= arrival` (`:528-534`), wired through `finance-system.ts:145`.
+**Audit persona (recorded once, used for every stage).** Fixed seed `farmbench` (handler fallback; no dispatcher or model run was made); ruleset `standard`; shipped opening farm with the relevant herd/cash seam; horizon 365 days / 1,460 ticks / four phases. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report), **runtime-probed** (none — no probe was authorized), **historical** (superseded). No `bun test`, check chain or live provider was run.
+
+## End-to-end trace (current source)
+
+| Layer | Current-source trace | Evidence |
+|---|---|---|
+| Public tool / action and schema | `manage_consultation` (observe domain, phase M/A/E) with `action=request|status|cancel|apply_advice|resolve_second_opinion` and aliases; closed schema admits specialistId, topic, brief, question, id and snake_case aliases (`tools/registry/consultation.ts:34-305`). `request_consultation` is an alias only (S-01). | source-verified |
+| Registration / availability predicate | Single entry in `TOOL_REGISTRY`; `findTool` resolves aliases (registry.ts:675-677); `providerVisibleTools`/`exportToolSchemas` project `nonPlaceholderTools()` (registry.ts:741-743,807-820); opt-in consultation domain. | source-verified |
+| Handler / engine mutation | Handler dispatches to `requestConsultation` (consultation.ts:295-504), `cancelConsultation` (:1300-1389), `applyNutritionistAdvice` (:723-849) and `resolveSecondOpinion` (:938). `MIN_BRIEF_CHARS=12`, `briefQuality=clamp(0.6+len/200,0.5,1)` (:423). Stage effect: The reply lag is enforced by arrivalDay/arrivalYearIndex and `advanceConsultationNight` (:529-534); confidence = clamp(accuracy x briefQuality - bias + draw, ...) (:544-554). | source-verified |
+| Scheduler / Night caller | `finance-system.ts:145` calls `advanceConsultationNight` each Night; it resolves due replies on the `consult.reliability` stream (:516-669) and posts CONSULT_REPLY_READY (:630-639). | source-verified |
+| Persisted state / invariants | `state.extendedSystems.consultations.requests`; `state.ledger`/`finance.cashCents`; `state.reputation.counterparties` for tracked specialists; `invariants-extra.ts#assertConsultationState` validates brief quality, topic, budget and dates. | source-verified |
+| Observation / alert | `consultationAlerts` (consultation.ts:1215-1291) and `consultEnablingTool` (:1001-1017); notice CONSULT_REPLY_READY mapped at observe-alerts.ts:2297; surfaced through observe-views.ts:2678. | source-verified |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` and credits cash once at request (consultation.ts:441-464); no second charge at reply; `scoreFarmRun` counts fees in NAV. | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class |
+| Claim | Symbol / artifact | Class |
 |---|---|---|
-| Specialist identity, fee, lag, accuracy, bias, conflict, topic | `src/farmbench/engine/consultation.ts#SPECIALISTS (29-79), #SPECIALIST_TOPICS (153-162)` | source-verified |
-| Brief/budget gates and fixed fee posting | `src/farmbench/engine/consultation.ts#requestConsultation (295-504)` | source-verified |
-| Reply stream, lag and bounded suggestion | `src/farmbench/engine/consultation.ts#advanceConsultationNight (516-669), #CONSULT_SUGGESTIONS (164-171)` | source-verified |
-| Single provider-visible consult tool | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries (34-305); registry.ts#providerVisibleTools,#exportToolSchemas (736-738,802-822)` | source-verified |
-| Standing, alerts and freshness | `src/farmbench/engine/consultation.ts#consultationAlerts (1215-1291), #consultEnablingTool (1001-1017), #consultationIsFresh (1025-1034)` | source-verified |
-| Cancellation and refund policy | `src/farmbench/engine/consultation.ts#cancelConsultation (1300-1355)` | source-verified |
-| Night caller and invariant durability | `src/farmbench/engine/finance-system.ts:145; engine/tick.ts#runTick; engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Stage-specific: Best and worst time to hire: lag windows | `requestConsultation` computes arrival with `addInfoDays | source-verified |
-
-## Complete trace
-
-| Layer | Current-source trace |
-|---|---|
-| Public tool / action and schema | `manage_consultation` (domain `observe`, phase `M/A/E`) with `action=request|status|cancel|apply_advice|resolve_second_opinion` and aliases (`tools/registry/consultation.ts:34-305`). **S-01:** documented `request_consultation` is alias-only. |
-| Registration / availability | Single entry at `:34-305`; alias table `CONSULTATION_TOOL_ALIASES:29-31`; `findTool` resolves aliases (`registry.ts:674-676`); provider view/schema export at `:736-738,802-822`. |
-| Handler / engine mutation | Handler dispatches to `requestConsultation`, `cancelConsultation`, `applyNutritionistAdvice`, `resolveSecondOpinion` and status reads (`consultation.ts:295-504,723-823,938-992,1300-1355`). |
-| Scheduler / Night caller | `finance-system.ts:145` calls `advanceConsultationNight` each Night; it resolves due replies on `consult.reliability` (`consultation.ts:516-669`). |
-| Persisted state / invariants | `state.extendedSystems.consultations.requests`; `state.ledger`/`finance.cashCents`; `state.reputation` for standing-tracked specialists; `assertStateInvariants` on consultation seams. |
-| Observation / alert | `consultation.ts#consultationAlerts` (`:1215-1291`), `consultEnablingTool` (`:1001-1017`), `CONSULT_REPLY_READY` notice (`:630-639`), `observe-alerts.ts:2296` mapping. |
-| Ledger / NAV settlement | `ledger.ts#postLedgerEntry` posts one `professional_fees` debit + `cash` credit at request; `scoring.ts#scoreFarmRun` counts it in NAV; no second charge at reply. |
+| Specialist identity / topic | `consultation.ts#SPECIALISTS`, `#SPECIALIST_TOPICS` | source-verified |
+| Brief / budget gates | `consultation.ts#requestConsultation`, `#MAX_CONSULTATIONS`, `#MAX_CONSULTS_PER_SPECIALIST`, `#MIN_BRIEF_CHARS` | source-verified |
+| Reply stream / lag | `consultation.ts#advanceConsultationNight`, `#CONSULT_SUGGESTIONS` | source-verified |
+| Tool exposure | `tools/registry/consultation.ts#consultationToolEntries`, `registry.ts#providerVisibleTools`, `#exportToolSchemas` | source-verified |
+| Standing / alerts | `consultation.ts#consultationAlerts`, `#consultEnablingTool`, `reputation.ts#COUNTERPARTY` | source-verified |
+| Ledger / NAV / invariants | `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `invariants-extra.ts#assertConsultationState` | source-verified |
 
 ## Findings touching this stage
 
-- **S-03** — ready replies emit a notice but no advisory alert naming the next tool for most specialists (Medium). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- **S-03** (Medium, OPEN) — ready replies emit a notice but no advisory alert naming the next tool for most specialists. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Regression expectation (source-derived, not probed)
 
-- Positive: a correctly-formed request with a valid brief/topic, adequate cash and an open budget routes to the named handler and mutation in the trace above.
-- Negative: named guard paths reject with specific codes (`VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `DUPLICATE_CONSULT`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`) before money or state moves. Neither outcome was executed in this audit.
+- Positive: a correctly-formed request within budget and topic routes to the named handler, posts one fee and schedules a reply at the published lag.
+- Negative: out-of-scope topic, short brief, exhausted budget or insufficient cash rejects with a specific code before money or state moves. Neither outcome was executed in this audit.
+
+## Now-fixed items relevant to this stage

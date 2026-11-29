@@ -1,34 +1,21 @@
-# Stage 3 — Best and worst field conditions (TMR mixer wagon)
+# Stage 03 — Best and worst yard conditions — TMR mixer wagon
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Pad conditions | source-verified | `mix_tmr` rejects `PAD_UNTRAFFICABLE` (`inputs.ts:930-932`) and reads a weather context; `weatherWearMultiplier` (`:152-175`) applies mud/frozen/forced to the wear call (`:984-989`). |
-| Wear | source-verified | `applyMachineWear` (`:232-255`) with cold `wearFactor=2` vs warm 0.5. |
+| `wearPoints = min(5, h × wearFactor × 0.1 × weatherWearMultiplier)` | `machinery.ts#applyMachineWear:232` | source-verified |
+| Mud ×2.5 / frozen ×1.6 / forced ×1.5 on mixing order | `machinery.ts#weatherWearMultiplier:152`; `inputs.ts:985-989` | source-verified |
+| `machineWorkRateFactor`/grounding at 40 slows/stops mixing | `machinery.ts#machineWorkRateFactor:286`, `#machineGrounded:578` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `mix_tmr` / construct activation with traffic override.
+- **Registration/availability:** shared gates, pad/trafficability observable.
+- **Handler:** `mixTmr` computes `weather` and `wearFactor` (freezing ? 2 : 0.5) from state.
+- **Engine mutation:** `applyMachineWear` writes condition/hours/mud hours.
+- **Scheduler/Night:** wear posted at mix time; nightly exposure.
+- **Persisted state/invariants:** condition/mud hours persist.
+- **Observation/alert:** pad/weather state disclosed before committing; forced job is a chosen consequence.
+- **Ledger/NAV:** wear→`repairs`/`cash`.
+- **Evidence class:** source-verified.

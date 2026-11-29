@@ -1,26 +1,26 @@
-# Stage 2 — Deadlines (Partially functional)
+# Stage 2 — Deadlines (dead-stock farmer)
 
-Severity-scaled 24–72 h deadlines and the flat late fine are live, but the ruleset-gated compounding ladder is not disclosed in-tool.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `disposalClock` (`engine/livestock-husbandry.ts`), `LATE_DISPOSAL_FINE_CENTS` |
-| Executed | Pass | source-verified | `animal-care.ts:658-676` posts the late fine and applies health loss |
-| Effective | Pass | source-verified | `disposalClock` returns `DISPOSAL_LATE` with days-late |
-| Observable | Partial | source-verified | deadline hours in observation (stage 1), but no fine forecast or active-ladder disclosure |
-
-## Trace
-
-`disposalClock({deathOrdinals,disposeOrdinals,clockOrdinal})` returns the code/fine/days-late used by the care handler. `pairedDisposalClear` ensures one disposal clears only one carcass, so multiple deaths are not erased by one task. Compounding (stage 4) adds a second, gated ladder with no tool-side preview (DS-03).
+**Stage verdict: Partially functional.** Severity-scaled 24–72 h deadlines, the flat late fine and the compounding ladder all compute correctly, but the ruleset gate is not disclosed to the agent (DS-03).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Flat late fine posts | source-verified | `animal-care.ts:658-676` |
-| One-disposal-per-carcass pairing | source-verified | `engine/care.ts#pairedDisposalClear:561` |
-| Compounding undisclosed | source-verified | `livestock-husbandry.ts:1496-1500` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Severity-scaled deadline 24–72 h | `deadStockDeadlineHours` `engine/waste-system.ts:239` | source-verified | pass |
+| Late fine = 15,000 cents | `LATE_DISPOSAL_FINE_CENTS` `engine/livestock-husbandry.ts:1327` | source-verified | pass |
+| Stale clock detection, ordinals/multiple deaths | `disposalClock:1334`, `staleDisposalClock:1425` | source-verified | pass |
+| Compounding gated on realism_v1 or hidden seam, undisclosed | `advanceDisposalCompounding:1490-1497` | source-verified | DS-03 (Medium) |
+| Deadline surfaced before charges | observation disposal slice `engine/observe.ts:1574-1584` | source-verified | pass |
 
-Finding DS-03 (medium). No runtime probe.
+## Complete trace
+
+- **Public tools / schema:** `get_observation` (disposal slice), `husbandry_task task=dispose`, `manage_predation action=dispose`.
+- **Registration / availability:** `animalCareToolEntries` `tools/registry/animal-care.ts:1897`; `predationToolEntries` `tools/registry/predation.ts:23`; `operationsToolEntries` `tools/registry/operations.ts:72`.
+- **Handler → engine:** death stamp → `disposalClock:1334` → `staleDisposalClock:1425` → `disposalCompoundCharge:1464` (cap `DISPOSAL_COMPOUND_CAP_CENTS:1407`).
+- **Scheduler / Night caller:** `disposalCompoundingNight` `engine/finance/lifecycle-night.ts:47` (called at `engine/finance-system.ts:136`).
+- **Persisted state / invariants:** disposal ordinals and death movement history; waste/predate notices bounded by waste cap.
+- **Observation / alert:** `deadlineHours`/`daysSinceDeath` published; gate kind NOT published (DS-03).
+- **Ledger / NAV:** flat fine posts on late disposal; compounding posts Night fine builder; isolated `disposal.avian` stream in `core/rng.ts#RNG_STREAMS` (source-verified).
+- **Repeatability:** ordinals pair deaths to disposals across cycles; year-boundary rollover handled.
+
+**DS-03 (Medium):** `advanceDisposalCompounding` no-ops for `standard` unless the hidden `enableDisposalCompounding` seam is set, and no tool reports which ladder applies. Fix: expose the active gate in the disposal observation slice and `get_waste_status`. Positive regression: a realism_v1 run discloses compounding active. Negative: a standard run discloses flat-fine-only.

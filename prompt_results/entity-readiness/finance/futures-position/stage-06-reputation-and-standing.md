@@ -1,26 +1,30 @@
-# Stage 06 — Reputation and standing
+# Stage 6 — Reputation and standing — futures position
 
-Verify standing changes terms from persisted score, not a caller label, and defaults are remembered. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Night enforcement prices standing into the margin floor, but the agent-visible readout does not, so a low-score position can appear safe before liquidation. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Counterparty | reputation.ts:18 `COUNTERPARTY` | source-verified | published |
-| Multipliers | reputation.ts:106-126 price/terms/service multipliers | source-verified | state-derived |
-| Defaults | reputation.ts:255-267 `recordDefaultReputation` | source-verified | remembered |
-| Floor | market-system.ts:975 widens floor from persisted processor score | source-verified | live |
+| Reputation widens Night floor | source-verified | `market-system.ts:968-977` | present |
+| Readout ignores standing | source-verified | `quotes.ts:645` | reproduces FUT-01 |
+| `recordDefaultReputation` remembered | source-verified | `reputation.ts` | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: reputation state and read tools
-- **Reachable**: score persisted
-- **Executed**: floor uses score at settlement/Night
-- **Effective**: poor standing cannot defer a margin call
-- **Observable**: floor value published but readout disagrees (FUT-01)
-- **Settled / durable**: score survives ticks
-- **Repeatable**: second season retains standing
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_futures_positions` |
+| Exact schema | no caller score admitted |
+| Registration / availability | markets domain |
+| Handler | readout uses base rate only |
+| Engine mutation | Night widens floor from state score |
+| Scheduler/Night caller | Night market-system pass |
+| Persisted state / invariants | reputation state |
+| Observation / alert | maintenanceFloorCents readout |
+| Ledger / NAV settlement | liquidation from true floor |
+| Exact source symbols | `futuresMaintenanceFloorCents`, `standingPriceFactor` analogue |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional (readout gap tracked in FUT-01). Finding: none.
+## Findings raised here
+FUT-01 (recurs): at score 0 the real floor is 1.1x the published base; readout must use `futuresMaintenanceFloorCents`.

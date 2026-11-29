@@ -1,40 +1,34 @@
 # Verification — Wind turbine site (`wind`)
 
-Verdict: **Partially functional**. Technical support: A `wind` site is catalog-backed, converted with the same guards, generates from capacity × PR × 8760 × a state-derived wind multiplier (not the solar helper), settles once per year with a floor and caller-proof export, and is disclosed in status. No decommission discharge exists; published regime multipliers affect generation indirectly through daily wind.. Economics: 1,400,000¢/acre capital, 160,000¢/acre reference revenue, 6 kW/acre at PR 0.35 and 8¢/kWh are source-verified; no fixed-seed payback was run..
+## Method and labels
 
-## Method
+Source-only audit of current `src/` and the non-test `lat.md/` implementation map; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG / prior pack), **runtime-probed** (none), **historical** (prior audit text). Source arithmetic can establish a constant or code path, not a dispatcher success.
 
-1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
-2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
-3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
-4. Search for live callers of every named helper before calling any mechanic dead.
-5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
-6. Rewrite every deliverable in this folder; change nothing outside it.
+Persona parameters recorded: ruleset `standard`/current working tree, horizon 365 days plus a second year (not executed), opening scenario `one empty field converted to a metered wind site`, seed not probed.
 
-## Persona record and evidence classes
+## Claims verified against current source
 
-- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent converts one empty field to a metered wind site and settles one year` / `365-day season plus a second year for settlement persistence (not run)`.
-- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
-- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
-- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
-- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
+| Claim | Current source | Label |
+| --- | --- | --- |
+| Catalog identity `wind`, 1,400,000/160,000 ¢/acre, 6 kW/PR 0.35, cap 20 | `diversified-enterprises.ts:77,88,99,255` | source-verified |
+| Guarded conversion with capital + 10% decommission | `diversified-enterprises.ts#convertFieldToEnergy:559-708` | source-verified |
+| Wind generation `capacityKw × PR × 8760 × windMultiplier`; solar helper not used | `diversified-enterprises.ts:797-800` | source-verified |
+| Wind multiplier reference and curve `clamp(mean/6,0.4,1.6)` | `diversified-enterprises.ts#windResourceMultiplier:140-146`, `#windSeasonMeanMs:149-162` | source-verified |
+| Regime wind multipliers 1.05/1.2/0.9/1.15 applied to daily windMs | `weather.ts:1565,1651-1663` | source-verified |
+| Once-per-year settlement, 40% floor, 8¢/kWh, `ALREADY_SETTLED` | `diversified-enterprises.ts:103,105,754-896` | source-verified |
+| `lastSettledWindMultiplier` persisted and bounded | `diversified-enterprises.ts:868`; `invariants-extra.ts:273-276` | source-verified |
+| Export share, quote, once-only settlement, caller-proof tool | `diversified-enterprises.ts:280,816`; `power-system.ts:369,441,464`; `diversification.ts:243-358` | source-verified |
+| Status disclosure; applied multiplier not published (WI-02) | `diversification.ts:527-563` | source-verified |
+| Decommission discharge on divestiture | `diversification.ts#retire_enterprise:675-747` | source-verified |
+| Tick/ledger/NAV/invariants | `tick.ts:80`; `ledger.ts:141`; `scoring.ts:757,968,1484`; `invariants.ts:115` | source-verified |
+| Prior remediation passes | `CHANGELOG.md:3-13`; `lat.md/entity-readiness-implementation.md:27-35` | committed-artifact |
 
-## What was deliberately not run
+## Not verified / explicitly not claimed
 
-- `bun test` and the full check chain (explicitly excluded by the prompt).
-- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
-- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+- No fixed-seed 365-day run, dispatcher probe, runtime success or terminal-state claim.
+- Below/above-floor counterfactual and second-year repeat not executed; guarding code paths read only.
+- Regime-ordered generation response not runtime-probed; WI-02 is source-derived.
 
-## Verification notes specific to this entity
+## Scope guardrails
 
-- The wind branch at diversified-enterprises.ts:797-800 was checked directly; the solar helper is not credited for wind.
-- Regime ordering was not counterfactually executed; it is inferred from the appliedWind formula and the clamp.
-
-## Source-derived conclusions that do not require runtime
-
-- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
-- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
-
-## Deliverables rewritten in this pass
-
-- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.
+Solar, fields, storms, lenders and the grid were examined only where a wind energy action depends on them. The optional `extendedSystems.power.availabilityFactor` NAV bucket is treated as neutral (no producer). No file outside the eight assigned `prompt_results/entity-readiness/...` folders was modified.

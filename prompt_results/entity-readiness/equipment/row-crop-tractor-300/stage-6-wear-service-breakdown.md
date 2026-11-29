@@ -5,11 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: service 100 h / 500 km, maintenance 2%+12,000¢ | `engine/machinery.ts:208,515,213,223` |
-| source-verified: hazard .25 cap, Night combined .6 cap | `engine/machinery.ts#breakdownHazard:266`; `engine/machinery-system.ts` |
-| source-verified: out-of-service 2/5 days, paused orders | `engine/machinery-system.ts:508-514` |
+| --- | --- |
+| source-verified: service at 100 h / 500 km | `machinery.ts:208,515,213` |
+| source-verified: maintenance = 2% of value + 12,000¢ | `machinery.ts#machineMaintenanceCostCents:223-228` |
+| source-verified: `breakdownHazard = min(.25, .01 + .15×((100−condition)/100)×min(1,hours/10))`, combined cap .6 | `machinery.ts#breakdownHazard:266-276` |
+| source-verified: breakdown sets `outOfService`, readiness 2 days (5 if <20) | `machinery.ts#rollBreakdown` |
+| source-verified: `schedule_maintenance` recovery, costly given 21-day replacement lead | `machinery.ts:1551`; `equipment.json:82` |
 
-## Trace
+## Full implementation trace
 
-`machineHoursUntilService` reads persisted hours/km; `machineMaintenanceCostCents` charges 2% of the stable basis plus 12,000¢. `breakdownHazard` uses the condition/hours formula capped at 0.25, with Night neglect/cold uplift capped at 0.6. A breakdown sets readiness in 2 days (5 if condition <20) and pauses bound orders; `schedule_maintenance` is the recovery — especially costly with the 21-day replacement lead. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `schedule_maintenance` (`machinery.ts:1551`), work-order tools.
+
+**Registration/availability.** Maintenance registered once; breakdown pauses bound orders with a recovery notice.
+
+**Handler → engine mutation.** Hour/odometer thresholds trigger service; `breakdownHazard` rolls `outOfService` with readiness day; maintenance quote/debit from a stable basis.
+
+**Scheduler/Night.** `runScheduledMaintenance` and night fleet pass advance service/wear.
+
+**Persisted state/invariants.** Hours, odometer, service stamps, readiness persist.
+
+**Observation/alert.** Status/alerts disclose service due and breakdown recovery.
+
+**Ledger/NAV/settlement.** Maintenance debits match quotes; repair uses full-condition basis.
+
+## Conclusion
+
+Service, breakdown and recovery are live with exact constants; a breakdown is costly against a 21-day lead. Evidence class: **source-verified**; no dispatcher probe.

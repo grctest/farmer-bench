@@ -1,25 +1,17 @@
-# Stage 1: orientation
+# Stage 1: orientation (verification-ready, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Functional (source-only). Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Duties, audit rows, records and task queue are readable | `get_lifecycle_duties`, `get_chain_audit`, `get_records_status`, `get_task_queue`, `get_observation` | Published in w3/foundation/observability registries | n/a (read-only) | n/a | duty windows, audit rows | `buildObservation` | n/a | w3-read-tools.ts, foundation.ts | source-verified |
-| Record checks consume raw log strings | n/a (check input) | `loggedActionsFor` from operations log | only at check evaluation | n/a | operations log entries | n/a | missing-record price | operations-log.ts:160-163 | source-verified |
-| Enabling tools are disclosed | read tools | alerts name tools | n/a | n/a | n/a | `noticeEnablingTool` | n/a | observe-alerts.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `get_lifecycle_duties`, `get_chain_audit`, `get_records_status`, `get_task_queue`, `get_observation` | `tools/registry/w3-read-tools.ts#w3ReadToolEntries`, `tools/registry/observability.ts#observabilityToolEntries` | read-only | source-verified |
+| Reachable | `LIFECYCLE_CHAINS`, `allDuties`, `chainTimeCostMinutes` | `engine/lifecycle-chains.ts` (callers in `foundation.ts`, `care.ts`, `events.ts`, `w3-read-tools.ts`) | active-domain gating | source-verified |
+| Observable | duty windows and deadlines before Night | `lifecycleChainNotices`, `chainSeasonStage` (`lifecycle-chains.ts`), `operationsLogAlerts` (`operations-log.ts`) | `buildObservation` (`engine/observe.ts`) | source-verified |
 
-## Complete source trace
+## Trace
 
-Orientation reads are live and expose duty windows, chain-audit rows, records status, critical unreviewed tasks and enabling tools. Published duties are distinct from completed evidence. The record inputs that later feed verification checks are, however, raw free-text action strings (V-01), so an observed "clean" record can be a caller assertion rather than engine evidence.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the five orientation reads are registered in the w3-read, observability, foundation and scheduler groups. `LIFECYCLE_CHAINS`/`allDuties` publish each duty's window and enabling tool names; `chainSeasonStage` and `lifecycleChainNotices` feed `createEventSystem` (`engine/events.ts`), and `operationsLogAlerts` plus `buildObservation` surface missing rows, completed work lacking records and critical unreviewed tasks before Night. Reads distinguish published duties from filed evidence. No state mutation or invariant is at risk here.
 
-## Stage findings
-
-- V-01: record checks consume free-text log strings.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [V-04](../findings-and-fixes.md#v-04--chain-audit-read-and-write-are-split-across-helpers-in-one-registry-group).

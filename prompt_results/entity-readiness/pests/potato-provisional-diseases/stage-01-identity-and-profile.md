@@ -1,29 +1,46 @@
-# Stage 01 — Identity and profile — `potato_pvy` and `potato_blackleg`
+# Stage 01 — Identity and profile — Potato PVY and blackleg (provisional)
 
-**Stage verdict:** Partially functional
+**Stage verdict:** partially functional. **Entity:** `potato_pvy / potato_blackleg` on potato. **Evidence:** source-verified unless a row says otherwise.
 
-Profile key(s) resolve separately with the published bands and the documented provenance; check exact registry entry and stage gating. Both profiles exist exactly as published and are tagged provisional, but `potato_blackleg` cannot be selected by any caller because its stage window is a strict subset of earlier potato disease profiles.
-
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Profile bands | `engine/pests.ts#PEST_PROFILES:98-254` | source-verified | PASS — `potato_pvy` 10/30 °C, 420 DD, no wetness threshold, 3,800¢/acre, 0.55 efficacy, 0.30 max loss; `potato_blackleg` 7.2/27 °C, 360 DD, 14 h wetness, 3,200¢/acre, 0.50 efficacy, 0.28 max loss. |
-| Provenance | `engine/pests.ts:93-94 / inline comments at 187-191, 237-238` | source-verified | PARTIAL — `provisional: true` flag present, but no `PROVISIONAL_REGISTER` binding (PP7). |
-| Scouting exposure | `tools/registry/field-work-advisory.ts#pestProfileForCrop:100-103` | source-verified | PASS — advisory selection includes provisional profiles, stage-gated. |
-| Distinct provisional keys | `engine/pests.ts#PEST_PROFILES:192-222` | source-verified | PASS — two separate keys with the published bands and `provisional: true`. |
-| Blackleg reachability | `engine/pests.ts#profileForCropState:285-309 / tools/registry/field-work-advisory.ts#pestProfileForCrop:100` | source-verified | FAIL — at `emergence` PVY precedes blackleg; at `vegetative` late blight precedes both; no stage selects blackleg (PP1). |
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
 ## Complete trace
 
-1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `potato_pvy` and `potato_blackleg`.
-2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
-3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
-4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
-5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
-6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
-7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
+| Trace field | Current source reality |
+|---|---|
+| Public tool/action + exact schema | `scout_field` (field_work, action `scout`, phase `*`; `fieldId`/`field_id`, optional `zoneId`/`zone_id`; no economy args). Tool names are unique by construction (`registry.ts:635-645`) and non-placeholder tools are provider-visible (`:741`). |
+| Registration / availability | `field-work.ts:441-449`; phase `*` makes it open in all four phases; no inventory/cash/certification prerequisite for the read. |
+| Handler | `field-work.ts#invoke:449-695`; profile chosen by `pestProfileForCrop` (`:497`) and returned as `epidemiology.profileId` / `treatment.profileId` (`:628`). |
+| Engine mutation | Read-only for identity; `PEST_PROFILES` (`pests.ts:98-254`) is a static registry; the handler appends a `scoutingHistory` entry (`:631-644`). |
+| Scheduler/Night caller | None for identity itself; `agronomy.ts#advanceAgronomy:1453-1455` persists pressure/wetness nightly. |
+| Persisted state / invariants | `field.scoutingHistory` capped at 12; `invariants.ts:583-604` bounds seedbank and spray resistance. |
+| Observation / alert | `pestObservationAlerts` (`pests.ts:352-404`) publishes `pest:threshold:<field>:<profile>` with `enablingTool: spray_field`. |
+| Ledger / NAV settlement | No cash posted by identity; profile cost/efficacy booked only at harvest via `crop-completion-harvest.ts:1072-1079`. |
+| Exact source symbols | `pests.ts#PEST_PROFILES:192-222`, `#profileForCropState:264`, `field-work-advisory.ts#pestProfileForCrop:88`, `field-work.ts#scout_field:443`. |
 
-## Stage findings
+## Evidence matrix
 
-Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.
+| Claim | Status | Evidence class | Source |
+|---|---|---|---|
+| Profile key exists with published band | PASS | source-verified | pests.ts#PEST_PROFILES:192-222 (420/360 degree-days; 12/14 h wetness band, 3800¢, 0.55, 0.3) |
+| `cropIds` contains every advertised host | PASS | source-verified | pests.ts:192-222 -> potato |
+| `susceptibleStages` gate live pressure | PASS | source-verified | agronomy.ts:538-553; profileForCropState:297-302 |
+| Scouting exposes state-derived profile | PASS | source-verified | field-work.ts:497,628,681 |
+
+## Findings raised by this stage
+
+- **F06 (High)** — Provisional potato diseases have no live pressure or grade channel (full entry in `findings-and-fixes.md`).
+- **F01 (High)** — `settledPestProfileId` is read but never written in production (full entry in `findings-and-fixes.md`).
+- **F02 (High)** — Published per-acre treatment cost is advisory, not the posted charge (full entry in `findings-and-fixes.md`).
+- **F07 (Medium)** — First-match late-blight path shadows both provisional profiles (full entry in `findings-and-fixes.md`).
+- **F08 (Medium)** — No beneficial targets the provisional potato guilds (full entry in `findings-and-fixes.md`).
+- **F05 (Low)** — Audit prompt/design "advisory-only" premise is stale for four helpers (full entry in `findings-and-fixes.md`).
+
+## Resolved / now-fixed items relevant to this stage
+
+- **Advisory-helper status corrected (source-verified + committed-artifact).** Prior reports called `pestLossBand`, `pestTreatmentDecision`, `projectResistanceTrajectory` and `economicThresholdPressure` dead advisory helpers. Current source gives them live callers: `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075`; `pests.ts#pestObservationAlerts:389` -> `observe-views.ts:2693`; `agronomy.ts#fieldMoaResistance:332`; `wildlife.ts#economicThresholdForSpecies:318`. Only `pestDegreeDayPressure:543` and `pestDailyGrowth:682` remain caller-free. `lat.md/precision-agronomy.md:45-47` and `CHANGELOG.md:5` already state this; treat the prompt's "all five advisory" premise as stale reference, not a source defect.
+- **Single profile authority (source-verified).** `pests.ts#profileForCropState:264-311` is used by scouting (`field-work-advisory.ts#pestProfileForCrop:88`), crop zones (`crop-zones.ts:1494`), harvest (`crop-completion-harvest.ts:931,1062`) and agronomy (`agronomy.ts:611`); it excludes `provisional` profiles, honours `susceptibleStages` and uses insertion order as the deterministic tie-break. The former separate insertion-order `.find` scan is gone.
+
+## Entity note
+
+Two distinct provisional profiles: advisory visibility is honest; no live settlement is claimed.

@@ -5,28 +5,28 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: repair quote and NAV debit helpers | `engine/machinery.ts#repairQuoteCents:855`, `#repairNetNavCents:912` |
-| source-verified: downtime 2/4 days, parts 0/5/2, −1 express/−1 yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824` |
-| source-verified: express 1.5×; yard half cash quote + spare-parts lot + skill ≥0.5 worker for 4 crew-hours | `tools/registry/machinery-repair.ts#repairToolEntries` |
-| source-verified: value basis prevents NAV compounding | `engine/machinery.ts#realisticResaleValueCents:477` |
+| --- | --- |
+| source-verified: `repair_machine` quotes via `repairQuoteCents`/`repairNetNavCents` | `machinery-repair.ts#repairToolEntries:44`; `machinery.ts:855,912` |
+| source-verified: downtime 2/4 days + parts delay 0 in stock / 5 peak / 2 otherwise −1 express −1 yard, floor 1 | `machinery.ts#repairDowntimeDays:824-853`, `#repairPartsDelayDays:810` |
+| source-verified: express 1.5×; yard half cash quote + spare-parts lot + skill ≥0.5 worker for 4 crew-hours | `machinery.ts:858-885`; `entity-readiness-implementation.md:39-43` |
+| source-verified: NAV debits true cost once | `machinery.ts#repairNetNavCents:912`; stable full-condition basis :400,477 |
 
 ## Full implementation trace
 
-**Public tool/action.** `repair_machine` with express/yard alternatives.
+**Public tool/action.** `repair_machine` (`machinery-repair.ts:44`), shop jobs.
 
-**Registration/availability.** Repairs are phase-gated; yard repair requires a spare-parts lot and a qualified worker, otherwise a specific rejection is returned.
+**Registration/availability.** Repair tool provider-visible; yard/express paths gated on parts and labour.
 
-**Handler → engine mutation.** `repairQuoteCents` and `repairNetNavCents` derive cash and NAV amounts from the stable full-condition value basis. `repairDowntimeDays` adds parts delay (0 in stock / 5 at peak / 2 otherwise), subtracts 1 for express and 1 for yard, and floors at 1 day. Express costs 1.5×; yard costs half the cash quote and consumes the parts lot and 4 crew-hours of a skill ≥0.5 worker.
+**Handler → engine mutation.** `repairQuoteCents` computes cash quote; `repairNetNavCents` debits NAV once; `outOfService` cleared and service/odometer clocks reset (`entity-readiness-implementation.md:95` in machinery-labor).
 
-**Scheduler/Night.** Out-of-service machines resume at the stamped readiness day; bound orders pause meanwhile.
+**Scheduler/Night.** Shop completion clears service state at Night.
 
-**Persisted state/invariants.** Cash, NAV, condition, parts inventory and readiness day persist; integer amounts.
+**Persisted state/invariants.** Repair stamp, condition, cash, NAV basis persist.
 
-**Observation/alert.** Status and rejection data disclose quote, downtime and missing prerequisites.
+**Observation/alert.** Status and `get_upkeep` disclose repair state.
 
-**Ledger/NAV/settlement.** True cost debits NAV once; no compounding from a low resale basis.
+**Ledger/NAV/settlement.** One balanced posting; no double NAV from a low-condition basis.
 
 ## Conclusion
 
-Repair quotes, parts and downtime are persisted and caller-proof. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Repair and parts economics are persisted and caller-proof. Evidence class: **source-verified**; no dispatcher probe.

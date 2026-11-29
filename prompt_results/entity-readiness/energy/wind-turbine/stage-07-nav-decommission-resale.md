@@ -1,49 +1,44 @@
-# Stage 7 — NAV, decommission and resale
+# Stage 7 — NAV, decommission and resale — Wind turbine
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify NAV helpers and liability treatment.
+Verify 60% resale share, decommission liability and condition reach NAV once; no double count.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / NAV reports |
-| Registration + availability predicate | info/finance registry |
-| Handler | scoring.ts#structureNavBasisCents:276-282 / #structureWriteDownCents:285-298 / #computeNav:757 / #computeDetailedNav:1484 |
-| Engine mutation | NAV reads state |
-| Scheduler / Night caller | Night scoring |
-| Persisted state + invariants | Ledger payable + structure records |
-| Observation / alert | NAV breakdown published |
-| Ledger / NAV settlement | payable enters NAV |
-| Exact source symbols | scoring.ts:276-298,343-346; diversified-enterprises.ts:264-266 |
+| Public tool / action + schema | `get_enterprise_status` (liability, `diversification.ts:610-611`); `retire_enterprise` target energy (:675-747) |
+| Registration + availability predicate | requires existing sites |
+| Handler | structure `resaleValueCents = round(capital × 0.6)` (:671); liability stamped (:604-606) |
+| Engine mutation | discharge once on divestiture (:697-747) |
+| Scheduler / Night caller | scoring at reflection |
+| Persisted state + invariants | liability ≥0 (`invariants-extra.ts:261`); `structureWriteDownCents` (`scoring.ts:285,346`) |
+| Observation / alert | `decommissionLiabilityCents`, `navDeltaCents` (:698-705) |
+| Ledger / NAV settlement | payable at conversion; release at divestiture |
+| Exact source symbols | `diversified-enterprises.ts:264,266,604-606,671`; `scoring.ts:285,346,757,1484`; `diversification.ts:675-747` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Resale share 0.6 | diversified-enterprises.ts:264,384,671 | source-verified | PASS |
-| 2 | Liability in NAV via ledger | scoring.ts payable path | source-verified | PASS |
-| 3 | No discharge of liability | no consumer found | source-verified | GAP — WI-01 |
-| 4 | energyCapacityFactor is settlement/automation, not NAV | diversified-enterprises.ts:796; scoring.ts:903-914 | source-verified | PARTIAL — SO-02 for solar, same doc drift here |
+| 1 | 60% resale basis | :264,671 | source-verified | PASS |
+| 2 | liability in NAV | status :610-611; ledger payable | source-verified | PASS |
+| 3 | condition write-down once | `scoring.ts:285,346` | source-verified | PASS |
+| 4 | crop NAV removed | `energyUse` seam :651-656 | source-verified | PASS |
+| 5 | discharge seam exists | `diversification.ts:675-747` | source-verified | PASS (WI-01 resolved) |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | WI-01 |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source.
 
 ## Findings pinned to this stage
 
-- **WI-01 (Medium, open)** — Decommission liability has no discharge seam (shared with solar)
+WI-01 (resolved). No open finding.
 
 ## Stage verdict
 
-Stage 7 verdict: NAV effects live; liability never discharges.
+Wind NAV and decommission are single-sourced and dischargeable. Evidence class: **source-verified**; no dispatcher probe.

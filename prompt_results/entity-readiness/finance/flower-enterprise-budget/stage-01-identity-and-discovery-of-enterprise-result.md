@@ -1,26 +1,31 @@
-# Stage 01 — Identity and discovery of the enterprise result
+# Stage 1 — Identity and discovery of the enterprise result — flower budget
 
-Verify an enterprise result resolves for `cut_flowers` and `sunflower_flowers` on a bunch basis with declared provenance. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. The enterprise exists in current source, so the prompt's "no flower enterprise" premise is stale; the paper catalog indicator still does not produce a realised bunch bottom line. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Flower crops | catalog/data/crops/cut_flowers.json & sunflower_flowers.json: `category:'flowers'`, yield unit `bunch/ac`, base price unit `bunch` | source-verified | present |
-| Crop ids | engine/flower-contract.ts:7 `FLOWER_CROP_IDS`, :25 `FLOWER_SALE_UNIT='bunch'`, :33 `FLOWER_GRADES` | source-verified | two distinct crops |
-| Paper economics | catalog/economics.ts:167 `cropEconomicIndicators`, :61 `grossRevenueCentsPerAcre`, :203 `provenanceGaps` | source-verified | catalog illustration only |
-| Integrated result | no `flowerEnterpriseBudget` / `getFlowerEnterpriseBudget` symbol found anywhere | source-verified | absent |
+| Flower crops have bunch units/provenance | source-verified | `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json` | present |
+| Repeat-cut enterprise defined | source-verified | `engine/flower-contract.ts#FLOWER_CROP_IDS`, grade ladder | present |
+| Paper gross per acre still ceiling x price | source-verified | `catalog/economics.ts#grossRevenueCentsPerAcre:61-80`, `cropEconomicIndicators:167-200` | FBE-01/02 |
+| Enterprise budget helper present but unwired | source-verified | `engine/flower-enterprise.ts#flowerEnterpriseBudget:72` | FBE-02 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: no enterprise-result tool
-- **Reachable**: n/a — cannot arrive at a nonexistent result
-- **Executed**: cut state is live (`flowerHarvestReady:130`, `createFlowerCuttingState:162`) but no budget accumulator
-- **Effective**: no per-cut net margin produced
-- **Observable**: no budget read tool
-- **Settled / durable**: n/a
-- **Repeatable**: not applicable
+| Gate | Trace |
+|---|---|
+| Public tool/action | no exposed `flower_enterprise_budget` tool |
+| Exact schema | n/a — helper not registered |
+| Registration / availability | none found (grep of `flowerEnterpriseBudget` callers) |
+| Handler | none |
+| Engine mutation | helper computes from ledger/extendedSystems only when called |
+| Scheduler/Night caller | none |
+| Persisted state / invariants | ledger postings, `flowerCutLabour` postings |
+| Observation / alert | none from helper |
+| Ledger / NAV settlement | helper reads `crop_sales` credits |
+| Exact source symbols | `cropEconomicIndicators`, `flowerEnterpriseBudget`, `FLOWER_CROP_IDS` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Not functional for the budget result; the prior 'no enterprise exists' premise is itself stale. Finding: FBE-01 (High), FBE-02 (High).
+## Findings raised here
+FBE-01 (High, audit-input drift, source-verified): prompt premise false — record as drift, not a code defect. FBE-02 (High): helper exists but unreachable.

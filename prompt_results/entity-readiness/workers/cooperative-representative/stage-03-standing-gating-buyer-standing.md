@@ -1,29 +1,28 @@
-# Stage 3 — Standing as the gating credential, and buyer standing
+# Stage 3: Standing as the gating credential, and buyer standing — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `COUNTERPARTY.coop` / `coopContract` keys | `src/farmbench/engine/reputation.ts:38-40` | source-verified |
-| `get_reputation` reports buyer/co-op standing | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
-| `getBuyerStanding` blends reputation/delivery/compliance | `src/farmbench/engine/buyer-standing.ts:81-126` | source-verified |
-| `adjustNeighbourStanding` bounded delta | `src/farmbench/engine/community.ts:461-484` | source-verified |
-| `counterpartyKind` classification | `src/farmbench/engine/negotiation.ts:31-38` | source-verified |
-| Caller premium/standing ignored | `src/farmbench/tools/registry/community.ts:423-428` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Counterparty keys | `reputation.ts:18-42` `COUNTERPARTY.coop` and `coopContract`; `negotiation.ts:31` `counterpartyKind` classifies co-op/buyer. | source-verified | pass |
+| Bounded persistence | `community.ts:461-484` bounded standing delta; `buyer-standing.ts#recordBuyerSale` records sales under the canonical key. | source-verified | pass |
+| No caller injection | `tools/registry/community.ts:423-428` caller-supplied `premium` is ignored; standing comes from state. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `getBuyerStanding` uses `buyerStandingKey` (elevator-staff folding; co-op id unchanged), blends delivery standing and regulator factor; no caller score.
-- `deliver_to_coop` reads that standing for premium (CR-01) and blacklist; `mirrorNeighbourStanding` writes the neighbour-side score after settlement.
-- Reputation scores bounded/persisted (`reputation.ts:199-242`).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Buyer standing reported — yes. Classification correct — yes. No arbitrary standing/premium injection — yes.
-
-## Findings raised here
-
-- CR-01 (Medium).
+No caller can inject standing or premium arbitrarily.

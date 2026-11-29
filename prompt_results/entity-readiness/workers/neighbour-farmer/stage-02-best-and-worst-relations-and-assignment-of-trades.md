@@ -1,34 +1,28 @@
-# Stage 2 — Best And Worst Relations And Assignment Of Trades
+# Stage 2: Best and worst relations and assignment of trades — Neighbour farmer
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | trade tool once |
-| Reachable | PASS | standing band reachable |
-| Executed | PASS | handler-derived terms |
-| Effective | PASS | low standing worse terms |
-| Observable/recoverable | PASS | bands visible |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `communityStandingBand` maps standing to visible band | `src/farmbench/engine/community.ts:119` | source-verified |
-| `communityTermsMultiplier` bounded formula published in `get_reputation` and used by `trade_with_neighbour` | `src/farmbench/engine/community.ts:137; src/farmbench/tools/registry/community.ts:322,751-858` | source-verified |
-| `trade_with_neighbour` validates neighbour/product/quantity, handler-derived price, grade/moisture gates | `src/farmbench/tools/registry/community.ts:720-869` | source-verified |
-| `buildSettlementTicket` uses persisted truth; get_community/get_reputation reflect state | `src/farmbench/engine/elevator.ts:871; src/farmbench/tools/registry/community.ts:294-362` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Standing band & terms | `community.ts:119` `communityStandingBand`; `:130-140` `communityPriceCents`/`communityTermsMultiplier`; `tools/registry/community.ts:751-755` applies standing-derived price in `trade_with_neighbour`. | source-verified | pass |
+| Worst relations | `community.ts:461` `adjustNeighbourStanding` bounded delta; `recordNeighbourComplaint` (`:516`) increments complaints and lowers standing, worsening terms through the same multiplier. | source-verified | pass |
+| NPC behaviour | `competitor-arena.ts` computes NPC arena behaviour and shared elevator capacity from catalog; `npc-hansen` participates as competitor. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `trade_with_neighbour` derives price from standing (src/farmbench/tools/registry/community.ts:751-858). _[source-verified]_
-- **Observation.** `communityStandingBand` and `termsMultiplier` published (src/farmbench/tools/registry/community.ts:322). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Standing changes trade pricing/terms; terms formula now implemented (NF-02 resolved).
+A low-standing farmer faces worse prices/terms; a published enumerable band table is still absent (documented).

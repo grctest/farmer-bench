@@ -1,25 +1,30 @@
-# Stage 03 — Pricing and settlement math
+# Stage 3 — Pricing and settlement math — futures position
 
-Verify integer-cent settlement from persisted state with losses past margin booked to `accounts_payable`. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. `futuresSettlementEntries` pays `max(0, margin+P&L)` and books losses past margin to `accounts_payable`; prices come from market truth. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Settlement | market-system.ts:918-960 `futuresSettlementEntries` pays `max(0, margin+P&L)`, credits unpaid loss to `accounts_payable` | source-verified | exact |
-| Mark | markets.ts:613,653 engine carry/convergence from published constants | source-verified | state-derived |
-| Readout defect | quotes.ts:622-624 publishes `round(notional*0.06)`; Night uses standing-widened floor | source-verified | FUT-01 |
+| Settlement pays non-negative cash | source-verified | `market-system.ts#futuresSettlementEntries` | present |
+| Losses past margin to accounts_payable | source-verified | same | present |
+| Mark from state, not caller | source-verified | market price resolver | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: close/settle tools and read tool
-- **Reachable**: requires open position
-- **Executed**: settlement entries posted on close/expiry
-- **Effective**: cash, margin, marketing and accounts_payable change from state truth
-- **Observable**: readout understates the call threshold (FUT-01)
-- **Settled / durable**: ledger balanced once
-- **Repeatable**: second close rejected
+| Gate | Trace |
+|---|---|
+| Public tool/action | `close_position`, Night settlement |
+| Exact schema | no caller settlement amount |
+| Registration / availability | markets domain |
+| Handler | closes at engine mark |
+| Engine mutation | `futuresSettlementEntries` posts cash/payable |
+| Scheduler/Night caller | Night market-system pass |
+| Persisted state / invariants | position status, ledger |
+| Observation / alert | P&L readout |
+| Ledger / NAV settlement | one settlement posting |
+| Exact source symbols | `futuresSettlementEntries` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: FUT-01 (Medium, open).
+## Findings raised here
+None.

@@ -1,11 +1,26 @@
-# Verification — feedlot cattle
+# Verification — feedlot cattle (current-source re-audit, 2026-11-28)
 
-Seed/ruleset/scenario/horizon: not pinned by a runtime run; no fixed-seed dispatcher probe was performed. All conclusions are source-verified; `bun test` and the full check chain were not run.
+Seed/ruleset/scenario/horizon: not pinned; no fixed-seed dispatcher probe authorized → runtime **not re-probed**. All conclusions **source-verified**; `bun test`, `lat check` and the check chain were not run.
 
-Source arithmetic: `cattlePhaseForAgeDays` starter ≤90 d, grower ≤365 d, finisher >365 d (`livestock-ration.ts:129-136`); a 180-day finish beginning around weaning sits mostly in starter/grower, so the `FEEDLOT_PURCHASE_WEIGHT_KG = 380` placement and the phase-gain seam matter (`livestock-growth.ts:40-45`).
+Source arithmetic: `cattlePhaseForAgeDays` starter ≤90 d, grower ≤365 d, finisher >365 d (`livestock-ration.ts:129-136`); a 180-day finish starting near 380 kg sits mostly in starter/grower, so the phase-gain seam matters.
 
 Method: registry/provider surface → `availableToolsForState` → `invokeTool` → handler → engine mutation → Night tick → observation → ledger/scoring → invariants; caller search for each named helper.
 
-Source can prove: catalog identity/caps (`feedlot` 0–60, 120000¢; `HERD_CAPACITY_CAPS.feedlot=60`), ration (`SPECIES_RATIONS:73-77`), phase gain factors and their callers, grade ladder and caller-arg isolation, 380→650 kg/180 d/FCR 6 curve (`livestock-growth.ts:63-74`). It cannot prove dispatcher success, cash ranking by grade, or pen profitability.
+## Evidence matrix
 
-Severity rule: Critical/High/Medium/Low; regression scenarios in `findings-and-fixes.md`.
+| Claim | Evidence class | Source | Result |
+|---|---|---|---|
+| `feedlot` 0–60 @ 120,000¢ | source-verified | `animals.json`, `registry-livestock-sales.ts:1316` | pass |
+| `beef_feedlot` alias location | source-verified | `registry-livestock-sales.ts:1361-1376`, `calibrated-livestock.ts:27,52-57` | FF-F1 |
+| Facility caps 600/1,000 | source-verified | `animals.json:231-250`, `buyLivestock:1582-1610` | enforced, not disclosed (FF-F2) |
+| Grain+hay ration / silage substitute | source-verified | `livestock-ration.ts:73-77` | pass |
+| Phase gain penalty live | source-verified (now-fixed) | `livestock-ration.ts:138-146`, `livestock-husbandry.ts:356`, `registry-livestock.ts:614` | resolved |
+| Grass-only grade cap | source-verified (now-fixed) | `livestock-processing.ts:229-239` | resolved |
+| 380→650 kg/180 d/FCR 6 | source-verified | `livestock-growth.ts:63-74` | pass |
+| Grade ladder / caller isolation | source-verified | `livestock-processing.ts:209-243`, `markets.ts#spotQuoteForLot` | pass; proof FF-F5 |
+| Pen mud/cold / pen_cleaning | source-verified gaps | `livestock-ration.ts:842`, `care.ts:54-135` | FF-F3/FF-F4 |
+| Ledger/NAV/invariants | source-verified | `ledger.ts`, `scoring.ts#computeNav:757`, `invariants.ts` | pass (source) |
+
+## What source cannot prove
+
+Dispatcher reachability, cash ranking by grade, or pen profitability. Committed artifacts are dated evidence only.

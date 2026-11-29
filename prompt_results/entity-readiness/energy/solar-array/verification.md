@@ -1,40 +1,32 @@
 # Verification — Solar array (`solar`)
 
-Verdict: **Partially functional**. Technical support: One solar site is catalog-backed, bounded, metered from state weather, settled once per year with a contracted floor and a caller-proof export sale, disclosed through status tools and included in NAV. The decommission payable has no discharge seam and the prompt cites one stale NAV path.. Economics: 900,000¢/acre capital, 120,000¢/acre reference revenue, 12 kW/acre at PR 0.8, 40% contracted floor and 8¢/kWh are source-verified constants; no fixed-seed 365-day payback was run, so payback/profitability is not claimed..
+## Method and labels
 
-## Method
+Source-only audit of current `src/` and the non-test `lat.md/` implementation map; no `bun test`, full check chain, fixed-seed dispatcher probe or live provider. Labels: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG / prior pack), **runtime-probed** (none), **historical** (prior audit text). Source-derived arithmetic can prove an impossibility or a constant, not a dispatcher success.
 
-1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
-2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
-3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
-4. Search for live callers of every named helper before calling any mechanic dead.
-5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
-6. Rewrite every deliverable in this folder; change nothing outside it.
+Persona parameters recorded: ruleset `standard`/current working tree, horizon 365 days plus a second year for settlement persistence (not executed), opening scenario `one empty field converted to a metered solar site`, seed not probed.
 
-## Persona record and evidence classes
+## Claims verified against current source
 
-- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent converts one empty field to a metered solar site and settles one year` / `365-day season plus a second year for settlement persistence (not run)`.
-- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
-- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
-- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
-- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
+| Claim | Current source | Label |
+| --- | --- | --- |
+| Catalog identity `solar`, 900,000/120,000 ¢/acre, 12 kW/PR 0.8, cap 20 | `diversified-enterprises.ts#ENERGY_TECHNOLOGIES:77`, `#ENERGY_ECONOMICS:87`, `#ENERGY_METER_PROFILES:98`, `#MAX_ENERGY_SITES:255` | source-verified |
+| Conversion guards, capital + 10% decommission, structure + `energyUse` seam | `diversified-enterprises.ts#convertFieldToEnergy:559-708` | source-verified |
+| Generation physics `capacityKw × PR × solarMj / 3.6`, integer kWh, condition factor | `diversified-enterprises.ts#energyKwhForDay:108-117`, `#energyCapacityFactor:120-123`, settlement :796-801 | source-verified |
+| Weather signal: `AMES_ANCHOR` 15.3, clear-sky curve, regime solar multipliers, `solarMjToday` | `calibrated-weather.ts:18,28`; `weather.ts:302,1651-1663`; `observe-views.ts:1620` | source-verified |
+| 40% floor, 8¢/kWh, once-per-year `ALREADY_SETTLED`, no caller kWh at tool | `diversified-enterprises.ts:103,105,754-896`; `diversification.ts:203-241` | source-verified |
+| 50% export share, meter credit, quote, once-only settlement, caller args ignored | `diversified-enterprises.ts:280,816,838-883`; `power-system.ts:369,441,464`; `diversification.ts:243-358` | source-verified |
+| NAV, decommission liability, resale basis; decommission discharge on divestiture | `scoring.ts#structureWriteDownCents:285`; `diversification.ts#retire_enterprise:675-747` | source-verified |
+| Observation discloses condition, capacity, floor, share, due day, enabling tools | `diversification.ts:527-563`; `observe-views.ts:787-798` | source-verified |
+| Invariants bound site count, liability, settled weather/multiplier | `invariants-extra.ts:238,261,273-276` | source-verified |
+| Prior remediation passes / audit map | `CHANGELOG.md:3-13`; `lat.md/entity-readiness-implementation.md:27-35` | committed-artifact |
 
-## What was deliberately not run
+## Not verified / explicitly not claimed
 
-- `bun test` and the full check chain (explicitly excluded by the prompt).
-- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
-- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+- No fixed-seed 365-day run, no dispatcher probe, no runtime success, payback or terminal-state claim.
+- Economics are source-derived constants only; one seed or generic reference profit does not establish this entity's profitability.
+- The below-floor / above-floor settlement counterfactual and the second-year repeat were **not** executed; only the guarding code paths were read.
 
-## Verification notes specific to this entity
+## Scope guardrails
 
-- The 40% floor and 8¢/kWh were proven by reading settledLotPrice branch logic, not by forcing a below/above-floor counterfactual.
-- The exported prices parameter of settleEnergyContracts (:802-807) is not reachable from the public tool, which passes only state-derived weather (:224-227).
-
-## Source-derived conclusions that do not require runtime
-
-- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
-- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
-
-## Deliverables rewritten in this pass
-
-- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.
+Wind, fields, storms, lenders and the grid were examined only where a solar energy action depends on them. The optional `extendedSystems.power.availabilityFactor` NAV bucket is treated as neutral (no producer) and not credited. No file outside the eight assigned `prompt_results/entity-readiness/...` folders was modified.

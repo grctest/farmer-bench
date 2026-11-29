@@ -1,40 +1,41 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (bin-and-silo steward farmer)
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
+Stage verdict: **Not verifiable** (source-only). Evidence: **source-verified** mechanics; **committed-artifact** baseline.
 
 ## Scope
-Compare `sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator` and direct sales; shrink, drying credit, dockage, queue cost, inventory removal, cash and NAV across repeated storage cycles.
+Compare `sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator` and direct sale paths: shrink, drying credit, grade/mycotoxin/inspection dockage, queue cost, inventory removal, cash and NAV across repeated storage cycles.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | sale tools registered once across outlets. | source-verified |
-| Reachable | outlet gates + lot lineage. | source-verified |
-| Executed | sale settlement runs once per outlet. | source-verified |
-| Effective | caller-price rejection; shrink/grade applied. | source-verified |
-| Observable/recoverable | specific rejection codes. | source-verified |
-| Settled/durable | cash/receivables once; `assertStateInvariants`. | source-verified |
-| Repeatable/economical | conditioned vs neglected arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
+| Exposed | `sell_spot`, delivery/haul/settle and direct-channel actions registered. | source-verified |
+| Reachable | Graded lots and delivery windows required; caller price rejected. | source-verified |
+| Executed | `settledLotPriceCents:205` is the quote/settlement authority at all outlets. | source-verified |
+| Effective | Shrink, moisture disposition and inspection dockage reach cash; `inspectionDefectReveal:743`. | source-verified |
+| Observable/recoverable | Market/status reads disclose grade, dockage and enabling tools. | source-verified |
+| Settled/durable | Inventory removal and cash post once; `assertBinEntryState:361`, `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | **Not established**: no authorized fixed-seed persona run; baseline belongs to scripted driver. | committed-artifact |
 
 ## Complete trace
-- **Tool/action and schema:** `sell_spot`, `schedule_delivery`, `haul_load`, `settle_elevator`, direct sales.
-- **Handler:** `tools/registry/logistics.ts#logisticsToolEntries`; `tools/registry/markets.ts`.
-- **Engine mutation:** `elevator.ts#elevatorMoistureDisposition` / `#inspectionDefectReveal`; `market-sale-paths.ts#settledLotPriceCents`.
-- **Scheduler/Night caller:** Night shrink/aging feed grade.
-- **Persisted state/invariants:** unique lot ids; inventory removal once.
-- **Observation/alert:** sale notices.
-- **Ledger/NAV:** balanced cash posting; `scoreFarmRun`.
-- Exact symbols: src/farmbench/engine/elevator.ts#elevatorMoistureDisposition / #inspectionDefectReveal; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents; src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun.
+- **Tool/action/schema:** `sell_spot`, `schedule_delivery`, `haul_load`, `settle_elevator`, direct-channel sales.
+- **Registration/availability:** `markets.ts`, `logistics.ts`, `market-channels.ts` entries; `TOOL_REGISTRY:579`.
+- **Handler:** market/logistics sale handlers.
+- **Engine mutation:** inventory removal, cash/receivable posts, dockage/shrink.
+- **Scheduler/Night caller:** `market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing`.
+- **Persisted state/invariants:** `assertBinEntryState:361`, `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** `postLedgerEntry:141`; `scoreFarmRun:968`.
+- **Exact symbols:** `src/farmbench/engine/market-sale-paths.ts:205`; `src/farmbench/engine/elevator.ts:743`; `src/farmbench/engine/market-system.ts:411`; `src/farmbench/engine/scoring.ts:968`; `docs/reference/scripted-year-baseline.json` (committed-artifact).
 
-## Positive path
-A fixed-seed conditioned-storage season yields higher NAV than neglect.
+## Positive path (proposed, not executed)
+Fixed-seed conditioned-storage season: assert lower shrink, better grade and higher NAV than neglect control.
 
-## Negative / guard path
-Seed-1 reference loss is not attributed to this persona (proposed probe required).
+## Negative / guard path (proposed, not executed)
+Neglected storage: assert shrink/heating dockage posts once and NAV falls; M-42-3/M-42-4 distort conditioning and mixing.
 
 ## Findings raised in this stage
-E-42-1 (economic, not verifiable). No runtime success claimed.
+E-42-1 (economic not verifiable). Storage support is source-verified; persona profitability is not claimed.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

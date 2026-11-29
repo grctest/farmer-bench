@@ -1,37 +1,30 @@
-# Verification — `corn_header_8row` (current-source re-run, 2026-11-28)
+# Verification — Corn header (8-row) (re-audit)
 
-## Method
-Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Every claim is labelled by evidence class; source arithmetic cannot prove runtime success.
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
 
-| Check | Source symbol | Class | Result |
-|---|---|---|---|
-| Unique 6.1 m combine header, four crops, three prices | `catalog/equipment.ts#parseEquipmentCatalog:177`; `equipment.json:802-827` | source-verified + committed-artifact | PASS |
-| Combine-only mount, scope, switch hour | `machinery.ts:701,797,636,777` | source-verified | PASS |
-| `corn_early` literal; no alias widening | `machinery.ts:797-802`; `equipment.json:820` | source-verified | PASS (CH-06 doc gap) |
-| 18% soybean mismatch priced | `harvest.ts:347-360`, `HEADER_MISMATCH_LOSS_PCT=18`, dock 5% (`:333`); `registry-work-order-harvest.ts` | source-verified | PASS |
-| Wear/hazard/grounding/fuel/repair-time live | `machinery.ts:232,266,578,1280,824`; callers in `machinery-system.ts`, `shop.ts:262` | source-verified | PASS |
-| Condition-driven resale + auction | `machinery.ts:400,477,1560`; `registry/machinery-auction.ts:186` | source-verified | PASS (CH-04 cash basis) |
-| Loss debited to lot | `harvest.ts:248`; `machinery-system.ts:1205` | source-verified | PASS |
-| Bin/moisture gates | `storage-logistics.ts:371,405`; `drying.ts:1000` | source-verified | PASS |
-| Storm/cold/flood | `infrastructure-assets.ts:751,870,1070`; `machinery-system.ts:1688` | source-verified | PASS |
-| Persistence / invariants | `tick.ts:80,103`; `observe.ts:2377`; `ledger.ts:141`; `scoring.ts:968` | source-verified | PASS |
-| Tool plumbing | `registry.ts:578,714,736,802`; `runner/dispatcher.ts:835`; `runner/tool-validation.ts:39` | source-verified | PASS |
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Evidence classes
-- **source-verified** — read from current `src/` during this audit.
-- **committed-artifact** — `catalog/data/equipment.json` values; dated evidence only.
-- **historical** — prior-audit IDs only.
-- **runtime-probed** — none (probe not authorized).
+## What was verified
 
-## Explicit non-probes
-No fixed-seed 365-day run; no profitability claim; no runtime second-season decay measurement; no seed-1/reference inference.
+- Catalog identity, literals and lead for `corn_header_8row` against `catalog/data/equipment.json` and `catalog/equipment.ts#parseEquipmentCatalog`.
+- `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys` and `invokeTool` for exposed/reachable gates.
+- Each named engine helper → live caller → Night/tick → observation → ledger/scoring → invariants, including every prior finding's exact symbol and line.
+- Post-invoke invariants (`runner/dispatcher.ts:1579`) and per-tick invariants (`engine/tick.ts:103`).
+- `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` as the implementation map.
 
-## Now-fixed items (verified against current source)
-1. **Pre-commit lodging alert** — `observe-alerts.ts:1081-1104`.
-2. **Combine-only mount + 1 h switch charge** — `machinery.ts:701,636,777` with live callers.
-3. **18% mismatch loss reachable/priced** — `harvest.ts:347-360` via harvest work-order handler.
-4. **Storm/cold header damage + flood protection** — live callers in `machinery-system.ts` / `infrastructure-assets.ts` / `registry/infrastructure.ts:802`.
-5. **Source-owned capacity** — width from catalog, not caller-supplied.
+## What was NOT verified
 
-## Stale claims removed from active findings
-700000¢ resale mismatch book-vs-cash reframed as CH-04; missing combine-mount check; uncharged switch hour; dead mismatch branch; absent `repairStructureToolEntries` (now a documented slice); storm/cold skips; caller-controlled capacity.
+- No fixed-seed dispatcher run: success paths, idempotency under `invokeTool` and multi-season persistence are **not runtime-probed**.
+- No `bun test`, no full check chain, no live model provider.
+- Economic profitability: not inferred from the scripted reference or one seed.
+
+## Deliverable completeness
+
+- README.md, findings-and-fixes.md, verification.md and 12 stage documents are present and rewritten against current source.
+- Every open finding carries an exact file/symbol fix plus positive and negative regression scenarios (see `findings-and-fixes.md`).
+
+## Consistency checks
+
+- All 8 assigned folders were rewritten; no folder outside the assignment was touched.
+- No source, test, config, prompt, `lat.md/` or golden/reference artifact was modified.
+- Evidence labels are applied per claim; resolved findings are marked, not silently dropped.

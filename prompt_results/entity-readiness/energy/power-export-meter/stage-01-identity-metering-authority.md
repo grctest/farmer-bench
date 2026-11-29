@@ -1,30 +1,43 @@
-# Stage 01 — Identity and metering authority — power export meter
+# Stage 01 — Identity and metering authority — Power export meter
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Verify no purchasable export site, 8¢ export/buy tariffs, 50% share, state-derived meter in status.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_power_status`, `get_enterprise_status`, `sell_power_export`, `settle_power_export` |
+| Registration + availability predicate | one status entry each; convert field only solar/wind |
+| Handler | `operations.ts:1001-1055`, `diversification.ts:497-615` |
+| Engine mutation | none (read-only status) |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | `power.exportMeterKwh` bounded in state |
+| Observation / alert | `exportQuote`, `gridExportShare`, `settlementDueDay` (:1040-1042) |
+| Ledger / NAV settlement | n/a |
+| Exact source symbols | `diversified-enterprises.ts:77`; `power-system.ts:48,51`; `diversified-enterprises.ts:280`; `operations.ts:1040-1042` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `POWER_EXPORT_CENTS_PER_KWH=8`, `POWER_BUY_CENTS_PER_KWH=8` | `engine/power-system.ts:48,51` |
-| source-verified: `ENERGY_GRID_EXPORT_SHARE=0.5`; technologies only solar/wind | `engine/diversified-enterprises.ts:280,77` |
-| source-verified: `creditPowerExportMeter`, `powerExportQuoteCents`, `settlePowerExport` exported | `engine/power-system.ts:369,441,464` |
-| source-verified: status tools expose metered balance from state | `tools/registry/operations.ts:1027`; `diversification.ts:558-562` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | technologies solar/wind only | `diversified-enterprises.ts:77` | source-verified | PASS |
+| 2 | 8¢ export / 8¢ buy | `power-system.ts:48,51` | source-verified | PASS |
+| 3 | 50% export share | `diversified-enterprises.ts:280` | source-verified | PASS |
+| 4 | meter from state | `operations.ts:1040`; `power-system.ts:450-453` | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `get_power_status` (`tools/registry/operations.ts:996`) and `get_enterprise_status.energySiteStatus` (`tools/registry/diversification.ts:540-563`) are the read surfaces; there is no `power export` field-conversion tool and no purchasable meter asset. `ENERGY_TECHNOLOGIES = ['solar','wind']`.
+All seven gates PASS in source. No field-conversion asset exists for the meter.
 
-**Schema/registration/exposure.** One entry per tool name in `TOOL_REGISTRY`, provider-visible; no placeholder. The meter is a field on `extendedSystems.power` (`exportMeterKwh`, credit/total, sequence, last export year/day).
+## Findings pinned to this stage
 
-**Availability/reachability.** Status is phase `*`; settlement is phase `M/A/E` and requires a positive metered balance.
+None.
 
-**Handler → engine → scheduler/Night.** `settleEnergyContracts` computes `exportKwh = round(kwhGenerated × 0.5)` and calls `creditPowerExportMeter` (`diversified-enterprises.ts:795-883`); Night power handling runs through `advancePowerNight`.
+## Stage verdict
 
-**Persisted state/invariants.** Meter kWh, credit sequences and year/day stamps persist; integer kWh and cents.
-
-**Observation/ledger/NAV.** Balance disclosed by status and observation; cash posted by settlement. The power-continuity NAV factor is neutral with no exporter credit.
-
-## Conclusion
-
-Identity is a state-owned meter fed by solar/wind settlement, not a purchasable asset. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+The meter is state-derived financial state with catalog-backed tariffs. Evidence class: **source-verified**.

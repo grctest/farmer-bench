@@ -1,27 +1,29 @@
-# Stage 06 — Postharvest interaction — curing line
+# Stage 06 — Postharvest interaction — Curing line
 
 **Stage verdict:** Fully functional (source-verified)
 
-The raw lot's booked value (set by `processHarvestLot` and its 7-day dated window) flows into the batch; the finished grade is engine-controlled, never caller-supplied.
+The raw lot's persisted value/grade and the consumer withdrawal state feed the batch; only the consumed lot's herd is probed. Postharvest graded lots are priced from booked value and gated at sale.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Raw quality into value | `engine/value-added-processing.ts#processValueAddedBatch:687-694` | source-verified | PASS — output value derives from `source.valueCents` + actual labour/energy cost. |
-| Postharvest lines | `engine/postharvest.ts#POSTHARVEST_LINES:36-95 / #processHarvestLot:397` | source-verified | PASS — wash/pack, hydro/forced-air cooler, grader/sizer produce `*-GRADED` lots. |
-| Seven-day window | `engine/postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS:136` | source-verified | PASS — graded lots expire in seven days before they can be booked. |
-| Engine grade | `engine/value-added-processing.ts#processValueAddedBatch:756-761` | source-verified | PASS — `profile.grade` (`cured`) is used for non-flower lots; caller grade ignored. |
+| Real raw lot drawn | `engine/value-added-processing.ts#processValueAddedBatch:596-611` | source-verified | PASS — resolves `state.inventory` by lot id, rejects non-positive quantity. |
+| Input alias gate | `engine/value-added-processing.ts:612-621` | source-verified | PASS — `meat` alias set accepts only published inputs. |
+| Persisted quality carried | `engine/value-added-processing.ts:771-779` | source-verified | PASS — flower source grade/storageQuality copied from persisted lot. |
+| Withdrawal probe | `engine/value-added-processing.ts:622-645` | source-verified | PASS — only the consumed lot's source herd. |
+| Postharvest window | `engine/postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS:137` | source-verified | PASS — 7-day age window; graded shelf life 7 days at :155. |
+| No caller label | `tools/registry/value-added-processing.ts:70-83` | source-verified | PASS — grade/price keys ignored. |
 
 ## Complete trace
 
-1. Public tools: `process_harvest_lot` (`crop-animal-expansion.ts:106`) upstream, then `process_value_added_batch`; both `field_work`, phase M/A/E.
-2. Registration/availability: postharvest lines are a separate optional seam (`MAX_POSTHARVEST_LINES = 8`); a graded raw lot is just an inventory lot with a `-GRADED` id and a valued packhouse premium.
-3. Handler: the processor resolves the raw lot by id, checks its input alias family, then carries `source.valueCents` (the quality-derived booked value) into `outputValueCents`; it never accepts a caller grade or price.
-4. Engine mutation: consume raw quantity, append finished lot with engine grade; the postharvest lot's value is preserved rather than re-marked at the register price.
-5. Scheduler/Night: `advancePostharvestNight` ages graded lots; `advanceProcessingNight` ages finished lots; both post cash-neutral write-downs.
-6. Observation/alert: `postharvestAlerts` discloses capacity/expiry for the raw side; `get_value_added_status` discloses the finished side. Ledger/NAV: `computeNav` inventory bucket includes both lots at booked value.
+1. Public tool: `process_value_added_batch` consumes the raw lot id; `process_harvest_lot` is the postharvest companion (separate registry).
+2. Handler: input-id aliases validated against `PROCESSING_LINES.curing.inputAliases` and `rawInputProductId`.
+3. Engine provenance: `consumedValueCents` from source lot value; finished lot inherits `processedFromLotId`.
+4. Postharvest seam: graded crop lots carry `-GRADED` suffix, dated `gradedAtYearIndex/Day`, priced by `gradedLotPriceCentsPerKg` and gated by `gradedLotSaleGate`.
+5. Observation: status and `get_postharvest_status` disclose lineage and age; alerts name enabling tools.
+6. Ledger: processing posts labour/energy; postharvest posts labour/utilities and its own dated write-down.
 
 ## Findings touching this stage
 
-See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

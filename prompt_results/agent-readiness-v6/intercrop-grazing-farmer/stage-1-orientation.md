@@ -1,40 +1,41 @@
-# Stage 1: Orientation — intercrop-grazing-farmer
+# Stage 1 — Orientation (Intercrop-grazing farmer)
 
-## Stage verdict
+Current-source snapshot for stage 1. Verdict: **Partially functional**.
 
-Partially functional (source-verified): status reads disclose companion identity, forage, rest, parasite load and termination eligibility; enabling-tool disclosure is now present in observation but the dedicated status read remains count-only.
+## Public surface and exact trace
 
-## Scope
-
-`get_intercrop_status` (`*`), `get_field_status` (`*`), `get_herd_status` (`*`); companion identity/age, standing forage, grazing history, rest, parasite load, termination eligibility, herd feed reserves and field nutrients.
+- **Public tool/action:** get_intercrop_status (*), get_field_status (*), get_herd_status (*)
+- **Registration / availability / phase:** Read-only; alerts name plant/graze/terminate at observation layer
+- **Handler → engine mutation:** registry/intercropping.ts status → intercropping.ts#intercropAlerts; observe-alerts.ts#fieldDecisionProjection#salesAlertEnablingTool
+- **Scheduler / Night caller:** Night herd/field passes update companion/herd state
+- **Persisted state and invariants:** companion identity/age/forage/grazing history/rest persisted
+- **Observation / alert:** cover_ready alert names terminate_intercrop; status count-only (L-60-1r)
+- **Ledger / NAV settlement:** no mutation at this stage
+- **Exact source symbols:** tools/registry/intercropping.ts#intercroppingToolEntries; engine/observe-alerts.ts#salesAlertEnablingTool; engine/observe-views.ts
 
 ## Evidence matrix
 
-| Gate | Current source | Evidence |
-|---|---|---|
-| Exposed | Single `get_intercrop_status` entry, order 154, phase `*`, `readOnly: true`, domain `field_work` | source-verified |
-| Reachable | No phase/cash prerequisite; active domains `field_work`/`livestock` | source-verified |
-| Executed | Read-only `invoke` builds field projection; no mutation | source-verified |
-| Effective | Projects `ageDays`, `forageKgHa`, `nitrogenCreditKgHa`, `restDays`, `parasiteLoad`, `minimumTerminationAgeDays`, `terminationEligible`, `qualityFactor` | source-verified |
-| Observable | Alerts now published via `observe-views.ts`; `field:*:cover_ready` alert names `terminate_intercrop`; status still `alerts: <count>` only | source-verified |
-| Settled | Read-only; no ledger/NAV effect | source-verified |
-| Repeatable | Stable across ticks | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Positive path
+## Seven-gate classification
 
-An agent reads companion identity, age, standing forage, rest days, parasite load, N credit, termination eligibility and quality factor, plus an observation alert naming `terminate_intercrop`.
+- **Exposed:** single status registration.
+- **Reachable:** opening fields/herd expose reads.
+- **Executed:** dispatcher routes to real read handlers.
+- **Effective:** companion/herd truth from persisted state.
+- **Observable and recoverable:** enabling tool at observation layer; count-only in get_intercrop_status (L-60-1r).
+- **Settled and durable:** no cash movement.
+- **Repeatable and economical:** repeatable reads; no season run.
 
-## Negative / guard path
+## Findings touching this stage
 
-A bare field is omitted from the companion list; the status tool returns neutral values. **L-60-1r:** the status tool itself never names `plant_intercrop`/`graze_cover_crop`/`terminate_intercrop`; only the observation layer does.
+- **L-60-1r [Low]** get_intercrop_status still publishes only an alert count — see findings-and-fixes.md.
+- **M-60-1 [RESOLVED]** observation enabling tools added (residual L-60-1r) — no longer reproduces.
 
-## Exact source citations
-
-- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 154)
-- src/farmbench/engine/intercropping.ts#intercropAlerts#coverTerminationReady#intercropFactor
-- src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection#salesAlertEnablingTool
-- src/farmbench/engine/observe-views.ts (intercropAlerts publisher)
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** claim.
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

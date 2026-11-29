@@ -1,6 +1,6 @@
-# Stage 6 — Quality aging
+# Stage 6 — Quality aging (bin-and-silo steward farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
 `advanceStoredCropQuality`, grain aging, mixing dockage, elevator moisture disposition into settled grade/value; storage-age thresholds, root-weight conversions, one writer per quality path.
@@ -9,32 +9,33 @@ Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | grade/status reads exposed. | source-verified |
-| Reachable | derived from stored lots. | source-verified |
-| Executed | Night aging writes grade. | source-verified |
-| Effective | grade/value change; one writer. | source-verified |
-| Observable/recoverable | status reflects grade. | source-verified |
-| Settled/durable | grade persists with lot. | source-verified |
-| Repeatable/economical | aging deterministic. | source-verified |
+| Exposed | Quality/moisture status reads registered. | source-verified |
+| Reachable | Requires stored lots with dated history. | source-verified |
+| Executed | `advanceStoredCropQuality:1005` ages lots; `grainGradeAfterAging:968` / `settlementGradeAfterStorage:1065` read persisted age. | source-verified |
+| Effective | `elevatorMoistureDisposition:362` and dockage reach settled price; `rootQuantityCwt:79` handles root units. | source-verified |
+| Observable/recoverable | Status discloses grade/aging and next enabling tool. | source-verified |
+| Settled/durable | Grade written on lot once per path; `assertBinEntryState:361`. | source-verified |
+| Repeatable/economical | Aging monotonic with storage time; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** storage/status reads; sale-grade reads.
-- **Handler:** read tools.
-- **Engine mutation:** `crop-quality.ts#advanceStoredCropQuality`.
-- **Scheduler/Night caller:** Night quality pass.
-- **Persisted state/invariants:** unique lot ids; `assertBinEntryState`.
-- **Observation/alert:** grade in status.
-- **Ledger/NAV:** grade feeds sale price via `settledLotPriceCents`.
-- Exact symbols: src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality; src/farmbench/engine/markets.ts#grainGradeAfterAging; src/farmbench/engine/elevator.ts#settlementGradeAfterStorage; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents.
+- **Tool/action/schema:** `get_storage_status`, `get_market_prices`, elevator/settlement reads.
+- **Registration/availability:** observability/market registry; `TOOL_REGISTRY:579`.
+- **Handler:** read handlers; Night quality writer.
+- **Engine mutation:** `crop-quality.ts#advanceStoredCropQuality:1005`; `markets.ts#grainGradeAfterAging:968`; `elevator.ts#elevatorMoistureDisposition:362`, `#settlementGradeAfterStorage:1065`.
+- **Scheduler/Night caller:** Night quality pass advances stored lots.
+- **Persisted state/invariants:** lot grade/age/dockage; `assertBinEntryState:361`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** grade affects `market-sale-paths.ts#settledLotPriceCents:205`.
+- **Exact symbols:** `src/farmbench/engine/crop-quality.ts:1005`; `src/farmbench/engine/markets.ts:968`; `src/farmbench/engine/elevator.ts:362,1065`; `src/farmbench/engine/market-sale-paths.ts:205`.
 
 ## Positive path
-Age a lot past its threshold; assert grade/value downgrade at sale.
+Hold a lot past an aging threshold; assert a grade downgrade reaches the settled quote.
 
 ## Negative / guard path
-Sell a fresh lot; assert no aging dockage.
+Sell before aging; assert full grade. Guard: only one writer updates grade per quality path in current source.
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

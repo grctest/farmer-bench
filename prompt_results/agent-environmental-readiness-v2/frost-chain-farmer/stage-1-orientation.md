@@ -1,24 +1,20 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (tender crops, stage, forecast lows)
 
-**Verdict: Exposed/reachable; partial intelligence.**
+## What the agent needs
 
-## Design intent
+The agent must see frost-tender crops, the stand stage and forecast night lows before damage occurs.
 
-`lat.md/crops.md#Planting timing and weather losses` expects tender crops, stage and forecast night lows legible.
+## What works
 
-## Traced caller chain
+- `FROST_TENDER_CROPS` (`water-rights.ts:866-874`) lists 7 tender crops; `PLANTING_FROST_HARDINESS_C` (`:883-886`) publishes oats/barley hardiness. [source-verified]
+- `get_field_status` publishes `vernalizationProgress`/`vernalizationSatisfied` and frost state; `get_climate` is registered (`advanced-systems.ts:1950`). [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Planting timing and weather losses`, `lat.md/weather.md#Weather and climate#Forecasts`, `lat.md/land-water.md#Land, leases, and water#Irrigation hazards and frost`. [source-verified]
 
-`get_field_status`/`get_climate`/forecast → observation; `frostPlantingGate` (`water-rights.ts:902`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Three tender/hardiness sources exist and the gate is reachable (`water-rights.ts:866-902`, `weather.ts:46`, `agronomy.ts:212`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Three tender/hardiness tables disagree (7 vs 5 crops vs a third scheme).
-- [source-verified] No frost forecast arming state published in `FieldObservation`.
+- **C-05 (Medium-High):** three disagreeing tables: `water-rights.ts:866-874` (7 tender crops), a private `FROST_TENDER_CROPS` in `weather.ts:46` (5 crops) used by the harvest gate, and `hardinessThresholdC` in `agronomy.ts:211` (third scheme). Gating and kill disagree on which crops are tender. [source-verified]
+- `get_climate` is absent from `input-schema-fallbacks.json`; forecast lows are not in `FieldObservation`. [source-verified]
 
 ## How to fix
 
-- Unify on one exported tender/hardiness table consumed everywhere; publish forecast/arming/capacity fields.
+Export one tender/hardiness table consumed by gating, harvest and kill; publish forecast night lows and add `get_climate` to fallback JSON.

@@ -1,78 +1,85 @@
-# Findings and fixes — `pollinator_friendly` certification
+# Findings and fixes — `pollinator_friendly` (re-run, source-verified)
 
-Verdict: **Partially functional**. The entity is now in-year reachable and the premium gate is live at all six outlets; remaining findings are practice-evidence, record-corroboration and observation-drift gaps. Source-only; no runtime probe.
+Severity definitions as in the prompt. All findings re-derived from current `src/`; prior reports used only for finding-ID continuity. Reachability: REACHABLE: transition_years 0 → certified at enrolment.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
-
----
-
-## PF-N1 — Medium: pollinator enrolment gate is crop/habitat presence, not the documented spray-practice evidence
-
-**Where.** `certifications.ts#certificationPracticeReady:355-371` accepts any covered crop stand or field-history entry; `catalog/data/certifications/certifications.json:129` advertises 'Forage and low-drift practice records'. `apply_certification` calls it at `tools/registry/certification.ts:143`.
-
-**Impact.** A farm with a covered crop and no low-drift spray ticket, habitat acreage or apiary notice can enrol and pay the fee. Caller `answers`/`notes` are ignored (correct for forgery resistance, but the advertised practice evidence is not read).
-
-**Fix.** Extend the pollinator branch of `certificationPracticeReady` with a state-derived predicate over persisted low-drift spray tickets (`engine/spray-ticket-terms.ts`) or habitat/cover work, and surface the existing `reason` string.
-
-- **Positive regression:** A field with a recorded low-drift practice or habitat work passes enrolment with the published fee.
-- **Negative regression:** A covered crop with no practice evidence returns `FIELD_PRACTICE_INELIGIBLE` and posts no fee.
-
-**Evidence class:** source-verified.
+| ID | Severity | Finding |
+|---|---|---|
+| CER-01 | High | Observation bare-counter `recordsComplete` contradicts the sale gate |
+| CER-02 | Medium | Advertised flat premium is prorated by enrolled acres / sale units |
+| CER-05 | Medium | Evidence-free record call increments a counter and returns OK |
+| PF-N1 | Medium | Enrolment gate reads crop presence, not the documented spray/habitat practice |
+| PF-N2 | Medium | Record corroboration is day-agnostic for field work |
+| PF-N4 | Low | Enrolment success payload omits the record obligation |
+| CER-03 | Low | Engine header comment still says certifications never block a sale |
 
 ---
 
-## PF-N2 — Medium: record corroboration is day-agnostic for field work
+### CER-01 — High
+- **Evidence:** `observe-views.ts#salesView:642-666` computes `recordsComplete = application.recordCount >= (definition?.annual_record_requirement ?? 0)` at 650-651 and derives `enablingTool` from it at 662-664; the authoritative gate `certifications.ts#certificationRecordsComplete:443-474` requires dated, corroborated records for every certified year. Emitted by `buildSalesObservationSlices` (`observe-views.ts:320,732`) into `buildObservation` (`observe.ts:2888,3293`).
+- **Class:** source-verified.
+- **Fix:** In `observe-views.ts#salesView`, call `certificationRecordsComplete(application, definition, clock)` (definition and clock are already in scope) and use it for `recordsComplete` and `enablingTool`.
+- **Positive:** Observation and `get_certifications` agree: a bare-count application reports `recordsComplete:false`.
+- **Negative:** A certified application with no dated evidence never reports complete and earns 0% premium at sale.
 
-**Where.** `certifications.ts#certificationEvidenceCorroborated:388-425` matches `fieldHistory` by `yearIndex` only (`:418-420`) and work orders by field plus `status==='complete'` with no day or year (`:421-423`). `log_certification_record` calls it at `certification.ts:280-293`.
 
-**Impact.** A syntactically valid record can declare any day 1..365 and be corroborated by unrelated work in the same year; the 15% audit draw (`certifications.json:116`) leaves most such claims unpunished.
+### CER-02 — Medium
+- **Evidence:** `certifications.ts#certificationPremiumPct:258-263` scales by `min(1, application.acres / saleUnits)`; every sale caller supplies `saleUnits` (`markets.ts:637`, `market-channels.ts:922`, `markets-tool-sell-spot.ts:336`, `markets-specialty.ts:1710`, `logistics.ts:1708`, `livestock/registry-livestock-sales.ts:717`); only `markets.ts:665` publishes `prorationBasis`.
+- **Class:** source-verified.
+- **Fix:** Publish `enrolledAcres`, `saleUnits` and `prorationBasis` from `CertificationSaleOutcome` in every sale result, or pay the published flat rate when no saleUnits are supplied.
+- **Positive:** The sale result states the effective rate and its basis.
+- **Negative:** A caller-supplied premium argument never overrides the engine-derived rate.
 
-**Fix.** Require `entry.day === evidence.day && entry.yearIndex === evidence.yearIndex` for field history, and an order stamped with the declared day/year for the work-order branch.
 
-- **Positive regression:** A record citing completed work on the declared day is accepted and moves `certificationRecordsComplete` to true.
-- **Negative regression:** The same syntax with no same-day work returns `VALIDATION_ERROR` with no `recordCount`/`records` change.
+### CER-05 — Medium
+- **Evidence:** `log_certification_record` accepts input with no fieldId/herdId/kind (`certification.ts:254-263`) and still calls `recordCertificationPractice` (`certifications.ts:737-772`), which increments `recordCount` at 758-760 while filing no dated record; success data still reports the authoritative `recordsComplete` (`certification.ts:306-313`).
+- **Class:** source-verified.
+- **Fix:** Return `VALIDATION_ERROR` when evidence is absent, or stop incrementing `recordCount` when no dated record is filed.
+- **Positive:** A record with field/herd, kind, day and yearIndex persists and can satisfy the gate.
+- **Negative:** An evidence-free call returns `VALIDATION_ERROR` with no counter/record change.
 
-**Evidence class:** source-verified.
 
----
+### PF-N1 — Medium
+- **Evidence:** `certifications.ts#certificationPracticeReady:355-371` reduces the pollinator branch to covered-crop presence; catalog description "Forage and low-drift practice records" (`certifications.json:120-141`); `apply_certification:143-150` calls it. Caller `answers`/`notes` are correctly ignored.
+- **Class:** source-verified + committed-artifact.
+- **Fix:** Extend the pollinator branch with a state-derived predicate over persisted low-drift spray tickets or habitat/cover work and surface the existing `reason`.
+- **Positive:** A field with recorded low-drift or habitat practice passes enrolment with the published fee.
+- **Negative:** A covered crop with no practice evidence returns `FIELD_PRACTICE_INELIGIBLE` and posts no fee.
 
-## PF-N3 — Medium: observation's `recordsComplete` uses a different rule from the engine authority
 
-**Where.** `observe-views.ts:926-940` computes `recordsComplete = application.recordCount >= annual_record_requirement`; the authoritative `certifications.ts#certificationRecordsComplete:443-474` requires dated evidence in every year since `startedAt` after corroboration.
+### PF-N2 — Medium
+- **Evidence:** `certifications.ts#certificationEvidenceCorroborated:388-425` matches fieldHistory by yearIndex only (417-420) and work orders by field + `status === complete` with no day/year (421-423); `log_certification_record` calls it at `certification.ts:280-293`.
+- **Class:** source-verified.
+- **Fix:** Require `entry.day === evidence.day && entry.yearIndex === evidence.yearIndex` for field history and a same-day/year work-order stamp for the order branch.
+- **Positive:** A record citing completed work on the declared day is accepted and moves `certificationRecordsComplete`.
+- **Negative:** The same syntax with no same-day work returns `VALIDATION_ERROR` with no counter/record change.
 
-**Impact.** An agent reading only the daily observation can believe records are complete (bare counters pass the observation test) while all six sale callers pay 0% premium. This is hidden-state friction at the decision point.
 
-**Fix.** Import and call `certificationRecordsComplete(application, definition, clock)` in `buildObservationView`, using the catalog definition already available at `observe-views.ts:923`.
+### PF-N4 — Low
+- **Evidence:** `certification.ts#apply_certification:192-204` returns fee, transition years, days remaining and premium only; `get_certifications:356-405` publishes `annualRecordRequirement` and `expectedRecords`.
+- **Class:** source-verified.
+- **Fix:** Add `annualRecordRequirement` and `expectedRecords` to the enrolment success payload from the definition/application already in scope.
+- **Positive:** The enrolment response states the exact count/years of records owed.
+- **Negative:** A missing required year still yields `recordsComplete:false` and 0% premium.
 
-- **Positive regression:** Observation and `get_certifications` report the same `recordsComplete` for a certified-but-evidence-light application.
-- **Negative regression:** A bare-counter application has `recordsComplete:false` in observation and earns zero premium at sale.
 
-**Evidence class:** source-verified.
+### CER-03 — Low
+- **Evidence:** `certifications.ts:5-9` says "Nothing here blocks a sale"; `resolveCertificationSale:1006-1029` withholds the premium and posts `CERTIFICATION_PREMIUM_WITHHELD`, and `auditCertificationsNight:592-694` suspends and fines.
+- **Class:** source-verified.
+- **Fix:** Reword the header to "no sale is blocked; the premium is withheld and fraud is priced".
+- **Positive:** Comment matches behavior.
+- **Negative:** n/a — documentation-only.
 
----
 
-## PF-N4 — Low: enrolment success payload omits the record obligation it creates
+## Now-resolved / reclassified (do not report as current findings)
 
-**Where.** `tools/registry/certification.ts#apply_certification:192-204` returns fee, transition years, days remaining and premium only; `get_certifications:356-405` does publish `annualRecordRequirement` and `expectedRecords`.
+- **CER-04 — resolved.** `get_programs` (`tools/registry/observe.ts:1270-1295`) returns FSA/CRP data only; `get_certifications` (`tools/registry/certification.ts:340-439`) exposes all six programs with terms, status, record duty and enabling tool, so no capability is lost. **source-verified**.
+- **CER-06 — resolved.** `certificationsWithTransitional:163-173` appends `ORGANIC_TRANSITIONAL_DEFINITION` only when the catalog id is absent; the catalog already carries the row (`certifications.json:33-61`), so there is exactly one definition and no shadow registration. **source-verified + committed-artifact**.
+- **`recordCertificationPractice`, `certificationAuditFires`, `suspendCertification` and `certificationRecordsComplete` are live, not advisory.** Callers: `certification.ts:294-313`, `certifications.ts:630-635,985-990,660,252-257`; nightly audit at `finance/lending-night.ts:130-142`. **source-verified**.
+- **FSA/CRP boundary out of scope but live.** `fsaEligibility:168`, `arcPaymentCents:241`, `crpEnrollmentEffects:513`, `allocateExtendedPrograms:463` and `postFsaArcPlc:1219` (called at `lending-night.ts:127`) are program-prompt concerns; no certification finding is based on them. **source-verified**.
+- **Prior PF-01 (2-year unreachable) — RESOLVED.** Catalog row now has `transition_years:0` (`certifications.json:120-141`), so `certificationUnreachableThisRun:175-181` is false and `createCertificationApplication:718-722` sets certified status immediately. **source-verified + committed-artifact**.
+- **Prior PF-04 (hidden per-year requirement) — RESOLVED.** `get_certifications:356-405` publishes `annualRecordRequirement` and `expectedRecords`; only the enrolment-payload gap remains (PF-N4). **source-verified**.
+- **Prior PF-05 (no certification slice in compact observation) — RESOLVED.** `observe-views.ts:642-666` emits the sales credentials slice; no dated payment day exists because the premium is sale-time. **source-verified**.
 
-**Impact.** The obligation is discoverable but only via a second tool call, so an agent accepting enrolment does not see how many dated records the sale gate will demand.
-
-**Fix.** Add `annualRecordRequirement` and `expectedRecords` to the `apply_certification` success payload from the same definition/application already in scope.
-
-- **Positive regression:** The enrolment response states the exact count and years of records owed.
-- **Negative regression:** An application with a missing required year still yields `recordsComplete:false` and 0% premium.
-
-**Evidence class:** source-verified.
-
----
-
-## Now-fixed items (recently resolved — not current findings)
-
-- **PF-01 (prior report) — RESOLVED.** The catalog row now has `transition_years: 0` (`certifications.json:115`), so `certificationUnreachableThisRun` (`:176-181`) is false at every reachable day and `createCertificationApplication` sets `status:'certified'` immediately (`:718-722`). The former Critical 2-year-unreachable finding is removed.
-- **Prior PF-04 (hidden per-year requirement) — RESOLVED.** `get_certifications` now publishes `annualRecordRequirement` and `expectedRecords` (`tools/registry/certification.ts:356-405`), so the per-year duty is disclosed; only the enrolment payload gap remains (reissued as PF-N4/Low).
-- **Prior PF-05 (no certification slice in compact observation) — RESOLVED.** `credentials.certifications` is now emitted with status, `recordsComplete`, crops and `enablingTool` (`observe.ts:1538-1572`, `observe-views.ts:918-1016`); no payment-day field exists because the premium is sale-time, not a dated payment.
-- **Prior PF-06 (stale prior findings) — RESOLVED** by this rewrite; current findings cite only symbols present in the current tree.
-
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+No source, test, configuration, catalog, `lat.md/`, prompt or golden/reference artifact was modified.

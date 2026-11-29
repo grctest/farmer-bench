@@ -1,35 +1,32 @@
-# Chicken farmer (layers / broilers) — agent-readiness v6
+# Chicken farmer (layers / broilers) — agent-readiness re-audit (current source)
 
-**Overall verdict: Partially functional.** Technical support is largely live (one provider-visible `manage_poultry`, hatchery/layer Night passes with a live owner-only caller, calibrated timing constants that fit the 365-day horizon, state-derived egg quality, shared sale gate). The loop is partially functional because the incubator cap forces multi-batch flow, care actions are split across tool names, registered-vs-unregistered egg accrual is hidden, and there is no dedicated poultry withdrawal status. **Economic viability is not verifiable** from a source-only audit.
+**Overall verdict: Partially functional. Technical support: strong for the core poultry loop, partial for discovery. Economic viability: not verifiable.** Evidence class: **source-verified** for all findings; **committed-artifact** for the dated reference; **runtime-probed: none**; **historical** only where a prior audit is named.
 
-**Audit date:** 2026-11-28 (re-run against current source; prior folder dated 2026-11-27 was stale). **Recorded run settings for evidence:** seed 1, `standard` ruleset, opening scenario = default livestock-enabled farm, horizon = 365 days. **No dispatcher or model run was executed** (no operator authorization), so no finding is labelled runtime-probed.
+Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no layer-only or broiler-only fixed-seed driver exists, so no persona profitability is claimed.
 
-**Evidence classes:** source-verified (direct current-source read), committed-artifact (dated reference), runtime-probed (none), historical (prior audit only).
+## Stage index (section 3 of the prompt)
 
-## Stage index
-
-| # | Stage | Verdict | Findings |
+| Stage | File | Verdict | Top finding |
 |---|---|---|---|
-| 1 | [Orientation](stage-1-orientation.md) | Partially functional | CHK-03, CHK-04 |
-| 2 | [Acquisition](stage-2-acquisition.md) | Fully functional | — |
-| 3 | [Setup](stage-3-setup.md) | Partially functional | CHK-02, CHK-04 |
-| 4 | [Daily care](stage-4-daily-care.md) | Partially functional | CHK-03 |
-| 5 | [Health and breeding](stage-5-health-and-breeding.md) | Partially functional | CHK-05 |
-| 6 | [Production](stage-6-production.md) | Fully functional | — |
-| 7 | [Harvest and sale](stage-7-harvest-and-sale.md) | Fully functional | — |
-| 8 | [Profit](stage-8-profit.md) | Not verifiable (runtime) | CHK-01 |
+| 1. Orientation | `stage-1-orientation.md` | Partially functional | CHK-03 |
+| 2. Acquisition | `stage-2-acquisition.md` | Fully functional (technical) | CHK-01 |
+| 3. Setup | `stage-3-setup.md` | Partially functional | CHK-02 (resolved), CHK-04 |
+| 4. Daily care | `stage-4-daily-care.md` | Partially functional | CHK-03 |
+| 5. Health and breeding | `stage-5-health-and-breeding.md` | Partially functional | CHK-05 |
+| 6. Production | `stage-6-production.md` | Partially functional | CHK-04 |
+| 7. Harvest and sale | `stage-7-harvest-and-sale.md` | Fully functional (technical) | CHK-01 |
+| 8. Profit | `stage-8-profit.md` | Not verifiable | CHK-01 |
 
-## Findings summary (5 active)
+## Finding summary
 
-| ID | Severity | Finding |
-|---|---|---|
-| CHK-01 | High | No fixed-seed layer/broiler-only margin; reference unprofitable (committed-artifact) |
-| CHK-02 | Medium | 500-egg incubator cap forces five-batch broiler flow |
-| CHK-03 | Medium | Care actions split across tool names; enum wider than one handler table |
-| CHK-04 | Medium | Registered vs unregistered egg accrual is hidden state |
-| CHK-05 | Low | No dedicated poultry withdrawal/standstill status tool |
+**4 open findings** — CHK-01 High; CHK-03/CHK-04 Medium; CHK-05 Low. Full fixes and regression scenarios in `findings-and-fixes.md`.
 
-Full detail with exact fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md). Verification method: [verification.md](verification.md).
+## Now-fixed / no-longer-reproducing items
 
-## Now-fixed / resolved since prior audit
-No prior CHK finding was resolved; all five were re-verified as still present in current source. Recently fixed generic gaps that this persona depends on were re-confirmed live: caller-forged husbandry `skill` is now ignored via `engine/routine-husbandry.ts#routineOperatorSkill` (remediation-state, v4 wave 1), and the single `engine/livestock-sale-gate.ts#livestockSaleGate` plus `engine/livestock-value.ts#removeHeadAndValue` now govern every livestock outlet (v4 remediation sweep).
+**CHK-02 resolved:** the incubator cap no longer forces five separate `set_eggs` calls. `poultry.ts#setEggs` (`:160-221`) now plans up to `MAX_POULTRY_BATCHES = 12` sequential batches in one call and returns `batchesPlanned` plus `expectedPlacementDays`, with a `VALIDATION_ERROR` carrying `capacityEggs`/`maxBatches`/`maxEggs` when the cap is exceeded — exactly the proposed fix. [source-verified]
+
+Also re-confirmed still fixed from earlier waves: caller-forged husbandry `skill` ignored (`engine/routine-husbandry.ts#routineOperatorSkill`); unified sale gate and head/value write-down govern all outlets (`livestock-sale-gate.ts`, `livestock-value.ts`). [source-verified]
+
+## Evidence limits
+
+No runtime probe, no `bun test`, no full check chain. Source-derived timing fit (21 + 126 days; 63-day broiler growout) is proven; dispatcher success and persona profitability are not.

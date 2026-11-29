@@ -1,33 +1,22 @@
-# Stage 6 — Sale and profit — honey farmer
+# Sale and profit — honey farmer
 
-**Verdict: Not verifiable (runtime). Evidence: source-verified for wiring; committed-artifact for reference.**
-
-`sell_product honey_extracted` through spot/auction/processor channels must enforce buyer standing/capacity, oversupply/carryover, lot holds, residue/traceability, caller-price rejection and one cash/receivable/NAV posting.
+**Verdict: Not verifiable — no apiary-only fixed-seed reconciliation (HNY-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Exposed | `tools/registry/markets.ts#marketsToolEntries`, `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | registered | source-verified |
-| Standing | `engine/buyer-standing.ts#getBuyerStanding/#buyerStandingBlock` | single counterparty accessor; `BUYER_SUSPENDED` blocks before quote (v6 remediation) | source-verified |
-| Buyer channels | `engine/apiary-gates.ts`, `engine/apiary-booking-fee.ts`, `engine/direct-channels.ts` | capacity/standing enforced | source-verified |
-| Sale blocks | `engine/food-safety.ts#apiarySaleBlocked`, `honeyTradeBlocked` | every outlet calls it (`markets.ts:727`, `market-channels.ts:731`, `community.ts:336`, `registry-livestock-sales.ts:419`) | source-verified |
-| Settlement | `engine/market-sale-paths.ts#settledLotPriceCents`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | engine quote; one posting; NAV reconciles | source-verified |
-| Reference | `README.md:3` | mixed driver unprofitable seeds 1–3 | committed-artifact |
+| Reference | `scripted-year-baseline.json` | mixed driver unprofitable seeds 1–3 | committed-artifact |
+| Sale channels | `sell_product` spot/auction/processor, buyer standing/capacity, caller-price rejection | all outlets live | source-verified |
+| Gate parity | every outlet calls `apiarySaleBlocked`/`honeyTradeBlocked` | live | source-verified |
+| Persona margin | no apiary-only band/driver | HNY-01 | source-verified |
+| Invariants / NAV | `assertApiaryContracts`, `scoreFarmRun` | live generic paths | source-verified |
+| Runtime probe | none | not re-probed | runtime-probed: none |
 
 ## Trace
 
-- **Exposed / reachable / executed:** all channels wired; suspended buyers and held lots fail closed before quote.
-- **Effective:** grade/standing/residue derived from state; caller price ignored.
-- **Settled / durable:** integer-lb lots, unique ids, balanced ledger, NAV after tick/year boundary.
-- **Repeatable:** second harvest/sale cycle mechanically available.
-- **Economic:** no apiary-only margin published; persona profitability **not established** (HNY-01).
-
-## What works
-All-outlet sale-block parity, buyer standing, engine pricing and once-only posting.
-
-## What is broken or missing
-HNY-01 (High) economics evidence; HNY-02/HNY-03 observability gaps from stage 5.
+All apiary sale outlets share withdrawal/residue gates and engine prices with one-time settlement; no fixed-seed apiary-only margin exists, and the dated reference is not persona evidence.
 
 ## How to fix
-With operator approval, run a seed-1 apiary-only season with two harvest/sale cycles and assert balanced ledger and positive NAV; record as runtime-probed.
+
+Add a seed-1 apiary-only driver with two harvest/sale cycles and positive NAV assertion.

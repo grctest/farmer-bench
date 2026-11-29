@@ -1,48 +1,48 @@
 # Stage 4 — Yield path
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F17-02 fixed; yieldScore validation newly fixed).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source** (F17-02 re-verified fixed).
 
 ## Scope
 
-`record_block_yield` versus `harvest_perennial_block`; bounded annual history, duplicate-year rejection, juvenile gate, quality factors and whether caller-entered yield can create value without a live producer.
+Compare `record_block_yield` with `harvest_perennial_block`; bounded annual history, duplicate-year rejection, juvenile gate, quality factors, and whether caller-entered yield creates economic value without a live producer.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | yield/harvest tools registered once. | source-verified |
-| Reachable | Block presence; open window; bearing age. | source-verified |
-| Executed | `recordBlockYield` writes advisory history; `harvestBlock` mints a real lot. | source-verified |
-| Effective | Advisory observations never consume the real harvest record or biennial mean (F17-02). | source-verified |
-| Observable/recoverable | Duplicate-year and invalid-score rejections specific (NEW: `PRECONDITION_FAILED`). | source-verified |
-| Settled/durable | Bounded history; `assertExpansionState`. | source-verified |
-| Repeatable/economical | `record_block_yield` now validates `yieldScore` in [0,1] (registry:387-397, `d65e9624`). | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Both tools registered once; `record_block_yield` passes `advisory=true`. | `src/farmbench/tools/registry/perennial-blocks.ts:337-396` / `:397-436`; `yieldScore` validation at 406-415 | source-verified | Pass |
+| Reachable | Block present; `yieldScore` finite [0,1]; duplicate-year guard. | `perennial-blocks.ts#recordBlockYield:425-454` | source-verified | Pass |
+| Executed | Advisory observations appended to bounded history; never consume the real harvest record. | `perennial-blocks.ts:432-454`; `perennialBlockFactor:729` | source-verified | Pass |
+| Effective | `perennialBlockFactor` filters `entry.advisory !== true`, so caller yield cannot create value (F17-02 fixed). | `perennial-blocks.ts:720-729` | source-verified | Pass |
+| Observable / recoverable | Advisory status returned in result data; invalid score → `PRECONDITION_FAILED`. | `registry/perennial-blocks.ts:415` | source-verified | Pass |
+| Settled / durable | History bounded; no cash/ledger effect from advisory record. | `state/invariants-extra.ts#assertExpansionState` | source-verified | Pass |
+| Repeatable / economical | Annual history repeatable; economic value requires real harvest (F17-01 for named crops). | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `record_block_yield` (`fieldId`, `yieldScore`), `harvest_perennial_block`.
-- **Registration and availability predicate:** `perennialBlockToolEntries`; block and bearing gate.
-- **Handler:** `recordBlockYield:454` marks caller observations `advisory: true`; registry rejects non-finite/out-of-range `yieldScore` at 387-397.
-- **Engine mutation:** Advisory history stored; `perennialBlockFactor:729` filters `entry.advisory !== true`.
-- **Scheduler / Night caller:** None; advisory read only.
-- **Persisted state and invariants:** Bounded annual history; duplicate-year rejection.
-- **Observation / alert:** `get_perennial_status` shows years-to-bearing; invalid score gives specific code.
-- **Ledger / NAV / settlement:** Advisory yield has no direct cash; only real harvest mints lots.
-
-Exact source symbols: src/farmbench/engine/perennial-blocks.ts#recordBlockYield:454 / #harvestBlock:477 / #perennialBlockFactor:729; src/farmbench/tools/registry/perennial-blocks.ts:387-397.
+- **Public tool / action and schema:** `record_block_yield` (`yieldScore`, advisory), `harvest_perennial_block`.
+- **Registration / availability predicate:** block present; score validated.
+- **Handler:** advisory observation written; real harvest separate.
+- **Engine mutation:** history record appended; no inventory/cash mutation.
+- **Scheduler / Night caller:** none for advisory record.
+- **Persisted state / invariants:** bounded annual history; duplicate year rejected.
+- **Observation / alert:** advisory flag in result data.
+- **Ledger / NAV / settlement:** none from advisory yield.
 
 ## Positive path
 
-Record an advisory yield with valid score in [0,1]; assert it never changes biennial bearing and no duplicate-year entry.
+Record an advisory yield with a valid score; assert it appears in history but does not change value or cash.
 
 ## Negative / guard path
 
-Pass `yieldScore` outside [0,1]; assert `PRECONDITION_FAILED` with unchanged block state (newly fixed this run).
+Submit a non-finite/out-of-range score; assert `PRECONDITION_FAILED` with unchanged state.
 
 ## Findings raised in this stage
 
-None (F17-02 fixed; new yieldScore fix re-verified). See `findings-and-fixes.md`.
+None (F17-02 re-verified fixed). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`, whose only change here was yieldScore validation). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

@@ -1,41 +1,40 @@
-# Stage 2 — Populations
+# Stage 2 — Populations (Seedbed and plant-population farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 2. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/field-work.ts#fieldWorkToolEntries; schema: seed_units/seedUnits, optional targetPopulationPerAcre/targetPopulation | source-verified |
-| Reachable | Partially functional | *; M/A/E mutation | source-verified |
-| Executed | Partially functional | seedRateSeedsPerAcre (catalog/seed-populations.ts), plantingSeedbedFactor/downForceEstablishmentFactor (engine/crop-interventions.ts); Night caller: Work-order scheduler | source-verified |
-| Effective | Partially functional | Population factor capping and out-of-band warnings; seed inventory availability and cost math | source-verified |
-| Observable and recoverable | Partially functional | get_field_status population fields; source symbols: tools/registry/field-work.ts#fieldWorkToolEntries | source-verified |
-| Settled and durable | Partially functional | Seed cost via ledger; state/invariants: Stand stores populationFactor, not target achieved comparison | source-verified |
-| Repeatable and economical | Partially functional | plantingSeedbedFactor consumes population/depth/downforce/saturation; targetPopulation is advisory and the stand persists populationFactor (phenology.ts:164, crop-completion.ts:952) but no targetPopulationPerAcre for observation to compare (SP-01). source-verified. | source-verified |
+- **Public tool/action:** get_seed_population_guide (*), plant_field (*) with seed_units/seedUnits and optional targetPopulationPerAcre/targetPopulation
+- **Registration / availability / phase:** Night mutation blocked; population factor capped
+- **Handler → engine mutation:** seed-populations.ts#seedRateSeedsPerAcre → crop-completion.ts#applyCropWorkOrderCompletion populationFactor
+- **Scheduler / Night caller:** scheduler binds queued planting orders
+- **Persisted state and invariants:** stand persists populationFactor/emergedPlantsPerAcre but no target (SP-01)
+- **Observation / alert:** get_replant_advice derives independently of persisted target
+- **Ledger / NAV settlement:** seed cost posts once on bound completion
+- **Exact source symbols:** catalog/seed-populations.ts#seedRateSeedsPerAcre; engine/crop-completion.ts#applyCropWorkOrderCompletion
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | plant_field (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | seed_units/seedUnits, optional targetPopulationPerAcre/targetPopulation | source-verified |
-| Registration entry (exactly one) | tools/registry/field-work.ts#fieldWorkToolEntries | source-verified |
-| Availability predicate | *; M/A/E mutation | source-verified |
-| Handler | seedRateSeedsPerAcre (catalog/seed-populations.ts), plantingSeedbedFactor/downForceEstablishmentFactor (engine/crop-interventions.ts) | source-verified |
-| Engine mutation | Population factor capping and out-of-band warnings; seed inventory availability and cost math | source-verified |
-| Scheduler / Night caller | Work-order scheduler | source-verified |
-| Persisted state and invariants | Stand stores populationFactor, not target achieved comparison | source-verified |
-| Observation / alert | get_field_status population fields | source-verified |
-| Ledger / NAV settlement | Seed cost via ledger | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-plantingSeedbedFactor consumes population/depth/downforce/saturation; targetPopulation is advisory and the stand persists populationFactor (phenology.ts:164, crop-completion.ts:952) but no targetPopulationPerAcre for observation to compare (SP-01). source-verified.
+- **Exposed:** single guide and planting registrations.
+- **Reachable:** seed inventory and field prerequisites apply.
+- **Executed:** population factor capped at completion.
+- **Effective:** population changes establishment; achieved target not observable (SP-01).
+- **Observable and recoverable:** out-of-band warnings exist; no target readout.
+- **Settled and durable:** inventory debit once.
+- **Repeatable and economical:** repeatable; no season run.
 
 ## Findings touching this stage
 
-- **SP-01 [Medium, OPEN]** — Target population is advisory and not observable as an achieved value
+- **SP-01 [Medium]** Target population is advisory and not observable as an achieved value — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

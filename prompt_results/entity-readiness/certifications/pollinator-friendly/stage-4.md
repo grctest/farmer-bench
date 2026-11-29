@@ -1,37 +1,37 @@
-# Stage 4: Sale or payment resolution
+# Stage 4 — Sale or payment resolution (`pollinator_friendly` re-run)
 
-This document audits the **sale or payment resolution** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+**Stage verdict:** Unreachable in-year for multi-year entities; for reachable entities premium is record-gated at every outlet with proration drift.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Persona / evidence record.** Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
 
-## End-to-end trace (current source)
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
-| Trace field | Current source value | Evidence |
+## Complete trace (tool → handler → engine → settlement)
+
+| Gate | Current reality | Evidence class |
 |---|---|---|
-| Authority | `resolveCertificationSale` `certifications.ts:884-1048` — crop coverage, outlet match, record gate, seeded audit, fine | source-verified |
-| Premium computation | `certificationPremiumPct:223-266` — best active rate, `requireRecords` option at `:252-257` | source-verified |
-| Record-conditional premium | `:960-975` passes `requireRecords:true`; `:1006` `paidPct = fraudCaught ? 0 : premiumPct` | source-verified |
-| All outlets | Six callers: `logistics.ts:1708`, `markets.ts:609`, `markets-tool-sell-spot.ts:336`, `markets-specialty.ts:1710`, `livestock/registry-livestock-sales.ts:716`, `market-channels.ts:916` | source-verified |
-| Outlet match | `certificationOutletMatches:433-440` — string must equal definition id; only `local_csa` declares a channel (`markets.json:145`) | source-verified |
-| Caller forgery | No caller premium argument; price is derived from catalog percentage and persisted acres (`certifications.ts:922-930`) | source-verified |
-
-## Gate assessment
-
-Exposed/effective: all six sale outlets call the same authority; premium requires complete records and no caught fraud; caller cannot inject a premium. Settled once through each sale's own price/ledger path. No source-verified gap in this stage.
-
-**Stage verdict:** Fully functional (source-only)
+| Exposed | `resolveCertificationSale` is called by six sale paths: markets.ts:629, market-channels.ts:916, markets-tool-sell-spot.ts:336, markets-specialty.ts:1710, logistics.ts:1708, livestock sales:717. | source-verified |
+| Reachable | Active certified applications covering the crop are selected (`certifications.ts:905-921`); local_csa additionally requires outlet match. | source-verified |
+| Executed | Two premium computations: eligible (945-959) and record-required (960-975); seeded fraud audit (979-1005). | source-verified |
+| Effective | `paidPct = fraudCaught ? 0 : premiumPct` (1006); withheld notice and fine where applicable (1007-1036). | source-verified |
+| Observable | Sale results publish certificationPremiumPct; only markets.ts:665 publishes prorationBasis. | source-verified |
+| Settled | Price multiplied by `(1 + premiumPct/100)`; suspended claims cannot switch outlet to get paid. | source-verified |
+| Repeatable | A caller-supplied premium argument never reaches the resolver; all rates are definition-derived. | source-verified |
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Authority | `resolveCertificationSale` | source-verified |
-| Premium computation | `certificationPremiumPct:223-266` | source-verified |
-| Record-conditional premium | `:960-975` | source-verified |
-| All outlets | `logistics.ts:1708` | source-verified |
-| Outlet match | `certificationOutletMatches:433-440` | source-verified |
-| Caller forgery | `certifications.ts:922-930` | source-verified |
+| Claim | Source symbol | Class | Status |
+|---|---|---|---|
+| Premium applies at eligible outlets | `resolveCertificationSale callers listed above` | source-verified | Source-verified; runtime not re-probed |
+| Records gate before payment | `certifications.ts:252-257,960-975` | source-verified | Reproduces |
+| Caller cannot forge premium | `certifications.ts:945-975` | source-verified | Reproduces |
+| Flat rate vs proration | `certifications.ts:258-263` | source-verified | Prorated — CER-02 |
+| Outlet id match | `certifications.ts:433-440; market-channels.ts:923` | source-verified | n/a for this entity |
 
-## Findings raised by this stage
+## Analysis
 
-None.
+For this entity the 6% premium fires only with complete records and, for local_csa, only at a certification-requiring outlet.
+
+## Findings carried by this stage
+
+CER-02

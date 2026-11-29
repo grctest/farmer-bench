@@ -1,23 +1,24 @@
-# Stage 6 — Sale interplay (Fully functional)
+# Stage 6 — Sale interplay (movement-certificate farmer)
 
-`cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction|processor_delivery|sell` and `sell_product` enforce certificate, standstill, quarantine, withdrawal and deadstock parity with enabling-tool guidance.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | all five outlet tools registered |
-| Effective | Pass | source-verified | `livestockSaleGate` callers across `markets.ts`, `animal-care.ts`, `registry-livestock*.ts` |
-| Recoverable | Pass | source-verified | `livestockSaleEnablingTool` names recovery tool; rejection non-destructive |
-
-## Trace
-
-Every outlet reads the same authoritative gate; forwarded codes and partial-scope handling are consistent. Caller-forged certificate IDs are ignored at both engine and handler. No parity gap found.
+**Stage verdict: Fully functional.** Certificate, standstill, quarantine, withdrawal and deadstock gates have all-outlet parity with enabling recovery tools.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| All-outlet parity | source-verified | `livestockSaleGate` callers under `tools/` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| All-outlet sale-gate parity | `livestockSaleGate` every outlet caller; `LIVESTOCK_SALE_GATE_CODES` | source-verified | pass |
+| Certificate prerequisite | `certificateForHerd:408` | source-verified | pass |
+| Withdrawal/quarantine/deadstock codes | `livestock-sale-gate.ts:52-54`, `withdrawalTicksRemaining:66` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction|processor_delivery|sell`, `sell_product`.
+- **Registration / availability:** `livestockToolEntries:81`, `marketsToolEntries:223`; `availableToolsForState:715`.
+- **Handler → engine:** gate check per outlet; forwarded codes; rejection non-destructive.
+- **Scheduler / Night caller:** clocks tick Nightly.
+- **Persisted state / invariants:** unchanged on rejection; `assertStateInvariants:115`.
+- **Observation / alert:** specific code + enabling tool (e.g. movement permit, wait standstill).
+- **Ledger / NAV:** no posting on rejection.
+- **Repeatability:** retry after recovery.
+
+No open finding at this stage.

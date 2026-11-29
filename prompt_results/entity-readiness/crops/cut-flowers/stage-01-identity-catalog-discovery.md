@@ -1,49 +1,25 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — Partially functional
 
-## Claim under audit
-
-Verify CROP_IDS, flower contract, seed/plug row and catalog magnitudes.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | catalog/crops.ts#loadCropCatalog / #assertFlowerCropContract:140 |
-| Engine mutation | Catalog read only |
-| Scheduler / Night caller | None |
-| Persisted state + invariants | Catalog row; FLOWER_CROP_IDS schemas.ts:68 |
-| Observation / alert | get_crop_guide publishes name/windows |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | schemas.ts:59,68; cut_flowers.json:1-62; flower-contract.ts:25-26; seed-populations.ts:168 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | CROP_IDS includes cut_flowers | schemas.ts:59 | source-verified | PASS — prompt premise historical |
-| 2 | bunch unit and 650¢/bunch | cut_flowers.json:41-48; flower-contract.ts:25 | source-verified | PASS |
-| 3 | 45,000 seeds/ac, 0.82 stand | cut_flowers.json:33-34; seed-populations.ts:168 | source-verified | PASS |
-| 4 | Name differs from prompt | cut_flowers.json:3 | source-verified | GAP — CF-02 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| `cut_flowers` now resolves — prompt absence premise resolved | catalog/schemas.ts:59,68; catalog/data/crops/cut_flowers.json; catalog/crops.ts#assertFlowerCropContract | source-verified | Exposed | Critical absence finding removed. |
+| Name/magnitudes differ from prompt | cut_flowers.json#name/#gdd/#cutting/#yield_ceiling/#base_price | source-verified | Observable | Catalog is authoritative. |
+| Seed/plug row and bunch unit | seed-populations.ts:168-172; flower-contract.ts:25,87 | source-verified | Reachable | 45,000 seeds/ac and bunch unit. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — Exactly one registry identity; no shadow registration found — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **CF-02 (Medium, open)** — Prompt identity and published magnitudes are stale
-
-## Stage verdict
-
-Stage 1 verdict: crop is fully live; prompt identity is stale (CF-02).
+- CF-02 (Medium): stale prompt identity and resolved absence premise.

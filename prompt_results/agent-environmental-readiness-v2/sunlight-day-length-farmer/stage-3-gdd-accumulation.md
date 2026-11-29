@@ -1,25 +1,20 @@
 # Stage 3 — GDD accumulation
 
-**Verdict: Functional for thermal time, not for light.**
+## What the agent needs
 
-## Design intent
+Each day must add heat units from actual daily temperature with the right base and upper cutoff, not a flat calendar advance.
 
-`lat.md/crops.md#Crop development` expects each day to add heat units from actual temperature with the right base and upper cutoff.
+## What works
 
-## Traced caller chain
+- `gddForDay(base, tMin, tMax, upper, shift)` (`src/farmbench/engine/phenology.ts:407-430`) computes the bounded trapezoidal heat units and validates ordering. [source-verified]
+- `agronomy.ts` feeds local weather into stand GDD each tick (`:920`, `:763` uses `weatherForRunDay`, so climate-regime-adjusted weather is the authority). [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Crop development`, `lat.md/weather.md#Weather and climate#Daily weather`. [source-verified]
 
-`dailyWeather.tMinC/tMaxC` → `gddForDay` → `effectiveGddForDay` → `stand.gddAccrued` → `stageForGdd`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] `gddForDay` uses `min(tMax,upper)`/`max(tMin,base)` with a bounded shift (`phenology.ts:407-430`).
-- [source-verified] `quarterlyCropGdd`/`createAgronomySystem` step stands nightly from real weather.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] No solar term: `solarMj` is read only by `diversified-enterprises.ts#solarEnergyKwh` and observation.
-- [source-verified] `effectiveGddForDay` applies vernalization + clamped photoperiod but no radiation modifier.
+- **S-01 (Critical):** solar radiation never paces development. `DailyWeather.solarMj` is consumed only by `diversified-enterprises.ts#solarEnergyKwh` and observation; `gddForDay`, `effectiveGddForDay` and `quarterlyCropGdd` read temperature only. [source-verified] A sunny vs overcast season changes panel output and a readout, not flowering, quality or yield — the persona edge is zero.
+- **S-09 (Low):** `advanceStandDay*`, `vernalizationFraction` and `daylightResponseFactor` aliases (`phenology.ts:965-967`) have no live production callers, and `agronomy.ts.new` duplicates the module. [source-verified]
 
 ## How to fix
 
-- Add a bounded, catalog-declared solar modifier from `amesSolarAnchorGapMj` consumed by `effectiveGddForDay` or `dailyQualityProduct`, isolating the weather RNG stream.
+Add a bounded, catalog-declared solar modifier consumed by `effectiveGddForDay` or `dailyQualityProduct` with an isolated weather RNG stream; delete dead aliases and the `.new` artifact or route them through `quarterlyCropGdd → effectiveGddForDay → advanceCropStandTick`.

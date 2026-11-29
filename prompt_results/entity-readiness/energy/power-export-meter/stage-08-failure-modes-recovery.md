@@ -1,33 +1,44 @@
-# Stage 08 — Failure modes and recovery — power export meter
+# Stage 08 — Failure modes and recovery — Power export meter
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Enumerate no meter, caller kWh, duplicate settlement, caller price, grid outage, lien-blocked payout, missing enabling tool; verify specific non-destructive recoverable rejections.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_power_export`, `settle_power_export`, `get_power_status` |
+| Registration + availability predicate | handler-side and state-derived guards |
+| Handler | `NO_POWER_EXPORT`+`settle_energy_contracts` (:522-530); `ALREADY_SETTLED` (:503-521); `GRID_DOWN` (:490-500); `SALE_REQUIRES_LIEN_RELEASE` (`diversification.ts:259-271`); `ignoredArgs` for forged price/kWh |
+| Engine mutation | rejection returns unchanged state, no ledger row |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | sequences, meter, outage stamps guarded |
+| Observation / alert | specific codes + enabling tools |
+| Ledger / NAV settlement | no posting on rejection; no mint |
+| Exact source symbols | `power-system.ts:490-530`; `diversification.ts:243-358,75-88` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: no meter → `NO_POWER_EXPORT` + `settle_energy_contracts` | `engine/power-system.ts:522-531` |
-| source-verified: caller kWh/price ignored and echoed | `tools/registry/diversification.ts:254-258,318-322` |
-| source-verified: duplicate → `ALREADY_SETTLED` | `engine/power-system.ts:503-521` |
-| source-verified: grid outage → `GRID_DOWN`/`PRECONDITION_FAILED`, meter intact | `engine/power-system.ts:490-500`; `diversification.ts:291-294,347-349` |
-| source-verified: lien → `SALE_REQUIRES_LIEN_RELEASE` | `diversification.ts:259-271,323-330` |
+| # | Failure mode | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | no meter | `power-system.ts:522-530` | source-verified | PASS |
+| 2 | caller kWh/price | `diversification.ts:254-258,318-322` | source-verified | PASS |
+| 3 | duplicate settlement | `power-system.ts:503-521` | source-verified | PASS |
+| 4 | outage / lien | :490-500; `diversification.ts:259-271` | source-verified | PASS |
+| 5 | missing enabling tool | `NO_POWER_EXPORT` enabling field :527 | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `settle_energy_contracts`, `sell_power_export`, `settle_power_export`, `get_power_status`.
+All seven gates PASS in source.
 
-**Registration/availability.** All guards run before any ledger write; failed settlement returns incoming `state`.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** No meter returns `NO_POWER_EXPORT` naming the enabling tool. Caller-supplied `priceCents`/`tariffCentsPerKwh`/`exportKwh` are filtered and reported in `ignoredArgs`. A repeated settlement on the same credit sequence returns `ALREADY_SETTLED`. Grid-down returns `GRID_DOWN` with the balance intact. Lien-block returns `SALE_REQUIRES_LIEN_RELEASE` with the lien block data. Every path leaves state unchanged and exposes a next tool.
+None.
 
-**Scheduler/Night.** No asynchronous minting; retry after the gate is satisfied works.
+## Stage verdict
 
-**Persisted state/invariants.** No cash or meter mutation on rejection; integer state preserved.
-
-**Observation/alert.** Codes are specific and non-destructive; enabling tools disclosed.
-
-**Ledger/NAV/settlement.** No posting on any rejection path.
-
-## Conclusion
-
-All enumerated failure modes fail safely and are recoverable without minting cash. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Export rejections are specific, non-destructive and recoverable. Evidence class: **source-verified**.

@@ -1,16 +1,19 @@
 # Stage 6 — NAV
 
-**Verdict: works.** Verified, unsettled credits enter NAV at a published weight; settled credits leave the book bucket. **[source-verified]**
+Question: do credits enter NAV or remain off the balance sheet?
 
-**Design intent.** `lat.md/validity.md` expects settled value on the balance sheet; the prompt asks whether credits enter NAV or remain off it.
+## Design intent
 
-**Current source trace.**
-- `ecosystem-markets.ts#ecosystemCreditsNavCents:391-409` sums `ecosystemNavCents(record, program)` over records with `status:'verified'` and `(record.note ?? '') !== 'credits settled'`.
-- `#ecosystemNavCents:574-584` = payment for `creditsIssued` minus any clawback, so a reversal immediately reduces the NAV contribution.
-- `scoring.ts` imports and uses it at :154, :677, :722, :795, :823 (weights) and :1041 (book-quality total); `tools/registry/observability.ts` exposes the NAV bucket. **[source-verified]**
+`lat.md/validity.md` and `lat.md/finance.md` define NAV inclusion of settled credits.
 
-**Runtime probe.** Not run for full NAV; helper formulas and scoring call sites source-verified.
+## What works (source-verified)
 
-**What works / gaps.** Credits are genuinely scored. Gap: a free-text `note:'credits settled'` is the only marker separating book value from settled cash; a settlement path that omits the note would double-count value. **[source-verified]**
+- `ecosystem-markets.ts#ecosystemCreditsNavCents:391-409` computes a NAV component and `scoring.ts` includes ecosystem credit Cents; settlement writes a `credits settled` note (`advanced-systems.ts:1807`) consumed by the NAV filter.
 
-**Fix (Low).** Add typed `settledYearIndex`/`settledDay` to `EcosystemMarketRecordState` and filter on it instead of the note.
+## What is broken / missing for an AI agent
+
+- **Low finding:** the NAV filter keys on the free-text literal `(record.note ?? '') !== 'credits settled'` (`:399`). Any settlement path that omits the exact note would be double-counted (or excluded), and the string is not discoverable as a typed API contract.
+
+## How to fix
+
+Add typed `settledYearIndex`/`settledDay` to `EcosystemMarketRecordState` and filter on those instead of the note string.

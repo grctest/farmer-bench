@@ -1,18 +1,18 @@
 # Verification ledger — regulator counterparty
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No `bun test`, check chain, live provider or dispatcher probe was run.
+Seed `b041-reaudit`, ruleset `standard` (shipped catalog), opening `buildStartingState(catalog)` day 1 morning, horizon 365 days / 1460 phase ticks. No `bun test`, check chain, live provider or dispatcher probe was run.
 
 | Claim | Evidence class | Result |
 |---|---|---|
-| `COUNTERPARTY.regulator` exists and is pre-seeded | source-verified | `reputation.ts:37`, `#createReputationState:383-391` |
-| Neutral 50 price/terms multiplier is exactly 1.0 | source-verified | arithmetic from `reputation.ts:106-114` |
-| Violation hit is −12 severe / −4 otherwise | source-verified | `reputation.ts#recordViolationReputation:276` |
-| Violation marks are keyed by kind + absolute day | source-verified | `reputation.ts:56-68,284-292` |
-| One-hit-per-day suppression matches the writer | source-verified (absent) | `reason='violation: <kind>'` never matches `kind` at `:217-220` |
-| Regulator standing affects priced buyers | source-verified | `buyer-standing.ts:60-72,100,112,115` |
-| Filing penalty is not double-counted | source-verified | `compliance.ts:366-373` |
-| Regulator-specific observation slice exists | source-verified (absent) | only generic counterparty slice at `observe-views.ts:1030-1042` |
-| A fixed-seed 365-day regulator path succeeds | not re-probed | no operator authorization |
-| Prior CHANGELOG/design notes | committed-artifact | dated evidence only |
+| `COUNTERPARTY.regulator` exists and is pre-seeded | source-verified | `reputation.ts:37`, `#createReputationState` |
+| Regulator standing changes price and terms | source-verified | `buyer-standing.ts#regulatorComplianceFactor:60-72`, applied `:100,112,115` |
+| Violation hit −12/−4 with keyed marks | source-verified | `reputation.ts#recordViolationReputation:270-293` |
+| Filing double-count avoided at filing path | source-verified | `compliance.ts#sweepComplianceFilings` |
+| One-hit-per-day suppression unreachable | source-verified | reason `violation: <kind>` at `:281` vs mark key `<kind>` at `:289`; match at `:217-220` |
+| No regulator-specific status slice | source-verified | `observe-views.ts:754-763` generic only |
+| Reputation survives an immutable state update | source-verified | `reputation.ts:233-242` |
+| A fixed-seed 365-day regulator run succeeds | not re-probed | no operator authorization |
+| Prior reports' two findings still reproduce | source-verified | re-derived by direct reads; none dropped |
+| Prior CHANGELOG / agent-readiness notes | committed-artifact / historical | dated leads only |
 
-Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed** (none here), **historical** (stale report lead). No file outside this output folder was modified.
+Every stage evidence matrix uses **source-verified**, **committed-artifact**, **runtime-probed** (none here) and **historical** (prior report, lead only). No file outside this output folder was modified.

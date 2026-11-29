@@ -1,37 +1,36 @@
-# Stage 6 — Payroll Morale And Retention
+# Stage 6 — Payroll, morale and retention
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | `pay_payroll` once (src/farmbench/tools/registry/labor-payroll.ts:19) |
-| Reachable | PASS | payable reachable |
-| Executed | PASS | Night accrues once |
-| Effective | PARTIAL | cash only via tool; penalty quoted |
-| Observable/recoverable | PASS | morale/no-show observable |
-| Settled/durable | PARTIAL | payable persists, cash at tool |
-| Repeatable/economical | PARTIAL | profitability unprobed |
+Scope: verify field wages accrue once at the field band, penalties/comp are visible, and two-phase settlement is honest. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `workerAvailable` gates employed/injury/fatigue<90/hours<=shift*1.5 | `src/farmbench/engine/labor.ts:270-277` | source-verified |
-| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
-| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
-| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Wage band | `ROLE_WAGE_BAND.field='field'` (`labour-management.ts:139-145`), validation (`tools/registry/labor.ts:431-469`) | source-verified | 1500–2600¢ when catalog present |
+| Settlement | `settleWorkerPay` (`labor.ts:317-359`), Night accrual (`labor-system.ts:1053-1078`) | source-verified | payable only; cash via `pay_payroll` |
+| Penalties/comp | `payrollPenaltyCents`, `workersCompPremiumCents` (`labour-management.ts`) | source-verified | quoted, not posted (FW-05) |
+| Morale/retention | `moraleBand`, `resignationRisk` (`crew-morale.ts`) | source-verified | fatigue/late-pay attrition |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `pay_payroll`, `set_workers_comp` (src/farmbench/tools/registry/labor-payroll.ts:19,189). _[source-verified]_
-- **Handler.** `settleWorkerPay` (src/farmbench/engine/labor.ts:169) posts once; two-phase settlement (src/farmbench/engine/labor-system.ts:1052+). _[source-verified]_
-- **Morale.** `moraleBand`/`resignationRisk` (src/farmbench/engine/crew-morale.ts:6,13), `payrollPenaltyCents`/`workersCompPremiumCents` (src/farmbench/engine/labour-management.ts:776,792). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `pay_payroll`, `set_workers_comp` |
+| Registration / availability | labor-payroll registry |
+| Handler | `tools/registry/labor-payroll.ts` |
+| Engine mutation | Night accrues payable; withhold on failed critical review |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | morale/wage published; payroll notices name enabling tools |
+| Ledger/NAV settlement | one wages line per `pay_payroll`; comp claims posted at Night |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Wages accrue once and post through `pay_payroll`; the quoted penalty/premium and missing probe are findings FW-05/FW-07.
+FW-05 (Medium), FW-01 (Low). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: one `pay_payroll` call moves payable to cash exactly once.
+- Negative: a second call with zero payable posts no cash change; out-of-band wage refused with catalog.
+- Probe status: **not run**.

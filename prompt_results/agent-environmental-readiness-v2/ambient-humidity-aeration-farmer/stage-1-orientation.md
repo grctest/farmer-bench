@@ -1,19 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: works.** Grain moisture, ambient temperature, relative humidity and aeration state are visible through storage status, observation and the evening prompt. **[source-verified]**
+Question: does the agent see grain moisture, ambient temperature, relative humidity and aeration state?
 
-**Design intent.** `lat.md/crops.md` and `lat.md/weather.md#Daily weather` expect a weather-aware grain view; `lat.md/tool-domains.md` expects enabling schemas.
+## Design intent
 
-**Current source trace.**
-- `tools/registry/storage.ts#aerateStorage` result (996-1022) includes `equilibriumMoisturePct`, `relativeHumidityPct`, `airTemperatureC`, `airflowHours`, `fanCostCents`, `moisturePct`, `quantity`, `valueCents`, `spoilageAvoidedBu`, `airSource` and `ignoredArgs`.
-- `tools/registry/observability.ts:239` publishes `aerationEquilibriumMoisturePct` from `dailyWeather`-derived air; `observe-views.ts` surfaces lot grade/moisture via `grainStorageRiskReadout`; `observe.ts` types `mycotoxinRiskIndex`.
-- `providers/prompt.ts:453` now appends a core-tool cheat-sheet line: "Moisture/equilibrium: check manage_storage status and observation air state before aerating; aeration dries only when ambient equilibrium moisture is below bin moisture." **[source-verified]**
-- `manage_storage`, `dry_batch`, `get_bin_safety_status` have fallback schema keys. **[committed-artifact]**
+`lat.md/crops.md` and `lat.md/weather.md` define harvest moisture and daily air conditions; `lat.md/season-workflows.md` defines the post-harvest aeration workflow.
 
-**Runtime probe.** `aerationEquilibriumMoisturePct(20,70)=16.6`, `(10,50)=13.2`. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** All orientation fields are available without a live model, including the text-only prompt hint. No orientation blocker remains.
+- `manage_storage status` publishes lot moisture and grade; `relativeHumidityForDay` (`weather.ts:416`) derives RH from seeded daily weather; the evening prompt cheat-sheet now warns the agent to check air state before aerating (`providers/prompt.ts:456`, resolved prior item).
 
-**Resolved since prior run.** The "moisture not in the evening prompt cheat-sheet" finding no longer reproduces — the hint is present at `providers/prompt.ts:453`. **[source-verified]**
+## What is broken / missing for an AI agent
 
-**Fix.** None required.
+- No orientation blocker remains. The engine/registry split matters: the status tool uses weather-truthful air, but a direct `aerateGrainLot` caller can declare its own (finding 1).
+
+## How to fix
+
+Keep the status view; add a source attestation to `AerateGrainInput` so the engine path is as truthful as the tool path.

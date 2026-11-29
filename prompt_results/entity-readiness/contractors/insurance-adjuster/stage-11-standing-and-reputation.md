@@ -1,58 +1,42 @@
-# Stage 11: Standing and reputation
+# Stage 11: Standing and reputation — Insurance adjuster (claim relationship)
 
-Re-audit of the adjuster against current source for stage 11 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+**Stage verdict: Fully functional.** Standing-neutral posture is honest.
 
-## Complete trace
+## Trace (current source)
 
-| Element | Current source state |
+| Item | Detail |
 |---|---|
-| Public tool / action | `tools/registry/insurance.ts#insuranceToolEntries`: enroll_insurance, report_crop_loss, claim_prevented_planting, appeal_insurance_denial and non-crop enroll/renew/claim tools, each once. |
-| Exported schema | Schemas admit event IDs (PREVENTED_PLANTING_EVENT_IDS), notice days and appeal evidence; `registry.ts#exportToolSchemas` publishes them once. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `insurance.ts#report_crop_loss:301-446` writes INSURANCE_CLAIM_FILED / INSURANCE_CLAIM_LATE notice codes and returns tool code CLAIM_LATE on a late report; `#appeal_insurance_denial:598-667` calls `insuranceAppealDecision` with lossDay = denial.yearIndex*365 + denial.day. |
-| Engine mutation | `insurance-engine.ts#reportCropLossNotice:668` persists claimLossDay, deadlineDay and adjusterHoldUntilDay; `insuranceAppealDecision:407` computes four outcomes from appealDay vs deadlineDay and evidenceComplete. |
-| Scheduler / Night caller | The 7-day hold resolves on Night; 60-day appeal deadline enforced at phase boundaries. |
-| Persisted state / invariants | Policies, notices, denial records and appeal grants in insurance state; claim-state validity checked by the invariant hub. |
-| Observation / alert | `get_insurance_status` publishes INSURANCE_ADJUSTER_SERVICE descriptor and claim codes; observe-alerts maps enabling tools. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | tools/registry/insurance.ts#insuranceToolEntries#report_crop_loss#appeal_insurance_denial; insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE#reportCropLossNotice#insuranceAppealDecision#PREVENTED_PLANTING_EVENT_IDS#CROP_CLAIM_NOTICE_DAYS#CROP_ADJUSTER_HOLD_DAYS |
-
-## Stage-specific reality
-
-The relationship is standing-neutral (INSURANCE_ADJUSTER_SERVICE.standingNeutral:true); no band moves from a claim.
+| Public tool/action + exact schema | `get_insurance_status` publishes descriptor. |
+| Registration and availability predicate | `INSURANCE_ADJUSTER_SERVICE` is `standingNeutral:true`. |
+| Handler and validation/normalization | No claim/denial standing band move found. |
+| Engine mutation | Relationship is standing-neutral. |
+| Scheduler / Night caller | Night settlement does not move standing. |
+| Persisted state + invariants | Standing unchanged. |
+| Observation / alert / deadline | No consult standing field shown. |
+| Ledger / NAV settlement | No standing-driven economics. |
+| Exact source symbols | insurance-engine.ts:64-81; reputation.ts#reputationBand:96 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol / citation | Evidence class | Gate result |
-|---|---|---|---|
-| Named adjuster identity exists | `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE:64-81` | source-verified | partial — H-1 |
-| Claim persists a resolvable notice and hold | `insurance-engine.ts#reportCropLossNotice:668` | source-verified | full |
-| Late-notice code matches across tool and notice | `insurance.ts#report_crop_loss:425-434` | source-verified | partial — M-1 |
-| Appeal window anchored on the covered-loss day | `insurance.ts#appeal_insurance_denial:639; insurance-engine.ts#insuranceAppealDecision:419` | source-verified | partial — M-2 |
-| Four appeal outcomes and event IDs are live | `insurance-engine.ts#insuranceAppealDecision#PREVENTED_PLANTING_EVENT_IDS` | source-verified | full |
-| Indemnity/premium post once and settle | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
-| Standing-neutral by construction | `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE.standingNeutral` | source-verified | full |
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | PASS | See trace above |
+| Reachable | PASS | See trace above |
+| Executed | PASS | See trace above |
+| Effective | PASS | See trace above |
+| Observable and recoverable | PARTIAL | See trace above |
+| Settled and durable | PASS | See trace above |
+| Repeatable and economical | PASS | See trace above |
 
-## Gate assessment
+## Findings raised at this stage
 
-| Gate | Status |
-|---|---|
-| Exposed | partial |
-| Reachable | full |
-| Executed | full |
-| Effective | partial |
-| Observable | full |
-| Settled | full |
-| Repeatable | full |
+H-1 (descriptor is not an identity).
 
-## Findings
+## Scope note
 
-None specific to this stage.
+Adjuster relationship and claim systems; the full crop-insurance program, premium subsidies and other specialists are out of scope.
 
-## Stage verdict
+## Re-run evidence note
 
-Standing-neutral: no band moves from a claim or denial.
-
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.

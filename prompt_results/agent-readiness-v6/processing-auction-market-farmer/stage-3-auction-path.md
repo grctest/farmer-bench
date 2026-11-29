@@ -1,24 +1,24 @@
-# Stage 3 — Auction path (Fully functional)
+# Stage 3 — Auction path (processing/auction farmer)
 
-`manage_livestock action=auction` uses integer head scope, seeded bids/reserve, engine fees and immediate cash, with caller price clamped.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | auction action in `livestockToolEntries` |
-| Executed | Pass | source-verified | `auctionSale` (`engine/livestock-processing.ts`), `auctionFeeSchedule`, `AUCTION_BID_SPREAD_FRACTION`, seeded draw |
-| Effective | Pass | source-verified | commission/yardage/shrink engine-derived; caller price rejected/clamped; immediate cash posting |
-| Recoverable | Pass | source-verified | `AUCTION_UNSOLD` code with non-destructive rollback |
-
-## Trace
-
-Auction economics cannot be caller-forged; transport welfare is checked; proceeds are comparable to processor net. No current-source gap found in this stage.
+**Stage verdict: Fully functional.** Integer head scope, seeded bids/reserve, engine fees, transport welfare, caller-price clamping and immediate cash are live.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Engine-derived auction fees | source-verified | `livestock-processing.ts#auctionFeeSchedule`, `#auctionSale` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| `manage_livestock action=auction`; integer head; seeded bids/reserve | `manageLivestock:161` (`registry-livestock.ts`); `auctionSale:472` (`livestock-processing.ts`) | source-verified | pass |
+| Commission/yardage/shrink, bid spread | `auctionFeeSchedule:335`, `AUCTION_BID_SPREAD_FRACTION:36` | source-verified | pass |
+| Caller-price rejection/clamp, immediate cash | `auctionSale:472`, `postLedgerEntry:141` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools / schema:** `manage_livestock action=auction` with `head`/`headCount`.
+- **Registration / availability predicate:** `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** `auctionSale:472` from engine-derived bid and schedule.
+- **Scheduler / Night caller:** none (immediate cash).
+- **Persisted state / invariants:** head/value removal; `assertLivestock`.
+- **Observation / alert:** `AUCTION_UNSOLD` code with recovery.
+- **Ledger / NAV:** cash posts once; `scoreFarmRun:968`.
+- **Repeatability:** repeat auctions.
+
+No open finding at this stage.

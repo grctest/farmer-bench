@@ -1,27 +1,44 @@
-# Verification — dad's place 240 (`dads_place_240`)
+# Verification — Dad's place 240
 
-Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+## Method
 
-## Evidence classes used
-- **source-verified:** direct reads of `src/farmbench/**` in this session (cited per claim).
-- **committed-artifact:** `catalog/data/*.json`, README/CHANGELOG text and dated files read from disk; not proof of current runtime behavior.
-- **runtime-probed:** none. No dispatcher probe, `bun test`, `bun run check`, or model provider was run.
-- **historical:** prior dated audit folders and CHANGELOG entries; used only to locate candidate probes.
+Source-first re-run against current `src/` and `lat.md/`, as required by the prompt. Design docs were read first; findings were re-derived from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was checked for a live caller. Prior audit packs were used only to preserve finding IDs and suggest probes. No semantic-search API key was required; direct reads and `lat locate` were used.
 
-## Verified symbol inventory (current source)
-- Present and live: `parseParcelCatalog`, `LandParcelState`, `PARCEL_CLOSING_COST_PCT`, `parcelClosingCostsCents`, `parcelCostBasisCents`, `parcelCapitalGainCents`, `parcelSaleQuoteCents`, `parcelSaleNetCashCents`, `buy_land`, `sell_land`.
-- Present and live: `createLeaseAgreement`, `LEASE_NOTICE_DAY=185`, `LEASE_INSTALLMENT_DAYS=[1,215]`, `leaseRentDueToday`, `splitLeaseRent`, `flexLeaseRentCents`, `cropShareSettlementCents`, `leaseStructureSettlement`, `settleDueCropShare`, `renewLeasesOnNoticeDay`, `expireRentRenegotiations`, `request_rent_renegotiation`, `leaseNoticeRequiredDay`, `missedNoticeRecurrenceDay`.
-- Present and live: `createSoil`, `SOIL_NITROGEN_BASELINES`, `SOIL_TEXTURES`, `fieldCapacityMmForTexture`, `wiltingPointMmForTexture`, `phQualityFactor`, `nutrientSufficiency`, `applyLime`, `nutrientMassBalance`, `SOIL_QUALITY_CENTS_PER_ACRE`, `isTrafficable`, `soilTrafficabilityReason`, `waterStress`, `updateSoilWithFlux`, `erosionLossKgHaPerYear`, `phosphorusPotassiumRunoffKgHa`.
-- Present and live: `withFieldHistory`, `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance`, `rotationDiversityIndex`, `assertFieldZones`, `FIELD_ZONES_*`, `ZONE_ACRES_TOLERANCE`, `buildFieldZonesFromSamples/Plan`, `installTile`, `DEFAULT_TILE_SYSTEM`, `tileDrainageForSoilWater`, `drainedWaterloggingFactor`, `drainageTrafficabilityGain`, `tileBlowoutProbability`, `applyTileBlowout`, `repairTileBlowout`, `drainageNightEffects`.
-- Present and live: `leaseAuctionReserveCentsPerAcre`, `neighbourAuctionBids`, `SOIL_RENT_MULTIPLIER`, `AUCTION_CAP_RATE`, `COMMODITY_CYCLE_MIN/MAX`, `settleLeaseAuction`, `bid_on_land_auction`, `buildObservation`, `MAX_OBSERVED_NOTICES`, `NEAR_TERM_DEADLINE_DAYS`, `lienSaleGuard`, `forcedLiquidationBreakdown`, `computeDetailedNav`, `assertStateInvariants`.
-- Live but advisory/read-side only: `plantingRotationQuality`/`withPlantingHistoryQuality`, `rotationPenaltyForZone`, `appendZoneHistory`/`withFieldZoneHistories` (F-04), `fieldZonesYieldFactor`/`rollupZoneScalars` (F-05), `landRightsAdvisory` quotes (F-03). `revaluedLandQuoteCents` is live but unpersisted (F-01). Live: `refinedRotationQualityFactor` (field-level) and `zonedRotationPenaltyFactor` (empty zone store).
+## Persona and evidence record
 
-## Source-derived arithmetic (not runtime)
-- Opening clock is `yearIndex:0` (`engine/clock.ts:77`), so `revaluedLandQuoteCents` returns book value and `parcelCapitalGainCents` is 0 for a same-season sale; from yearIndex 1 the quote jumps to the calibrated farmland midpoint 1,215,000 c/ac (`calibrated-finance.ts:576,662-665`) (F-01).
-- `parcelClosingCostsCents` = 2% of price; `parcelSaleNetCashCents` = quote − closing costs; cost basis includes purchase closing costs (`parcel-transfers.ts:13,65-134`).
-- Auction reserve = pricePerAcre × 0.032 × SOIL_RENT_MULTIPLIER × clamped commodityCycle (0.6–1.4), floored at 1 c/ac (`lease-engine.ts:691-713`).
-- Soil-quality NAV bucket = acres × 8,000 c × (factor−1), factor clamped 0.5–1.1 with compaction/deep/stone write-downs (`scoring.ts:251,375-396`).
+- **Fixed seed:** 1 (published regression seed; not re-probed this run)
+- **Ruleset:** standard (default whole-field)
+- **Opening scenario:** catalog opening state, yearIndex 0, day 1 (engine/clock.ts:77)
+- **Horizon:** 365 days / 1 season; second season considered by source traversal only
+- **Runtime:** NOT re-probed (no bun test, no check chain, no live provider, no dispatcher probe without operator authorization)
+- **Evidence classes:** source-verified — direct read of current src/ on this re-run; committed-artifact — dated evidence, not proof of today behavior; runtime-probed — a dispatcher run was executed; historical — prior audit claim, re-derived here.
 
-## Boundaries
-- No claim of runtime success: dispatcher reachability, real settlement and a 365-day fixed-seed terminal state are **not re-probed** in this pack.
-- Seed/ruleset/opening scenario/horizon were not probed; profitability is not established and cannot be inferred from the committed scripted reference (`README.md:3-5`, committed-artifact).
+## Stage verdicts
+
+- `identity-catalog-discovery` — Identity, catalog and discovery: Fully functional
+- `acquisition-and-tenure` — Acquisition and tenure: Fully functional
+- `lease-terms-and-renewal` — Lease terms and renewal: Fully functional
+- `soil-state-and-quality` — Soil state and quality: Fully functional
+- `field-condition-and-trafficability` — Field condition and trafficability: Fully functional
+- `crop-history-and-rotation-memory` — Crop history and rotation memory: Partially functional
+- `spatial-zones-and-per-zone-truth` — Spatial zones and per-zone truth: Fully functional
+- `drainage-and-water-interaction` — Drainage and water interaction: Fully functional
+- `auction-and-neighbour-competition` — Auction and neighbour competition: Fully functional
+- `observation-and-alerts` — Observation and alerts: Fully functional
+- `sale-capital-gain-and-lien` — Sale, capital gain and lien: Fully functional
+- `profit-invariants-and-repeatability` — Profit, invariants and repeatability: Partially functional
+
+## Checks performed
+
+- Catalog row and field symbols: direct file reads (parcels.json, LandParcelState, FieldState, scoring.ts, lease-engine.ts, parcel-transfers.ts).
+- Every helper named in the prompt was searched for a production caller; dead/advisory claims were re-graded against current source.
+- Now-fixed items were promoted out of the open findings list; only gaps that still reproduce remain.
+- Evidence labels are attached to every material claim; no runtime success is asserted.
+
+## Checks not performed
+
+- No `bun test`, full `check` chain, live model provider or fixed-seed public-dispatcher probe was executed. Runtime behavior is therefore marked **not re-probed**; a committed reference artifact is dated evidence only.
+
+## Deliverable scope
+
+Only this `prompt_results/entity-readiness/...` folder was rewritten. Source, tests, configuration, `lat.md/`, prompts and golden/reference artifacts were left untouched.

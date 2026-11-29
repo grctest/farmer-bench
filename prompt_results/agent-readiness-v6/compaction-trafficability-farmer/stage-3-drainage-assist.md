@@ -1,45 +1,40 @@
-# Stage 3 — Drainage assist
+# Stage 3 — Drainage assist (Compaction and trafficability farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 3. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/infrastructure.ts#infrastructureToolEntries, tools/registry/water-operations.ts#waterOpsToolEntries; schema: tile/water-outlet ids | source-verified |
-| Reachable | Partially functional | infrastructure/water domain | source-verified |
-| Executed | Partially functional | installTile, dailyTileDrainageMm, drainageTrafficabilityGain, drainedWaterloggingFactor, tileBlowoutProbability, applyTileBlowout, repairTileBlowout, effectiveDrainageCoefficientMmPerDay (engine/tile-drainage.ts); Night caller: Night drainage in agronomy-field-weather.ts:154 | source-verified |
-| Effective | Partially functional | Installation cost, daily drainage, trafficability gain, blowout/repair, waterway constraints | source-verified |
-| Observable and recoverable | Partially functional | NOTICE-TILE-BLOWOUT at agronomy-field-weather.ts:156; source symbols: tools/registry/infrastructure.ts#infrastructureToolEntries, tools/registry/water-operations.ts#waterOpsToolEntries | source-verified |
-| Settled and durable | Partially functional | Install/repair ledger posting; state/invariants: Tile seam persisted | source-verified |
-| Repeatable and economical | Partially functional | applyTileBlowout now emits NOTICE-TILE-BLOWOUT with the field/day in agronomy-field-weather.ts:156; stale CT-03 'no blowout notice' is resolved. source-verified. | source-verified |
+- **Public tool/action:** install_tile (*, Night mutation blocked), manage_water_ops (M/A/E) outlet/block/unblock, repair_tile (M/A/E)
+- **Registration / availability / phase:** Installation cost, daily drainage, blowout/repair
+- **Handler → engine mutation:** infrastructure/water-ops tools → tile-drainage.ts#installTile#dailyTileDrainageMm#drainageTrafficabilityGain#applyTileBlowout#repairTileBlowout
+- **Scheduler / Night caller:** agronomy-field-weather.ts:154 applies blowout Nightly and emits dated notice (CT-03 resolved)
+- **Persisted state and invariants:** tile drainage state and trafficability gain persisted
+- **Observation / alert:** blowout notices and enabling tool repair_tile disclosed
+- **Ledger / NAV settlement:** installation/repair costs post once from state
+- **Exact source symbols:** engine/tile-drainage.ts; engine/agronomy-field-weather.ts#applyTileBlowout
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | install_tile (*; blocked in Night), manage_water_ops outlet/block/unblock (M/A/E), repair_tile (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | tile/water-outlet ids | source-verified |
-| Registration entry (exactly one) | tools/registry/infrastructure.ts#infrastructureToolEntries, tools/registry/water-operations.ts#waterOpsToolEntries | source-verified |
-| Availability predicate | infrastructure/water domain | source-verified |
-| Handler | installTile, dailyTileDrainageMm, drainageTrafficabilityGain, drainedWaterloggingFactor, tileBlowoutProbability, applyTileBlowout, repairTileBlowout, effectiveDrainageCoefficientMmPerDay (engine/tile-drainage.ts) | source-verified |
-| Engine mutation | Installation cost, daily drainage, trafficability gain, blowout/repair, waterway constraints | source-verified |
-| Scheduler / Night caller | Night drainage in agronomy-field-weather.ts:154 | source-verified |
-| Persisted state and invariants | Tile seam persisted | source-verified |
-| Observation / alert | NOTICE-TILE-BLOWOUT at agronomy-field-weather.ts:156 | source-verified |
-| Ledger / NAV settlement | Install/repair ledger posting | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-applyTileBlowout now emits NOTICE-TILE-BLOWOUT with the field/day in agronomy-field-weather.ts:156; stale CT-03 'no blowout notice' is resolved. source-verified.
+- **Exposed:** single install/manage/repair registrations.
+- **Reachable:** cash/field prerequisites apply.
+- **Executed:** handlers mutate drainage state; Night blowout real.
+- **Effective:** drainage reopens fields earlier via persisted coefficient.
+- **Observable and recoverable:** blowout notice dated; repair_tile enabling tool available.
+- **Settled and durable:** costs post once; invariants survive tick.
+- **Repeatable and economical:** repeat wet-spell/reopen cycle; no season run.
 
 ## Findings touching this stage
 
-- **CT-03 [Low, RESOLVED]** — Blowout now produces a dated notice
+- **CT-03 [RESOLVED]** blowout now produces a dated notice — no longer reproduces.
 
-## Now-fixed items recorded here
-
-- **CT-03 [RESOLVED]** — Blowout now produces a dated notice
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

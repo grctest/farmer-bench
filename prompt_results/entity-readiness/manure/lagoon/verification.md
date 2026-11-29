@@ -1,28 +1,20 @@
-# Verification record — Manure lagoon
+# Verification — manure lagoon
 
-## Method
+Scope: source-only; no `bun test`, check chain or model provider; no dispatcher probe authorized.
 
-Source-first re-derivation from `TOOL_REGISTRY` (`tools/registry.ts:578`), `providerVisibleTools` (`:736`), `exportToolSchemas` (`:802`), `availableToolsForState` (`:714`), `validateToolArgs` (`runner/tool-validation.ts:39`), `normalizeToolArgKeys` (`tools/registry-types.ts:325`) and `invokeTool` (`runner/dispatcher.ts:835`), then handler → engine → Night → observation → ledger → invariants. Named helpers were checked for live callers by direct source search.
+| Check | Method | Result |
+| --- | --- | --- |
+| `lagoon` 18,000¢ overflow / 0.8¢ per kg capacity | `manure-storage.ts:87,313` | Pass — source-verified |
+| Night fill live; overflow fine largest band | `finance-system.ts:147`; `manure-storage.ts:528` | Pass — source-verified |
+| Guardrail helpers live | multiple callers above | Now-fixed — source-verified |
+| Facility condition decay | `finance/household-night.ts:40-52` | Now-fixed — source-verified |
+| MMP filing invariant relaxed | `manure-invariants.ts:190-215` | Now-fixed — source-verified |
+| `CONSTRUCTION_REVIEW_AU_THRESHOLD = 1,000` live | `compliance.ts:503`; `sweepMmpDeadlines` | Pass — source-verified |
+| Review notices map to `file_report` | `observe-alerts.ts:2310-2311` | Now-fixed — source-verified |
+| Setback / winter variance gates | `manure-application.ts:560,630,205` | Pass — source-verified |
+| NAV basis with condition | `scoring-nav-helpers.ts:58`; `scoring.ts:558` | Pass — source-verified |
+| Field-scout read | none found | **M-04** — source-verified |
+| Named caps in invariant | literals 12/12/24 | **M-05** — source-verified |
+| Fixed-seed 365-day terminal state / profitability | not re-probed | **Not verifiable** |
 
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
-
-## Evidence classes used
-
-| Class | Used for |
-|---|---|
-| source-verified | All constants, schemas, handlers, call sites, invariants and arithmetic in this rewrite |
-| source-verified (arithmetic) | Overflow-fine, fee/fine and mass-balance derivations that prove a mechanic or impossibility |
-| committed-artifact | Prior 2026-11-27 18:45 reports in this folder (IDs only; not status evidence) |
-| Historical | Fixed findings M-01 — retained with current-source proof of resolution |
-| runtime-probed | **None.** No dispatcher probe was run; no runtime success is asserted |
-
-## Checks deliberately not run
-
-`bun test`, the full check chain, live model providers and fixed-seed dispatcher probes were not run, per the prompt's guardrail (no explicit operator authorization). Therefore no claim of runtime reachability, idempotency at runtime, or 365-day terminal-state success is made.
-
-## Verification summary
-
-- Verdict: **Partially functional**; technical support partial, economic viability not established.
-- Open findings: 5 (M-02, M-03, M-04, M-05, M-06).
-- Now-fixed findings: 1 (M-01).
-- Guardrail premise (`manureStorageSafe` / `manureReconciliation` uncalled): resolved as **false** in current source; both have live callers.
+Evidence: **source-verified** throughout; **committed-artifact** for catalog JSON; **runtime-probed = none**.

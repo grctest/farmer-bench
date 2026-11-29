@@ -1,29 +1,25 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1 — Identity, catalog and acquisition (honey bees, rerun3)
 
-**Verdict: Mostly functional** (HB-03 generic rejection code). Source-verified; runtime not re-probed.
+Verified current: `bees` is a 25000¢/hive seasonal species; `buy_livestock` rejects it with a redirect reason; `manage_bees establish` is the real acquisition path. Verdict: mostly functional (HB-03).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `bees`/`Bees`, 25000¢ hive value, 30-colony ceiling | `catalog/data/apiary/apiary.json:9-10`, `catalog/animals.ts:17` | source-verified |
-| `buy_livestock` rejects `bees` with `manage_bees establish` redirection | `tools/livestock/registry-livestock-sales.ts:1419-1425` | source-verified |
-| `manage_bees establish` charges 25000¢, enforces 30 colonies, writes `apiary.json` | `tools/livestock/registry-livestock-bees.ts:157-215` | source-verified |
-| Rejection specific/non-destructive (no mint) | `registry-livestock-sales.ts:1419-1425` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Catalog hive value / 30 colonies | `animals.json#bees` (`purchase_price_cents_per_head:25000`, `units:'<=30 colonies'`) | source-verified | pass |
+| Animal id set | `catalog/schemas.ts#ANIMAL_IDS` includes `'bees'` | source-verified | pass |
+| Buy rejection + redirect | `registry-livestock-sales.ts` (`VALIDATION_ERROR`, reason `use manage_bees establish for colonies`) | source-verified | HB-03 |
+| Establish path | `registry-livestock-bees.ts#establish` charges 25000, enforces 30, writes colony record | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_livestock` (rejects bees); `manage_bees action=establish` is the real path.
-- **Registration/availability:** `apiaryToolEntries` (`tools/livestock/apiary.ts:50`) reachable; livestock path refuses bees.
-- **Handler:** `buyLivestock` species check (`:1419`); `establish` handler charges `hive_value_cents` (`:176-215`), checks cash and colony cap.
-- **Engine mutation:** colony record in `apiary.json`; ledger debit apiary/credit cash.
-- **Scheduler/Night:** colony advanced by `updateColony` (`bees.ts:325`) via `runTick`.
-- **Persisted state/invariants:** colony population/health/mites; `assertApiaryContracts` (`state/invariants-livestock.ts:514`).
-- **Observation/alert:** apiary status in `buildObservation`.
-- **Ledger/NAV:** 25000¢ asset at acquisition, not repeated sale.
-- **Exact symbols:** `parseAnimalCatalog` `catalog/animals.ts:17`; `buyLivestock` `registry-livestock-sales.ts:1403`; apiary establish `registry-livestock-bees.ts:157`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:establish` (real path); `buy_livestock species=bees` refused.
+- **Registration/availability:** apiary tool entry; establishment prerequisite.
+- **Handler → mutation:** posts cash/equipment once; writes `apiary.json` colony with population/health/mites.
+- **Persisted state/invariants:** `assertApiaryContracts`, `state/invariants.ts#assertStateInvariants`.
+- **Observation/settlement:** apiary status in `buildObservation`; hive value in NAV.
 
-## §3 checks
+## Findings / now-fixed
 
-Bees resolvable but redirected (pass). Establish real/reachable and charges once (pass). Rejection uses generic code (HB-03); non-destructive (pass). No bypass through livestock path (pass).
+- HB-03 (Medium): generic code; add `USE_APIARY_TOOL`.
+- Now-fixed: no buy-side bypass of the apiary system; rejection is non-destructive.

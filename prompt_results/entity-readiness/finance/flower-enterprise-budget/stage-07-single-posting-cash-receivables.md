@@ -1,26 +1,30 @@
-# Stage 07 — Single posting of cash and receivables
+# Stage 7 — Single posting of cash and receivables — flower budget
 
-Verify each sale posts once, reconciles receivables and honours liens at flower outlets. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Florist sales settle graded lots once through the shared ledger and lien guard; no double-post path found. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Posting | ledger.ts `postLedgerEntry` balanced, once per sale | source-verified | live |
-| Reconciliation | labor.ts `assertWithholdingReconciled`; state/invariants.ts `assertStateInvariants` | source-verified | enforced |
-| Lien | market-channels.ts `lienSaleGuard` at flower outlet | source-verified | live |
-| Double sale | a settled graded lot cannot be sold again | source-verified | guarded |
+| `postLedgerEntry` single posting | source-verified | `engine/ledger.ts#postLedgerEntry` | present |
+| Settlement ticket reconciles receivables | source-verified | `elevator.ts#buildSettlementTicket` | present |
+| Lien guard at outlets | source-verified | `lienSaleGuard` in market registries | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: all flower sale outlets
-- **Reachable**: lien release required
-- **Executed**: single ledger post
-- **Effective**: receivable/cash correct
-- **Observable**: settlement ticket
-- **Settled / durable**: survives tick/year
-- **Repeatable**: no double count
+| Gate | Trace |
+|---|---|
+| Public tool/action | `sell_direct`, `sell_spot`, contract sale |
+| Exact schema | no caller price |
+| Registration / availability | markets channels |
+| Handler | validates lot, grade, lien, then posts |
+| Engine mutation | removes lot, credits cash/receivables once |
+| Scheduler/Night caller | synchronous sale |
+| Persisted state / invariants | ledger postings, lot removal |
+| Observation / alert | settlement ticket |
+| Ledger / NAV settlement | one balanced posting |
+| Exact source symbols | `postLedgerEntry`, `buildSettlementTicket`, `lienSaleGuard` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None.

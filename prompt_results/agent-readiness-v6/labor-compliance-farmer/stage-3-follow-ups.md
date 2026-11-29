@@ -1,12 +1,14 @@
 # Stage 3: Follow-ups — labour-compliance farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Not functional**.
@@ -14,25 +16,20 @@ Technical support: **Not functional**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| advanceLabourComplianceNight live caller | `engine/labor-system.ts#runNightDomainPasses` | source-verified | pass |
-| Bounded once-per-year follow-up / penalizedYears | `engine/labour-compliance.ts:360-411` | source-verified | pass |
-| Unfiled charged once | `labour-compliance.ts:396-411 vs finance/payroll-night.ts:31-70` | source-verified | fail: twice (F1) |
+| advanceLabourComplianceNight bounded follow-up | `labour-compliance.ts:342-435` | source-verified | pass |
+| penalizedYears persistence | `labour-compliance.ts#advanceLabourComplianceNight` | source-verified | pass |
+| Night caller | `labor-system.ts / finance-system.ts` | source-verified | pass |
+| no duplicate daily charges | `payroll-night.ts:35-56 vs labour-compliance.ts:396-411` | source-verified | fail — F1 |
 
 ## Complete trace
-- **Public tool/schema**: No new tool; Night passes.
-- **Registration/availability**: Requirement unfiled at deadline.
-- **Handler**: No synchronous handler.
-- **Engine mutation**: `advanceLabourComplianceNight` charges full compliance penalty; `payrollPenaltyNight` charges follow-up using a different marker.
-- **Scheduler/Night caller**: Both run in `runNightDomainPasses` / finance Night.
-- **Persisted state/invariants**: Dedup authorities differ (`penalizedYears` vs `labour_filing_unfiled` marker).
-- **Observation/alert**: Notices posted by both passes.
-- **Ledger/NAV settlement**: Two `fines`/`cash` lines for one miss (F1).
-- **Exact symbols/evidence**: Source-verified.
+- **Night**: both `advanceLabourComplianceNight` and `payrollPenaltyNight` charge an unfiled requirement with different dedup keys.
+- **Settlement**: two `fines`/`cash` lines for one requirement/year (F1).
+- **Evidence**: source-verified.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: Settled fails — double charge across two Night passes (F1).
+- **Gate result for this stage**: Settled fails on duplicate penalty posting (F1).
 
 ## Findings
-F1 (High). Source-verified.
+F1 (High).

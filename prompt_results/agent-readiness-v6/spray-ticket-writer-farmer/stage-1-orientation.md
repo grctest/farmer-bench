@@ -1,25 +1,17 @@
-# Stage 1: orientation
+# Stage 1: orientation (spray-ticket writer, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), ruleset `standard`, opening scenario `standard`, horizon 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Ticket inputs and stop status are readable before booking | `get_field_status`, `get_spray_stop_status`, `get_observation`, `scout_field` | Published in observability registry | n/a (read-only) | n/a | field weather, neighbours, inventory | `weatherForSprayStop` readout (`observability.ts:2556`) | n/a | spray-ticket-terms.ts#weatherForSprayStop | source-verified |
-| Operator/machine prerequisites are discoverable | `get_field_status`, workforce reads | Auto-bound at creation or QUEUED with enabling tool | activation binds qualified operator | scheduler activation | work-order status | `activate_work_order` hint | n/a | registry-work-orders.ts:1604-1611 | source-verified |
-| Stop breach is observable but not proactive | `get_spray_stop_status` | Read-only | n/a | n/a | effectData.stopRule | cutoff vs observed weather | priced at completion (T-02) | spray-ticket-terms.ts#sprayStopBreach | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `get_field_status`, `get_spray_stop_status`, `get_observation`, `scout_field` | observability registry (`tools/registry/observability.ts:114-115` imports `sprayStopBreach`/`weatherForSprayStop`; read at `:2554-2556`) | read-only | source-verified |
+| Reachable | active-domain field-work / observation entries | `providerVisibleTools`, `availableToolsForState`, `TOOL_REGISTRY` in `tools/registry.ts` | phase M/A/E tools | source-verified |
+| Observable | stop status before booking | `weatherForSprayStop` (`engine/spray-ticket-terms.ts:226`) + `sprayStopBreach` (`:241`) feed the readout | alerts name enabling tools | source-verified |
 
-## Complete source trace
+## Trace
 
-Orientation reads are live: field status, scouting, weather and stop status are published through the observability registry, and `get_spray_stop_status` reports the ticket cutoff against observed field weather. The enabling path for a queued order (`activate_work_order`) is disclosed. However, the stop status is advisory at booking: the cutoff is not re-evaluated at activation or during scheduler advance (T-02), so its practical effect is a completion-time price rather than a pre-execution stop.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `get_field_status`/`get_spray_stop_status`/`scout_field` are registered in the field-work and observability groups and return crop stage, trafficability, wind/rain, buffers and neighbours before booking. `get_spray_stop_status` derives weather live from `weatherForSprayStop` (`spray-ticket-terms.ts:226`) and evaluates `sprayStopBreach` (`:241`), so stop inputs are genuinely observable before a ticket is written. The gap is not visibility but consequence timing: the same weather is re-read at completion (`crop-operations.ts:860-868`) rather than being a pre-booking gate (T-02). No inventory/cash mutation occurs at this stage, and no invariant is at risk.
 
-## Stage findings
-
-- T-02: stop status is observable but only priced at completion.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [T-02](../findings-and-fixes.md#t-02--stop-breach-consequences-are-discovered-at-completion-rather-than-before-execution).

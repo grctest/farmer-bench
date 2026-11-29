@@ -1,34 +1,22 @@
-# Stage 4 — Settings and calibration (skid loader)
+# Stage 04 — Settings and calibration — Skid loader
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Calibration | source-verified | `CALIBRATION_KINDS` includes `tyres` 365 d (`calibration.ts:45-97`); `calibrate_equipment` stamps the ordinal. |
-| Defect | source-verified | `config-obs`: an attachment the loader does not have can be read only by rejection, not by status. |
+| 365-day tyre interval; `calibrate_equipment` resets clock | `calibration.ts:82,302` | source-verified |
+| `configure_machine` records attachment per unit | `machinery-configure.ts:500-535` | source-verified |
+| Attachment/config published by status (was a finding, now fixed) | `machinery.ts:758-759` | source-verified |
+| Job requiring missing attachment rejected with actionable path | `application-constraints.ts:813-838`; `machine-capability.ts:338-364` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **config-obs** (Medium) — Configured state is written but not published by `get_machinery_status`. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `calibrate_equipment(kind="tyres")`, `configure_machine`.
+- **Registration/availability:** single entries; tyres in `CALIBRATION_KINDS`.
+- **Handler:** stamps `calibrationDays.tyres`/`configure.attachmentId`.
+- **Engine mutation:** overdue tyres add 8% fuel uplift (`calibration.ts:362`).
+- **Scheduler/Night:** uplift consumed in fuel burn.
+- **Persisted state/invariants:** `configure`/`calibrationDays` persist.
+- **Observation/alert:** status publishes `attachmentId`/`configure`/`installedOptions`.
+- **Ledger/NAV:** fuel cost reflects persisted calibration.
+- **Evidence class:** source-verified; `config-obs` resolved.

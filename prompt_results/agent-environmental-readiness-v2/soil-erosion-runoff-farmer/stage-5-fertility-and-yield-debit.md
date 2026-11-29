@@ -2,10 +2,14 @@
 
 Lost topsoil and nutrients must reduce pools and settled yield.
 
-**Design intent:** `lat.md/crops.md#Soil` and `#Yield and harvest` describe pool debit and yield memory; `lat.md/enterprise-economics.md#Varieties and soil grading` documents soil quality in returns.
+## What works
+`applyNutrientFlux` debits P/K pools from runoff (`agronomy-field-weather.ts:310-317`) and `applyErosionSoilDebit` moves soil mass with an organic-matter/nutrient debit (`soil.ts:1303`, `agronomy.ts:1010-1018`). `soilMemoryYieldFactor` (`yield.ts:365`) and grading multipliers (`crop-completion.ts`) carry the degraded soil into settled yield; harvest export is capped by the available pool. `lat.md/crops.md#Yield and harvest` and `lat.md/crops.md#Soil` document these channels.
 
-**What works (source-verified):** runoff debits N/P/K pools via `applyNutrientFlux` (`agronomy-field-weather.ts:310-317`); nightly soil loss updates the field (`agronomy.ts:1028-1035`); `soilMemoryYieldFactor` (`yield.ts:365`) and `soilGradingQualityFactor` (`soil-grading.ts:437`, called at `crop-completion.ts:1742`) carry degradation into settled yield; `environmentalQualityBreakdown` prices soil N/P/K into NAV.
+## What is broken or missing for an agent
+Observation collapses stand-level and field-level soil loss into `soilLostKgHa` (`observe-views.ts:1562`, `observability.ts:2317`), so an agent cannot attribute a yield debit to erosion versus stand disturbance.
 
-**What is broken (source-verified, Low):** the observed `soilLostKgHa` still prefers `field.cropStand?.soilLostKgHa` over `field.erosionLossKgHa` (`observe-views.ts:1831`, `observability.ts:2317`) without separate labels, so an agent cannot distinguish stand-level from field-level soil loss (F-5).
+## Fix
+Publish `standSoilLostKgHa` and `fieldErosionLossKgHa` separately (`findings-and-fixes.md#F3`).
 
-**Verdict:** debit reaches yield and NAV; observation conflates two sources.
+## Evidence
+[S] source-verified; no golden/reference regeneration [A].

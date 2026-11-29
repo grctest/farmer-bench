@@ -2,35 +2,31 @@
 
 ## Claim under audit
 
-Do the status tool and `buildObservation` disclose the regulator's standing band, open obligations and the next enabling tool?
+Do status tools disclose regulator standing, band, obligations and the next filing/enabling tool?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `observe-views.ts:1030-1042` | source-verified | generic counterparty slice includes `regulator` score/band |
-| `observe.ts:2647-2658` | source-verified | `marketReport` slice when rhythm enabled (not regulator-specific) |
-| `compliance.ts:354-364` | source-verified | `COMPLIANCE_PENALTY` notice with days late and penalty |
-| `compliance.ts:477-488` | source-verified | `COMPLIANCE_AUDIT_FINDING` notice |
-| `observe-views.ts:1178-1180` | source-verified | `SAFETY_INSPECTION_DONE` notice surfaced |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `observe-views.ts:754-763` | source-verified | generic counterparty slice lists regulator score/band/multiplier |
+| `compliance.ts` notices | source-verified | late filing visible as notice, not standing row |
+| `observe-views.ts` regulator-specific search | source-verified (absent) | no slice naming regulator obligations / next tool (R-02) |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Observable | `observe`, compliance status tools | observe + compliance domains | read-only | n/a | n/a | generic score/band + penalty notices | n/a | `observe-views.ts:1030-1042`, `compliance.ts:354-364` | source-verified |
-
-There is no slice that names `COUNTERPARTY.regulator` with its band plus outstanding obligation markers and next enabling tool; the agent must correlate notices with the generic counterparty row. This is **R-02 (Low)** — material agent friction, not a hidden standing change (the score is visible).
+| Observable | generic counterparty slice | rhythm/observation | read-only | n/a | — | score + band + enablingTool | — | `observe-views.ts:754-763` | source-verified |
+| Gap | regulator dashboard | absent | — | n/a | — | obligations/next tool not shown | — | R-02 | source-verified (gap) |
 
 ## Verdict
 
-**Partially functional (source).** Runtime not re-probed.
+**Partially functional.** Generic score/band is observable; no regulator-specific row with obligations/next tool (**R-02**). Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a late filing surfaces regulator score, band, penalty and enabling tool in one view. Negative: only a notice and a bare score; test must fail after R-02 fix.
+Positive: a late filing surfaces regulator score, band, penalty and next enabling tool after R-02. Negative: filing remains notice-only; test must fail after fix.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

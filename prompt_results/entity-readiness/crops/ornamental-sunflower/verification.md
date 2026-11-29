@@ -1,40 +1,25 @@
-# Verification — Ornamental/sunflower cut flowers (`sunflower_flowers`)
+# Verification — Ornamental/sunflower cut flowers
 
-Verdict: **Partially functional**. Technical support: `sunflower_flowers` is a distinct 17th catalog id with bunch units, 3 cut windows, fs25_boosted pollination and a live bloom-stage cut gate. No oilseed bushel/test-weight/self-heating alias was found (correct). The shared Sclerotinia seam is now wired. No cooler asset or bunch-capacity gate exists.. Economics: Source publishes 5,400 bunch/ac × 900¢/bunch, not an oilseed 25¢/lb or bushel price. Pollination response reaches bloom/stem quality; no fixed-seed run was executed..
+## Evidence boundary
 
-## Method
+- Persona context recorded: seed `farmbench-entity-audit-ornamental-sunflower`, ruleset `standard`, opening scenario `standard`, horizon 365 days. No dispatcher probe (`runtime-probed: NOT RUN`); no `bun test`, check chain or live model provider.
+- Direct reads of current `src/farmbench/**`, non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `.cache/**`), root `README.md` and `CHANGELOG.md`; `plans/` and `deferred/` excluded.
+- Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: NOT RUN**.
+- Previous committed deliverables in this folder were read to preserve finding IDs and suggest probes; each claim was re-derived from current source.
 
-1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
-2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
-3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
-4. Search for live callers of every named helper before calling any mechanic dead.
-5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
-6. Rewrite every deliverable in this folder; change nothing outside it.
+## Source checks performed
 
-## Persona record and evidence classes
+- Catalog/identity: `catalog/schemas.ts:43-71`, `catalog/data/crops/sunflower_flowers.json`, `catalog/data/crops/sunflower.json`, `catalog/data/grain-handling.json#sunflower_flowers/#sunflower`, `catalog/seed-populations.ts:84,89-98,173-177`, `catalog/data/equipment.json:741-770`.
+- Contract/quality/pollination: `engine/flower-contract.ts:16-185`, `engine/flower-quality.ts:53-215`, `engine/bees.ts:491-545`, `engine/agronomy-field-weather.ts#canonicalPollinationFactor`, `engine/crop-completion-harvest.ts:1004,1047`, `engine/crop-quality.ts:1298-1312,1358-1385`.
+- Execution/cooling/sale: `engine/crop-completion.ts:1190-1417`, `engine/market-sale-paths.ts:25-71,205-290`, `engine/markets.ts#sellSpotLot`, `tools/registry/market-channels.ts`, `tools/registry/storage.ts:1518,1537,1043-1143`, `engine/infrastructure-assets.ts:137,305,379,423`, `engine/value-added-processing.ts:155-182,218-219`.
+- Observation/invariants: `tools/registry/observability.ts:441,635,877,1480`, `engine/observe.ts:2702`, `engine/scoring.ts:968`, `engine/state/invariants.ts:115`.
+- Design-map context (committed-artifact): `lat.md/flowers.md`, `lat.md/crops.md`, `lat.md/catalog.md`, `lat.md/catalog-domains.md`, `lat.md/marketing-channels.md`, `lat.md/agent-readiness.md`, `lat.md/tool-catalog.md`, `lat.md/navigation.md`, root `README.md`/`CHANGELOG.md`.
 
-- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent plants an ornamental block, books a hive at bloom, cuts stems in 3 windows and holds them cool` / `365-day season; second season for Sclerotinia carry-over (not run)`.
-- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
-- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
-- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
-- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## What was deliberately not run
+## Reproducibility boundary
 
-- `bun test` and the full check chain (explicitly excluded by the prompt).
-- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
-- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+Source-only reasoning can establish a defect, a missing caller, a stale magnitude or an arithmetic impossibility; it cannot establish dispatcher success, a specific seed's profitability, or that a committed artifact still behaves identically. No such claim is made.
 
-## Verification notes specific to this entity
+## Scope compliance
 
-- The prompt instructs auditors to record a Critical absence and to verify a missing Sclerotinia group; both are resolved in current source.
-- No alias into oilseed bushel/test-weight/self-heating logic was found; this is a verified non-finding.
-
-## Source-derived conclusions that do not require runtime
-
-- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
-- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
-
-## Deliverables rewritten in this pass
-
-- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.
+No source, test, catalog, configuration, prompt, golden/reference artifact or `lat.md/` file was modified. Only `prompt_results/entity-readiness/crops/ornamental-sunflower/` was rewritten.

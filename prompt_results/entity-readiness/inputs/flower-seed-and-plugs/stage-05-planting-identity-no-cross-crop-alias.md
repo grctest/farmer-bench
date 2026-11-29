@@ -1,33 +1,33 @@
-# Stage — Planting identity: no cross-crop alias (flower_seed_and_plugs)
+# Stage — Planting identity: no cross-crop alias — Flower seed and plug SKUs — Fully functional
 
-`requireSeedInventoryForPlantOrder` binds a lot to the requested crop; `isSeedProductId`, `refugeOrderGate` and `relicenseSeedLot` support the gate. No `SEED_BUSHEL_CROP` alias is extended to flower crops (their rates are seeds/ac). No silent cross-crop alias found.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Plant gate | input-market.ts#requireSeedInventoryForPlantOrder (1297) | source-verified | present |
-| Identity gate | varieties.ts#seedLotPlantingEligibility (333) | source-verified | present |
-| Flower alias | SEED_BUSHEL_CROP has no flower rows (seed-populations.ts:89-98) | source-verified | correct |
-| Flower saved-seed rule | no flower branch in seedLotPlantingEligibility | source-verified | absent |
+| requireSeedInventoryForPlantOrder gates plant order | SV | `input-market.ts:1306; registry-work-order-planting.ts:1254` | PASS |
+| productId binds lot to seed-<cropId> | SV | `seedLotsForPlantOrder:1273; tool check:905-914` | PASS — oilseed sunflower lot refused for sunflower_flowers |
+| relicenseSeedLot / refugeOrderGate live | SV | `input-market.ts:467,1187` | PASS |
+| No bushel/oilseed alias for flower crops | SV | `seed-populations.ts#SEED_BUSHEL_CROP; waterStressCropIdFor` | PASS — flowers not added to bushel aliases |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `plant_field` work order.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Guard checks available quantity + crop identity before booking.
-- **Engine mutation:** Stand created only with a matching lot.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** No crop substituted by alias.
-- **Observation:** Enabling tool disclosed.
-- **Ledger/NAV:** Inventory consumed once.
+- **Tool**: Plant work order with seedLotId / cropId / varietyId.
+- **Schema**: seedLotId alias set admitted; cropId required; caller lot id is validated against productId prefix.
+- **Availability**: Gate withholds activation on INSUFFICIENT_INVENTORY with enablingTool.
+- **Handler**: `requireSeedInventoryForPlantOrder` then `consumeSeedInventoryForPlantOrder` keyed on workOrderId (idempotent).
+- **Mutation**: Seed consumed once; wrong-crop lot refused before state change.
+- **Night**: Activation consumes the gated seed; shortage alerts generated from the gate.
+- **State**: Consumption workOrderIds persist so retry cannot consume twice.
+- **Observation**: INSUFFICIENT_INVENTORY discloses required/available quantity and enabling tool.
+- **Ledger**: Seed expense consumed from the priced lot value once.
 
-## Related findings
+## Open findings for this stage
 
-- F-04 (no flower-specific saved-seed rule).
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

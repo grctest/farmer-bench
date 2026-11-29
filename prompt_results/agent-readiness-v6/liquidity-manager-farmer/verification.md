@@ -1,50 +1,37 @@
 # Verification — liquidity-manager farmer
 
-**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+**Re-run metadata:** 2026-11-28, current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks).
 
 ## Documents read (committed-artifact)
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`
-- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/scoring.md`, `lat.md/invariants.md`
-- Root `README.md`, `CHANGELOG.md`
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search unavailable; direct reads used.
 
 ## Source modules read or symbol-inspected (source-verified)
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`
-- `src/farmbench/tools/registry/finance.ts#financeToolEntries` / `get_credit_status:924-1023` / `get_lender_status:1029-1173` / `project_cash_flow:859-919` / `borrow_operating_line:259` / `repay_operating_line:341` / `request_emergency_micro:368` / `refinance_loan:437` / `get_upcoming_obligations:805`
-- `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` / `request_credit` / `file_lender_package` / `pledge_collateral` / `release_lien`
-- `src/farmbench/tools/registry/observability.ts#get_nav_breakdown:1257`; `observe.ts#get_financial_report:602`
-- `src/farmbench/engine/finance.ts#borrowOperatingLine:232` / `#repayOperatingLine:278` / `#issueTermLoan:370` / `#accrueInterest:324` / `#accrueTermLoanInterest:424` / `#accrueEmergencyMicroInterest:477` / `#serviceDueTermLoans:543` / `#syncDebt:273`
-- `src/farmbench/engine/credit.ts#creditDecision:215` / `#EMERGENCY_MICRO_LOAN_CAP_CENTS` / `#applyOverdraftDistress:529`; `calibrated-finance.ts#CALIBRATED_LENDERS` / `#commercialDenialReason`
-- `src/farmbench/engine/lender.ts#LENDER_COVENANTS` / `#COVENANT_THRESHOLDS` / `#checkLenderCovenants:795` / `#covenantRemedy:401` / `#borrowingBaseCents:199` / `#eligibleCollateralCents` / `#recordCollateralPledge` / `#recordLienRelease` / `#lienSaleGuard:661`
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem:89`; `finance/lending-night.ts#interestAccrualNight/#settlementSweepsNight/#covenantsNight`; `finance/obligations-night.ts#upcomingObligationItems:57`
-- `src/farmbench/engine/financial-report.ts#buildCashFlowReport:268`
-- `src/farmbench/engine/ledger.ts#postLedgerEntry/#assertLedgerBalanced`; `scoring.ts#computeNav/#scoreFarmRun/#bankruptcyReason:1422`; `state/invariants.ts#assertStateInvariants`
+- `tools/registry.ts#TOOL_REGISTRY:579-633`, `#validationSchemaFor:234-253`; `runner/tool-validation.ts:43-76`; `runner/dispatcher.ts:1291`; `tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS:675-696`, `#COMMON_TOOL_ARG_KEYS:704-862`, `#fallbackArgKeysFor:909`; `tools/registry/schema-extras.ts#schemaWithExtraArgs:20-46`.
+- `tools/registry/finance.ts#project_cash_flow:873-924`, `#get_credit_status:938-1052` (what-if gate `:991-1022`, ignored args `:1008-1022`), `#get_lender_status:1059-1176` (what-if `:1096-1129`), `#get_upcoming_obligations`, `#borrow_operating_line:265`, `#repay_operating_line`, `#request_emergency_micro`, `#refinance_loan`; `tools/registry/finance-credit.ts#request_credit/#file_lender_package/#pledge_collateral/#release_lien`; `tools/registry/observability.ts#get_nav_breakdown`; `tools/registry/observe.ts#get_financial_report`.
+- `engine/finance.ts#borrowOperatingLine/#repayOperatingLine/#issueTermLoan/#accrueInterest/#accrueTermLoanInterest/#accrueEmergencyMicroInterest/#serviceDueTermLoans/#syncDebt`; `engine/credit.ts#creditDecision/#EMERGENCY_MICRO_LOAN_CAP_CENTS/#applyOverdraftDistress`; `engine/calibrated-finance.ts`; `engine/lender.ts#LENDER_COVENANTS/#COVENANT_THRESHOLDS/#checkLenderCovenants/#covenantRemedy/#borrowingBaseCents/#eligibleCollateralCents/#lienSaleGuard`; `engine/finance-system.ts#createFinanceSystem`; `engine/finance/lending-night.ts`; `engine/finance/obligations-night.ts#upcomingObligationItems`; `engine/financial-report.ts#buildCashFlowReport`; `engine/ledger.ts`; `engine/scoring.ts#computeNav/#scoreFarmRun/#bankruptcyReason`; `engine/state/invariants.ts`.
 
 ## Method
 
-Traced `TOOL_REGISTRY` → visibility/schema/availability → validation/normalization → `invokeTool` → handler → engine mutation → Night → observation → ledger/NAV → invariants by direct reads. Re-opened the exact what-if branches and projection tool; mutating paths were checked for caller-rating/prime overrides.
+Traced registry → schema/availability → validation → `invokeTool` → handler → engine → Night → observation → ledger/NAV → invariants by direct reads. Re-opened the exact what-if branches and projection tool; verified mutating paths ignore caller rating/prime. No dispatcher run, `bun test`, check chain or live provider.
 
 ## Evidence classes used
 
-- **source-verified** for all current traces and finding statuses.
-- **committed-artifact** for `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
-- **historical** for prior-audit claims retained only as leads.
-- No **runtime-probed** evidence.
+**source-verified** for current traces; **committed-artifact** for `lat.md/`/root docs; **historical** for prior text; no **runtime-probed** evidence.
 
-## Re-status of prior audit findings
+## Re-status of prior findings
 
-- **V34-01 — STILL OPEN (Medium):** what-if document/rating overrides still feed the decision.
-- **V34-02 — STILL OPEN (Medium):** what-if covenant recomputation still shape-identical to recorded status.
-- **V34-03 — STILL OPEN (Low):** payables-only, now strongly disclosed.
+- **V34-01 — SUBSTANTIALLY FIXED (Medium→Low).** Caller overrides confined to `whatIf`; `ignoredArgs` added.
+- **V34-02 — STILL OPEN (Medium).** What-if covenant recomputation remains shape-identical.
+- **V34-03 — STILL OPEN (Low).** Payables-only, strongly disclosed.
 
 ## Unresolved checks / blockers
 
-- No fixed-seed 365-day dispatcher run; terminal ledger, both NAV bases, liabilities and solvency not runtime-probed.
-- No `bun test`, check chain, script or live provider was run.
+No fixed-seed 365-day run; terminal ledger, both NAV bases, liabilities and solvency not runtime-probed.
 
 ## Caveat
 
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona solvency/profitability.
+Source snapshot only; nothing outside this folder was modified. Source-only audit cannot assert dispatcher success or persona solvency/profitability.

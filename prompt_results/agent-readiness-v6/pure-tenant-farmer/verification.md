@@ -1,30 +1,43 @@
-# Verification — Pure tenant farmer
+# Verification — Pure tenant farmer (re-run)
 
-Current-source re-audit (batch 064). This document records how each claim was checked and what was **not** verified. Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+
+## Documents read (committed-artifact)
+
+`lat.md/land-water.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/season-workflows.md`, root `README.md`, `CHANGELOG.md`.
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry/leases.ts#leasesToolEntries` — `settle_crop_share` at 1167-1208 (schema 1173-1193, ignoredArgs 1235-1247, flex basis 1249-1254, share kind 1295/1396); `land-auctions.ts#landAuctionsToolEntries`; `TOOL_REGISTRY:579`; `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; `tool-validation.ts#validateToolArgs:43`; `dispatcher.ts#invokeTool:901`.
+- `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` / `#LEASE_TERM_LENGTH_DAYS` / `#LEASE_TERM_START_DAY` / `#LEASE_TERM_END_DAY` / `#leaseRentDueToday` / `#CROP_SHARE_KIND:1024` / `#settleDueCropShare:1027-1134` / `#flexLeaseRentCents:542` / `#renewLeasesOnNoticeDay` / `#renegotiateLeaseRent`; `lease-shared.ts#leaseInstallments`.
+- `src/farmbench/engine/parcel-transfers.ts#flexLeaseRentWithTriggerCents:160` / `#cropShareFiftyFiftyCents` / `#grazingLeaseCents`; `engine/leases.ts#leaseNoticeRequiredDay` / `#leaseRenews` / `#missedNoticeRecurrenceDay`.
+- `src/farmbench/engine/state/land-state.ts#LandParcelState`; `state/opening-scenarios.ts#buildOpeningState`; `run-config.ts#resolveRunConfig`; `water-rights.ts#checkIrrigationFeasibility`; `programs.ts#acreageReportKey` / `#acreageSpotCheck`.
+- `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS:48-52` / `#upcomingObligationItems:57-118` / `#leaseRentNight`; `finance/lending-night.ts:128` (`settleDueCropShare` caller); `ledger.ts#accountBalanceCents` / `#postLedgerEntry`; `scoring.ts#computeDetailedNav`; `state/nav.ts#assessNavAcrossStates`.
+- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`.
 
 ## Method
 
-- **source-verified**: direct reads of `lat.md/` design/implementation docs and the named `src/farmbench/**` symbols, following `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → scoring → invariants.
-- **committed-artifact**: dated reference evidence (`docs/reference/scripted-year-baseline.json`), which marks published seeds 1–3 unprofitable; it is not proof of today's dispatcher behavior.
-- **historical**: prior-audit leads retained only where current source reconfirms them.
-- **runtime-probed**: none. No `bun test`, no full check chain, no live model provider and no fixed-seed dispatcher probe were run (no operator authorization).
+Traced registry → schemas → availability → validation/normalization → dispatcher → handler → engine mutation → Night settlement → observation → ledger/NAV → invariants by direct reads and symbol searches. Checked lease kind whitelist, flex revenue basis in handler and Night path, ignored economics keys, term arithmetic, notice/renewal and liability/NAV handling.
 
-## Per-finding re-verification
+## Evidence classes used
 
-| Finding | Prior status | Current-source check | Result |
-|---|---|---|---|
-| F20-01 | Open | `obligations-night.ts#PAYABLE_SCHEDULED_KINDS` read directly; `lease-engine.ts#CROP_SHARE_KIND` = `crop_share_settlement` and is not in the set. | **Still open** |
-| F20-02 | Open | `leases.ts#settle_crop_share` and `lease-engine.ts#settleDueCropShare` both read `accountBalanceCents(..., 'crop_sales')`; rent floored but revenue basis unchanged. | **Still open** |
-| F20-03 | Open | `settle_crop_share` inputSchema property list still contains the economics keys; handler's `ignoredArgs` list filters them. | **Still open** |
-| Prior money-mint | Fixed | Crop-share requires graded `bu` lot, engine price and `sellSpotLot` consumption. | **Remains fixed** |
-| Prior flex suppression | Fixed | Caller revenue/trigger ignored; landlord floored at annual rent. | **Remains fixed** |
+- **source-verified** for current traces and finding status.
+- **committed-artifact** for `lat.md/` docs and root docs.
+- **historical** for prior-audit leads.
+- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
 
-## Claims deliberately not made
+## Re-status of prior findings
 
-- No claim that a dispatcher path succeeds; source-derived truth can establish a defect but not runtime success.
-- No claim of seed-1 persona profitability; the committed reference is unprofitable on all three published seeds and was not re-probed.
-- No claim that lease notices, auctions or acreage filings executed in a run; only their registration, wiring and persisted seams were read.
+- **F20-01 — STILL OPEN:** `crop_share_settlement` omitted from `PAYABLE_SCHEDULED_KINDS`.
+- **F20-02 — STILL OPEN:** flex rent uses cumulative whole-farm `crop_sales` (handler + Night).
+- **F20-03 — STILL OPEN:** `settle_crop_share` schema admits ignored caller economics.
+- Remediated leads (money-mint, flex suppression) re-verified fixed; not current findings.
 
-## Sources read
+## Unresolved checks / blockers
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/land-water.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/season-workflows.md`; and source files `tools/registry/leases.ts`, `tools/registry/land-auctions.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `engine/lease-engine.ts`, `engine/finance/obligations-night.ts`, `engine/scoring.ts`, `engine/state/nav.ts`, `engine/water-rights.ts`, `engine/programs.ts`, `engine/observe.ts`, `engine/state/invariants.ts`, `runner/dispatcher.ts`.
+- No fixed-seed 365-day dispatcher run; terminal state, invariants and tenant profitability **not runtime-probed**.
+- Zero-owned-acre opening constructibility verified from source only, not probed.
+
+## Caveat
+
+Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona profitability.

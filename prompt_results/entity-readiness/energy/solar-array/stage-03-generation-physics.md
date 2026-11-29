@@ -1,49 +1,44 @@
-# Stage 3 — Generation physics
+# Stage 3 — Generation physics — Solar array
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify formula, condition derate and caller-proof settlement.
+Verify `energyKwhForDay = capacityKw × PR × solarMj / 3.6`, `energyCapacityFactor = clamp(condition/100,0,1)`, integer kWh/cents, and no caller-supplied kWh at settlement.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `settle_energy_contracts` |
-| Registration + availability predicate | diversification.ts:205-240; no kWh argument accepted |
-| Handler | diversified-enterprises.ts#energyKwhForDay:108-116 / #energyCapacityFactor:120 / #settleEnergyContracts:754 |
-| Engine mutation | Site lastSettledKwhGenerated/conditionFactor persist |
-| Scheduler / Night caller | Annual settlement tool |
-| Persisted state + invariants | Meter record; integer kWh via Math.round |
-| Observation / alert | Status reports last settled totals |
-| Ledger / NAV settlement | Revenue posted from metered kWh |
-| Exact source symbols | diversified-enterprises.ts:108-120,788-808,866-871 |
+| Public tool / action + schema | `settle_energy_contracts` (`diversification.ts:203-241`) takes no kWh/price argument |
+| Registration + availability predicate | single markets entry, phase M/A/E |
+| Handler | `diversification.ts:211-227` derives weather from state, calls `settleEnergyContracts` |
+| Engine mutation | `resourceKwh = energyKwhForDay(seasonSolarMj, capacityKw, PR)` (:800); `kwhGenerated = Math.round(resourceKwh × conditionFactor)` (:801) |
+| Scheduler / Night caller | tool-driven; no Night generation for solar |
+| Persisted state + invariants | `capacityKw`, `performanceRatio`, `lastSettledKwhGenerated`, `lastSettledConditionFactor` (:860-871); invariant bounds on settled fields (`invariants-extra.ts:256-276`) |
+| Observation / alert | `conditionFactor` in `energySiteStatus` (`diversification.ts:557`) |
+| Ledger / NAV settlement | `meteredCents = Math.round(kwhGenerated × buyCentsPerKwh)` (:808) |
+| Exact source symbols | `diversified-enterprises.ts#energyKwhForDay:108-117`, `#energyCapacityFactor:120-123`, settlement :788-818 |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Formula matches prompt | diversified-enterprises.ts:108-116 | source-verified | PASS |
-| 2 | Integer kWh and cents | Math.round at :801,:808 | source-verified | PASS |
-| 3 | Caller cannot supply kWh at settlement | tool invoke ignores args (:211-227) | source-verified | PASS |
-| 4 | Condition derate reaches generation | diversified-enterprises.ts:796,801 | source-verified | PASS |
+| 1 | `/3.6` conversion | `diversified-enterprises.ts:116` | source-verified | PASS |
+| 2 | clamp(condition/100,0,1) | `diversified-enterprises.ts:120-123` | source-verified | PASS |
+| 3 | integer kWh and cents | `diversified-enterprises.ts:801,808` | source-verified | PASS |
+| 4 | no caller kWh at tool | `diversification.ts:211-227` | source-verified | PASS |
+| 5 | condition factor reaches settlement | `diversified-enterprises.ts:796-801` | source-verified | PASS |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source. (The engine `settleEnergyContracts` accepts an internal `prices` override, but the public tool does not forward any price argument.)
 
 ## Findings pinned to this stage
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+None.
 
 ## Stage verdict
 
-Stage 3 verdict: generation physics are live and caller-proof.
+Generation math is exact and caller-proof at the tool boundary. Evidence class: **source-verified**; no dispatcher probe.

@@ -1,39 +1,24 @@
-# Stage 6: Predation interplay — species-chore steward farmer
+# Stage 6 — Predation interplay (species-chore steward)
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
-
-## Verdict
-Technical support: **Partially functional**.
+**Stage verdict: Partially functional.** Predation is a separate opt-in Night seam, but the guardian-dog walk's own-herd control refresh has no risk consumer (F1, High).
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Result |
+
+| Claim | Source symbol / file | Evidence class | Status |
 |---|---|---|---|
-| manage_predation opt-in registry | `tools/registry/predation.ts#predationToolEntries:23` | source-verified | pass |
-| advancePredationNight live caller | `engine/labor-system.ts#runNightDomainPasses` | source-verified | pass |
-| assignedGuardianReduction consumes walks | `engine/predation.ts:268-290` | source-verified | pass |
-| Own-herd guardian_dog control risk | `engine/predation.ts#predationRisk:399-401` | source-verified | partial: filtered (F1) |
+| Separate `manage_predation` opt-in and Night pass | `predationToolEntries:23`, `registerPredation:229`, `advancePredationNight:595`, `predationAlerts:740` | source-verified | pass |
+| Walk refreshes `guardian_dog` control to 100% | `performSpeciesChore:287-308` (`conditionPct:100`) | source-verified | pass |
+| `predationRisk` filters `guardian_dog` controls — dead own-herd refresh | `predation.ts#predationRisk:364-410` (filter `:396-400`); only `assignedGuardianReduction:268` consumes the walk | source-verified | F1 (High) |
 
 ## Complete trace
-- **Public tool/schema**: `manage_predation` (domain livestock, `M/A/E`) in `predationToolEntries:23`; registration/install/assign/guard actions.
-- **Registration/availability**: Requires owned herd; predator-control permit for lethal controls.
-- **Handler**: Handler calls `registerPredation`/`installPredatorControl`/`assignGuardian`.
-- **Engine mutation**: Persists `herd.predation.controls`, `guardianWalk*`, assigned guardian ids.
-- **Scheduler/Night caller**: `advancePredationNight` runs in `runNightDomainPasses` on owner and crew farms.
-- **Persisted state/invariants**: Invariants reject invalid guardian state; `predationRisk` filters legacy guardian_dog controls (F1).
-- **Observation/alert**: `predationAlerts` / `predationRiskView` disclose risk and walk efficacy.
-- **Ledger/NAV settlement**: Predation kills reduce head/value; no separate NAV bucket.
-- **Exact symbols/evidence**: As matrix; all source-verified.
 
-## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+- **Public tools:** `perform_species_chore chore=walk_guardian_dogs`, `manage_predation action=register|install|status`, `assign_guardian`.
+- **Registration / availability predicate:** `speciesHusbandryToolEntries:17`, `predationToolEntries:23`; `availableToolsForState:715`.
+- **Handler → engine:** walk writes control condition 100 (`:304-308`); `assignGuardian:300` links a bought dog; `guardianWalkReduction:387` feeds `assignedGuardianReduction:268`.
+- **Scheduler / Night caller:** `advancePredationNight:595` in `runNightDomainPasses`.
+- **Persisted state / invariants:** guardian assignment/control; `assertPredationState`.
+- **Observation / alert:** `predationRiskView:440` publishes `guardianWalkEfficacyPct`.
+- **Ledger / NAV:** no fee at walk beyond chore cost.
+- **Repeatability:** repeated walks refresh stamp.
 
-- **Gate result for this stage**: Effective partial (F1); the opt-in predation seam is otherwise live.
-
-## Findings
-F1 (High). Evidence: source-verified.
+**F1 (High):** stop filtering `guardian_dog` controls in `predationRisk` once efficacy derives from `guardianWalkReduction`, or delete the dead control-condition refresh in `performSpeciesChore` and point the comment at `assignGuardian`/`assignedGuardianReduction`. Positive: walking an assigned healthy dog raises `assignedGuardianReduction` and lowers nightly kill probability. Negative: an installed `guardian_dog` control on the dog's own herd, walked, leaves its own-herd `predationRisk` unchanged (documents the dead branch).

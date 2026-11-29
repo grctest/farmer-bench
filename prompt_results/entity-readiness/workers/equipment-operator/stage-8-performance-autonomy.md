@@ -1,40 +1,36 @@
-# Stage 8: Performance, coaching and autonomy
+# Stage 8 — Performance, coaching and autonomy
 
-## Auditor stance
-
-Seed `farmbench-audit-049-operator`, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
+Scope: verify performance/coaching persist and feed review, operator cannot self-verify, and failed review is recoverable. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Performance tier | `workerPerformanceTier`/`performanceScore` (`worker-performance.ts:41,52`) | source-verified | persisted rolling score |
-| Coaching/warnings | `coachWorker` (`:132`), `warnWorker` (`:163`) | source-verified | bounded changes, caps 4/6 (`:32-33`) |
-| Skill/price feed | `workerSkillFactor` (`workforce.ts:1114`), `taskReviewScore` (`worker-performance.ts:85`) | source-verified | performance/seam values consumed |
-| Autonomy policy | `setAutonomyPolicy` (`:191-229`) | source-verified | foreman-only review grant; operator cannot self-verify |
+| Performance tier | `workerPerformanceTier`/`performanceScore` (`worker-performance.ts`) | source-verified | rolling score → tier |
+| Coaching/warnings | `coachWorker`, `warnWorker` (`worker-performance.ts`) | source-verified | bounded changes |
+| Skill/review feed | `workerSkillFactor` (`workforce.ts`), `taskReviewScore` (`worker-performance.ts`) | source-verified | seam values consumed |
+| Autonomy policy | `setAutonomyPolicy` (`worker-performance.ts:191-229`) | source-verified | foreman-only review grant |
 | Failed review recovery | `verifyTask` (`delegation.ts:221-324`) | source-verified | reassign/re-verify, non-destructive |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | `coach_worker`, `warn_worker`, `set_autonomy_policy`, `get_worker_performance` registered once. |
-| Reachable | Employed operator for performance tools; foreman for policy. |
-| Executed | Dispatcher → handler → persisted seam; review gate reads same seam. |
-| Effective | Coaching changes persisted performance; review authority stays with owner/authorized foreman. |
-| Observable/recoverable | `get_worker_performance` publishes tier/score/delegation quality; failed review recoverable. |
-| Settled/durable | Seams persist through Night (`advanceWorkerPerformanceNight`, `:232`). |
-| Repeatable/economical | Deterministic scoring; no run executed. |
+| Public tool/action + schema | `coach_worker`, `warn_worker`, `set_autonomy_policy`, `get_worker_performance` |
+| Registration / availability | laborPerformance registry |
+| Handler | dispatcher → handler → persisted seam |
+| Engine mutation | review gate reads same seam |
+| Scheduler/Night caller | `advanceWorkerPerformanceNight` in Night pass |
+| Persisted state / invariants | seams survive ticks |
+| Observation / alert | tier/score/delegation quality published |
+| Ledger/NAV settlement | failed review withholds pay; owner release path |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
+## Findings
 
-`setAutonomyPolicy` grants review authority only to an employed foreman and validates `reviewThreshold ∈ [0,1]` (`worker-performance.ts:196-218`); an operator cannot call it to self-verify. `coachWorker`/`warnWorker` move the rolling score, which feeds `taskReviewScore` used by `verifyTask` (`delegation.ts:309`). A failed review is recoverable by reassignment and owner re-verification.
+None stage-specific. See `findings-and-fixes.md`.
 
-## Stage findings and fixes
-
-No stage-specific finding. See `findings-and-fixes.md`.
-
-## Positive / negative regression scenarios
+## Regression scenarios
 
 - Positive: coaching an operator raises `taskReviewScore` for reviewed work.
 - Negative: `set_autonomy_policy` on an operator returns `FOREMAN_NOT_AUTHORISED`.

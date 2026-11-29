@@ -2,44 +2,43 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Low L-61-2 for the greenhouse seam.
+Fully functional
 
-## Scope
+## Scope and gates
 
-`release_beneficials` and `manage_greenhouse action=beneficials`: schema aliases, phase locks, cash posting, bounded dated records, duplicate ids, under-cover prerequisite.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `release_beneficials` entry (field-work) and greenhouse `beneficials` action | source-verified |
-| Schema | `fieldId`/`field_id`, `beneficialId`/`beneficial_id`, greenhouse-only `beneficial` alias; invalid ids fall back to `UNKNOWN_PRODUCT` | source-verified |
-| Reachable | Cash and, for greenhouse, an under-cover climate seam | source-verified |
-| Executed | Real handlers post cash and append records | source-verified |
-| Effective | Bounded, year-aware records; inactive pruned before `MAX_BENEFICIAL_RELEASES_PER_FIELD` cap; unique ids | source-verified |
-| Observable | Release records in field/climate reads | source-verified |
-| Settled | Cash/ledger debits; greenhouse counter capped but undated (L-61-2) | source-verified |
-| Repeatable | Second release cycle bounded by cap | source-verified |
+| Exposed | Single `release_beneficials` + `manage_greenhouse action=beneficials` entries with aliases | source-verified |
+| Reachable | Phase locks, cash, field/greenhouse seam, under-cover prerequisite | source-verified |
+| Executed | Dispatcher validates/normalizes to real handlers that post cash | source-verified |
+| Effective | Bounded year-aware release records + capped counter persisted | source-verified |
+| Observable | Release result discloses id, cost, window | source-verified |
+| Settled | Double-entry ledger; cash from ledger | source-verified |
+| Repeatable | Unique ids; cap on active releases | source-verified |
+
+## Trace (source-verified)
+
+`releaseBeneficials` filters expired releases before the cap, appends a bounded record and posts cash; `releaseGreenhouseBeneficials` increments a capped counter. Field/greenhouse aliases (`fieldId`/`field_id`, `beneficialId`/`beneficial_id`, greenhouse-only `beneficial`) are admitted by the exported schemas.
 
 ## Positive path
 
-A timed release posts cost and appends a dated active record that suppresses its target guild.
+A matched, in-window release charges once and persists an active record.
 
 ## Negative / guard path
 
-Invalid id, insufficient funds, duplicate or cap exhaustion return specific codes with unchanged state. **L-61-2:** greenhouse counter never decays or resets.
+An expired-release field is not blocked; an over-cap or wrong-crop release is refused without charge.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries (release_beneficials)
-- src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries (beneficials)
-- src/farmbench/engine/beneficials.ts#releaseBeneficials#isActiveBeneficialRelease#MAX_BENEFICIAL_RELEASES_PER_FIELD
-- src/farmbench/engine/greenhouse-climate.ts#releaseGreenhouseBeneficials
+- `engine/beneficials.ts#releaseBeneficials#isActiveBeneficialRelease`
+- `engine/greenhouse-climate.ts#releaseGreenhouseBeneficials`
+- `tools/registry/field-work.ts#fieldWorkToolEntries`
+- `tools/registry/greenhouse.ts#greenhouseToolEntries`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **L-61-2 (Low):** undated greenhouse release counter.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

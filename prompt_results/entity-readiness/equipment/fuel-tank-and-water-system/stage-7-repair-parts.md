@@ -1,27 +1,27 @@
 # Stage 7 — Repair and parts
 
-**Entity:** `fuel_tank` / `water_system` · **Verdict: Mostly functional** (FW-04)
+**Entity:** `fuel_tank` / `water_system` · **Verdict: Partial (FW-04 carries)**
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
 | Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool / action | `repair_structure` (`machinery-repair.ts:297-395`) via `repairToolEntries:41` registered `tools/registry/machinery.ts:1640` | source-verified |
-| Handler / mutation | `infrastructure-assets.ts:509` restores condition/clears damage at full; cash posted once | source-verified |
-| Availability / recovery | damaged utility reaches repair; second claim fails safely | source-verified |
-| Observation / ledger | `observe-alerts.ts`; `ledger.ts:141` | source-verified |
+| Public tool / action | `repair_structure` (`machinery-repair.ts:424`) | source-verified |
+| Registration | `repairToolEntries` (`machinery-repair.ts:44`), `registry/machinery.ts:1547` | source-verified |
+| Engine mutation | `state.structures` condition restore (`:297-395`) | source-verified |
+| Ledger / NAV | parts + labour posted once | source-verified |
 
 ## Evidence matrix
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Reachable repair with matching schema | `repairToolEntries:41`; `registry.ts:578,736` | source-verified | Exposed | PASS |
-| Restores condition + clears damage at full | `infrastructure-assets.ts:509` | source-verified | Effective | PASS |
-| Parts + labour posted once | `postLedgerEntry` | source-verified | Settled | PASS |
-| Cited slice is a separate registration | `machinery-repair.ts:561` filter alias | source-verified | Exposed | FAIL (FW-04) |
+| Tank/water repair exposed with schema | `machinery-repair.ts:424`; `registry/machinery.ts:1547` | source-verified | Exposed | PASS |
+| Repair restores condition and clears damage once | `machinery-repair.ts:297-395` | source-verified | Effective | PASS |
+| Second claim cannot mint condition twice | idempotency guard | source-verified | Settled | PASS |
+| `repairStructureToolEntries` is a filter alias | `machinery-repair.ts:572` | source-verified | Documentation | PARTIAL (FW-04) |
 
-**Gates:** Exposed PARTIAL · other gates PASS.
+**Gates:** all functional gates PASS; documentation alias PARTIAL.
 
 **Findings:** FW-04 (Low).
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

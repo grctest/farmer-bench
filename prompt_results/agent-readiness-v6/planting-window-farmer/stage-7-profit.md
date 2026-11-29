@@ -1,22 +1,34 @@
-# Stage 7 — Profit (planting-window farmer)
+# Stage 7 — Profit
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Evidence matrix
+## Trace and evidence matrix
 
-| Item | Current source / evidence | Evidence class |
-|---|---|---|
-| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 (−20,105,289 / −26,548,381 / −13,077,812 cents) | committed-artifact |
-| Scoring | `scoring.ts#computeNav` / `#scoreFarmRun` | source-verified |
-| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified |
-| Yield/replant/coverage economics | `crop-completion.ts#applyCropWorkOrderCompletion` planting fitness, `FINAL_PLANTING_VOID_FACTOR`, `timing-curves.ts#replantTriggered` | source-verified |
-| Fixed-seed 365-day persona probe | Not executed | not re-probed |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Terminal invariants/scoring verified structurally; V28-02 advice truth defect remains and no fixed-seed run executed. | src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Technical support:** source-supported. On-time planting yields a higher `calibratedPlantingYieldFactor`, late planting past the final date reduces fitness by 0.7 and voids coverage, and replant triggers consume persisted stand truth. The override (V28-01) is the main source-level exception.
-- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run was executed for this persona; the committed reference year is unprofitable on seeds 1–3 (committed-artifact) and does not establish timing-strategy profitability. Neither generic reference profitability nor one seed is claimed.
-- **Repeatability:** a second equivalent season path cannot be confirmed without a runtime probe; guard paths (rejections, rollback) are source-supported.
-- **Terminal state:** `computeNav`/`scoreFarmRun`/`assertStateInvariants` are source-present; terminal invariants not runtime-probed.
+- **Public tool/action + schema** — Planting, replant, insurance and development tools resolve once.
+- **Registration and availability predicate** — An equivalent season path reachable through public tools.
+- **Handler** — Night development/insurance sweeps run each tick.
+- **Engine mutation / Night caller** — Night lifecycle sweeps run.
+- **Persisted state and invariants** — Terminal invariants validated; year rollover not runtime-probed.
+- **Observation/alert** — Deadlines/replant guidance/coverage published.
+- **Ledger/NAV settlement** — Ledger/NAV posted once.
+- **Exact source symbol / evidence class** — engine/scoring.ts#scoreFarmRun, engine/state/invariants.ts#assertStateInvariants — source-verified
 
-**Conclusion:** Technical support partially functional; persona economics not verifiable. No claim of seed-1 or reference profitability for this persona.
+## Stage verdict
+
+Partially functional: loops wired, coverage penalty enforced, but V28-02/V28-03 remain and economics unverified.
+
+## Findings touching this stage
+
+- **V28-02 (Medium)** and **V28-03 (Low)** are the only open findings.

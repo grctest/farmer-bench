@@ -6,20 +6,20 @@
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
-| Trial public tools | `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`run_strip_trial` :704, `get_trial_results` :899) | source-verified | pass |
-| Record creation / validation | `src/farmbench/engine/strip-trials.ts#createStripTrialRecord:63`, `#STRIP_TRIAL_MIN_YEARS:30` (1yr min, 2–6 reps, 1–3yrs) | source-verified | pass |
-| Yearly noisy results + CI | `strip-trials.ts#trialYearResult`, `#stripTrialEstimate:148` | source-verified | pass |
-| Result usable in-season | `strip-trials.ts:154-174` skips every year with `clock.yearIndex <= yearIndex`; 1-year trial ⇒ `completedYears:0`, null mean/SE/CI | source-verified | **F08-01** |
-| Actionable next-result alert | no trial source in `src/farmbench/engine/observe-alerts.ts`; `nextResultYearIndex` = already-elapsed start year (`strip-trials.ts:172`) | source-verified | **F08-03** |
-| Ledger/NAV reconciliation | `src/farmbench/engine/ledger.ts#postLedgerEntry:141`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968` | source-verified | pass |
+| Trial public tools | `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`run_strip_trial`, `get_trial_results`) | source-verified | pass |
+| Record creation/validation | `src/farmbench/engine/strip-trials.ts#createStripTrialRecord`; `#STRIP_TRIAL_MIN_YEARS:33` = 1 (2–6 reps, 1–3 yrs) | source-verified | pass |
+| Yearly noisy results + CI | `strip-trials.ts#trialYearResult`, `#stripTrialEstimate:151` | source-verified | pass |
+| In-season result | `strip-trials.ts:157-161` skips `clock.yearIndex <= yearIndex`; `:162-177` null estimate; `:272-281` same gate at settlement | source-verified | **F08-01** |
+| Next-result alert | no trial source in `observe-alerts.ts`; `nextResultYearIndex:175` = elapsed start year | source-verified | **F08-03** |
+| Ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun` | source-verified | pass |
 
 ## Complete trace
 
 - **Exposed:** two registry entries; schema admits varieties, replicates, duration and cash/owner-hour charges.
-- **Reachable:** two registered varieties, 2–6 replicates and 1–3 year duration validated at creation; cash/owner hours charged.
-- **Executed:** `run_strip_trial` → `createStripTrialRecord`; results are derived deterministically per year and seed.
-- **Effective:** persisted yearly `difference` values produce mean/SE/80% CI once prior years complete; **no estimate exists during year 0** (source-derived arithmetic: with `durationYears=1`, the only loop iteration has `yearIndex=startYearIndex=0`, and `clock.yearIndex=0 <= 0` always skips it).
-- **Observable/recoverable:** `get_trial_results` returns the null-estimate shape with `confidence:'none'`; `noticeEnablingTool` (`observe-alerts.ts:2318`) has no trial code, so no next tool is named.
-- **Settled/durable:** trial cost posts once; duplicate trial ids guarded; persisted result survives ticks.
-- **Repeatable/economical:** second trial works; economic use of an estimate within one season is impossible by the arithmetic above (F08-01).
+- **Reachable:** two registered varieties, 2–6 replicates, 1–3 year duration validated at creation; cash/owner hours charged.
+- **Executed:** `run_strip_trial` → `createStripTrialRecord`; results derived deterministically per year and seed.
+- **Effective:** persisted yearly differences produce mean/SE/80% CI **once prior years complete**; with `durationYears=1`, `startYearIndex=clock.yearIndex=0`, the only iteration has `0 <= 0` and is skipped, and `settleStripTrialRecord` requires `clock.yearIndex > 0`. No estimate exists during year 0 (F08-01).
+- **Observable/recoverable:** `get_trial_results` returns the null-estimate shape (`confidence:'none'`); no `noticeEnablingTool` trial code names a next step (F08-03).
+- **Settled/durable:** trial cost posts once; duplicate ids guarded; persisted result survives ticks.
+- **Repeatable/economical:** a second trial works; using an estimate inside one season is impossible by the arithmetic above (F08-01).
 - **Finding links:** F08-01, F08-03.

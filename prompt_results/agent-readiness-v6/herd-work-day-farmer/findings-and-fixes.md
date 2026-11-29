@@ -1,46 +1,22 @@
 # Findings and fixes — Herd-work-day farmer
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every finding cites exact source and gives a fix plus positive and negative regression scenarios. Status is re-derived from current source; `RESOLVED` items were recently fixed and are no longer open.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every open finding carries an exact file/symbol fix plus a positive and negative regression scenario.
 
-## HW-01 — [Medium] [OPEN] Booking creates a muster record, not a scheduler work order
+Status re-derived from current source on 2026-11-29. RESOLVED items no longer reproduce and are not carried forward. Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-**Current status (source-verified):** scheduleHerdWorkDay (engine/herd-work.ts:141) posts cost and appends a session; the registry schedule case (tools/registry/herd-work.ts:130-152) never calls a work-order or scheduler API, so there is no queue/activation path. source-verified.
+## Open findings
 
-**Fix (exact file/symbol):** Either create a queued work order in tools/registry/herd-work.ts schedule with an actionable activation path, or rename the action/text to 'record session' so the agent does not expect scheduler execution.
+| ID | Sev | Stage(s) | Current-source finding | Source path / symbol | Fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|---|---|
+| HW-01 | Medium | 2 | scheduleHerdWorkDay posts cost and appends a session; the registry schedule case never calls a work-order or scheduler API, so a booked session has no queue/activation path. | engine/herd-work.ts#scheduleHerdWorkDay (:141); tools/registry/herd-work.ts#invoke (:130-152) | Create a queued work order with an actionable activation path in the schedule case, or rename the action/text to 'record session' so no scheduler execution is implied. | A scheduled trim appears as a queued work order with a discoverable activation tool and runs at the next tick. | A scheduled but uncompleted session stays incomplete and emits a due-session alert without charging twice. |
+| HW-02 | Medium | 2,3,4 | ignoredOperatorArgs is built from input skill/operatorSkill but included only in the OPERATOR_NOT_QUALIFIED return; a successful mutating call returns no ignoredArgs for a caller-supplied skill never used for qualification. | tools/registry/herd-work.ts#invoke (:106-126 rejection branch; success :145-151 omits ignoredArgs) | Always include ignoredArgs for skill/operatorSkill on mutating herd-work actions, not only on failure. | A call with skill=99 returns OK with ignoredArgs naming skill; qualification comes from worker state. | An unqualified operator returns OPERATOR_NOT_QUALIFIED with enablingTool manage_workforce. |
+| HW-03 | Low | 4 | runDrenchDecision sets withdrawalTicks = Math.round(14*4) for every product while TREATMENT_PRODUCT_RULES is consulted only for species compatibility, so product-specific withdrawal never reaches the sale gate. | engine/herd-work.ts#runDrenchDecision (:333-338 species check; :367 fixed 56 ticks) | Source withdrawalTicks from the matched TREATMENT_PRODUCT_RULES entry and expose a product-specific value in the result. | A long-withdrawal product yields a longer sale gate than a short-withdrawal product. | An unknown product is rejected before any treatment is recorded. |
 
-- **Positive regression:** A scheduled trim appears as a queued work order with a discoverable activation tool and runs at the next tick.
-- **Negative regression:** A scheduled but uncompleted session stays incomplete and emits a due-session alert without charging twice.
+## Now resolved since the prior v6 audit (source-verified, not open)
 
-## HW-02 — [Medium] [OPEN] Operator qualification echoes caller skill only on rejection
+| ID | Prior sev | Current-source observation | Evidence class |
+|---|---|---|---|
+| HW-04 | Low | feedHazardLotNotice calls feedHazardTrigger and is invoked by advanceHerdForTick with uniqueNoticeId; the helper-only concern no longer reproduces. | source-verified |
+| HW-05 | Low | Species-specific DEFAULT_CULL_WEIGHT_KG is used by runWeighSession, vaccineEfficacy is re-exported by herd-work.ts, and advanceHerdWorkNight is called from createLaborSystem. | source-verified |
 
-**Current status (source-verified):** tools/registry/herd-work.ts:106-125 builds ignoredOperatorArgs from input skill/operatorSkill but includes them only in the OPERATOR_NOT_QUALIFIED return; a successful mutating call accepts a caller-supplied skill value that was never used for qualification. source-verified.
-
-**Fix (exact file/symbol):** In tools/registry/herd-work.ts#invoke always include ignoredArgs for skill/operatorSkill on mutating actions, not only on failure.
-
-- **Positive regression:** A call with skill=99 returns OK with ignoredArgs containing skill and qualification computed from worker state.
-- **Negative regression:** An unqualified operator returns OPERATOR_NOT_QUALIFIED with enablingTool manage_workforce.
-
-## HW-03 — [Low] [OPEN] Drench withdrawal ticks are a hard-coded constant
-
-**Current status (source-verified):** runDrenchDecision sets withdrawalTicks = Math.round(14*4) = 56 for every product (engine/herd-work.ts:367) while TREATMENT_PRODUCT_RULES are consulted only for species compatibility (:333-338). source-verified.
-
-**Fix (exact file/symbol):** Source withdrawal ticks from the matched TREATMENT_PRODUCT_RULES entry in engine/herd-work.ts#runDrenchDecision and expose a product-specific value in the result.
-
-- **Positive regression:** A long-withdrawal product yields a longer sale gate than a short-withdrawal product.
-- **Negative regression:** An unknown product is rejected before any treatment is recorded.
-
-## Resolved since the prior v6 audit (source-verified)
-
-These findings are recorded for continuity but are **not** open defects; each was verified fixed in current source and must not be carried forward.
-
-### HW-04 — [Low] [RESOLVED] Feed-hazard trigger now has a production caller
-
-**Evidence:** Historical finding claimed feedHazardTrigger had no production caller outside a local helper. Current source calls it from feedHazardLotNotice (engine/livestock-depth.ts:116,129), which is invoked by advanceHerdForTick (engine/livestock-tick.ts:1107) and uses uniqueNoticeId. source-verified.
-
-**Resolution:** No fix needed; keep the Night hazard path.
-
-### HW-05 — [Low] [RESOLVED] Weight baseline, cold-chain and efficacy wiring are live
-
-**Evidence:** Historical concerns about invented weights and dead fridge/efficacy paths. Current source uses species-specific DEFAULT_CULL_WEIGHT_KG (engine/livestock-breeding.ts:108; herd-work.ts:236), re-exports vaccineEfficacy (herd-work.ts:29) and calls advanceHerdWorkNight from createLaborSystem (engine/labor-system.ts:700). source-verified.
-
-**Resolution:** No fix needed.
+Continuity: each resolved item was re-read this session and removed from the open set rather than silently dropped.

@@ -1,25 +1,25 @@
-# Stage 4 — SCC (Partially functional)
+# Stage 4 — SCC (milk-quality farmer)
 
-SCC diagnostics, results, mastitis treatment and discount bands are live, but thresholds are duplicated across modules.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `schedule_health_programme kind=scc`, `run_herd_diagnostic kind=scc` registered (`herdHealthToolEntries`) |
-| Executed | Pass | source-verified | `scheduleHealthProgramme`, `runHealthDiagnostic`, `dueHealthTasks` (`engine/herd-health-programme.ts`) |
-| Effective | Pass | source-verified | `sccApplied` feeds `deriveMilkComponents`/`milkComponentPricing` at collect (`registry-livestock.ts:1338-1348`); mastitis treatment changes sale quality |
-| Consistency | Fail | source-verified | mastitis >250, welfare 200/400, sale 400, discount 200/400/1000 split across modules (MC-03) |
-
-## Trace
-
-`runHealthDiagnostic` records an SCC result; `milkSccDiscountFactor` (`dairy-operations.ts:568`) and `livestock-welfare.ts` SCC bands consume it. Caller `operatorSkill` is accepted by the programme, but collect-time pricing uses the bound milker skill (stage 3), so diagnosis and pricing skill seams differ. No single threshold authority exists.
+**Stage verdict: Partially functional.** SCC diagnostics, mastitis treatment, discounts and rejection are live, but thresholds are scattered across modules without one published table (MC-03).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| SCC diagnostic live | source-verified | `engine/herd-health-programme.ts#runHealthDiagnostic` |
-| Threshold drift | source-verified | `herd-health-programme.ts`, `livestock-welfare.ts`, `dairy-operations.ts:568` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| SCC programme scheduling/diagnostic/due tasks | `HEALTH_TASKS`, `scheduleHealthProgramme`, `runHealthDiagnostic`, `dueHealthTasks` (`engine/herd-health-programme.ts`) | source-verified | pass |
+| Mastitis at >250k; withdrawal on treatment | `livestock-systems.md#Preventive herd health` (source `herd-health-programme.ts#runHealthDiagnostic`) | source-verified | pass |
+| Discount tiers 200/400/1000 | `milkSccDiscountFactor:568` (`dairy-operations.ts`) | source-verified | pass |
+| Welfare bands 200/400 and sale rejection 400 across modules | `livestock-welfare.ts`, `livestock-sale-gate.ts`, `dairy-operations.ts:568` | source-verified | MC-03 (Low) |
 
-Finding MC-03 (low). No runtime probe.
+## Complete trace
+
+- **Public tools:** `schedule_health_programme kind=scc`, `run_herd_diagnostic kind=scc` (`herdHealthToolEntries:20`).
+- **Registration / availability predicate:** phase/domain gating; `availableToolsForState:715`; caller skill via `operatorSkill`.
+- **Handler → engine:** `runHealthDiagnostic` charges vet account, seeded result, records mastitis/treatment; `withdrawalTicksRemaining` gates sale.
+- **Scheduler / Night caller:** `dueHealthTasks` alerts; Night treatment clock.
+- **Persisted state / invariants:** SCC/treatment records; `assertLivestock`.
+- **Observation / alert:** SCC bands in welfare/health readouts.
+- **Ledger / NAV:** balanced vet/cash posting; SCC discount at sale.
+- **Repeatability:** repeat diagnostics.
+
+**MC-03 (Low):** publish one `MILK_SCC_THRESHOLDS` constant imported by all consumers. Positive: all readouts agree on the same threshold set. Negative: changing a threshold updates pricing and diagnosis together.

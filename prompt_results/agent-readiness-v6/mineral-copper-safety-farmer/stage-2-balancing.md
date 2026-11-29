@@ -1,23 +1,24 @@
-# Stage 2 — Balancing (Fully functional)
+# Stage 2 — Balancing (mineral farmer)
 
-`manage_livestock action=minerals` and its aliases debit inventory, clear deficiencies and change health through the native engine path.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | aliases `minerals`/`mineral`/`mineral_supplement`/`supplement_minerals` (`registry-livestock-followups.ts:1377-1380`) |
-| Executed | Pass | source-verified | `mineralBalancingDose`/`supplementMinerals`/`applyMineralTick` (`livestock-nutrition.ts`); positive `quantityKg`, accepted `mineral-mix`/`sheep-mineral` (`:607-608`) |
-| Effective | Pass | source-verified | inventory debit, `clearDeficiencies`, health change, Night reserve consumption |
-
-## Trace
-
-`mineralsFollowup` (`followups.ts:596`) validates `inventoryLotId` and `quantityKg`, debits inventory and applies the supplement. Sheep cross-use of the cattle bag is gated to a copper-toxicity outcome rather than a silent refusal (stage 4). No open finding.
+**Stage verdict: Fully functional.** `manage_livestock action=minerals` with aliases debits inventory, accepts published products, applies `clearDeficiencies` behaviour and changes health via Night reserve consumption.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Mineral dosing live | source-verified | `livestock-nutrition.ts#supplementMinerals`, `followups.ts:596` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Mineral action aliases and handler reads | `manageLivestock:161`, `manageLivestockFollowups:76` (`registry-livestock-followups.ts`) | source-verified | pass |
+| Dose / inventory debit / clear flags / health | `mineralBalancingDose:260`, `supplementMinerals:184`, `applyMineralTick:109` (`livestock-nutrition.ts`) | source-verified | pass |
+| Positive integer quantity and lot validation | handler validation with `quantityKg`, `inventoryLotId` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools / exact schema:** `manage_livestock action=minerals` (aliases `mineral`, `mineral_supplement`, `supplement_minerals`) with `inventoryLotId`, positive `quantityKg`, product `mineral-mix`/`sheep-mineral`.
+- **Registration / availability predicate:** `livestockToolEntries:81`; `availableToolsForState:715`; inventory/cash gate.
+- **Handler → engine:** `mineralBalancingDose:260`, `supplementMinerals:184` → inventory debit and health.
+- **Scheduler / Night caller:** `applyMineralTick:109` in `advanceHerdForTick`.
+- **Persisted state / invariants:** mineral inventory/flags; `assertLivestock`.
+- **Observation / alert:** mineral status readout.
+- **Ledger / NAV:** purchase/debit posting; `postLedgerEntry:141`.
+- **Repeatability:** second dosing cycle.
+
+No open finding at this stage.

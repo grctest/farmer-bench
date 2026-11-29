@@ -1,35 +1,28 @@
-# Stage 7 — Safety Ppe And Health
+# Stage 7: Safety, PPE and health — Milker
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | safety tools once |
-| Reachable | PASS | injured gated |
-| Executed | PASS | rollInjury live |
-| Effective | PASS | SCC/temp/withdrawal gates real |
-| Observable/recoverable | PASS | gate codes observable |
-| Settled/durable | PASS | health persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Bulk-tank temp dynamics, `tankDumpShare`, `bulkTankServiceable`, SCC price adjustment | `src/farmbench/engine/dairy-operations.ts:110-339,568` | source-verified |
-| `milkingOutcome` blocks sale on WITHDRAWAL/TEMPERATURE/SCC and dumps milk | `src/farmbench/engine/dairy-operations.ts:458-515` | source-verified |
-| `mastitisSccUplift`, somatic cell count gate (default sccLimit 400) | `src/farmbench/engine/dairy-operations.ts:499-523,477` | source-verified |
-| Underlying worker fatigue/pay/injury via `updateWorkerDay`/`rollInjury`/`settleWorkerPay` | `src/farmbench/engine/labor.ts:112,169; src/farmbench/engine/labor-system.ts:184` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Injury & availability | `src/farmbench/engine/labor-system.ts:184,944-979` `rollInjury` at Night with heat factor; `src/farmbench/engine/labor.ts#workerAvailable` gates injured hands. | source-verified | pass |
+| Milk quality gates | `src/farmbench/engine/dairy-operations.ts:458-515` blocks sale on `WITHDRAWAL`, warm tank `TEMPERATURE` or high `SCC`; `:84-92` 4 °C bulk-tank gate; `:518` mastitis SCC uplift. | source-verified | pass |
+| PPE / filings | `src/farmbench/engine/labour-compliance.ts:20,132` `LABOUR_FILING_IDS`/`PPE_PROFILES`; `src/farmbench/engine/safety-system.ts:73` `heatInjuryFactor` feeds the Night injury roll. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `milkingOutcome` blocks sale on WITHDRAWAL/TEMPERATURE/SCC (src/farmbench/engine/dairy-operations.ts:458-515). _[source-verified]_
-- **Handler.** `rollInjury` (src/farmbench/engine/labor-system.ts:184); `workerAvailable` injury gate (src/farmbench/engine/labor.ts:270). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Health gates are real and reject sales rather than minting revenue.
+Residue and warm-tank milk are dumped at the milking outcome rather than minting revenue.

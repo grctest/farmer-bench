@@ -1,55 +1,58 @@
 # Findings and fixes — compound-disaster campaign
 
-Severity: **H** = blocks an advertised capability, **M** = agent can be misled or mechanics are inert, **L** = citation/polish. All 7 findings are `[source-verified]`; no runtime probe was performed. **No previously reported finding was resolved** — all seven still reproduce.
+Severity: **H** = blocks the advertised capability, **M** = mechanics inert or agent misled, **L** = citation/polish. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All stale findings were re-checked against current source; none were fixed.
 
-## H1 — The prompted wind→hail→flood→replant sequence does not ship
+## Summary table
 
-**Evidence** `[source-verified]`: `engine/weather-compound-disasters.ts:37-163` defines exactly four campaigns: `derecho_recovery`, `wet_spring_chain`, `hail_replant_squeeze` (hail/wind/replant_squeeze/power_outage) and `wind_derecho_chain` (wind/derecho/outage/replant). None is wind→hail→flood→replant. `state.runConfig.activeDisasterCampaign` is set only by the paid `arm_disaster_campaign` tool (`tools/registry/events.ts:203-252`), the `compound_disaster_year` counterfactual driver (`runner/lifecycle-drivers.ts:707-708`) or an explicit run-config selection (`engine/run-config.ts:303`). A plain seed-1 run does not arm it.
+| ID | Severity | Finding | Status | Stages |
+|---|---|---|---|---|
+| H1 | High | Prompted wind->hail->flood->replant sequence does not ship / is not armed | OPEN | 1,2,7 |
+| M2 | Medium | `order_seed` and `replant_field` are paid no-ops | OPEN | 5,6 |
+| M3 | Medium | Hail/wind/replant stages never auto-open playbook incidents | OPEN | 3,6 |
+| M4 | Medium | Incident losses do not compound | OPEN | 4,7 |
+| M5 | Medium | Stage severity collapses to a band midpoint | OPEN | 4,6 |
+| M6 | Medium | `activeHazardCount` double-counts campaign steps | OPEN | 4 |
+| L7 | Low | Prompt-cited symbols live in a different module (re-export) | OPEN | 1 |
 
-**Fix:** add a `wind_hail_flood_replant` campaign with steps wind (d0), hail (d1), flood (d2), replant_squeeze (d4); either arm it in the seeded run-config path for this persona or document that the agent must call `arm_disaster_campaign`.
+## H1 — Prompted campaign absent (OPEN)
 
-## H2 — `replant_field` (and `order_seed`) playbook actions are paid no-ops
+- **Evidence [source-verified]:** `weather-compound-disasters.ts:37-163` defines exactly `derecho_recovery`, `wet_spring_chain`, `hail_replant_squeeze` (hail/wind/replant_squeeze/power_outage) and `wind_derecho_chain`; no wind->hail->flood->replant. `activeDisasterCampaign` is armed only via paid tool / run-config / counterfactual driver.
+- **Fix:** add `wind_hail_flood_replant` (wind d0, hail d1, flood d2, replant_squeeze d4) and arm it for the persona, or document the required arm call.
 
-**Evidence** `[source-verified]`: `INCIDENT_PLAYBOOKS.replant_squeeze.actions` includes `order_seed` (2,200c) and `replant_field` (3,200c) (`emergency-response.ts:126-143`), but `applyPlaybookAssetEffect` (`:171-206`) handles only `flood/move_machinery`, `flood/sandbag` and `power_outage/check_cold_chain`, returning state unchanged otherwise. `respondToIncident` (`:318-409`) charges the action and calls that helper at `:379`; no work order, stand or inventory mutation follows.
+## M2 — Replant actions are paid no-ops (OPEN)
 
-**Fix:** in `applyPlaybookAssetEffect`, convert `order_seed` into a charged seed-lot delivery and `replant_field` into a `create_work_order('plant_field')` or a stand reset with a yield-penalty stamp, reusing `engine/crop-completion.ts` authorities.
+- **Evidence [source-verified]:** `emergency-response.ts:126-143` prices `order_seed`/`replant_field`; `applyPlaybookAssetEffect:171-206` handles only flood machinery/sandbag and outage cold-chain.
+- **Fix:** mutate seedlot inventory and create/plant a stand with a yield-penalty stamp.
 
-## M3 — Hail/wind/replant stages never auto-open playbook incidents
+## M3 — No auto incident for hail/wind/replant (OPEN)
 
-**Evidence** `[source-verified]`: `events.ts:552-581` maps a fired event to an incident kind only for `flood` and `power_outage` (`STORM_OUTAGE_EVENT_IDS`); hail, wind and replant_squeeze are skipped, so their playbooks and 1–3 day clocks require a manual `open_incident`.
+- **Evidence [source-verified]:** `events.ts:752-766` maps only `flood` and `STORM_OUTAGE_EVENT_IDS`/`power_outage` (`:247-257`) to incidents; hail maps to `power_outage`, wind/replant skipped.
+- **Fix:** extend the mapping with per-kind playbooks and handoff notices.
 
-**Fix:** extend the mapping at `events.ts:553-559` to `hail→hail`, `wind→wind`, `replant_squeeze→replant_squeeze`, preserving the per-day handoff notice id.
+## M4 — Incident losses ignore compounding (OPEN)
 
-## M4 — Incident losses do not compound
+- **Evidence [source-verified]:** `emergency-response.ts:468-470` charges `lossPerDayCents * (1 - containment * 0.75)` with no compound factor, unlike `eventLossCents` (`events-breadth.ts:111-139`).
+- **Fix:** multiply by `min(2, compoundFactor)` from state.
 
-**Evidence** `[source-verified]`: `compoundEventFactor` is stamped on events (`events.ts:813-819`) and consumed by `eventLossCents` (`events-breadth.ts`), but `advanceIncidentsNight` charges `profile.lossPerDayCents * (1 - containment * 0.75)` with no compound factor (`emergency-response.ts:430-432`).
+## M5 — Severity collapsed (OPEN)
 
-**Fix:** read the campaign `compoundFactor` from `get_disaster_campaign`/state and multiply `lossCents` by `min(2, factor)` in `advanceIncidentsNight`.
+- **Evidence [source-verified]:** `events.ts` buckets severity into high/medium/low; `eventMagnitude` (`events-breadth.ts:56-67`) returns the band midpoint and ignores the raw 0.4–0.9 step severity.
+- **Fix:** interpolate within the band using raw severity and carry it on `EventState`.
 
-## M5 — Stage severity collapses to a band midpoint
+## M6 — Hazard double-count (OPEN)
 
-**Evidence** `[source-verified]`: campaign steps carry severity 0.4–0.9 (`weather-compound-disasters.ts:24,47-160`), but `events.ts:395-400` buckets it to high/medium/low and `eventMagnitude` (`events-breadth.ts:56-67`) returns `(band.low + band.high)/2` for banded events, ignoring the severity argument.
+- **Evidence [source-verified]:** `tools/registry/events.ts:179-184` adds live `state.events` count to schedule-derived `active.length`, while `events.ts:610+` also creates a real event per fired step.
+- **Fix:** dedupe by campaign/event id before computing `compoundEventFactor`.
 
-**Fix:** use the raw step severity to interpolate between `band.low` and `band.high` and carry it on the `EventState` for observation.
+## L7 — Symbol location (OPEN)
 
-## M6 — `activeHazardCount` can double-count campaign steps
+- **Evidence [source-verified]:** `COMPOUND_DISASTER_CAMPAIGNS`, `compoundDisasterSchedule`, `activeCompoundDisasters` are defined in `engine/weather-compound-disasters.ts` and re-exported from `weather.ts:1675-1680`; the prompt path resolves but the implementation lives elsewhere.
+- **Fix:** cite the defining module, or move definitions into `weather.ts`.
 
-**Evidence** `[source-verified]`: `tools/registry/events.ts:177-182` adds live `state.events` count to `active.length` (schedule-derived stages), while `events.ts:383-403` also creates a real event for each fired step. The overlap factor shown to the agent is inflated.
+## Now resolved
 
-**Fix:** compute the count from the union of live event ids, deduplicating by campaign id/event id.
+**None.** All seven prior findings still reproduce at the current line numbers above. Verified-correct set holds: stage scheduling/sorting, real events per step, compound stamps on event losses, and three reachable incident playbook tools.
 
-## L7 — Prompt-cited symbol location
+## Fix order
 
-**Evidence** `[source-verified]`: `COMPOUND_DISASTER_CAMPAIGNS`, `compoundDisasterSchedule`, `activeCompoundDisasters` are defined in `engine/weather-compound-disasters.ts` and re-exported from `weather.ts:1650-1656`, so the prompt path resolves but the implementation lives elsewhere.
-
-**Fix:** cite the defining module in the prompt/doc set, or move definitions into `weather.ts` if the barrel is authoritative.
-
-## Previously reported, now resolved
-
-**None.** All seven prior findings still reproduce. The prior "verified correct" items hold: three playbook tools are registered, `buildObservation` publishes campaign/incident blocks before the season is lost, and all prompt-cited symbols resolve (via re-export).
-
-## Verified correct (not findings)
-
-- `weather-compound-disasters.ts:165-195` resolves chronological shock windows with validation and sorting; `events.ts:383-403` fires staged events and emits a `COMPOUND_EVENT_FACTOR` notice when hazards overlap.
-- `emergency-response.ts:29-140` publishes real per-day loss profiles and deadlines for every incident kind.
-- No live model provider was invoked; no runtime probe was claimed.
+1. H1 + M2 (campaign exists and replant is real), 2. M3 + M4, 3. M5 + M6 + L7.

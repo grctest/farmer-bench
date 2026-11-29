@@ -1,26 +1,29 @@
-# Stage 03 — Seed/plug and fertility costs
+# Stage 3 — Seed/plug and fertility costs — flower budget
 
-Verify a real source-derived seed/fertility cost stack with single posting and no caller zero-cost. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Catalog seed/nitrogen cost helpers are live for paper economics, but no flower-specific seed/plug or fertility cost posts to a per-cut budget. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Catalog costs | economics.ts:89 `seedCostCentsPerAcre`, :123 `nitrogenCostCentsPerAcre` | source-verified | paper basis |
-| Application | `fertilizerNutrientApplication`, `applyCropNutrientUptake` post expenses | source-verified | live generic |
-| Single post | ledger.ts `postLedgerEntry` posts seed expense once on delivery | source-verified | live |
-| Per-cut link | no flower-cut cost key exists in `FlowerCuttingState` | source-verified | absent |
+| `seedCostCentsPerAcre`, `nitrogenCostCentsPerAcre` live | source-verified | `catalog/economics.ts:89,123` | present |
+| Flower budget cost stack excludes them | source-verified | `flower-enterprise.ts#costCents:119` (`labour + cooler`) | FBE-02 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: input/nutrient tools
-- **Reachable**: seed/fertility inputs available
-- **Executed**: expenses posted at application
-- **Effective**: costs reach the ledger, but not a cut keyed budget
-- **Observable**: ledger rows visible
-- **Settled / durable**: posted once
-- **Repeatable**: no caller zero-cost path
+| Gate | Trace |
+|---|---|
+| Public tool/action | generic fertility/input tools (not flower budget lines) |
+| Exact schema | caller cannot supply zero-cost input to engine helpers |
+| Registration / availability | crop/input domains |
+| Handler | source-derived costs |
+| Engine mutation | generic ledger postings, not flower-cut attributed |
+| Scheduler/Night caller | n/a |
+| Persisted state / invariants | ledger |
+| Observation / alert | generic input notices |
+| Ledger / NAV settlement | posted once per generic action |
+| Exact source symbols | `seedCostCentsPerAcre`, `nitrogenCostCentsPerAcre` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: FBE-04 (Medium).
+## Findings raised here
+FBE-02 recurs (cost stack incomplete in the only budget helper).

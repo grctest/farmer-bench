@@ -1,18 +1,28 @@
-# Stage 5 — Feed reserves (drought–pasture failure)
+# Stage 5 — Feed reserves
 
-## Intent
+Purpose: check cover days and drought-driven mortality settle. **Verdict: mostly works**
 
-`lat.md/nutrient-herd-detail.md` intends cover days to drive drought mortality settlement.
+## Design intent
 
-## Verified implementation
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
 
-- `reserveCoverageDays` / `reserveCoverageDaysForHerd` (`engine/livestock-reserves.ts:272,286`) and `dailyMortality` (`:194`) price feed/water cover; `settleMortality` posts explicit integer head loss in the tick (`livestock-tick.ts:1195` area). `source-verified`.
-- `droughtForageFactor` is observed (`observe-views.ts:2259`), and cover days are published (`observe-views.ts:2276`, `foundation.ts:264-273`). `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock-reserves.ts:272,136,194` cover/daily mortality `[source-verified]`.
+- `livestock-tick.ts` posts head losses `[source-verified]`.
 
-**Partial.** Mortality is settled but not attributed to drought in observation: there is no `droughtMortalityCents` readout (grep: zero matches). An agent cannot verify that preparation paid off beyond inferring it from head counts. Finding **F4** (LOW).
+## What works
 
-## Fix
+Neglect causes real head loss and debt.
 
-Add `droughtMortalityCents` to the herd view, sourced from the same `droughtActiveForState` helper, so the realized cost of a failed drought plan is visible.
+## What is broken or missing for an AI agent
+
+No drought-attributed readout for the agent to learn from.
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+All `[source-verified]`.

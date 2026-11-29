@@ -1,40 +1,41 @@
-# Stage 6 — Trajectory
+# Stage 6 — Trajectory (IPM scout farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-Live completed-order resistance in `fieldMoaResistance` versus `projectResistanceTrajectory`; same-mode streak resets, under-dose/tank-mix increments, gate thresholds, multi-season persistence, projection caller.
+Live completed-order resistance in `fieldMoaResistance` versus `projectResistanceTrajectory`: same-mode streak resets, under-dose/tank-mix increments, gate thresholds, multi-season persistence, live callers for projections.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | projection tool registered once. | source-verified |
-| Reachable | projection advisory; live resistance from work orders. | source-verified |
-| Executed | `fieldMoaResistance` reads completed orders. | source-verified |
-| Effective | resistance gate derived from persisted orders. | source-verified |
-| Observable/recoverable | projection visible in status. | source-verified |
-| Settled/durable | resistance persists across seasons. | source-verified |
-| Repeatable/economical | rotation resets streaks. | source-verified |
+| Exposed | Resistance read/projection tools registered. | source-verified |
+| Reachable | Projection requires history/mode inputs from state. | source-verified |
+| Executed | `fieldMoaResistance:300` reads completed orders; `resistanceFactorAfterSpray:1527` applies increments; `projectResistanceTrajectory:815` calls the same helper. | source-verified |
+| Effective | Live gate uses completed orders; projection shares arithmetic but is advisory. | source-verified |
+| Observable/recoverable | `get_field_status` exposes resistance; enabling tools for under-dose gaps. | source-verified |
+| Settled/durable | Resistance factors persist across seasons; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Projection read-only; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** projection/status tools.
-- **Handler:** `tools/registry/field-work-resistance.ts` entries.
-- **Engine mutation:** none for projection.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** completed orders carry `modeOfAction`.
-- **Observation/alert:** projection surfaced.
+- **Tool/action/schema:** resistance status read, projection tool (`pests.ts#projectResistanceTrajectory:815`).
+- **Registration/availability:** field-work-resistance/observability entries; `TOOL_REGISTRY:579`.
+- **Handler:** resistance read handlers.
+- **Engine mutation:** none for projection; live resistance written by spray completion.
+- **Scheduler/Night caller:** projection has no state-mutating caller by design; arithmetic parity with live gate confirmed at `pests.ts:841`.
+- **Persisted state/invariants:** mode streaks/under-dose markers; `assertStateInvariants:115`.
+- **Observation/alert:** `buildObservation:2702`.
 - **Ledger/NAV:** none.
-- Exact symbols: src/farmbench/engine/agronomy.ts#fieldMoaResistance; src/farmbench/engine/pests.ts#projectResistanceTrajectory:815; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray; src/farmbench/tools/registry/field-work-resistance.ts#sprayResistanceDecision.
+- **Exact symbols:** `src/farmbench/engine/agronomy.ts:300,1146`; `src/farmbench/engine/application-constraints.ts:1527`; `src/farmbench/engine/pests.ts:815,841`; `src/farmbench/tools/registry/field-work-resistance.ts:36,102`.
 
 ## Positive path
-Rotate modes and assert streak reset in live resistance and projection.
+Rotate modes across sprays; assert streak resets and projection matches live resistance.
 
 ## Negative / guard path
-Repeat same mode; assert gate blocks at threshold.
+Repeat same-mode under-dose sprays; assert increments and a threshold block; no caller-authoritative mode labels are trusted.
 
 ## Findings raised in this stage
-None.
+None. H-40-1 concerns degree-day advice, not resistance arithmetic.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

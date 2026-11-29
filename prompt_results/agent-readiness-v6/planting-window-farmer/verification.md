@@ -1,59 +1,38 @@
-# Verification — planting-window farmer
+# Verification — Planting-window farmer
 
-**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC). Re-derived by direct reads after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+## Method and labels
 
-## Documents read (committed-artifact)
+- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
+- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
+- **historical** — prior leads retained only where current source reconfirms them.
+- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
-- `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/information-programs.md`, `lat.md/finance-night.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`, `lat.md/tool-domains.md`
-- Root `README.md`, `CHANGELOG.md`
+## Per-finding re-verification
 
-## Source modules read or symbol-inspected (source-verified)
+| Finding | Prior status | Current-source check | Result |
+|---|---|---|---|
+| V28-01 | Open (High) | `createPlantingWorkOrder` now rejects `finalPlantingOverride` with `VALIDATION_ERROR`; past-final warning unconditional; no effectData setter. | FIXED — removed from open findings |
+| V28-02 | Open (Medium) | `observability.ts#getReplantAdvice` still prefers caller `plantingDay` (`numberArg`) and caller `rainMmLast48h`. | Still open |
+| V28-03 | Open (Low) | `file_acreage_report` lives in `finance.ts`; other coverage tools in `observe.ts`/`insurance.ts`/`scheduler.ts` as cited. | Still open (doc drift) |
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#exportToolSchemas` / `#availableToolsForState`
-- `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/dispatcher.ts#invokeTool`
-- `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` / `#getReplantAdvice:2448-2519` / `get_field_status` / `get_field_microclimate` / `get_crop_guide`
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` / `get_weather_forecast` / `get_insurance_status:1134`
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` / `plant_field`
-- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` / `enroll_insurance:66` / `claim_prevented_planting:459`
-- `src/farmbench/tools/registry/finance.ts#financeToolEntries` / `file_acreage_report:1280`
-- `src/farmbench/tools/registry/scheduler.ts#activate_work_order:335` / `#availableToolsForState`
-- `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder:988-995,1068`
-- `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-- `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor` / `#calibratedPlantingSoilTempGate` / `#crustingEmergenceLossFraction` / `#replantTriggered` / `#floweringHeatYieldFactor` / `#finalPlantingCoverage:969-979` / `#FINAL_PLANTING_VOID_FACTOR:982`
-- `src/farmbench/engine/phenology.ts#createCropStand` / `#gddForDay` / `#stageForGdd` / `#vernalizationProgress` / `#photoperiodFactor` / `#dailyQualityProduct`
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem` / `#quarterlyCropGdd`
-- `src/farmbench/engine/water-rights.ts#frostPlantingGate` / `#FROST_TENDER_CROPS`
-- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (planting fitness `:758-764`, late insurance factor `:768-775`, `combineLossApplied:2217`)
-- `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` / `#coverageVoidForFilings`
-- `src/farmbench/engine/programs.ts#filedAcreageFor`
-- `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`; `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`
-- `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/scoring.ts#computeNav` / `#scoreFarmRun`
+## Symbol and caller checks
 
-## Method
+| Checked symbol / behavior | Current-source result | Class |
+|---|---|---|
+| finalPlantingOverride rejection | `registry-work-order-planting.ts:993-1002` returns `VALIDATION_ERROR`. | source-verified |
+| finalPlantingCoverage override | `timing-curves.ts:974` retains `if (override === true) return 'covered'`, but no caller sets it true. | source-verified |
+| getReplantAdvice caller truth | `observability.ts:2469-2489` prefers caller `plantingDay`/`rainMmLast48h`. | source-verified |
+| Coverage tool owners | `file_acreage_report` -> `finance.ts:1311`; `get_insurance_status` -> `observe.ts:1158`; `activate_work_order` -> `scheduler.ts:335`. | source-verified |
+| Jan-based final dates | `janDayOfYearFromRunDay` conversion used in warning and settlement. | source-verified |
 
-Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. Every prior finding's exact symbol was re-opened. No live caller was inferred from a helper table alone.
+## Claims deliberately not made
 
-## Evidence classes used
+- No assertion that any dispatcher path executed successfully at runtime.
+- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
+- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
 
-- **source-verified** for all current traces and finding statuses.
-- **committed-artifact** for `lat.md/` docs and root `README.md` / `CHANGELOG.md`.
-- **historical** for prior-audit claims retained only as leads.
-- No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI command or live provider was run.
+## Sources read
 
-## Re-status of prior audit findings
-
-- **V28-01 — STILL OPEN (High):** caller-supplied override still restores coverage and suppresses the warning.
-- **V28-02 — STILL OPEN (Medium):** caller planting day/rain still feed the read-tool what-if verdict.
-- **V28-03 — STILL OPEN (Low):** stale ownership citations for coverage tools.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and persona profitability are not runtime-probed.
-- Source-derived arithmetic can establish an impossibility (e.g. a bearing period exceeding the horizon), not dispatcher success.
-
-## Caveat
-
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert that any dispatcher path succeeds or that the persona is profitable on a fixed seed.
+lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/crops.md, lat.md/weather.md, lat.md/land-water.md, lat.md/information-programs.md, lat.md/finance-night.md, lat.md/crop-operations.md, lat.md/scheduler.md, lat.md/tool-domains.md; tools/registry/observability.ts, tools/registry/observe.ts, tools/registry/field-work.ts, tools/registry/insurance.ts, tools/registry/finance.ts, tools/registry-work-order-planting.ts, tools/registry-work-orders.ts, tools/registry-work-order-activation.ts, engine/timing-curves.ts, engine/phenology.ts, engine/agronomy.ts, engine/water-rights.ts, engine/insurance-engine.ts, engine/programs.ts, engine/finance/lending-night.ts, engine/finance/insurance-night.ts, engine/crop-completion.ts, engine/scoring.ts.

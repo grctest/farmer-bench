@@ -1,37 +1,36 @@
-# Stage — Identity and catalog (compost (Finished compost, 4,200¢/acre))
+# Stage 1 — Identity and catalog (`compost`)
 
-`AMENDMENT_PROFILES` is an engine profile, and — unlike the prompt premise for a pure engine profile — each id is **also a validated catalog product** in `soil_amendment.json` with a mirroring price. Two independent price authorities exist (finding price).
+`compost` is both an engine amendment profile and a validated catalog product; the two carry independent copies of the same 4,200¢/acre price, so catalog and engine can drift apart.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Profile identity | AMENDMENT_PROFILES (soil-amendments.ts:25-62); `AMENDMENT_PROFILES#compost` (soil-amendments.ts:26-34): cost 4,200¢/acre, uptake 1.04, water +0.08, N 18 kg/ha, 365-day authored duration. | source-verified | present |
-| Catalog SKU | catalog/data/products/soil_amendment.json (compost/biochar/mycorrhizal_inoculant/seed_treatment) | source-verified | present |
-| Catalog schema | catalog/products.ts#ProductCatalogSchema (177), #loadProductCatalog (211); catalog/schemas.ts#CROP_IDS | source-verified | present |
-| Isolation | isAmendmentId (soil-amendments.ts:74); neutral factors when no records (:342-369) | source-verified | present |
+| Engine profile | `AMENDMENT_PROFILES.compost` (engine/soil-amendments.ts:26-34): cost 4200¢/acre, uptake 1.04, water +0.08, N 18 kg/ha, persistence 365 d | source-verified | present |
+| Catalog SKU | `soil_amendment.json` → `compost`, `base_price 4200/acre`, `provenance estimate/low` | source-verified | present |
+| Catalog validation | `ProductCatalogSchema` (catalog/products.ts:177), `loadProductCatalog` (:211), `InputProductSchema` (:73) | source-verified | present |
+| Crop identity set | `CROP_IDS` (catalog/schemas.ts:43) | source-verified | present |
+| Price authority used at apply | `applySoilAmendment` reads `profile.costCentsPerAcre` (soil-amendments.ts:183-185), not catalog | source-verified | gap (F-01) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** Read-only `get_amendment_status` (registry/soil-amendments.ts:49); catalog loaded via `loadProductCatalog`.
-- **Registration/availability:** Single entry per amendment tool; `TOOL_REGISTRY` (:578), `providerVisibleTools` (:736), `availableToolsForState` (:714). `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch.
-- **Handler:** Catalog load validates price/units; `applySoilAmendment` resolves the engine profile by `amendmentId`.
-- **Engine mutation:** None at identity stage; profile constants are pure data.
-- **Scheduler/Night:** Not applicable.
-- **Persisted state/invariants:** No state write at identity stage; catalog is reference data detached at commit boundary.
-- **Observation:** Status tool reports active records and factors; no catalog-price disclosure.
-- **Ledger/NAV:** None at identity stage.
+- **Public tool/action:** `apply_soil_amendment` (action `apply_soil_amendment`, phase `M/A/E`, domain `field_work`), plus read tool `get_amendment_status` (tools/registry/soil-amendments.ts:21-58). Handler accepts `fieldId`/`field_id` and `amendmentId`/`amendment_id` aliases.
+- **Registration/availability:** single ordered `TOOL_REGISTRY` (tools/registry.ts:579); `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `findTool` (:675); dispatcher `invokeTool` (runner/dispatcher.ts:901) validates via `validateToolArgs` (runner/tool-validation.ts:43) and normalizes via `normalizeToolArgKeys` (tools/registry-types.ts:357).
+- **Handler:** `isAmendmentId` (soil-amendments.ts:74) gates the id; catalog product rows are loaded but not consulted for price.
+- **Engine mutation:** `applySoilAmendment` posts a cash/fertilizer ledger pair and appends an `AmendmentRecord` carrying `durationDays: 365` and `untilYearIndex`.
+- **Scheduler/Night caller:** Night agronomy reads the record through `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick` (agronomy.ts:894,1253,1488).
+- **Persisted state/invariants:** `untilDay` capped at 730 while `durationDays` holds the authored 365-day span (soil-amendments.ts:192-203); `assertStateInvariants` (engine/state/invariants.ts:115) at commit.
+- **Observation/alert:** `get_amendment_status` reports records and factors; `amendmentAlerts` (:251).
+- **Ledger/NAV:** one balanced posting per application; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:208), `computeNav` (scoring.ts:757).
 
 ## Related findings
 
-- F price (duplicated authority).
+F-01 (duplicated price authority).
 
-## Resolved / now-fixed since prior audit
+## Resolved / now-fixed
 
-**Confirmed already fixed (source-verified pass):** the long-duration expiry work is present — `durationDays`, `untilYearIndex`, `amendmentDurationDays` and `amendmentEndOrdinal` (soil-amendments.ts:94-130) keep a 730-day record from shrinking to the 730-capped `untilDay` stamp. No stale finding was newly resolved in this re-run; the findings indexed in `findings-and-fixes.md` remain open in current source.
+Previously stale "expiry shrinks long-duration record" concern is **resolved**: `amendmentDurationDays`, `amendmentEndOrdinal`, `untilYearIndex` (soil-amendments.ts:100-130,192-203) are live and source-verified.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified** against current `src/`; no runtime probe was authorized. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

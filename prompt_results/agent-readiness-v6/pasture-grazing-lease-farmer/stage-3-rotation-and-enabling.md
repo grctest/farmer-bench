@@ -1,12 +1,14 @@
 # Stage 3: Rotation and enabling — pasture and grazing-lease farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Fully functional**.
@@ -14,26 +16,21 @@ Technical support: **Fully functional**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| assign_pasture / manage_pasture=assign | `tools/registry/field-work.ts` | source-verified | pass |
-| checkRotation / rotate_pasture / graze_paddock | `engine/grazing.ts` | source-verified | pass |
-| fence_check / heat_paddock_water aliases | `tools/registry/housing.ts / field-work.ts` | source-verified | pass |
-| Establish paddock cap | `tools/registry/housing.ts:822 / housing.ts:403` | source-verified | partial: TypeError (F3) |
+| assign_pasture / manage_pasture assign / rotate_pasture / graze_paddock | `tools/registry/field-work.ts, housing.ts` | source-verified | pass |
+| fence_check / heat_paddock_water | `tools/registry/housing.ts` | source-verified | pass |
+| rest/residual/fence/water/capacity gates | `engine/grazing.ts#checkRotation` | source-verified | pass |
+| paddock creation domain code | `engine/housing.ts:403-404` | source-verified | fail — F3 |
 
 ## Complete trace
-- **Public tool/schema**: Multiple rotation tools with exact aliases.
-- **Registration/availability**: Leased field materialized; rest/residual/fence/water/capacity gates.
-- **Handler**: Handlers call grazing/housing helpers.
-- **Engine mutation**: Rest stamps, parasite decay, condition updates.
-- **Scheduler/Night caller**: Rotation effects consumed by tick.
-- **Persisted state/invariants**: No invented `rest_paddock` action.
-- **Observation/alert**: Status/rotation observable.
-- **Ledger/NAV settlement**: No direct posting.
-- **Exact symbols/evidence**: Source-verified.
+- **Public tools**: assignment, rotation, grazing, fence/water checks with exact aliases.
+- **Engine**: leased field becomes grazable via assignment; paddocks from opening scenario or `establish_paddock`.
+- **Cap gap**: 65th paddock creation throws TypeError (F3) rather than a domain code.
+- **Evidence**: source-verified.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: All gates pass; paddock cap faults safely only at extreme (F3).
+- **Gate result for this stage**: Executable/Reachable pass; F3 is the guard-path gap.
 
 ## Findings
-F3 (Low, at cap). Source-verified.
+F3 (Low).

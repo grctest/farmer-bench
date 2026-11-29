@@ -1,20 +1,20 @@
-# Stage 4 — Breakdown hazard
+# Stage 4 — Breakdown hazard (cold-start farmer)
 
-Question: does cold-start risk convert into actual breakdowns?
+Verdict: **Partial** — real breakdowns, but tankless implements are excluded (`F-03`).
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` defines breakdown hazard as a real downtime/parts event.
-
-## What works (source-verified)
-
-- `machinery.ts#breakdownHazard` (`:266-275`) is a bounded probability from condition and hours.
-- `machinery-system.ts:384-407` adds `coldRisk` to the breakdown probability, rolls it, applies downtime and stores `coldStartRiskPct` on the result; repair restores condition (`machinery.ts:360-369`) with `COLD_START_REFUSED` registered.
+- **[S]** `machinery.ts#breakdownHazard:266` and `#rollBreakdown` price failures with downtime/parts and repair; `createMachinerySystem` adds `coldRisk` to the Night roll (`machinery-system.ts:318-321,384-392`) and records `coldStartRiskPct`.
+- **[S]** `scheduler/machine-capability.ts:233-243` returns `COLD_START_REFUSED` before work starts, so a summer-diesel machine cannot silently operate through a freeze.
 
 ## What is broken / missing for an AI agent
 
-- The uplift applies only to fuel-tank machines (F-03); an agent running non-fuel implements in the freeze sees no breakdown consequence for them in this path.
+- **[S]** `F-03`: `coldRisk` is computed only when `fuelTankL > 0` (`machinery-system.ts:318-321`). Implements without a tank rely on `applyMachineColdExposure` (`:1688-1746`, eligibility `winterExposureEligible` at `:1712-1713`), so a sprayer carrying water in the boom never rolls the 0.25 water-freeze failure even though `sprayerWaterFreezeRisk` exists.
 
-## How to fix
+## Fix
 
-Extend cold-risk eligibility as in F-03 and publish the realized breakdown cause code in machinery status.
+Add the water-freeze risk to the Night roll for `winterExposureEligible` implements without a fuel tank, with a single dedupe key so the two sources cannot double-charge.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:266,1322-1323`, `src/farmbench/engine/machinery-system.ts:318-321,384-392,1688-1746`, `src/farmbench/engine/scheduler/machine-capability.ts:233-243`.

@@ -1,26 +1,32 @@
 # Stage 6 — Observation and alerts
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do status tools disclose the named lessor's standing band, lease link and next enabling tool?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_reputation` reports named key | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
-| Lease status/notice tools | `src/farmbench/tools/registry/leases.ts:1413,1463` | source-verified |
-| Negotiation status publishes score | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:8-43` | source-verified |
-| NAV standing split undisclosed | `community.ts:357-368`; `scoring.ts:400-428` | source-verified |
+| `community.ts#communityReport:382-428` | source-verified | neighbour standing/band (not landlord reputation) |
+| `observe-views.ts:754-763` | source-verified | generic counterparty slice with score/band/enablingTool |
+| `advanced-systems.ts:383-385` | source-verified | negotiation reports `standingSource:'landlord_reputation'` but generic score (LH-01) |
 
-## Complete trace
+## End-to-end trace
 
-- Agent can see named-lessor reputation, lease status/notices and negotiation status.
-- Negotiation's published `relationshipScore` reflects the generic key, not the named lessor (LH-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Observable | observation/lease tools | available | read-only | n/a | — | band + standingSource | — | `observe-views.ts:754-763` | source-verified |
+| Gap | resolved key disclosure | absent | — | n/a | — | generic score shown | — | `advanced-systems.ts:386-388` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Standing/lease/next action visible — yes. Correct standing in negotiation — LH-01.
+**Mostly functional.** Band and source label are observable; the resolved named key is not disclosed (**LH-01/NB-03**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- LH-01 (High), NB-03 (Low).
+Positive: a negotiation surfaces the named lessor's resolved key and score. Negative: a hidden standing change must surface next observation.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

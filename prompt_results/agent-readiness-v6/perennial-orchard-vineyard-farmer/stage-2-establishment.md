@@ -1,48 +1,48 @@
 # Stage 2 — Establishment
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`establish_perennial_block`; eligible field, catalog exclusion, training-system validation, capital posting, block/structure ids, NAV effect and refusal of annual `plant_field` on the occupied field.
+`establish_perennial_block`; eligible field, catalog exclusion, training-system validation, capital posting, block/structure ids, NAV effect, and refusal of annual `plant_field` on the occupied field.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `establish_perennial_block` registered once. | source-verified |
-| Reachable | Eligible unoccupied field; catalog profile and training system. | source-verified |
-| Executed | `establishBlock` writes block state, structure and capital. | source-verified |
-| Effective | Field becomes occupied; `plant_field` on it is refused. | source-verified |
-| Observable/recoverable | `get_field_status`/`get_perennial_status` show block. | source-verified |
-| Settled/durable | Capital posted once; structure in NAV. | source-verified |
-| Repeatable/economical | Duplicate establishment rejected; unique block/structure ids. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | One registration with required field/crop/training args. | `src/farmbench/tools/registry/perennial-blocks.ts:141-240`; `perennial-blocks.ts#establishBlock` | source-verified | Pass |
+| Reachable | Field eligibility and catalog exclusion checked; training system validated against profile. | `perennial-blocks.ts#establishBlock:189-226`; `TRAINING_SYSTEM_FACTORS` | source-verified | Pass |
+| Executed | Handler calls engine establishment, posts capital and creates block + structure with unique ids. | `perennial-blocks.ts#establishBlock`; `ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Effective | `perennialBlockValueCents` and structure basis persist; field occupancy blocks annual planting. | `perennial-blocks.ts#perennialBlockValueCents`; `tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified | Pass |
+| Observable / recoverable | Invalid field/crop/training returns specific rejection without mutation. | `perennial-blocks.ts#establishBlock` | source-verified | Pass |
+| Settled / durable | Capital posted once; block/structure ids unique and invariant-checked. | `state/invariants-extra.ts#assertExpansionState`; `state/field-state.ts#PerennialBlockState` | source-verified | Pass |
+| Repeatable / economical | Second block on another field structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `establish_perennial_block` (`fieldId`, profile, training system).
-- **Registration and availability predicate:** `perennialBlockToolEntries`; field occupancy and catalog profile.
-- **Handler:** `establishBlock` validates training factor, posts capital, creates block + structure.
-- **Engine mutation:** Block record and structure persist; field occupancy set.
-- **Scheduler / Night caller:** None at establishment; care windows Night-derived.
-- **Persisted state and invariants:** `PerennialBlockState` and `assertExpansionState`.
-- **Observation / alert:** Block status and establishment cost observable.
-- **Ledger / NAV / settlement:** Capital posts once; `perennialBlockValueCents` in NAV.
-
-Exact source symbols: src/farmbench/engine/perennial-blocks.ts#establishBlock / #TRAINING_SYSTEM_FACTORS / #perennialBlockValueCents; src/farmbench/engine/state/field-state.ts#PerennialBlockState; src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries.
+- **Public tool / action and schema:** `establish_perennial_block` (fieldId, cropId, trainingSystem).
+- **Registration / availability predicate:** field ownership/eligibility; profile and training factor validation.
+- **Handler:** `establishBlock` writes block record and structure; capital debited.
+- **Engine mutation:** field block state, structure, ledger persisted.
+- **Scheduler / Night caller:** care windows advance in Night/tick.
+- **Persisted state / invariants:** block record validated; duplicate establishment rejected.
+- **Observation / alert:** establishment and next-care notices.
+- **Ledger / NAV / settlement:** structure and perennial stand value in NAV via `crop-valuation.ts#perennialStandValueCents`.
 
 ## Positive path
 
-Establish a priced block with a valid training system; assert capital posting, structure id and `plant_field` refusal on the field.
+Establish a priced block with a valid training system; assert block/structure ids, capital posting and NAV effect.
 
 ## Negative / guard path
 
-Establish on an occupied field or with an invalid training system; assert specific rejection with unchanged ledger.
+Establish on an occupied/ineligible field or with an invalid training system; assert typed rejection with unchanged state.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

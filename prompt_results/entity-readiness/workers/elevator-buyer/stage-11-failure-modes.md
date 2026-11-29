@@ -1,28 +1,27 @@
-# Stage 11 — Failure modes
+# Stage 11: Failure modes — Elevator buyer
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Wet-lot rejection | `src/farmbench/engine/elevator.ts:362-487` | source-verified |
-| `SLOT_FULL` / `OUT_OF_HOURS` | `src/farmbench/tools/registry/logistics.ts:625-636,1195-1206` | source-verified |
-| Ticket replay guard | `src/farmbench/tools/registry/logistics.ts:1325-1351` | source-verified |
-| Grade/dock haircut real | `src/farmbench/engine/elevator.ts:301-362,871-935` | source-verified |
-| Missing named person ID | `elevator.ts`'s absent catalog row: EL-01 | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Named failures | Wet-lot rejection (`buyerDispositionForMoisture`), lost/double-booked slot (`SLOT_FULL`), out-of-hours (`OUT_OF_HOURS`), dock/grade haircut (`buildSettlementTicket`), replayed ticket (`ALREADY_SETTLED`), missing named person (EL-01). | source-verified | pass / gaps |
+| Safe guards | All rejections are non-destructive with specific codes; no cash mint or duplicated receipt. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- All named failures are representable and rejected before mutation; codes are specific (`ELEVATOR_REJECTED`, `SLOT_FULL`, `OUT_OF_HOURS`, `ALREADY_SETTLED`).
-- Guard paths fail safely: no cash mint, no duplicate receipt in `settle_elevator`, no silent standing reset.
-- Recovery through public tools (`dry_batch`, `regrade`, `schedule_delivery`, next day) — yes.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Named failures consequential — yes. Guard paths safe — yes. Recovery actionable — yes.
-
-## Findings raised here
-
-- EL-01 (Medium), EL-03 (Low), EL-04 (Low).
+Recovery is actionable through public tools; the catalog-person and per-NPC slot gaps remain.

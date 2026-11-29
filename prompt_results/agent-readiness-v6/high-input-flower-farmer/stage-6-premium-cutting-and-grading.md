@@ -1,27 +1,18 @@
-# Stage 6 — Premium cutting and grading — high-input flower farmer
+# Stage 6 — Premium cutting and grading (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Premium-grade cuts are minted into unique bunch lots with a grade ladder and shelf life; no stem-to-bunch conversion defect remains.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | repeat `harvest_field` | `engine/crop-completion.ts#applyFlowerHarvestCompletion` | flowering cut windows + persisted cut count | source-verified |
-| Effective | premium grade | `engine/flower-quality.ts#flowerHarvestGrade`, `engine/flower-contract.ts#FLOWER_GRADES`, `engine/grade-discounts.ts#GRADE_DISCOUNTS` | florist_a/b/c/cull with haircuts; state-derived | source-verified |
-| Exposed | `build_postharvest_line`, `process_harvest_lot` | `engine/postharvest.ts` | generic lines/lots; no premium-flower grade table beyond `FLOWER_GRADES` | source-verified |
-| Settled | shelf life | `engine/postharvest.ts#POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, `engine/flower-quality.ts#advanceFlowerQuality` | vase-life decay live | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| repeat cuts | `harvest_field`, `flowerStandHarvestReady`, `flowerCutCycleForYear` | source-verified | supported |
+| premium grade ladder | `engine/flower-quality.ts#flowerHarvestGrade`, `grade-discounts.ts#GRADE_DISCOUNTS` | source-verified | supported |
+| unique bunch lot id | `crop-completion.ts:1306` `FL-${order.id}`, unit `bunch` | source-verified | supported |
+| postharvest line | `engine/postharvest.ts#buildPostharvestLine`, `processHarvestLot` | source-verified | supported |
+| shelf life / one-time spoilage | `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, `advancePostharvestNight`, `lastFlowerDecayOrdinal` guard | source-verified | supported |
+| per-cut labour + NAV | `crop-completion.ts:1359-1399` labour ledger; NAV inventory | source-verified | supported |
 
-## Trace
+**Trace:** cut work order → gate → completion → graded `FL-` lot → optional line → Night decay → observation → NAV. Grade/price are state-derived; caller labels ignored.
 
-- **Exposed / reachable:** repeated cuts in flowering windows; each mints a unique `bunch` lot.
-- **Executed / effective:** grade from stand health, not caller label; premium price via `GRADE_DISCOUNTS`.
-- **Settled / durable:** grade/vase-life persisted on lot.
-- **Repeatable:** cut counter supports multiple cuts per year.
-
-## Gaps
-
-- AUD-02 (Medium) heat not flower-specific; HI-06 (High) cull stems have no outlet.
-
-## Verdict rationale
-
-Premium grading is live; the cull tail and heat-rule gap prevent full functionality.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

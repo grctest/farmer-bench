@@ -1,32 +1,34 @@
 # Verification — flower cooler
 
-**Method / labels.** Direct reads of current `src/farmbench/` and designated `lat.md/` on 2026-11-28. Prior packs are **historical/committed-artifact**. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing is **runtime-probed**. All findings are **source-verified**. Direct `grep` for `flower_cooler` across `src/farmbench` returns no matches.
+**Method / labels.** Direct reads of current `src/farmbench/` and the designated `lat.md/` docs on 2026-11-28. Prior packs are **historical/committed-artifact**, not current evidence. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing is **runtime-probed**. All active findings are **source-verified**.
 
 | Step | Current symbol | Evidence |
 |---|---|---|
-| Registry/tools | `TOOL_REGISTRY`, `infrastructureToolEntries`, `storageToolEntries` (`hold_flowers`) | source-verified |
-| Schema/availability | fallback schemas; `availableToolsForState` (no cooler predicate) | source-verified |
-| Handler | `holdFlowers` (storage.ts 1034-1131): lot metadata write, no capacity/ledger | source-verified |
-| Engine | `advanceFlowerQuality` (flower-quality.ts 134-151) reads lot setpoints; no cooler asset | source-verified |
-| Night | no nightly bunch-decay caller tied to a cooler asset | source-verified (absence) |
-| Observation | `projectInfrastructureView` (no cooler view); sale tools via `settledLotPriceCents` | source-verified |
-| Ledger/NAV | `postLedgerEntry`, `scoring.ts#collectRawSums`, `infrastructureAssetNavValueCents` (no cooler bucket) | source-verified |
-| Invariants | `assertInfrastructureState` (no cooler kind), `assertStateInvariants` | source-verified |
+| Kind/spec | `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS / #FLOWER_COOLER_BUILD_SPEC` | source-verified |
+| Builder | `infrastructure-assets.ts#buildFlowerCoolerStructure 423-487` | source-verified |
+| Build tool enum | `tools/registry/structures.ts 315-323` | source-verified |
+| Gates | `infrastructure-assets.ts#flowerCoolingGate / #flowerCoolerCapacityGate` | source-verified |
+| Hold caller | `tools/registry/storage.ts#holdFlowers 1073-1088` | source-verified |
+| Night decay | `crop-quality.ts 1028-1049 / flower-quality.ts#advanceFlowerQuality` | source-verified |
+| Sale spoilage | `market-system.ts 388 / infrastructure-assets.ts#failedStorageSpoilageFactor` | source-verified |
+| Observation | `observe-views.ts#projectInfrastructureView` | source-verified |
 
-| Stage | Verdict | Finding(s) |
+| Stage | Verdict | Findings |
 |---|---|---|
-| 01 Identity | Fail | F-C1 |
-| 02 Construction | Fail | F-C4 |
-| 03 Bunch capacity | Fail | F-C2 |
-| 04 Holding setpoints | Partial (lot-level only) | F-C5 |
-| 05 Nightly decay | Partial (lot-level only) | F-C5 |
-| 06 Decay-to-price | Functional for lots, no cooler gate | F-C3 |
-| 07 Inspection/failure/weather | Fail | F-C5, F-C1 |
-| 08 Enabling tool | Fail | F-C3 |
-| 09 Operating cost | Fail | F-C4 |
-| 10 Observation/recovery | Fail | F-C2, F-C3 |
-| 11 Resale/NAV | Fail | F-C4 |
-| 12 Failure modes | Fail | F-C2, F-C5 |
-| 13 Profit/invariants | Not verifiable | F-C4, F-C6 |
+| stage-1-identity-catalog-discovery | Partial (engine-ready, unreachable) | ['F-C1'] |
+| stage-2-construction-cash-lead-placement | Partial (unreachable) | ['F-C1', 'F-C4'] |
+| stage-3-bunch-capacity-entry-gate | Functional | none |
+| stage-4-holding-temperature-humidity | Functional | ['F-C5'] |
+| stage-5-nightly-decay-grade-spoilage | Partial | ['F-C5'] |
+| stage-6-decay-to-price | Functional | none |
+| stage-7-inspection-failure-repair-weather | Partial | ['F-C1', 'F-C4', 'F-C5'] |
+| stage-8-enabling-tool | Partial (hold gate only) | ['F-C1', 'F-C3'] |
+| stage-9-operating-cost-labour | Not wired | ['F-C4'] |
+| stage-10-observation-recovery | Partial | ['F-C4'] |
+| stage-11-resale-nav | Partial | ['F-C1', 'F-C6'] |
+| stage-12-failure-recovery | Partial | ['F-C1', 'F-C4'] |
+| stage-13-profit-invariants-repeatability | Not verifiable | ['F-C6'] |
 
-**Positive checks (source-verified):** caller `holdingTempC`/`holdingRhPct`/`grade`/`priceCents` are ignored by `holdFlowers` and echoed in `ignoredArgs`; `hold_flowers` rejects non-floral lots (`NON_ORNAMENTAL_LOT`) and non-positive quantities. **Limitation:** source proves absence of the asset; it cannot prove a dispatcher path or profitability. No runtime claim is made.
+**Guard checks.** Caller temp/RH/grade/price keys ignored on hold (`holdingSource:'cooler'`); only integer positive bunch lots accepted; over-capacity refuses non-destructively; no cooler build tool exists; no recurring energy posting exists.
+
+**Limitation.** Source reads prove defects, reachability gaps and arithmetic impossibilities; they cannot prove a `invokeTool` path succeeds, that a 365-day run reaches terminal state without harness faults, or that the entity is profitable. Those claims stay **Not verifiable** until an authorized fixed-seed dispatcher probe is run.

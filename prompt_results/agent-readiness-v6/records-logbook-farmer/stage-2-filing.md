@@ -1,40 +1,41 @@
-# Stage 2 — Filing
+# Stage 2 — Filing (records farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-`file_log_entry` with actor/action/target/note; validation, daily id, bounded retention, duplicate handling, agent-filed evidence.
+`file_log_entry` with actor/action/target/note: validation, daily identity, bounded retention, duplicate handling, agent-filed evidence status, silent truncation (L-38-4).
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `file_log_entry` registered once; aliases admitted. | source-verified |
-| Reachable | requires a non-empty action ≤64 chars. | source-verified |
-| Executed | `fileOperationsLog:176` appends entry with `filedByAgent:true`. | source-verified |
-| Effective | entry counts as evidence in coverage/due. | source-verified — M-38-1/M-38-2 |
-| Observable/recoverable | duplicate ids skipped via id loop; `VALIDATION_ERROR` specific. | source-verified |
-| Settled/durable | 120-entry retention cap. | source-verified |
-| Repeatable/economical | repeated filing stable; truncation silent. | source-verified — L-38-4 |
+| Exposed | `file_log_entry` at `records.ts:24`, single registry entry. | source-verified |
+| Reachable | Requires valid action length 1..64 (`:181`); no hidden state. | source-verified |
+| Executed | `fileOperationsLog:176` builds entry with collision-checked id (`LOG-<year>-<day>-<suffix>`, `:186-192`) and `filedByAgent:true`. | source-verified |
+| Effective | Entries are consumed by verification (`verification.ts:787`) and coverage (`operations-log.ts:250`). | source-verified |
+| Observable/recoverable | Specific `VALIDATION_ERROR` for bad action; note truncation is silent (L-38-4). | source-verified |
+| Settled/durable | `appendOperationsLogEntry:74` bounds to 120 entries; ids unique per day. | source-verified |
+| Repeatable/economical | Re-filing with same content creates a new id (no dedupe by content); no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `file_log_entry`.
-- **Handler:** `fileOperationsLog:176`.
-- **Engine mutation:** `appendOperationsLogEntry:74` slices to 120.
-- **Scheduler/Night caller:** none for manual filing.
-- **Persisted state/invariants:** `MAX_OPERATIONS_LOG_ENTRIES=120`.
-- **Observation/alert:** coverage recomputed on read.
-- **Ledger/NAV:** none.
-- Exact symbols: src/farmbench/engine/operations-log.ts#fileOperationsLog:176 / #appendOperationsLogEntry:74 / #MAX_OPERATIONS_LOG_ENTRIES:14.
+- **Tool/action/schema:** `file_log_entry(actor, action, targetId?, note?)`.
+- **Registration/availability:** `records.ts#recordsToolEntries:20`; `TOOL_REGISTRY:579`, `availableToolsForState:715`.
+- **Handler:** `engine/operations-log.ts#fileOperationsLog:176`.
+- **Engine mutation:** appends bounded agent-filed entry; `note.slice(0,200)` at `:201` (L-38-4).
+- **Scheduler/Night caller:** none for manual filing; auto-filed entries come from scheduler completion (stage 3).
+- **Persisted state/invariants:** `state.extendedSystems.operationsLog`; `assertOperationsLogState:1750`.
+- **Observation/alert:** `get_records_status`; `operationsLogAlerts:265`.
+- **Ledger/NAV:** none directly; coverage influences scoring at `scoring.ts:939`.
+- **Exact symbols:** `src/farmbench/tools/registry/records.ts:24`; `src/farmbench/engine/operations-log.ts:14,74,176,181,201`.
 
 ## Positive path
-File one entry per completed order; assert coverage rises.
+File a valid entry; assert persisted `filedByAgent:true` entry and visible coverage rise.
 
 ## Negative / guard path
-File a 300-char note; assert truncation is disclosed (currently fails: L-38-4).
+File an over-length action; assert `VALIDATION_ERROR` and no entry. Guard gap: a >200-char note is truncated without disclosure (L-38-4).
 
 ## Findings raised in this stage
-L-38-4 (Low). M-38-2 (retention cap) affects this stage.
+L-38-4 (Low).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

@@ -1,17 +1,28 @@
-# Stage 6 — Settlement (heat–milk cold chain)
+# Stage 6 — Settlement
 
-## Intent
+Purpose: verify realized cost of dumps in cash. **Verdict: mostly works**
 
-`lat.md/enterprise-economics.md` intends that dumps and spoilage realize a cash cost, not just a notice.
+## Design intent
 
-## Verified implementation
+`lat.md/enterprise-economics.md` (sale paths); `lat.md/tool-catalog.md#Field and animals`:17.
 
-- `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:356`) is the single sale mutation and is reached by `sell_product` / `sell_direct` and the `markets.ts:773` redirect. `source-verified`.
-- The milk branch (`:986-1026`) applies component pricing via `milkSettlementValueCents`, then `revenueCents *= (1 - dumpShare)` and `revenueCents *= (1 - milkSpoilageShareApplied)`, with `daysUncollected` derived from persisted `lastMilkDay`. `source-verified`.
-- A full dump (`dumpShare >= 1`) blocks the sale with `COOLER_FAILURE` (`:996-1001`). `source-verified`.
-- The nightly dump ledger is priced and posted separately (`livestock-tick.ts:549-568`), so the physical removal and the cash consequence are both real. `source-verified`.
-- Sale arguments (`product`, `quantity`, `channel`, `species`, weight) are expressible through generated schema keys merged by `input-schema-fallbacks.ts#fallbackArgKeysFor` (`:881-896`). `source-verified`.
+## Source verification
 
-## Verdict
+- `registry-livestock-sales.ts:988-1026` computes and settles reduced revenue `[source-verified]`.
+- `registry-livestock-sales.ts:996-1002` full-dump rejection `[source-verified]`.
 
-**Works.** Heat-driven losses settle through cash. The only residual is the missing `enablingTool` on the `COOLER_FAILURE` result (finding F4, stage 3).
+## What works
+
+Dumps cut realized revenue, not just notices.
+
+## What is broken or missing for an AI agent
+
+The rejection does not tell the agent which tool to call.
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+All `[source-verified]`.

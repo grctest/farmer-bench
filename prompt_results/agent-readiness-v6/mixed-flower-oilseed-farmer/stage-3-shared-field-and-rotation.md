@@ -1,27 +1,16 @@
-# Stage 3 — Shared field and rotation — mixed flower + oilseed farmer
+# Stage 3 — Shared field and rotation (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Both blocks write the shared field history; tight sunflower sequences are visible before planting.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `record_crop_plan` | `engine/crop-plan.ts#recordCropPlan` | plan records live | source-verified |
-| Effective | rotation | `engine/field-history.ts#withFieldHistory`, `#rotationAcceptance`, `#yearsSinceHistoryCrop`, `#rotationDiversityIndex` | shared field history, one write per crop year | source-verified |
-| Settled | invariants | `engine/state/invariants-extra.ts#assertHistoryAndGradedLots` | history/graded-lot guards | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| crop plan / history write | `engine/crop-plan.ts#recordCropPlan`, `engine/field-history.ts#withFieldHistory` | source-verified | supported |
+| rotation acceptance / recency | `field-history.ts#rotationAcceptance`, `yearsSinceHistoryCrop`, `rotationDiversityIndex` | source-verified | supported |
+| invariant | `invariants-extra.ts#assertHistoryAndGradedLots` | source-verified | supported |
+| flower bloom heat calibration | no flower key (oilseed has one) | source-verified | **AUD-02 (open)** |
 
-## Trace
+**Trace:** `record_crop_plan` → history append → rotation acceptance on later planting → observation of recency. Both enterprises write to the same field record without double-applying a penalty. Flower heat stress on the shared field is only generically weighted (AUD-02).
 
-- **Exposed / reachable:** both blocks write to the same field-history seam.
-- **Executed / effective:** rotation acceptance is keyed on history crop ids; no double-applied penalty source-verified.
-- **Observable:** a tight sunflower sequence is visible via history reads.
-- **Settled / durable:** `applyFlowerHarvestCompletion` writes history once per crop year.
-- **Repeatable:** no runtime replay.
-
-## Gaps
-
-- None specific to this stage; no flower rotation penalty special-case (not required by the prompt).
-
-## Verdict rationale
-
-Shared rotation/history is fully present in source; "functional" is qualified as source-only.
+**Verdict: supported, with AUD-02 carried.** Economics not verifiable from source.

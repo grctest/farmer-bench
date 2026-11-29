@@ -1,27 +1,17 @@
-# Stage 7 — Spoilage and lineage — flower value-added farmer
+# Stage 7 — Spoilage and lineage (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Finished-good lineage now resolves to the raw stem/bunch lot; spoilage is one-time and observable.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `record_chain_audit`, `sample_lot`, `get_lot_provenance` | `engine/chain-audit.ts#recordChainAudit`, `tools/registry/quotes.ts#getLotProvenance` | single registrations | source-verified |
-| Effective | lineage persistence | `value-added-processing.ts#processValueAddedBatch` (`processedFromLotId`) | raw→finished link stored | source-verified |
-| Observable | lineage readout | `quotes.ts#getLotProvenance` | generic; does not resolve `processed_*` → raw bunch (VA-05) | source-verified |
-| Effective | double-haircut guard | `advanceProcessingNight`, `SHELF_LIFE_SPOILAGE_SHARE` | one-time expiry haircut | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| provenance readout | `tools/registry/quotes.ts#getLotProvenance` (`:554-595`) | source-verified | **VA-05 fixed** |
+| raw-lot resolution | `processedFromLotId` → `rawBunchLot`, `sourceLotId` (`:571-585`) | source-verified | **VA-05 fixed** |
+| chain audit / sampling | `chain-audit.ts#recordChainAudit`, `sample_lot` | source-verified | supported |
+| one-time spoilage | `value-added-processing.ts:857,888` haircut once via Night guard | source-verified | supported |
+| re-sale blocked | `finishedGoodSaleGate`, `finishedGoodSaleBlock` | source-verified | supported |
 
-## Trace
+**Trace:** batch → `processedFromLotId` stamped → Night spoilage (guarded) → provenance read resolves raw bunch → sale gate refuses spoiled goods. A spoiled batch cannot be sold twice or haircut twice.
 
-- **Exposed / reachable:** chain-audit and provenance tools are available.
-- **Executed / effective:** lineage is persisted and spoilage applied once.
-- **Observable:** the readout cannot show a flower finished-good's raw stem/vase-life origin (VA-05).
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- VA-05 (Medium): add flower finished-good lineage branch in `getLotProvenance`.
-
-## Verdict rationale
-
-Lineage exists in state but is not observable through the public provenance tool for flower finished goods.
+**Verdict: supported (VA-05 resolved; no open finding).** Economics not verifiable from source.

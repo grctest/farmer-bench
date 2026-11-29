@@ -1,27 +1,48 @@
 # Stage 4 — Rent and settlement
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
 
-## Trace and evidence matrix
+Stage verdict: **Partially functional** (F20-01, F20-02, F20-03).
+
+## Scope
+
+Compare automatic `leaseRentNight` installments with public `settle_crop_share` for flex/crop-share agreements; installments, due dates, landlord/tenant splits, caller-price controls, payable-wall visibility, exactly-once Night postings.
+
+## Evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `settle_crop_share` resolves once; fixed rent has no separate public settle tool (it is automatic). | src/farmbench/tools/registry/leases.ts#leasesToolEntries | source-verified | Pass (schema drift F20-03) |
-| Reachable | Only `crop_share`/`flex` agreements pass the handler's structure check; fixed leases are rejected as double-charge risk. | src/farmbench/tools/registry/leases.ts#leasesToolEntries | source-verified | Pass |
-| Executed | Flex schedules `crop_share_settlement`; crop-share requires a graded `bu` lot, engine price and bounded quantity. `leaseRentNight` posts fixed installments days 1 and 215. | src/farmbench/engine/lease-engine.ts#settleDueCropShare; src/farmbench/engine/finance/obligations-night.ts#leaseRentNight | source-verified | Pass |
-| Effective | Caller economics are ignored; rent is floored at `annualRentCents`; but flex revenue basis is whole-farm cumulative `crop_sales` (F20-02). | src/farmbench/engine/lease-engine.ts#leaseStructureSettlement | source-verified | Partial |
-| Observable / recoverable | `upcomingObligationItems` admits only three payable kinds and omits `crop_share_settlement` (F20-01); scheduled items clear after settlement. | src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS | source-verified | Partial |
-| Settled / durable | Balanced `rent`/`cash` postings, lot consumption and scheduled-item removal prevent double posting; no runtime run observed. | src/farmbench/engine/ledger.ts#postLedgerEntry | source-verified | Pass |
-| Repeatable / economical | Second settlement cycle structurally available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | `settle_crop_share` resolves once; fixed rent has no separate public settle tool (automatic). | `src/farmbench/tools/registry/leases.ts#leasesToolEntries:1167-1208` | source-verified | Pass (schema drift F20-03) |
+| Reachable | Only `crop_share`/`flex` agreements pass the handler structure check; fixed leases rejected as double-charge risk. | `leases.ts:1223-1234` | source-verified | Pass |
+| Executed | Flex schedules `crop_share_settlement`; crop-share requires graded `bu` lot, engine price and bounded quantity; `leaseRentNight` posts fixed installments days 1/215. | `lease-engine.ts#settleDueCropShare:1027-1134`; `obligations-night.ts#leaseRentNight` | source-verified | Pass |
+| Effective | Caller economics ignored; rent floored at `annualRentCents`; but flex basis is cumulative whole-farm `crop_sales` (F20-02). | `lease-engine.ts:1045-1069`; `leases.ts:1249-1254` | source-verified | Partial |
+| Observable / recoverable | `PAYABLE_SCHEDULED_KINDS` admits only three kinds and omits `crop_share_settlement` (F20-01); scheduled items clear after settlement. | `obligations-night.ts#PAYABLE_SCHEDULED_KINDS:48-52` | source-verified | Partial |
+| Settled / durable | Balanced `rent`/`cash` postings, lot consumption and scheduled-item removal prevent double posting. | `ledger.ts#postLedgerEntry`; `storage-logistics.ts#consumeInventoryQuantity` | source-verified | Pass |
+| Repeatable / economical | Second settlement cycle structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
-## Stage verdict
+## Complete trace
 
-Partially functional: execution and exactly-once posting are sound, but two attribution/observability defects and one schema mismatch remain.
+- **Public tool / action and schema:** `settle_crop_share` with `leaseId`/`lease_id` alternative and ignored economics keys (F20-03).
+- **Registration / availability predicate:** crop_share/flex structure required.
+- **Handler:** flex schedules a `crop_share_settlement` item (1295); crop-share validates graded lot and schedules delivery (1367-1420).
+- **Engine mutation:** scheduled item created; Night path posts rent or consumes lot once.
+- **Scheduler / Night caller:** `lending-night.ts` calls `settleDueCropShare` (128); `obligations-night.ts#leaseRentNight` posts fixed installments.
+- **Persisted state / invariants:** scheduled items removed after settlement; balanced ledger.
+- **Observation / alert:** payable wall omits share settlement (F20-01).
+- **Ledger / NAV / settlement:** one posting per due item; flex basis F20-02.
 
-## Findings touching this stage
+## Findings raised in this stage
 
-- **F20-01 (Medium):** share settlement absent from payable wall.
-- **F20-02 (Medium):** flex rent from cumulative whole-farm `crop_sales`.
-- **F20-03 (Low):** schema advertises ignored caller economics.
+- **F20-01 (Medium)**, **F20-02 (Medium)**, **F20-03 (Low)** — source-verified. See [findings-and-fixes.md](findings-and-fixes.md).
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Positive path
+
+Schedule a flex settlement; assert a payable appears (after F20-01 fix) and `landlordCents` matches leased-field revenue (after F20-02 fix).
+
+## Negative / guard path
+
+Supply inflated `priceCentsPerUnit`/`landlordSharePct`; currently silently ignored via `ignoredArgs` (F20-03).
+
+## Evidence caveat
+
+Source-only at `b170effb`; runtime **not re-probed**.

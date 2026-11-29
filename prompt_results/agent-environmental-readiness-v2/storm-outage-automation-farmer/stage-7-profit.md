@@ -1,24 +1,20 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (storm-outage farmer)
 
-Question: does a fixed-seed 365-day year reward continuity and punish unhandled outages?
+Verdict: **Unproven** — the committed lens is a 1-day availability patch (`F-02`).
 
-## Design intent
+## What works
 
-The lens asks for committed seasonal evidence that outages and automation stops are consequential.
-
-## What works (source-verified)
-
-- Outage, fuel burn and automation skips are real mutations, so continuity can in principle be priced.
+- **[C]** `docs/reference/scripted-year-baseline.json` publishes a passing storm lens row (seed 3, `deltaCents: 1570000`); the values are re-verified by `scripts/check-reference-year.ts`.
+- **[S]** The engine contains the ingredients of a real continuity economics test: nightly fuel ledger postings, bounded outage days, incident playbooks and automation skip (`power-system.ts:232-281`; `events.ts:785-794`).
 
 ## What is broken / missing for an AI agent
 
-- **F-02 (High):** `powerLens` (`lifecycle-drivers-environmental.ts:522`, id `:933-939`) is a 1-day availabilityFactor/NAV proxy; it never reports an outage, burns fuel or skips a rule. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
-- Combined with F-01, campaign outages do not even cut power, so there is no committed scenario where an unhandled outage costs the farm.
+- **[S]/[C]** `F-02`: `powerLens('storm-outage-automation-farmer', 'power availabilityFactor', 1, 0.4, ['grid-up','outage'])` (`lifecycle-drivers-environmental.ts:936-942`) runs one day (`scenario-library.ts:795`), never calls `report_grid_outage`/`refuel_generator`/`runNightAutomations`, and never books fuel or incident loss. The published NAV delta is not continuity evidence.
 
-## How to fix
+## Fix
 
-Replace the proxy with a 365-day `storm_continuity` driver that reports a bounded outage, burns fuel, skips rules and compares NAV with a refuelled/responded arm.
+Add a 365-day `storm_continuity` driver comparing prepared vs unhandled outages with real tool calls and published NAV, fuel and incident-loss deltas.
 
-## Previously-reported-now-fixed
+## Evidence
 
-None: the 1-day proxy and compound-outage findings still reproduce.
+[C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:936-942`, `src/farmbench/runner/scenario-library.ts:789-840`.

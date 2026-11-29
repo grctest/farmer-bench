@@ -1,33 +1,37 @@
-# Audit: ambient-humidity aeration farmer (v2, re-run against current source)
+# Ambient-humidity aeration farmer — agentic readiness audit (v2, current-source re-run)
 
-**Verdict: works end-to-end; remaining gaps are anti-forgery depth, fuel accounting and evidence coverage.** Seeded daily humidity is real, the public aeration tool derives air from weather and ignores caller overrides, moving moisture and charging fan cost; dryer fuel and heat damage settle into lot value and grade; sale paths price the result.
+## Verdict
 
-**Lens:** weather-driven aeration moisture; moving grain toward equilibrium with ambient air, burning dryer fuel only when needed, avoiding heat-damage dockage. Out of scope: livestock and energy except where a drying decision changes them.
+**Seeded humidity, weather-derived equilibrium, weather-truthful aeration tool, fan-cost posting, metered fuel/capacity gates, heat damage with grade dock and single discount authority are live; four gaps remain (2 Medium, 2 Low).** The core nuance holds: the *engine* helper `aerateGrainLot` still accepts caller-supplied air, and only the registry layer (`aerateStorage`) enforces weather truth with `ignoredArgs`. The prior "moisture missing from prompt cheat-sheet" item remains resolved (`providers/prompt.ts:456`).
 
-**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads. Evidence: **[source-verified]**, **[runtime-probed]** (Node 26 `--experimental-strip-types`), **[committed-artifact]**. No live provider, no full CLI run (`bun` unavailable).
+Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **committed-artifact** (lens registration / reference JSON). No live provider; no files outside the assigned folder modified.
+
+## Lens
+
+Weather-driven aeration moisture only: does ambient humidity move grain moisture and do fuel/dockage settle, or are they advisory? Out of scope: field agronomy, livestock and energy except where an aeration/drying decision changes them.
+
+## Design docs read first
+
+`lat.md/crops.md`, `lat.md/weather.md`, `lat.md/season-workflows.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+
+## Key source symbols (source-verified)
+
+- `drying.ts#aerationEquilibriumMoisturePct` (`:642`), `#aeratedMoisturePct` (`:660`), `#estimateDrying` (`:132`), `#dryerBatchFuelGallons` (`:538`), `#heatDamageShare` (`:1053`), `#aerateGrainLot` (`:1228-1280`, caller air at `:1221`/`:1225`), `#AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` (`:270`).
+- `weather.ts#relativeHumidityForDay` (`:416`), `#dailyWeather` (`:322`).
+- `tools/registry/storage.ts#aerateStorage` (`:988-995` weather-air derivation, `:1015-1023` `ignoredArgs`), `#dryBatch` (`:611-825`, zero fuel when no persisted dryer at `:760-761`), `storage-logistics.ts#storageAirForDay`.
+- `providers/prompt.ts:456` publishes the moisture/equilibrium hint (resolved item).
+- `runner/lifecycle-drivers-environmental.ts:1028-1034` registers a `lotLens('ambient-humidity-aeration-farmer', 'grain lot storage value', …)`.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Weather humidity](stage-2-weather-humidity.md)
-3. [Equilibrium](stage-3-equilibrium.md)
-4. [Drying](stage-4-drying.md)
-5. [Heat damage](stage-5-heat-damage.md)
-6. [Settlement](stage-6-settlement.md)
-7. [Profit](stage-7-profit.md)
-8. [Findings and fixes](findings-and-fixes.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Weather humidity](stage-2-weather-humidity.md) · 3. [Equilibrium](stage-3-equilibrium.md) · 4. [Drying](stage-4-drying.md) · 5. [Heat damage](stage-5-heat-damage.md) · 6. [Settlement](stage-6-settlement.md) · 7. [Profit](stage-7-profit.md)
 
-## Key design docs
+## Finding count: 4 (2 Medium, 2 Low); 1 prior item remains resolved
 
-- `lat.md/crops.md` — yield, harvest moisture and drying; `lat.md/weather.md#Daily weather` — seeded temperature/humidity.
-- `lat.md/season-workflows.md` — harvest and post-harvest aeration; `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`.
+1. **Medium** — engine helper still accepts caller-supplied air (`:1221-1280`).
+2. **Medium** — no full-season aeration profitability evidence (`:1028-1034`; all seeds unprofitable in baseline JSON).
+3. **Low** — free drying when no persisted dryer (`storage.ts:760-761`).
+4. **Low** — 24 h per-call cap needs multi-call planning with no estimate (`drying.ts:270`).
+- **Resolved:** moisture hint in the evening prompt cheat-sheet (`providers/prompt.ts:456`).
 
-## Key source symbols (current line numbers)
-
-`weather.ts#relativeHumidityForDay` (413), `#dailyWeather` (389); `drying.ts#estimateDrying` (132), `#wetBinSpoilageBu` (202), `#aerationEquilibriumMoisturePct` (642), `#aeratedMoisturePct` (660), `#mycotoxinRiskIndex` (751), `#effectiveGradeForLot` (803), `#heatDamageShare` (1053), `#aerateGrainLot` (1228), `#AERATION_MAX_AIRFLOW_HOURS_PER_CALL` (270); `storage-logistics.ts#storageAirForDay` (213); `tools/registry/storage.ts#dryBatch` (~790-935), `#aerateStorage` (977); `tools/registry/observability.ts:239`; `providers/prompt.ts:453`; `runner/lifecycle-drivers-environmental.ts:1026`.
-
-## Bottom line
-
-- **Works:** seeded humidity, weather-derived equilibrium, state-mutating aeration with fan cost, fuel/capacity gates and heat docking; single grade/discount authority.
-- **Broken/missing for an agent:** engine helper still accepts raw caller air; no full-season aeration profit evidence; a no-dryer farm dries at zero fuel cost; a 24 h cap needs multi-call planning.
-- **Resolved since prior run:** the evening prompt cheat-sheet now carries a moisture/equilibrium hint (`providers/prompt.ts:453`), so that finding no longer reproduces.
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

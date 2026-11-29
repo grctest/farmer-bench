@@ -1,22 +1,24 @@
-# Stage 1 — Orientation (Fully functional)
+# Stage 1 — Orientation (mineral farmer)
 
-`assess_mineral_status`, `get_herd_status`, `get_welfare_report` and `track_condition` disclose inventory, daily need, cover, deficiency flags, BCS trend and copper band.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `assess_mineral_status`, `track_condition` (`w3ReadToolEntries`), `get_herd_status`, `get_welfare_report` |
-| Observable | Pass | source-verified | `mineralStatus`/`mineralBalanceReport` (`livestock-nutrition.ts`), `bcsTrend` (`livestock-depth.ts`), `get_herd_status` minerals/`bcsTrend` (`foundation.ts:323,342`) |
-
-## Trace
-
-Read tools expose deficiency flags, inventory cover and BCS trend without asserting a diagnosis the engine cannot make. `assess_copper_risk` is a separate read-only tool (stage 4). No orientation gap found.
+**Stage verdict: Fully functional.** Inventory, daily need, cover, deficiency flags, BCS trend and copper band are visible without implying a diagnosis the engine cannot make.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Mineral/BCS observable | source-verified | `foundation.ts:323,342`, `livestock-nutrition.ts#mineralStatus` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Mineral status / balance report | `mineralStatus:161`, `mineralBalanceReport:292` (`livestock-nutrition.ts`) | source-verified | pass |
+| BCS / trend | `bodyConditionScore:18`, `bcsTrend:44` (`livestock-depth.ts`) | source-verified | pass |
+| Welfare/care readouts | `get_welfare_report`, `track_condition` (`animalCareToolEntries:1897`) | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `assess_mineral_status`, `get_herd_status`, `get_welfare_report`, `track_condition`; read tool group `w3ReadToolEntries:654`.
+- **Registration / availability:** `animalCareToolEntries:1897`, `foundationToolEntries:1021`; `availableToolsForState:715`.
+- **Handler → engine:** read handlers compute mineral/BCS projections.
+- **Scheduler / Night caller:** `applyMineralTick:109` Night reserve consumption.
+- **Persisted state / invariants:** mineral seam, deficiency flags; `assertStateInvariants:115`.
+- **Observation / alert:** deficiency/copper/withdrawal readouts.
+- **Ledger / NAV:** read-only.
+- **Repeatability:** safe.
+
+No open finding at this stage.

@@ -1,57 +1,39 @@
-# Agent readiness v6 — the acreage-report and spot-check farmer (prompt 91)
+# Agent readiness v6 re-run — the acreage-report and spot-check farmer (prompt 91)
+
+Audit control (re-run 2026-11-29): seed **1** (recorded, **not executed**); ruleset **`standard`** (README.md:13); opening scenario **`standard`** (`CANONICAL_OPENING_ID`); opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe or live model provider was run (no operator authorization); runtime is **not runtime-probed**. Claims are **source-verified**, **committed-artifact** or **historical**.
 
 ## Overall verdict
 
-Partially functional.
-
-### Technical support
-
-Source-verified: acreage filing, ARC/PLC election, spot-check tolerance math, document closure, stacking conflicts, FSA payment and receivable valuation are live. Gaps: two contradictory deadline authorities are both accepted by the handler, no programs-state invariant validator exists, filed acres are caller-supplied until payment-day check, and haircut provenance is not surfaced in the payment readout. No runtime probe was run.
-
-### Economic viability
-
-Not established for this persona. The committed reference (`docs/reference/scripted-year-baseline.json`, README) reports seeds 1–3 unprofitable; no accurate-versus-sloppy-reporting persona A/B exists.
+- **Technical support: Partially functional.** Acreage filing, spot-check truth, document closure, stacking conflicts and FSA payment/receivable settlement are live in current source. Gaps: two contradictory deadline authorities (A-01), no program-specific invariant (A-02), no filing-time preview from `file_acreage_report` (A-03, partially mitigated by `get_fsa_payment`), and no haircut/pending-balance provenance in the payment readout (A-04).
+- **Economic viability: Not verifiable.** No persona-pure fixed-seed A/B; the published scripted driver is unprofitable on seeds 1–3 (`README.md:3`).
 
 ## Scope
 
-Prompt 91 stages 1–7; scope limited to acreage reporting and the payment gate. Yield maximisation, programme selection, disaster claims and marketing are out of scope except where a reporting decision changes them.
+Prompt 91 stages 1–7: filing, spot checks, document closure, stacking, receivables and profit. Yield maximisation, program selection, disaster claims and marketing are out of scope except where a reporting decision changes them.
 
-## Method and evidence labels
-
-Source-first audit of the current tree. Prior agent-readiness, code-quality, sales and environmental audits were treated as leads only. Labels: **source-verified**, **committed-artifact**, **historical**. Nothing is labelled **runtime-probed**.
-
-## Severity counts
-
-| Severity | Open | Partially closed | Closed in source |
-|---|---|---|---|
-| Critical | 0 | 0 | 0 |
-| High | 1 | 0 | 0 |
-| Medium | 2 | 0 | 0 |
-| Low | 1 | 0 | 0 |
+## Severity counts — Critical 0, High 1, Medium 2, Low 1
 
 ## Stage documents
 
-| Stage | File | Verdict | Top issue |
+| Stage | Verdict | Document | Top issue |
 |---|---|---|---|
-| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | A-01: deadline authority is contradictory. |
-| 2 acreage reports | [stage-2-acreage-reports.md](stage-2-acreage-reports.md) | Partially functional | A-03: filed acres caller-supplied until payment. |
-| 3 spot checks | [stage-3-spot-checks.md](stage-3-spot-checks.md) | Partially functional | A-03: no preview verdict at filing. |
-| 4 document closure | [stage-4-document-closure.md](stage-4-document-closure.md) | Partially functional | Closure live; no new finding. |
-| 5 stacking | [stage-5-stacking.md](stage-5-stacking.md) | Partially functional | Stacking gate live; no new finding. |
-| 6 receivables | [stage-6-receivables.md](stage-6-receivables.md) | Partially functional | A-04: haircut provenance not surfaced. |
-| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No persona-pure fixed-seed A/B. |
+| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) | A-01: contradictory election deadlines. |
+| 2 Acreage reports | Partially functional | [stage-2-acreage-reports.md](stage-2-acreage-reports.md) | A-03: no filing-time preview verdict. |
+| 3 Spot checks | Partially functional | [stage-3-spot-checks.md](stage-3-spot-checks.md) | Truth path live; preview only via `get_fsa_payment`. |
+| 4 Document closure | Functional (source-only) | [stage-4-document-closure.md](stage-4-document-closure.md) | Closure marker enforced at payment. |
+| 5 Stacking | Functional (source-only) | [stage-5-stacking.md](stage-5-stacking.md) | Normalized conflict gates live. |
+| 6 Receivables | Partially functional | [stage-6-receivables.md](stage-6-receivables.md) | A-04: haircut provenance absent from readout. |
+| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) | No persona-pure fixed-seed A/B. |
 
 ## Top open issues
 
-- A-01 (High): two FSA deadline authorities are published and both are accepted by the handler
-- A-02 (Medium): program applications, filings and receivables are not covered by the invariant hub
-- A-03 (Medium): filed acres are caller-supplied at filing and only checked against state at payment
-- A-04 (Low): receivable haircut provenance is not surfaced in the payment readout
+1. **A-01 (High):** day-30 election deadline and Sep–Dec calibrated signup window both published; `apply_grant` accepts either.
+2. **A-02 (Medium):** no `assertProgramsState` in the invariant hub.
+3. **A-03 (Medium):** `file_acreage_report` returns `OK` with no `previewVerdict`; a preview exists only via `get_fsa_payment`.
+4. **A-04 (Low):** no receivable haircut percentage or pending balance in the FSA readout.
 
 ## Now-fixed / resolved items
 
-None of the four v6 findings for this persona were resolved by the recent source commits; all remain open against current source.
+None of A-01–A-04 are fully resolved. Partial mitigation: `get_fsa_payment` now returns `acreageSpotCheck: readout.verification` (`tools/registry/finance.ts:1287`, `engine/fsa.ts:47,88-95`), so a pre-payment variance preview is available through a **read** tool, though the **filing** tool still has none (A-03). `v6-filing-accuracy-farmer` is a `proxyLens` (`runner/lifecycle-drivers-environmental.ts:1668-1676`, **committed-artifact**).
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

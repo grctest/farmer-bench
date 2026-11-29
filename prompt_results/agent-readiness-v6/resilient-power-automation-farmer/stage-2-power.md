@@ -1,40 +1,41 @@
-# Stage 2 — Power
+# Stage 2 — Power (resilient-power farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-`buy_automation assetKind=generator_auto_transfer`, `report_grid_outage`, `refuel_generator`; scale/cash gates, outage bounds, transfer prerequisites, load coverage, nightly burn, ledger cost, low-reserve recovery.
+`buy_automation assetKind=generator_auto_transfer`, `report_grid_outage`, `refuel_generator`: scale/cash gates, bounded outage days, automatic-transfer prerequisites, load coverage, nightly fuel burn, ledger cost, low-reserve recovery.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | power tools registered once; asset kind in fallback. | source-verified |
-| Reachable | outage bounded 1..MAX_OUTAGE_DAYS; purchase scale/cash gated. | source-verified |
-| Executed | `reportGridOutage`/`advancePowerNight` mutate and post fuel. | source-verified |
-| Effective | load-based fuel burn; `generatorUsable` gate remains. | source-verified — M-39-1 |
-| Observable/recoverable | low-reserve alert + enabling tool; `VALIDATION_ERROR` specific. | source-verified |
-| Settled/durable | fuel/cost arithmetic shared by alert and ledger. | source-verified |
-| Repeatable/economical | repeated outages burn once per night; cause unvalidated. | source-verified — L-39-2 |
+| Exposed | Outage/refuel/buy actions registered once in operations/automation registries. | source-verified |
+| Reachable | Integer days 1..MAX_OUTAGE_DAYS enforced (`:174`); cash/scale gates in `buyAutomationAsset`. | source-verified |
+| Executed | `reportGridOutage:167` persists grid-down state; `advancePowerNight:232` burns fuel and posts cost. | source-verified |
+| Effective | `powerAvailable:155` checks generatorUsable plus installed load coverage; M-39-1 gate and L-39-2 cause remain. | source-verified |
+| Observable/recoverable | Status discloses enabling tool; low reserve alert via observation. | source-verified |
+| Settled/durable | Bounded outage days, fuel/cash integers; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Repeated outage bounded and recoverable; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `buy_automation`, `report_grid_outage`, `refuel_generator`.
-- **Handler:** `operations.ts` entries → `power-system.ts#reportGridOutage:167` / `#advancePowerNight:232`.
-- **Engine mutation:** sets `gridUp:false`, `outageDaysRemaining`, `cause`; burns `generatorNightFuelLitres`.
-- **Scheduler/Night caller:** Night power advance after rule evaluation.
-- **Persisted state/invariants:** integer fuel/cost postings.
-- **Observation/alert:** low-reserve alert, outage alert with `enablingTool:'get_power_status'`.
-- **Ledger/NAV:** `utilities` debit / `cash` credit per carried night.
-- Exact symbols: src/farmbench/engine/power-system.ts#reportGridOutage:167 / #generatorUsable:124 / #generatorNightFuelLitres:218 / #advancePowerNight:232.
+- **Tool/action/schema:** `report_grid_outage(days, cause?)`, `refuel_generator`, `buy_automation(assetKind=generator_auto_transfer)`.
+- **Registration/availability:** `operations.ts` actions; `TOOL_REGISTRY:579`, `availableToolsForState:715`.
+- **Handler:** operations tool handlers.
+- **Engine mutation:** `reportGridOutage:167` writes `gridUp:false`, `outageDaysRemaining`, `cause` (verbatim at `:191` — L-39-2); `advancePowerNight:232` posts nightly fuel cost.
+- **Scheduler/Night caller:** Night power advance consumes the outage.
+- **Persisted state/invariants:** power state; `assertStateInvariants:115`.
+- **Observation/alert:** `get_power_status:1001`; `buildObservation:2702`.
+- **Ledger/NAV:** fuel/generator cash postings through `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/engine/power-system.ts:124,155,167,191,232`; `src/farmbench/tools/registry/operations.ts:1001,1026`.
 
 ## Positive path
-Report a bounded outage with a fuelled installed switch; assert power carries and one fuel posting per night.
+Buy generator, report a 3-day outage, refuel; assert load carries through all three nights with one cost per night.
 
 ## Negative / guard path
-Report an outage with a fuel-only seam; assert `generatorUsable` false and status names the missing asset (M-39-1); invalidate cause (L-39-2).
+Report day 0 or > MAX_OUTAGE_DAYS; assert `VALIDATION_ERROR`. Known gap: a fuelled switch without installed asset is rejected by `generatorUsable` (M-39-1); arbitrary `cause` persists verbatim (L-39-2).
 
 ## Findings raised in this stage
 M-39-1 (Medium), L-39-2 (Low).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

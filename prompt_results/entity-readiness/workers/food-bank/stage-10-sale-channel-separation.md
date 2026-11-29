@@ -1,27 +1,34 @@
 # Stage 10 — Interaction with sale channels and the false-sale guard
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is the donation path cleanly separated from `spot_elevator`, `coop_contract` and direct sales, and can a lot be both sold and donated or inherit a settlement ticket?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Donation path separate from sale channels | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
-| `trade_with_neighbour` can sell to food bank | `src/farmbench/tools/registry/community.ts:726-756` | source-verified |
-| `buildSettlementTicket` not invoked by donation | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
-| Lot cannot be both sold and donated in one handler | inventory checks per handler | source-verified |
+| `tools/registry/community.ts#donate` (`:1200+`) | source-verified | separate tool; no `buildSettlementTicket` call |
+| `engine/elevator.ts#buildSettlementTicket` | source-verified | sale-only settlement path |
+| `tools/registry/community.ts#trade_with_neighbour:720-829` | source-verified | consumes lots and posts cash/receivable without any kind gate |
+| `engine/community.ts#deriveDonationTransferId:248+` | source-verified | replay keyed by lot/source |
 
-## Complete trace
+## End-to-end trace
 
-- `donate` never calls `sellSpotLot`/`buildSettlementTicket`; a donated lot is debited and a non-cash record persisted.
-- `trade_with_neighbour` has no kind gate, so the same neighbour can receive a cash sale (FB-01/NB-01).
-- There is no cross-handler "already donated" guard beyond inventory quantity — the false-sale boundary is not enforced at the neighbour level.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `donate` | separate registry entry | inventory debit only | n/a | receipt | transferId | no receivable | `community.ts:1200+` | source-verified |
+| Boundary | `trade_with_neighbour` to food bank | no kind gate | sale consumes lot + posts cash | n/a | no cross-tool lock | — | cash to non-cash outlet | `community.ts:730-829` | source-verified (gap) |
+| Recovery | double-dispose same lot | inventory check + replay id | second attempt blocks | n/a | lot quantity 0 | insufficient-inventory/duplicate | no double count | `community.ts:1232`, `:198-207` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Clean separation inside `donate` — yes. Neighbour-level separation — no (FB-01).
+**Partially functional.** The donation tool itself never builds a settlement ticket and a lot cannot be double-disposed, but the un-gated sale tool breaks channel separation (**FB-01/NB-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- FB-01 (High), NB-01 (Medium).
+Positive: a lot donated once cannot be sold afterwards. Negative: `trade_with_neighbour` to the food bank must be rejected after FB-01.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

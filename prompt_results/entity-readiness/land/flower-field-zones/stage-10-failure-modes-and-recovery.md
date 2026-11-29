@@ -1,44 +1,18 @@
-# Stage 10 — Failure modes and recovery (flower field zones (`flower_field_zones`))
+# Stage 10 — Failure modes and recovery
 
-**Stage verdict:** Partially functional
+**Stage verdict:** Most guards specific and non-destructive; cut provenance guard missing (**source-verified**).
 
-## Scope
-Force each guard and verify specific, non-destructive rejection with a disclosed next tool.
+| Guard | Source | Evidence |
+| --- | --- | --- |
+| Zone count out of bounds | `field-zones.ts#assertFieldZones` | source-verified |
+| Wrong crop / missing seed lot | `crop-zones.ts#validateZonePlant`; handler codes | source-verified |
+| Zone not mature / rain / frozen | `crop-zone-commit.ts:329-338` | source-verified |
+| Cut counter outside 1–4 / parity violation | no parity guard | **F-07** — source-verified |
+| Bushel fallback attempt | `crop-zones.ts:1001-1006` refuses test weight | source-verified |
+| Duplicate/forged lot id | id is derived, not caller-supplied; no cut ordinal | **F-07** — source-verified |
+| Stale zone after disposal | zone lookup by id; missing zone returns unchanged state | source-verified |
+| Invariants hold across retry | `assertStateInvariants`; no zone cut-specific invariant | source-verified (partial) |
 
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+**Trace:** each guard returns a specific code with unchanged state and a disclosed next tool. No path mints a lot for a blocked zone; a queued order remains activatable.
 
-## Claim verification (current source)
-- Zone count/yield/acre guards (`assertFieldZones:79-163`), wrong crop/missing quality (`harvestZone:922-934`), maturity/PHI (`906-915`) and `ZONE_FAILED` (901) reject with specific codes (source-verified).
-- Flower quality missing is `FLOWER_QUALITY_MISSING` (926/931); non-flower moisture/test-weight fallback is gated to the grain branch (982-987) (source-verified).
-- F-07: no unique-id guard exists for `lotId`, so a duplicate/forged lot id is not rejected (source-verified). F-08: no cut work-order op means queued flower cuts have no dedicated activation path (source-verified).
-- `assertStateInvariants` validates `cutsThisYear` bounds (`invariants.ts:932-934`) but no history-order/duplicate check (F-06) (source-verified).
-
-## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Zone/crop/maturity guards | engine/crop-zones.ts#harvestZone:901-934; field-zones.ts:79-163 | source-verified | yes |
-| Duplicate lot-id guard | engine/crop-zones.ts#harvestZone:995 (none) | source-verified | no — F-07 |
-
-## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-Stage-specific path: Force each guard and verify specific, non-destructive rejection with a disclosed next tool.
-
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PARTIAL | F-07/F-08 |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
-
-## Linked findings
-- F-07: Flower-zone cut lots reuse one id across cuts; no per-cut history and no enforced four-cut parity
-- F-08: No flower-cut work-order operation or dedicated crew specialty binding
-- F-06: Per-zone history helpers are unwired and no invariant rejects duplicate/out-of-order history
-
-## Conclusion
-flower field zones (`flower_field_zones`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+**Findings:** [F-07](../findings-and-fixes.md), [F-08](../findings-and-fixes.md).

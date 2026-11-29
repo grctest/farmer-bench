@@ -1,33 +1,37 @@
-# Stage 7 — Safety Ppe And Health
+# Stage 7 — Safety, PPE and health
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | safety tools once |
-| Reachable | PASS | injured gated |
-| Executed | PASS | rollInjury live |
-| Effective | PASS | weight gates enforced |
-| Observable/recoverable | PASS | specific codes |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify injury gates the driver and payload/axle/GVW are enforced in the load path as compliance gates with specific codes. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| 25-short-ton payload, 15,000 lb Feb–Apr axle, 80,000 lb GVW via `haulComplianceVerdict`/`axleLimitLb` | `src/farmbench/engine/scheduler/index.ts:396-470; src/farmbench/engine/crop-haul.ts:80-116; src/farmbench/engine/elevator.ts:29-37` | source-verified |
-| Fatigue `5*max(0,h-8)`, `workerAvailable`, conditional Night −12 | `src/farmbench/engine/labor.ts:104-108,270-277; src/farmbench/engine/labor-system.ts:1015-1035` | source-verified |
-| `noShowProbFor`, `rollInjury`, `resignationRisk`, `moraleBand` | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/labor-system.ts:184; src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Injury gate | private `rollInjury` (`labor-system.ts:184`), `workerAvailable` (`labor.ts:418-425`) | source-verified | injured driver dropped |
+| Payload | `haulLoadGate` (`crop-haul.ts:59-90`), `PAYLOAD_EXCEEDED` | source-verified | 25-short-ton capacity |
+| Frost axle | `axleLimitLb` (`calibrated-livestock.ts:500`), `SPRING_FROST_AXLE_LIMIT` (Feb–Apr, 15,000 lb) | source-verified | enforced at bind |
+| GVW | `MACHINERY_LIMITS.grossVehicleWeightLb` (80,000), `GVW_BREACH` (`crop-haul.ts:92-103`) | source-verified | enforced at bind |
+| Fatigue | `fatigueGainForHours` (`labor.ts:136-141`), Night −12 conditional | source-verified | LG-03 |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `rollInjury` (src/farmbench/engine/labor-system.ts:184); payload/GVW/axle gates (src/farmbench/engine/scheduler/index.ts:433-470). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | logistics/safety tools |
+| Registration / availability | state/seam-derived, not caller-forged |
+| Handler | compliance verdict rejects before mutation |
+| Engine mutation | load only proceeds on passing verdict |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | specific codes; no freight cash mint on rejection |
+| Ledger/NAV settlement | freight revenue only on completed legal haul |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Safety gates are enforced in the load path with specific codes, not merely displayed.
+None open. See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: legal load passes payload/axle/GVW and settles.
+- Negative: overload, frost axle breach or GVW breach returns a specific code and no cash movement.
+- Probe status: **not run**.

@@ -1,22 +1,28 @@
-# Stage 5 — Delivery (thermal early warning)
+# Stage 5 — Delivery
 
-## Intent
+Purpose: check indices reach the agent before losses. **Verdict: partial**
 
-`lat.md/information-programs.md` and `lat.md/tool-domains.md` intend advisory indices and danger flags to reach the agent through observation/tools with an enabling next step before losses.
+## Design intent
 
-## Verified implementation
+`lat.md/information-programs.md#Sensors and subscriptions`:17; `lat.md/tool-catalog.md#Observation and memory`:9.
 
-- Indices reach the agent via `buildObservation` and `get_herd_status` (stages 1-4). `source-verified`.
-- There are thermal **alerts with enabling tools** for hot-day intake: `observe-alerts.ts:1177-1184` and `:1207-1214` attach `enablingTool: 'manage_livestock action:shelter'` for poultry/feedlot forecast heat windows. `source-verified`.
-- `salesAlertEnablingTool` maps `herd:` alerts to `get_herd_status` (`observe-alerts.ts:2342`). `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:1881-1900` is the delivery path `[source-verified]`.
+- `livestock-tick.ts:205-206` consumes the same helper `[source-verified]`.
 
-**Partial.** Two gaps:
+## What works
 
-- **F1 (MEDIUM):** the THI/wind-chill `heatDanger`/`coldDanger` booleans themselves remain bare in both projections (`observe-views.ts:2158-2169`, `foundation.ts:440-453`); no enabling tool names `shelter` / ventilation / heated trough on those rows. The enabling-tool alerts are for a different (intake) threshold. `source-verified`.
-- **F4 (LOW):** no dedicated thermal advisory tool returns an index payload; delivery is observation-only. `input-schema-fallbacks.ts` carries advisory keys but no index tool exists. `source-verified`.
+Delivery precedes the loss because the tick and observation share helpers.
 
-## Fix
+## What is broken or missing for an AI agent
 
-Attach `enablingTool: 'manage_livestock action:shelter'` / `'manage_water_ops heat_trough'` to the danger rows; document observation-only delivery in `lat.md/information-programs.md` or add a read-only `get_thermal_status` in `registry/observability.ts`.
+No read tool and no enabling tool on the rows.
+
+## How to fix
+
+See F1 and F4.
+
+## Evidence
+
+All `[source-verified]`.

@@ -1,42 +1,43 @@
-# Stage 3: Economic threshold floor
+# Stage 3 — Economic threshold floor (vole)
 
-## Auditor stance
-
-Seed `farmbench-audit-049-vole`, ruleset `standard`, planted host field, 365 days. **Stage verdict: Partially functional (WLD-vole-09 High OPEN, WLD-vole-03 Medium OPEN, WLD-vole-05 Medium PARTIALLY FIXED).** Evidence: source-verified; fix partly committed-artifact. Runtime not re-probed.
+Scope: verify that one authoritative pressure floor is used by both the damage path and the agent-facing decision, and that enforcement is live. Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Threshold authority | `economicThresholdPressure` (`pests.ts:642-677`) | source-verified | `cost/(cropValue×maxLoss×efficacy)` clamped 0–1 |
-| Damage-path floor | `wildlife.ts:386,445-455` | source-verified | 10-day exposure, cheapest control → vole ≈ **0.045** |
-| Published floor | `wildlifeTreatmentDecision` (`:319-337`) | source-verified | 120-day exposure → rodent_control **0.023** |
-| Tool publication | `tools/registry/wildlife.ts:179-193,654-657` | source-verified | thresholds/payback echoed |
-| Enforcement flag | `wildlife.ts:562-565,607-609`; `tools/registry/wildlife.ts:122` | source-verified + committed-artifact | opt-in, now forwarded (commit `d65e9624`) |
-| Schema admission | `input-schema-fallbacks.json`, `.ts:82-97` | source-verified | `enforcePayback` absent → `VALIDATION_ERROR` (WLD-vole-09) |
+| Base threshold formula | `economicThresholdPressure` (`pests.ts:642-679`) | source-verified | `cost/(cropValue×maxLoss×efficacy)`, clamped 0–1 |
+| Shared exposure authority | `wildlifeExposureDaysForSpecies` (`wildlife.ts:299-306`) | source-verified | `max(1, min(120, vulnerableTo−vulnerableFrom))` → vole = 120 |
+| Shared species floor | `economicThresholdForSpecies` (`:310-327`) | source-verified | cheapest targeting control when none supplied |
+| Damage-path floor | `:480` | source-verified | calls the same helper as the decision path |
+| Decision-path floor | `wildlifeTreatmentDecision` (`:364-369`) | source-verified | same helper, per selected control |
+| Tool publication | `tools/registry/wildlife.ts:180-199,203-230` | source-verified | threshold/treat/totals echoed |
+| Enforcement | `:125-131` + `wildlife.ts:633-635` | source-verified | on by default; `advisoryOnly` opts out |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | Three tools registered once; `enforcePayback` described but not schema-admitted. |
-| Reachable | Below-threshold observation visible via status; enforcement unreachable via schema-driven provider. |
-| Executed | `installWildlifeControl` computes `decision.treat` from fresh observations (`:600-606`), rejects only on opt-in (`:607-609`). |
-| Effective | Below 0.045, `wildlifeFieldFactor` skips vole (`:456`) while status may advertise payback from 0.023. |
-| Observable/recoverable | `BELOW_ECONOMIC_THRESHOLD` specific and non-destructive (no ledger before `:607`). |
-| Settled/durable | Threshold derived per call; no cached value. |
-| Repeatable/economical | Deterministic; economics not runtime-established. |
+| Public tool/action + schema | `get_wildlife_status` (read-only) and `install_wildlife_control` with `advisoryOnly` boolean schema extra |
+| Registration / availability | `tools/registry/wildlife.ts:102-147,148-236` |
+| Handler | status at `:158`; install at `:118` |
+| Engine mutation | install posts cost when `decision.treat` or advisory override |
+| Scheduler/Night caller | none |
+| Persisted state / invariants | threshold derived per call, never cached or caller-supplied |
+| Observation / alert | status requires a fresh sighting before publishing recommendations (`:180-202`) |
+| Ledger/NAV settlement | no ledger write when `BELOW_ECONOMIC_THRESHOLD` (guard at `wildlife.ts:633` precedes ledger at `:645`) |
+| Evidence class | source-verified (no runtime probe) |
 
 ## Stage-specific arithmetic
 
-Damage path: `maxYieldLossPct = min(1, 0.05×10) = 0.50`; cheapest vole control = rodent_control (1400c, 0.62) → `1400/(100000×0.5×0.62) = 0.0452 → 0.045`. Decision path: exposure `min(120,365)=120`, `maxLoss=min(1,6)=1` → `1400/62000 = 0.0226 → 0.023`. Pressure 0.03 shows "payback yes" while damage is idle.
+`maxYieldLossPct = min(1, 0.05 × 120) = 1`; cheapest vole control is `rodent_control` (1,400c, 0.62); floor = `1400/(100000×1×0.62) = 0.0226 → 0.023` on **both** paths. The prior "0.045 damage floor vs 0.023 published floor" divergence no longer reproduces (WLD-vole-03 resolved).
 
-## Stage findings and fixes
+## Findings
 
-WLD-vole-09 (High), WLD-vole-03 (Medium), WLD-vole-05 (Medium, partially fixed). See `findings-and-fixes.md`.
+None open. Resolved: WLD-vole-03, WLD-vole-05, WLD-vole-09. See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: after schema fix, enforced install at pressure 0.03 returns `BELOW_ECONOMIC_THRESHOLD` with unchanged cash.
-- Negative: pressure 0.06 with flag posts 1400c/acre×acres once and returns payback true.
+- Positive: enforced install at pressure 0.03 returns `BELOW_ECONOMIC_THRESHOLD` with cash unchanged.
+- Negative: pressure 0.06 with default enforcement posts 1,400c/acre × acres once and reports `economicPayback: true`.
 - Probe status: **not run**.

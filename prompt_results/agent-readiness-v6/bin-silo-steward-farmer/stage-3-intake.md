@@ -1,40 +1,41 @@
-# Stage 3 — Intake
+# Stage 3 — Intake (bin-and-silo steward farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-`store_grain` and `manage_storage action=move`; catalog handling class, bushel/root units, destination capacity, transfer semantics, moisture-spread rejection, overflow recovery, idempotent moves.
+`store_grain` and `manage_storage action=move`: catalog handling class, bushel/root units, destination capacity, transfer semantics, moisture-spread rejection, overflow recovery, idempotent moves, mixing compatibility (L-42-4).
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | storage/intake tools registered once. | source-verified |
-| Reachable | capacity/unit gates. | source-verified |
-| Executed | `transferGrainLot` mutates lots. | source-verified |
-| Effective | capacity/state changes; moisture spread priced. | source-verified — L-42-4 residual |
-| Observable/recoverable | `BIN_MOISTURE_SPREAD` code; enabling tools. | source-verified |
-| Settled/durable | unique lot ids; `assertBinEntryState`. | source-verified |
-| Repeatable/economical | duplicate/idempotent moves guarded. | source-verified |
+| Exposed | `store_grain`, `manage_storage action=move` registered once. | source-verified |
+| Reachable | Destination capacity checked (`storageCapacityAvailable:371`); units via `rootQuantityCwt:79`. | source-verified |
+| Executed | `transferGrainLot:515` (alias `moveGrainLot:725`) moves quantity with capacity checks. | source-verified |
+| Effective | Moisture spread via `binMixingDecision:743` / `binMixingSpreadPct:824`; handling class not in the gate (L-42-4). | source-verified |
+| Observable/recoverable | Specific overflow/spread rejection codes; source lot unchanged on reject. | source-verified |
+| Settled/durable | Lots/structures persist; `assertBinEntryState:361`. | source-verified |
+| Repeatable/economical | Duplicate moves operate on persisted quantities; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `store_grain`, `manage_storage action=move`.
-- **Handler:** `tools/registry/storage.ts#storageToolEntries`.
-- **Engine mutation:** `storage-logistics.ts#transferGrainLot` / `#storageCapacityAvailable` / `#rootQuantityCwt`.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** unit-aware capacity; `assertBinEntryState`.
-- **Observation/alert:** storage status after move.
-- **Ledger/NAV:** no direct cash for transfer.
-- Exact symbols: src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable / #binMixingDecision:743 / #transferGrainLot / #rootQuantityCwt.
+- **Tool/action/schema:** `store_grain(lotId?, productId, quantity, unit, structureId)`, `manage_storage(action=move, from, to, quantity)`.
+- **Registration/availability:** `registry/storage.ts`; `TOOL_REGISTRY:579`.
+- **Handler:** storage intake/move handlers.
+- **Engine mutation:** `storage-logistics.ts#transferGrainLot:515`, `#storageCapacityAvailable:371`, `#rootQuantityCwt:79`.
+- **Scheduler/Night caller:** none for transfers.
+- **Persisted state/invariants:** lots, structure occupancy; `assertBinEntryState:361`.
+- **Observation/alert:** `get_storage_status`; `buildObservation:2702`.
+- **Ledger/NAV:** no cash posting for internal moves.
+- **Exact symbols:** `src/farmbench/engine/storage-logistics.ts:79,371,515,725,743,824`; `src/farmbench/engine/drying.ts:642`.
 
 ## Positive path
-Move a compatible lot into a prepared bin; assert capacity and lineage.
+Move a compatible lot into a prepped bin; assert capacity and moisture checks pass and quantity is conserved.
 
 ## Negative / guard path
-Move a wet lot into a dry bin beyond spread limit; assert `BIN_MOISTURE_SPREAD` (handling-class residual L-42-4).
+Move into a full bin or across an excessive moisture spread; assert rejection with no partial transfer. Handling-class incompatibility is currently not gated (L-42-4).
 
 ## Findings raised in this stage
-L-42-4 (Low residual).
+L-42-4 (Low).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

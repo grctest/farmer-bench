@@ -1,48 +1,48 @@
 # Stage 6 — Carry-over
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; `autoResumeDecision`, paused/overdue orders, Night automation and continued costs after pivot.
+`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; `autoResumeDecision`, paused/overdue orders, Night automation, and whether old enterprises keep incurring costs after a pivot.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | carry-over/scheduler tools registered once. | source-verified |
-| Reachable | Work-order state prerequisites; pause/resume conditions. | source-verified |
-| Executed | `autoResumeDecision` called by Night scheduler and scheduler tools. | source-verified |
-| Effective | Paused/overdue orders resume or cancel on schedule; carry-over costs persist. | source-verified |
-| Observable/recoverable | `get_work_order_resume` discloses conditions; enabling tools named. | source-verified |
-| Settled/durable | Wages/lease/carry-over post once across ticks. | source-verified |
-| Repeatable/economical | Content-addressed idempotency after phase changes; no silent work stoppage. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Scheduler tools registered once with resume/pause/cancel actions. | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified | Pass |
+| Reachable | Resume requires a paused/overdue order; conditions validated. | `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions` | source-verified | Pass |
+| Executed | `runScheduler` applies `autoResumeDecision`; dispatcher routes resume calls. | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `scheduler/index.ts#runScheduler`; `dispatcher.ts#invokeTool` | source-verified | Pass |
+| Effective | Paused work carries across phases with content-addressed idempotency; old domains keep costing until exited. | `src/farmbench/engine/finance-night.ts`; `carry-over.ts` | source-verified | Pass |
+| Observable / recoverable | Resume state exposed via `get_work_order_resume`; enabling tools on rejection. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Work orders persist across tick/year boundary; no duplicate posting. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second resume cycle structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`.
-- **Registration and availability predicate:** `schedulerToolEntries`; work-order presence.
-- **Handler:** `setResumeConditions`/`autoResumeDecision` manage pause/resume/cancel.
-- **Engine mutation:** Orders resume/cancel; carry-over costs persist.
-- **Scheduler / Night caller:** `runScheduler` calls `autoResumeDecision`; Night automation active.
-- **Persisted state and invariants:** Content-addressed idempotency; `assertStateInvariants`.
-- **Observation / alert:** Resume conditions observable with enabling tools.
-- **Ledger / NAV / settlement:** Carry-over wages/lease post once.
-
-Exact source symbols: src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions / #autoResumeDecision; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries; src/farmbench/runner/dispatcher.ts#invokeTool.
+- **Public tool / action and schema:** four scheduler tools named in scope.
+- **Registration / availability predicate:** paused/overdue work order present.
+- **Handler:** records resume conditions; resume/cancel mutate work order status.
+- **Engine mutation:** work order status and resume conditions persisted.
+- **Scheduler / Night caller:** `runScheduler` calls `autoResumeDecision` each tick.
+- **Persisted state / invariants:** idempotency via content-addressed keys.
+- **Observation / alert:** resume notices with enabling tools.
+- **Ledger / NAV / settlement:** no duplicate cost posting; carry-over obligations remain visible.
 
 ## Positive path
 
-Pivot mid-season and confirm a paused order resumes via Night automation with carry-over costs once.
+Pause a work order before a pivot, set resume conditions, advance a day, and resume it with the new enterprise's capacity.
 
 ## Negative / guard path
 
-Set invalid resume conditions; assert specific rejection and unchanged work-order state.
+Resume an active/nonexistent order; assert typed rejection with unchanged work order state.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

@@ -1,13 +1,19 @@
-# Stage 4 — Payment computation
+# Stage 4 — Payment computation (CRP)
 
-Verifies the payment authority and quote consistency.
+**Bottom line: PARTIAL (CR-01).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| Night authority is calibrated | `engine/finance/transfers-night.ts#crpRentalNight:358-360` uses `crpAnnualPaymentCents(parcel.acres)` and `CALIBRATED_PROGRAMS.crp.annualCapCents` | source-verified |
-| `postFsaArcPlc` does not pay CRP | filter `arc_plc:` only (`programs.ts:1222-1225`) | source-verified |
-| Enrollment quote provisional | `CRP_PAYMENT_CENTS_PER_ACRE = 15_000` (`leases.ts:69,1718`) — CR-01 | source-verified |
-| Integer cash posting | `applyEffects` ledger `cash` debit / `gov_payments` credit (`transfers-night.ts:367-390`) | source-verified |
+| Exposed | PASS | `enroll_crp` returns `annualPaymentCents` (`leases.ts:1738`); `get_programs` returns `paymentDay`, `annualCapCents`, contract years (`observe.ts:1357-1364`). |
+| Reachable | PASS | Both reads follow enrollment; caller cannot set a rate. |
+| Executed | PARTIAL | Enrollment quote uses the provisional constant `CRP_PAYMENT_CENTS_PER_ACRE = 15_000` (`leases.ts:69,1738`); settlement uses a different authority. |
+| Effective | FAIL for parity | `crpAnnualPaymentCents(acres)` (`calibrated-finance.ts:389-395`) = `min(cap, round(acres × midpoint(24,500,29,000)))` → 26,750¢/acre at midpoint; cap 5,000,000¢ (`calibrated-finance.ts:340`, `transfers-night.ts:303`). |
+| Observable | PARTIAL | The quote is shown but its divergence from the posted cash is not disclosed. |
+| Settled | PASS | Ledger post `cash` debit / `gov_payments` credit at `transfers-night.ts:386-407`. |
+| Repeatable | NOT PROBED | — |
 
-**Trace:** `crp:<parcel>` → Night sweep → calibrated amount capped annually → ledger → `crp_paid:<year>` guard.
-**Verdict:** PASS with CR-01 (quote drift).
+**Arithmetic (source-derived, not runtime-probed).** For a 35-acre parcel: quote = 35 × 15,000 = 525,000¢; calibrated Night amount = 35 × 26,750 = 936,250¢ (under the 5,000,000¢ cap). The two published numbers disagree, establishing CR-01 without a dispatcher call.
+
+**Verified-correct boundary.** `postFsaArcPlc` (`engine/programs.ts:1219-1396`) filters only `arc_plc:` keys (`:1222-1225`) and cannot pay CRP. `allocateExtendedPrograms` (`programs.ts:463-495`) is advisory; it is re-exported from `public/engine.ts:277` and `public/engine-finance.ts:206` but has no dispatcher caller.
+
+Runtime **not re-probed**.

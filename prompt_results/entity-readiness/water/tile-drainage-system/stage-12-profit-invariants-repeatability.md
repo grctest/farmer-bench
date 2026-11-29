@@ -1,28 +1,15 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Gate bottom line:** NOT VERIFIABLE (technical support partly proven)
+**Verdict: not verifiable — technical support partly proven** (source-verified mechanics; no runtime probe).
 
-a physical, decaying grid drains the same soil water the right irrigates, and its failure penalties compound rather than cancel.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | N/A | full season surface present |
+| Reachable | N/A | no authorization for dispatcher run |
+| Executed | N/A | not re-probed |
+| Effective | PARTIAL | source proves install 95,000¢/acre, maintenance 250¢/acre, blowout roll, 8% repair, decay floor 0.35 and drainage relief reach state |
+| Observable/recoverable | PARTIAL | notices and status tools exist; two observation gaps (TD-01/TD-03) |
+| Settled/durable | PARTIAL | single postings and `assertStateInvariants`/`invariants-extra.ts:1874` validate tile at boundaries |
+| Repeatable | NOT VERIFIABLE | no second fixed-seed season was run |
 
-## Trace
-
-- **Exposed** — All tools above have single registrations and refreshed provider schemas (per root `CHANGELOG.md`, `committed-artifact`).
-- **Reachable** — Phase, domain, cash, inventory and enabling-tool prerequisites were enumerated by source reads.
-- **Executed** — Source arithmetic proves prices, capacities, stage weights and guard behavior; it does not prove a dispatcher path succeeds.
-- **Effective** — State mutations were traced to persisted field/water/finance state.
-- **Observable** — Rejection codes, notices and enabling tools were enumerated.
-- **Settled** — Single-posting structure and `assertStateInvariants` wiring (`tick.ts#runTick`, `invariants-sensing-marketing-water.ts`) were confirmed by source.
-- **Repeatable** — No authorized fixed-seed 365-day run exists, so terminal state, second-season persistence and the entity margin are unverifiable — WF-08.
-
-## Evidence matrix
-
-| Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|
-| Invariants wired at tick and year boundary | `tick.ts#runTick; state/invariants.ts; invariants-sensing-marketing-water.ts` | source-verified | PASS (structure) |
-| Entity-level profit and repeatability | `no authorized dispatcher probe` | committed-artifact | NOT VERIFIABLE — WF-08 |
-
-## Findings raised in this stage
-
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
-
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+Source arithmetic reconciles the published prices and decay curves, but cannot prove a 365-day path reaches terminal state or that the entity is profitable. The whole-farm scripted-year baseline in root docs is a `committed-artifact`, not a per-entity margin. **Trace (what would be probed):** seed 3 season → install → Night drainage → seeded blowout → `repair_tile` → second season for grid/blowout/decay persistence. **Evidence class:** `source-verified` mechanics; verdict-level limitation applies.

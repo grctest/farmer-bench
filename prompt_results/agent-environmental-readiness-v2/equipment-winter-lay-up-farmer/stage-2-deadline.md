@@ -1,19 +1,20 @@
-# Stage 2 — Deadline
+# Stage 2 — Deadline (winter-lay-up farmer)
 
-Question: is the freeze threshold known early enough to act, and signalled?
+Verdict: **Works, but the countdown is not published** (`F-03` family).
 
-## Design intent
+## What works
 
-`lat.md/season-workflows.md` defines end-of-season close-out and freezing-season timelines.
-
-## What works (source-verified)
-
-- `machinery.ts#isFreezingSeason` (`:1248`) is temperature-driven with calendar fallback; the tool's dry-run returns `daysUntilFreeze` (`:1223`).
+- **[S]** `machinery.ts#isFreezingSeason:1248` is the real temperature/calendar threshold used by the Night lay-up pass (`machinery-system.ts:1582-1590`): in `realism_v1` lay-up proceeds only on a freezing day; in `standard` it waits for `layUpRequested`.
+- **[S]** `lat.md/season-workflows.md` fixes the horizon at 365 days, so the deadline falls inside the run.
 
 ## What is broken / missing for an AI agent
 
-- `daysUntilFreeze` is computed only for dry-run previews (F-03), not for live calls or status, so an agent cannot schedule lay-up ahead of the freeze from the normal tool surface.
+- **[S]** `daysUntilFreezingSeason` appears only in the tool's dry-run preview (`machinery-logistics.ts:1223`) and is ignored when actually laying up (`F-03`). An agent cannot schedule storage from the ordinary status tool.
 
-## How to fix
+## Fix
 
-Compute and publish `daysUntilFreezingSeason` in `get_machinery_status` and honour the argument on live lay-up calls.
+Publish the countdown in `get_machinery_status` and let the real handler consume the caller's `daysUntilFreeze` as a planning assertion.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:1248`, `src/farmbench/engine/machinery-system.ts:1582-1590`, `src/farmbench/tools/registry/machinery-logistics.ts:1223`, `lat.md/season-workflows.md`.

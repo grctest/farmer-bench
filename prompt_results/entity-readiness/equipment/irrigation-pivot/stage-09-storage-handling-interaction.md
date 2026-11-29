@@ -1,34 +1,22 @@
-# Stage 9 — Interaction with the enterprise it serves (irrigation pivot)
+# Stage 09 — Interaction with the enterprise — Irrigation pivot
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Crop water | source-verified | `yield.ts#waterStressFactor` (`:89`) consumes the field water balance that `irrigate_field` writes; no yield benefit without a run. |
-| Fallback | source-verified | `hire_contractor` provides capacity when the pivot is out of service. |
+| `irrigate_run` changes field water balance consumed by `waterStressFactor`/yield | `water-rights.ts`; `crop-operations.ts` water-stress path | source-verified |
+| Gated by field capacity/wilting point, not free | `water-rights.ts#irrigationWindowAdvice`; `field-work-irrigation-gates.ts` | source-verified |
+| `hire_contractor` fallback when pivot out of service | `hire-contractor.ts` | source-verified |
+| No yield benefit from an irrigation order that never ran | `scheduler/index.ts` completion path | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **winter-fee** (Medium) — Field winterisation charges 6,000¢ and can complete without a pivot binding. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** irrigation activation, `hire_contractor`, field reads.
+- **Registration/availability:** shared irrigation gates (`field-work-irrigation-gates.ts`).
+- **Handler:** activation validates water right/well capacity and field window.
+- **Engine mutation:** field water balance persists; yield response consumes it.
+- **Scheduler/Night:** water-stress/yield settlement at harvest.
+- **Persisted state/invariants:** field water state persists.
+- **Observation/alert:** irrigation window advisory observable.
+- **Ledger/NAV:** pumping expense from persisted order.
+- **Evidence class:** source-verified.

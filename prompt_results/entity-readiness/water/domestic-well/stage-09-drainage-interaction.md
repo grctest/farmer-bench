@@ -1,14 +1,28 @@
-# Stage 9 — Drainage interaction
+# Drainage interaction — Domestic well (`domestic_well`) — current-source re-audit
 
-Verifies drainage shares and modifies the same field water state.
+**Stage bottom line: PARTIAL (WF-09 observation drift).** Entity: `domestic_well` (well, 150 LPM, 25 ML/yr, 92% reliability, 1.8 kWh/ML at 12¢/kWh). Findings carried into this stage: WF-09.
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Drainage from soil water | `engine/tile-drainage.ts#tileDrainageForSoilWater:216`, `#dailyTileDrainageMm:199` | source-verified |
-| Impairment factors | `#effectiveDrainageCoefficientMmPerDay:178` (blowout ×0.15, blocked outlet ×0.25), `#drainedWaterloggingFactor:279`, `#drainageTrafficabilityGain:354` | source-verified |
-| Outlet setter | `#setOutletBlocked:164` exposed via `manage_water_ops` block/unblock (`tools/registry/water-operations.ts`) | source-verified |
-| Repair | `repair_tile` (`tools/registry/infrastructure.ts`), not `repair_tile_blowout` | source-verified |
-| Shared field state | `agronomy-field-weather.ts:260` and `applyIrrigateCompletion` both write field soil water, so over-irrigation and blocked drainage compound | source-verified |
+## Evidence matrix
 
-**Trace:** irrigation → soil water → tile drainage → waterlogging/trafficability → yield; repair restores coefficient. No silent cancellation found.
-**Verdict:** PASS.
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
+|---|---|---|---|
+| Exposed | covered by trace fact 1 | engine/tile-drainage.ts#tileDrainageForSoilWater, #drainedWaterloggingFactor, #drainageTrafficabilityGain, #effectiveDrainageCoefficientMmPerDay | source-verified (structure) |
+| Reachable | covered by trace fact 2 | tools/registry/water-operations.ts:186, tools/registry/infrastructure.ts | source-verified (structure) |
+| Executed | covered by trace fact 3 | see trace | source-verified (structure) |
+| Effective | covered by trace fact 4 | see trace | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
+
+## Complete trace
+
+1. `engine/tile-drainage.ts#tileDrainageForSoilWater`, `#drainedWaterloggingFactor`, `#drainageTrafficabilityGain` and `#effectiveDrainageCoefficientMmPerDay` share the field water/condition state with irrigation; blowout ×0.15 and blocked outlet ×0.25 derates are published on the coefficient.
+2. `setOutletBlocked` is reached through `manage_water_ops` action=block/unblock (`tools/registry/water-operations.ts:186`); `repair_tile` (`tools/registry/infrastructure.ts`) is the live repair tool, not `repair_tile_blowout`.
+3. Over-irrigation and blocked drainage compound on the same field water state rather than cancelling silently; `get_drainage_status` exposes the coefficient and blowout probability.
+4. WF-09: the published probability uses hardcoded slope while settlement uses field slope plus `outletBlocked`, so the readout can diverge from the roll.
+
+## Verdict for this stage
+
+PARTIAL (WF-09 observation drift). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

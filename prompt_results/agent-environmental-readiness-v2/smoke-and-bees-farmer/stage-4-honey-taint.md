@@ -1,11 +1,15 @@
-# Stage 4 — Honey taint (smoke and bees)
+# Stage 4 — Honey taint (smoke-and-bees farmer)
 
-**Intent.** Smoke should affect honey grade/lots (`lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary`).
+**Purpose.** Does smoke affect `honeyGrade` or honey lots, or is taint absent from apiary quality?
 
-**Source-verified [S].** `bees-winter-storage.ts:90-105` accumulates `smokeTaintPct = min(100, prior + smokeHoneyTaintRisk(smokeIndex,1))` on smoke-restricted days and debits `colony.healthPct`. `honeyGrade:123-174` downgrades taint: `≥25 % → processing` (`:155`), A with >8 % → C (`:156`), A with >0 % → B (`:157`). Taint alerts at `bees.ts:776-783`; clean-storage mitigation via `entry.smokeTaintMitigationPct` (`bees-winter-storage.ts:90-93`).
+## What works
 
-**Findings.**
-- **Medium (F40-02) [S]** — taint is absent from `get_apiary_quality`. **Fix:** add `smokeTaintPct`.
-- **Medium (F40-03) [S]** — the food-safety observation reads `view.smokeTaintPct` via an unsafe cast; the persisted field is `smokeTaintPct` on `ApiaryState` (`bees.ts:214`) but the moisture/purity reads are stale. **Fix:** read persisted fields directly.
+`settleApiaryWinterAndStorage` accumulates `smokeTaintPct` when `smokeIndex >= SMOKE_TAINT_ONSET_INDEX (55)`, using `smokeHoneyTaintRisk` (intensity × days × 4), and debits colony health for the excess (`bees-winter-storage.ts:90-106`; `apiary-quality.ts:72-85`). Runtime probe: `smokeHoneyTaintRisk(80,3) = 6.7`. That taint enters `apiaryStorageQuality({..., smokeTaintPct})` (`:123-130`) → `honeyGrade`, which pushes A→B at >8%, A→C at >8% bands and any grade to `processing` at ≥25% (`apiary-quality.ts:141-158`). Probe: `honeyGrade({smoke30}) = processing`, `smoke5 → B`. Taint is persisted (`bees.ts:1330`), published (`ApiaryObservation.smokeTaintPct`), and alerted (`bees.ts:781-789`). `manageBeesCleanStorage` can mitigate 25% (`SMOKE_TAINT_MITIGATION_PCT`, `bees.ts:93`). `source-verified` + `runtime-probed`; `lat.md/livestock.md#Apiary#Winter ration and honey storage`.
 
-**Resolved:** smoke taint genuinely changes honey grade and price — confirmed live.
+## What is broken / missing
+
+No open finding on the mechanic itself. F40-02/F40-03 (stage 1) are perception gaps.
+
+## How to fix
+
+Apply the stage-1 read fixes; no taint-mechanic fix needed.

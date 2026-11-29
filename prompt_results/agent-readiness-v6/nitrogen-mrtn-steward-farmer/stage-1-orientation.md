@@ -1,29 +1,19 @@
-# Stage 1 — Orientation (nitrogen-MRTN steward farmer)
+# Stage 1 — Orientation
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-Soil N/P/K, nitrate vs total N, pH/lime, mineralization/denitrification and credit-relevant history are distinguishable through read tools before choosing a rate.
+**Verdict:** Fully functional by source. **Evidence class:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base opening (not probed) · 365 days (1460 ticks).
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_field_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
-| `get_soil_status` / `get_soil_report` (`*`) | `observability.ts` / `observe.ts#observeToolEntries` | source-verified |
-| `get_nutrient_status` / `get_nitrogen_balance` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
-| Soil math | `soil.ts#nutrientSufficiency/#dailyNitrogenMineralizationKgHa/#dailyDenitrificationLossKgHa/#nutrientMassBalance` | source-verified |
-| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/*`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `tools/registry/observability.ts#observabilityToolEntries`; `observe.ts#observeToolEntries` | one entry per read tool | source-verified |
+| Reachable | `registry.ts#availableToolsForState`; phase `*` | no hidden prerequisite | source-verified |
+| Executed | `dispatcher.ts:1291` → `validateToolArgs` → handler | `field_id`/`lotId` in shared vocabulary | source-verified |
+| Effective | `engine/soil.ts#nutrientSufficiency`; `engine/soil-test.ts#soilTestNitrateCredit` | nitrate vs total N separable | source-verified |
+| Observable | `engine/observe.ts#buildObservation` | status/alerts emitted | source-verified |
+| Settled | read-only | n/a | source-verified |
+| Repeatable | read-only | n/a | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** four read tools, `phase:'*'`, single-registered, provider-visible.
-- **Registration & availability:** `observability.ts#observabilityToolEntries` / `observe.ts#observeToolEntries`; no phase lock.
-- **Handler:** read state soil/nutrient fields; no mutation.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** mineralization/denitrification advanced by Night soil systems.
-- **Persisted state/invariants:** pool balances persist; `assertStateInvariants` checks non-negative pools.
-- **Observation/alert:** `buildObservation` surfaces nutrient status and enabling tools.
-- **Ledger/NAV settlement:** none (read-only).
-- **Exact source symbols:** `soil.ts#nutrientSufficiency/#nutrientMassBalance`, `observability.ts#observabilityToolEntries`, `observe.ts#observeToolEntries`.
-
-**No finding.** Nitrate/total-N and credit history are distinguishable in current source.
+Public tools: `get_field_status`, `get_soil_status`/`get_soil_report`, `get_nutrient_status`, `get_nitrogen_balance`, all phase `*`, registered in `observability.ts`/`observe.ts` with one entry each. Args are field-scoped keys admitted by `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:704-862`). Handlers read `state.fields[].soil` and `soilTests` without mutating state. `buildObservation` exposes test availability and nutrient pools; `assertStateInvariants` covers pool non-negativity. No payment or NAV effect. No finding at this stage.

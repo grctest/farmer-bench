@@ -1,28 +1,54 @@
-# Verification — the label-compliant applicator farmer
+# Verification — label-compliant applicator farmer
 
-## Audit parameters
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
 
-- **Seed:** 1 (recorded example seed; no probe executed). Committed reference baseline covers seeds 1–3.
-- **Ruleset:** standard (default); `realism_v1` where a stage names it.
-- **Opening scenario:** canonical `survivalist-year` opening state; 365 days / 1,460 ticks per year, phases M/A/E/N.
-- **Horizon:** 365 days / one crop year, terminal phase N.
-- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. All behavioral claims are **source-verified**; committed reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
 
-## Method
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
-Read the full prompt and the current non-test `lat.md/` design map (including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `compliance-trade.md`, `precision-agronomy.md`, `crops.md`, `community-welfare.md`, `environmental-systems.md`, `scheduler.md`, `machinery-labor.md`, `finance.md`, `scoring.md`) plus root `README.md` and `CHANGELOG.md`, then re-derived behavior directly from current `src/farmbench`. Every cited symbol was checked for a definition and for callers outside its defining file; a helper with no live caller is reported as a finding, not quoted as an implemented loop.
+## Dispatcher and shared-infrastructure chain
+Dispatcher chain (source-verified on 2026-11-29): `TOOL_REGISTRY` (`tools/registry.ts:579`) → `providerVisibleTools` (`:741`) / `exportToolSchemas` (`:807`) → `availableToolsForState` (`:715`) → `validateToolArgs` (`runner/tool-validation.ts:43`) / `normalizeToolArgKeys` (`tools/registry-types.ts:357`) → `invokeTool` (`runner/dispatcher.ts:901`). Shared infrastructure: `buildObservation` (`engine/observe.ts:2702`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` / `computeDetailedNav` (`engine/scoring.ts:968` / `:1484`), `assertStateInvariants` (`engine/state/invariants.ts:115`).
 
-Current source checks performed in this audit: `sprayLegalContextWithBuffer` strict/caller-override precedence; `BLOCKING_LABEL_REASONS` and `STRICT_BLOCKING_LABEL_REASONS` sets; `reiEntryOutcome` full-tree callers; `resolveZoneRequest` zone-acre precedence; REI activation gate in `registry-work-order-activation.ts`; `run-config.ts` label policy (absent).
+## Symbol-location audit (current owners)
+| Symbol | Current location |
+|---|---|
+| `CROP_PROTECTION_LABELS / checkApplicationLabel / applicationViolationReasons / LABEL_VIOLATION_CODE / protectionProductLabel` | `src/farmbench/engine/application-constraints.ts` |
+| `CROP_STAGE_LADDER / stageAllowed / DRIFT_MIN_WIND_MPH / bufferMet / reiUntilTickFromHours / resistanceFactorAfterSpray` | `src/farmbench/engine/application-constraints.ts` |
+| `REI_OVERRIDE_MODES` | `src/farmbench/engine/state/foundation-seams.ts` |
+| `reiEntryBlocked / reiOverrideConsequence` | `src/farmbench/engine/application-constraints.ts` |
+| `reiEntryOutcome (dead shim)` | `src/farmbench/engine/crop-interventions.ts (:359)` |
+| `strictLabelPolicy / applySprayLabelChecks / checkZoneSprayBlocks / checkStandardSprayBlocks / BLOCKING_LABEL_REASONS / STRICT_BLOCKING_LABEL_REASONS` | `src/farmbench/tools/work-order-label-checks.ts (:276-312, :322-348, :463-464)` |
+| `createSprayWorkOrder` | `src/farmbench/tools/registry-work-orders.ts` |
+| `sprayLegalContextWithBuffer` | `src/farmbench/tools/work-order-planning.ts (:395-411, :461-482)` |
+| `activateOperationWorkOrder` | `src/farmbench/tools/registry-work-order-activation.ts` |
+| `resolveZoneRequest / acresForZoneCreate` | `src/farmbench/tools/registry-work-order-zones.ts (:66-79, :213-217)` |
+| `fieldWorkToolEntries / sprayThresholdBlock / withRecordedSprayMode / w3ReadToolEntries` | `src/farmbench/tools/registry/field-work.ts, field-work-resistance.ts, w3-read-tools.ts` |
+| `applySprayWorkOrder / sprayCoverageEfficacy / applySprayDriftComplaints` | `src/farmbench/engine/crop-operations.ts, crop-interventions.ts` |
+| `driftComplaintRisk / recordNeighbourComplaint / driftDepositionFactor` | `src/farmbench/engine/community.ts, weather.ts` |
+| `recordViolation / buildObservation / postLedgerEntry / scoreFarmRun / assertStateInvariants` | `src/farmbench/engine/compliance.ts, observe.ts (:2702), ledger.ts (:141), scoring.ts (:968), state/invariants.ts (:115)` |
 
-## Evidence classification
+## Evidence-class ledger
+| Material claim class | Count | Basis |
+|---|---|---|
+| source-verified | all open findings + every matrix row | direct `src/` reads on the re-run date |
+| committed-artifact | 0 used as evidence | prior 2026-11-28 reports read as leads only |
+| runtime-probed | 0 | no fixed-seed dispatcher probe authorized or run |
+| historical | 0 used as evidence | prior claims not relied on |
 
-- **source-verified** — read directly in current `src/farmbench` during this audit.
-- **committed-artifact** — a dated repository artifact (e.g. `docs/reference/scripted-year-baseline.json`); dated evidence, not proof of today's runtime.
-- **historical** — a prior audit report used only as a lead.
-- **runtime-probed** — none in this audit.
+## Gate coverage
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-## Limitations
+Exposed: `spray_field`, `scout_field`, label reads and activation present with aliases. Reachable: certified operator + runnable machine + stock prerequisites. Executed: `createSprayWorkOrder` → legal-mirror block check → activation; label policy now state-derivable (resolved L-01). Effective: creation-time timing/buffer inputs are caller-overridable (L-02) and zone acres prefer the wrong seam (L-04). Observable: rejection taxonomy is five reasons (L-05); REI override consequence has a live activation caller but a dead shim (L-03). Settled: inventory/ledger/violation costs post once. Repeatable: legal/rejected cycles and mode rotation structurally present; economics not re-probed.
 
-- Source-only analysis can establish a defect or an impossibility; it cannot prove that a fixed-seed dispatcher path succeeds or that this persona is profitable.
-- No persona-pure A/B season exists for this narrow strategy; seed-1 reference profitability does not establish it.
-- No finding for this persona was resolved by recent commits; all five remain open against current source.
+## Resolved-item verification
+- L-01 (High): source-verified resolved — Strict refusal is no longer only a per-call flag: `strictLabelPolicy` derives strictness from `legal.labelPolicy`, `state.runConfig.labelPolicy`, or `rulesetId==='realism_v1'`, and `checkZoneSprayBlocks` ORs that with the per-call `strict` (`tools/work-order-label-checks.ts:322-348, :463-464`). A run using the realism_v1 ruleset now gets a durable strict gate without a per-booking flag. Caveat: `labelPolicy` is read via a cast and has no public setter; the standard ruleset still defaults to per-call opt-in.
+
+## Probe limitations
+Runtime behavior, one-seed profitability and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
+
+## Scope guardrails
+The label gate and its consequences only. Pest-threshold strategy, sprayer cleaning, ticket writing and marketing are out of scope except where a label decision directly changes them.

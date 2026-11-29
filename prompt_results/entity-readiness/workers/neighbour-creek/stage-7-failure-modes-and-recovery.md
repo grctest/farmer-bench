@@ -1,26 +1,34 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Are missing key, out-of-range standing, blocked sale, missed setback and caller-forged band all specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Failure | Evidence class | Observation |
 |---|---|---|
-| Missing neighbour rejected | `src/farmbench/tools/registry/community.ts:731-733` | source-verified |
-| Standing clamped | `src/farmbench/engine/community.ts:635-642` | source-verified |
-| Water setback not enforced by id | `CR-01` (`work-order-planning.ts:453-458`) | source-verified |
-| Kind gate missing | `community.ts:726-756` | source-verified |
+| Missing key | source-verified | `UNKNOWN_NEIGHBOUR` at `community.ts:731-733` |
+| Out-of-range standing | source-verified | clamped in `adjustReputation:199-242` |
+| Blocked sale | source-verified | `neighbourSaleBlock` code at `community.ts:822-829` |
+| Caller-forged band | source-verified | derived from state in `getBuyerStanding` |
+| Missing setback gate | source-verified | no `WATER_SETBACK_VIOLATION` (CR-01) |
 
-## Complete trace
+## End-to-end trace
 
-- Unknown id and out-of-range standing fail safely; complaint rejection codes non-destructive.
-- No id-resolved setback gate means a caller can plan a spray inside the creek buffer without `WATER_SETBACK_VIOLATION` (CR-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Guard | unknown neighbour / bad qty | validation | clean reject | n/a | no mutation | specific code | none | `community.ts:730-749` | source-verified |
+| Gap | inside-setback spray | no gate | work order proceeds | n/a | — | — | — | `work-order-planning.ts:453-458` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Named failures specific/non-destructive/recoverable — mostly; setback — CR-01.
+**Partially functional.** Validation paths are clean; the water-setback gap (**CR-01**) and kind gap (**NB-01**) remain. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- CR-01 (Medium), NB-01 (Medium).
+Positive: unknown id / bad quantity return specific codes without state change. Negative: after CR-01, an inside-setback spray is blocked.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

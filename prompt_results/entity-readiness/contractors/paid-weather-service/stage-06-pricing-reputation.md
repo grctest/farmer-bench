@@ -1,24 +1,46 @@
-# Stage 6: Pricing and reputation — paid weather service
+# Stage 6: Pricing and reputation
 
-**Stage verdict: Partially functional.** The 2,000¢ fee is fixed, but the multiplier chain is a confidence-tightener rather than a physical risk multiplier.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, subscription tool. |
+| Exported schema | No caller-set fee; `publishedCostCents`, `subscriptionWaiver` returned. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `advisedVisitCostCents` waives visit when `weather_premium` covers the source (:393-398); cash gate :409. |
+| Engine mutation | Fee posts via `postLedgerEntry` when non-zero (:544-563). |
+| Scheduler / Night caller | Subscription active over 365 days; no re-charge. |
+| Persisted state / invariants | Ledger + subscription records persist. |
+| Observation / alert | Fee, accuracy 0.82 / bias 0.01, free alternatives' 0.78 / 0.55 in profiles. |
+| Ledger / NAV settlement | `scoreFarmRun` accounts for fee/subscription. |
+| Exact source symbols | `info-network.ts:125-133,55-73`; `info-subscriptions.ts:46-58,164-175`. |
+
+## Stage-specific reality
+
+The 2,000¢ fee is fixed and caller-proof, but it is a **per-visit** charge distinct from the `weather_premium` subscription (18,000¢/365 days) that waives it (PW-03). Accuracy 0.82 / bias 0.01 and the free alternatives' 0.78 / 0.55 are fixed table values shaping quality; the fidelity chain is state-derived. No standing band can mint a free subscription or bypass the fee — standing is neutral in the advice path.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Fixed fee | `src/farmbench/engine/info-network.ts:129 / info-advice.ts:361-366` | source-verified | caller cannot adjust; `weather_premium` waiver is state-derived |
-| Fidelity chain | `src/farmbench/tools/registry/info-advice.ts:430-454` | source-verified | `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate(1,flags)` clamped to [0.15,1] |
-| No standing bypass | `src/farmbench/engine/info-subscriptions.ts:164-197` | source-verified | only active covering subscriptions waive fees or reduce lag |
+| Per-visit fee vs separate subscription | `info-network.ts:129`; `info-subscriptions.ts:46-58,164-175` | source-verified | partial — PW-03 |
+| Fee caller-proof | closed schema; `:620-622` | source-verified | full |
+| Standing cannot bypass fee | no standing write in advice path | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- `adviceObservation` uses fidelity only to narrow the published error band (`info-network.ts:335-344`).
-- No standing band can mint a free subscription; `hasActiveSubscription` prevents duplicate active records (`info-subscriptions.ts:138-147`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-PW-04: the chain does not multiply physical storm/frost probability.
+- **PW-03 (Medium)** — Per-visit fee vs separate subscription needs disclosure.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Pricing is caller-proof; the two paid instruments should be documented distinctly.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

@@ -1,9 +1,15 @@
-# Stage 2 — Harvest capacity (honey-humidity storage)
+# Stage 2 — Harvest capacity (honey-humidity-storage farmer)
 
-**Intent.** Extraction capacity must be real, gating how much honey enters storage (`lat.md/livestock.md#Apiary`).
+**Purpose.** Is extraction capacity real (`harvestCapacity`, `HONEY_EXTRACTION_KG_PER_WORKER_DAY`)?
 
-**Source-verified [S].** `apiary-quality.ts#harvestCapacity:817` and `#extractionLabour:178` (one worker-day per `HONEY_EXTRACTION_KG_PER_WORKER_DAY`) are live. `manageBeesExtraction` (`registry-livestock-bees-actions.ts:1306`) creates graded lots; `manage_bees harvest` is routed through the apiary action registry.
+## What works
 
-**Runtime probe [R].** Extraction cost scales with kg; capacity is enforced against honeyKg, so a drought-suppressed crop yields less extractable honey (see stage 3/4 of the drought lens).
+`harvestApiaryHoney` (`tools/livestock/registry-apiary-harvest.ts:62-403`) requires evening phase, checks active pollination rentals and withdrawal holds (`:68-104`), then calls `harvestCapacity` with booked extraction/storage ceilings from apiary seams (`:125-176`). `harvestCapacity` (`apiary-quality.ts:817-849`) returns `harvestableKg = min(honeyKg, extractionCapacityKg, storageCapacityKg)` plus `extractionBinding`/`storageBinding` flags, default 200 kg line and 500 kg store (`apiary-quality.ts:12-18`). `extractionLabour` (`:178-200`) charges `ceil(honeyKg/200*8+0.5)` worker-hours; `manageApiaryUpkeep` (`registry-apiary-upkeep.ts:323-437`) raises ceilings with `extra_extraction_kg`/`extra_storage_kg`. Capacity binding is published in the harvest result (`registry-apiary-harvest.ts:367-403`). `source-verified`; `lat.md/enterprise-economics.md#Apiary quality`.
 
-**Findings.** No open finding at this stage — capacity, labour and lot creation are real state mutations and settle to inventory. Previously reported concerns are resolved and remain live.
+## What is broken / missing
+
+No open finding. Capacity genuinely gates honey put into storage rather than being notice-only.
+
+## How to fix
+
+No fix required.

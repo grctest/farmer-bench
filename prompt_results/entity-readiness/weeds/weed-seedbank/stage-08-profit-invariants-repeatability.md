@@ -1,28 +1,15 @@
-# Stage 08 — Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability
 
-**Gate bottom line:** NOT VERIFIABLE (technical support partly proven)
+**Verdict: not verifiable — technical support partly proven** (source-verified mechanics).
 
-seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | N/A | full-season surface present |
+| Reachable | N/A | no dispatcher authorization |
+| Executed | N/A | not re-probed |
+| Effective | PARTIAL | source proves seedbank dynamics, tool costs and state persistence |
+| Observable/recoverable | PARTIAL | alerts and status present; projection remains advisory |
+| Settled/durable | PARTIAL | `assertStateInvariants` validates weed state at boundaries |
+| Repeatable | NOT VERIFIABLE | no second fixed-seed season |
 
-## Trace
-
-- **Exposed** — Tool registrations and provider schemas were confirmed by source reads and the dated `CHANGELOG.md` (`committed-artifact`).
-- **Reachable** — Phase/domain and enabling prerequisites were enumerated.
-- **Executed** — Source arithmetic proves the priced ladder, yield multipliers and resistance penalties.
-- **Effective** — Mutation of persisted field state was traced through Night agronomy and settlement.
-- **Observable** — Alerts and status reads were enumerated.
-- **Settled** — `assertStateInvariants` is invoked from `tick.ts#runTick` and validates carryover/resistance bounds (`invariants.ts:500-502`).
-- **Repeatable** — No authorized fixed-seed 365-day run, so the per-entity margin and second-season persistence are unverifiable — WF-D-05.
-
-## Evidence matrix
-
-| Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|
-| Invariants wired at tick | `tick.ts#runTick; state/invariants.ts:500-502` | source-verified | PASS (structure) |
-| Entity-level profit and repeatability | `no authorized dispatcher probe` | committed-artifact | NOT VERIFIABLE — WF-D-05 |
-
-## Findings raised in this stage
-
-- **WF-D-05 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
-
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+Source arithmetic reconciles the ladder costs and dynamics but cannot prove a 365-day path reaches terminal state or that weed management pays. Whole-farm baseline is a `committed-artifact`. **Evidence class:** `source-verified` mechanics; verdict-level limitation applies.

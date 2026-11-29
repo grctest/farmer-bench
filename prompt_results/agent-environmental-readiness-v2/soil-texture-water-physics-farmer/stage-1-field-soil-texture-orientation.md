@@ -1,11 +1,15 @@
 # Stage 1 — Field soil texture orientation
 
-The agent must see each field's texture and its derived water properties.
+The agent sees each field's texture and derived water properties.
 
-**Design intent:** `lat.md/crops.md#Soil` documents texture-derived field capacity, wilting point, infiltration and hydraulic conductivity; `lat.md/tool-domains.md#Schema fallbacks` requires enabling tools.
+## What works
+`createSoil(texture)` seeds `fieldCapacityMm`, `wiltingPointMm`, water at 70% of capacity and texture-specific N/P/K/pH (`src/farmbench/engine/soil.ts:189-215`). `buildObservation` publishes `soilTexture`, `fieldCapacityMm`, `wiltingPointMm`, `hydraulicConductivityMmPerHour` and `infiltrationCapacityMmPerHour` (`observe-views.ts:1621-1637`), and `get_field_status` is a registered tool. `lat.md/crops.md#Soil` is the design authority.
 
-**What works (source-verified):** `createSoil` (`soil.ts:189-215`) seeds `fieldCapacityMm`, `wiltingPointMm`, saturation and N pools from texture; `fieldCapacityMmForTexture`, `wiltingPointMmForTexture`, `hydraulicConductivityMmPerHour` and `infiltrationCapacityMm` (`soil.ts:263-297`) are real. `buildObservation` publishes `soilTexture`, `fieldCapacityMm`, `wiltingPointMm`, `hydraulicConductivityMmPerHour` and `infiltrationCapacityMmPerHour` (`observe-views.ts:1890-1906`), and `get_soil_report` is the enabling read.
+## What is broken or missing for an agent
+The derived properties carry no `evidenceStatus`; the docs call the capacities provisional, but the tool surface presents them as settled facts. Compare `get_corn_mrtn_n_rate_band`, which attaches `evidenceStatus:'provisional'`.
 
-**What is broken (source-verified, Medium):** these observation fields carry no `evidenceStatus` even though parts of the docs call the texture model provisional; the MRTN band tool does attach `evidenceStatus: 'provisional'` (`tools/registry/observe.ts:820`), so labeling is inconsistent (F-2).
+## Fix
+Attach `evidenceStatus:'provisional'` to texture-derived fields (`findings-and-fixes.md#F2`).
 
-**Verdict:** properties are real and visible; provenance labeling is missing.
+## Evidence
+[S] source-verified, [R] runtime-probed (observation keys).

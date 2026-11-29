@@ -5,11 +5,28 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: storage capacity gate | `engine/storage-logistics.ts#storageCapacityAvailable:481` |
-| source-verified: contractor fallback | `engine/scheduler/index.ts:1198-1201`; `profit-opportunities.ts:311` |
-| source-verified: grounded machine cannot progress | `engine/machinery.ts#machineWorkRateFactor:286` |
+| --- | --- |
+| source-verified: `storageCapacityAvailable` and work orders see tractor as real capacity | `scheduler/capacity.ts#capacityResourcesForState` |
+| source-verified: `hire_contractor` genuine fallback | contractor capacity substitute |
+| source-verified: grounded machine fails safe | `machinery.ts#machineGrounded:578`, `#machineWorkRateFactor:286` |
+| source-verified: capability gate binds qualified machines | `scheduler/machine-capability.ts#machineCapabilityVerdict` |
 
-## Trace
+## Full implementation trace
 
-Work orders bind only delivered, qualified, powered and ungrounded machines; otherwise they queue with `hire_contractor` named as fallback. `transport_machine` is real capacity for the grain-handling chain, and `storageCapacityAvailable` gates receiving bins. A tractor-dependent job (planting, cultivation, grain movement) fails closed when the machine is grounded or empty; no hours or inventory are consumed on rejection. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** Work-order tools, `hire_contractor`, `get_machinery_status`.
+
+**Registration/availability.** Capacity derives from serviceable delivered fleet; no phantom slots.
+
+**Handler → engine mutation.** A tractor-dependent job binds the machine or queues; a grounded machine pauses with `MACHINE_GROUNDED`, or a contractor supplies capacity.
+
+**Scheduler/Night.** Paused orders resume when repaired/fuelled.
+
+**Persisted state/invariants.** Bound machine, order status, contractor booking persist.
+
+**Observation/alert.** Status/alerts disclose capacity and pause reasons.
+
+**Ledger/NAV/settlement.** No free completion; contractor cost posts when hired.
+
+## Conclusion
+
+The tractor is real capacity with a safe fallback. Evidence class: **source-verified**; no dispatcher probe.

@@ -1,27 +1,16 @@
-# Stage 7 — Repeat-cut parity — flower-zone specialist
+# Stage 7 — Repeat-cut parity (source-verified, `realism_v1`)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard` (zones require `realism_v1`), `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`** (zone claims qualified as `realism_v1`-gated), scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+A second cut per zone is supported by the per-zone cut counter and bounded cut cycle.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Repeatable | second cut per zone | `engine/crop-zones.ts#harvestZone`, `engine/flower-contract.ts#flowerStandHarvestReady` | each zone stand has its own persisted cut counter | source-verified |
-| Effective | parity | `engine/flower-contract.ts#FlowerCuttingState`, `flowerCutWindowAllows` | same catalog windows/counts across zones | source-verified |
-| Executed | scheduler | `engine/scheduler/index.ts#runScheduler` | zone work orders schedule under `realism_v1` | source-verified |
-| Observable | comparison | `engine/zone-observability.ts#buildZoneAlerts` | parity must be reconstructed from lots (ZO-05) | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| cut-cycle bound / renewal | `crop-zones.ts:1033,1071`, `phenology.ts#flowerCutCycleForYear` | source-verified | supported (realism_v1) |
+| per-zone parity readout | `zone-observability.ts:488-490,639` (cutCount) | source-verified | **ZO-05 fixed** |
+| unique lot per cut | `crop-completion.ts:1306` | source-verified | supported |
+| scheduler/second cut | `runScheduler`, `planHarvestFanout` | source-verified | supported |
 
-## Trace
+**Trace:** schedule second cut → zone fanout → completion increments `cutsThisYear` and mints a new `FL-` lot → zone alert cut count rises → parity readable from zone observations. No first-cut-only implementation remains in source; a runtime parity comparison was not performed.
 
-- **Exposed / reachable:** a second cut in each zone re-enters the same gated functions.
-- **Executed / effective:** counts/grade/lot structure are comparable by construction; no first-cut-only implementation in source.
-- **Observable:** no direct per-zone cut readout.
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- ZO-05 (Medium) no per-zone cut readout; ZO-04 (High) opt-in gate.
-
-## Verdict rationale
-
-Repeat-cut parity is structurally supported; the missing readout and unprobed runtime prevent "fully functional".
+**Verdict: supported (ZO-05 resolved; ZO-04 qualifier).** Economics not verifiable from source.

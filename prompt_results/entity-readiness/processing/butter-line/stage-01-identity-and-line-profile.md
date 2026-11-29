@@ -1,25 +1,28 @@
-# Stage 01 — Identity and line profile — butter line
+# Stage 01 — Identity and line profile — Butter line
 
 **Stage verdict:** Fully functional (source-verified)
 
-The entity is one exact entry in `PROCESSING_LINES`; `MAX_PROCESSING_LINES = 6` bounds owned records and `get_value_added_status` republishes the whole profile table.
+`PROCESSING_LINES.butter` is a bounded, priced line loaded from state; `get_value_added_status` exposes `profiles: PROCESSING_LINES`.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Exact profile values | `engine/value-added-processing.ts#PROCESSING_LINES:44-185` | source-verified | PASS — 4,500,000¢ capital, 180 kg/day, 0.045 yield, 45-day shelf life, 9,500¢/kg for `butter`. |
-| Line cap | `engine/value-added-processing.ts#MAX_PROCESSING_LINES:277` | source-verified | PASS — six owned lines maximum. |
-| Provider-visible status | `tools/registry/value-added-processing.ts#valueAddedToolEntries:98-130` | source-verified | PASS — `profiles: PROCESSING_LINES` published read-only at phase `*`. |
-| Input family | `engine/value-added-processing.ts#rawInputProductId:236-244 / #PROCESSING_LINES aliases` | source-verified | PASS — accepts milk. |
+| Profile 4,500,000¢/180kg/0.045/45d/9,500¢ | `engine/value-added-processing.ts#PROCESSING_LINES:44-185` | source-verified | PASS — `butter` present with stated values. |
+| Line id type | `engine/value-added-processing.ts#ProcessingLineId:187-188` | source-verified | PASS — keyed by `PROCESSING_LINES`. |
+| Six-line bound | `engine/value-added-processing.ts#MAX_PROCESSING_LINES:277` | source-verified | PASS — separate from 24-batch cap. |
+| Status exposes profile | `tools/registry/value-added-processing.ts#get_value_added_status:98-104` | source-verified | PASS — `profiles: PROCESSING_LINES`. |
+| Prompt premise 'line absent' | `PROCESSING_LINES` | source-verified | RESOLVED — line exists; not a current finding. |
 
 ## Complete trace
 
-1. Public tool/action: `get_value_added_status` (`domain: field_work`, `phase: '*'`, `readOnly: true`, no required args; alias set is empty). Registration: `valueAddedToolEntries` order 146.2, folded into `TOOL_REGISTRY` (`tools/registry.ts:155`), provider-visible (`placeholder !== true`), schema generated from `fallbackInputSchema`. Availability: no `prerequisite`, not in `LIVESTOCK_ONLY_TOOLS`, so reachable in every phase on every farm.
-2. Handler returns `{lines, batches, profiles: PROCESSING_LINES, finishedLots}`; no engine mutation (read-only).
-3. Engine mutation: none. Scheduler/Night: none for identity. Persisted state: `state.extendedSystems.valueAdded.lines` holds installed structures; invariants on record caps are enforced at build time (`RECORD_CAP_EXCEEDED`).
-4. Observation/alert: status is the identity surface; `valueAddedObservation` (`observe.ts:2755`) is a compact companion. Ledger/NAV: none for a read.
+1. Public/tool: `build_processing_line`, `process_value_added_batch`, `get_value_added_status` in `valueAddedToolEntries` (orders 144.2/145.2/146.2), domain `field_work`, phase `M/A/E`/`*`.
+2. Registration: one entry per tool; `get_value_added_status` is `readOnly: true` and phase `*`.
+3. Availability: no `prerequisite`; reachable once a farm owns a line and a `milk` raw lot.
+4. Engine: profile table is the single price/capacity/yield authority; status reads state line records and the static profile.
+5. Persistence: line record `{id,kind,installedYearIndex,installedDay}` stored under `extendedSystems.valueAdded.lines`.
+6. Observation: status discloses lines, batches and finished lots; `buildObservation` embeds `valueAddedObservation` (`observe.ts:3123`).
 
 ## Findings touching this stage
 
-See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

@@ -1,10 +1,15 @@
-# Stage 6 — Grain-only smoke damage (smoke and bees)
+# Stage 6 — Grain-only smoke damage (smoke-and-bees farmer)
 
-**Intent.** Check whether `smoke_damaged` applies only to grain bins with no honey equivalent (`lat.md/livestock.md#Apiary`).
+**Purpose.** Does `recordBinEntry` record `smoke_damaged` on grain only, with no honey equivalent?
 
-**Source-verified [S].** `bin-entry.ts#recordBinEntry:270-338` sets `grade: 'smoke_damaged'` on an inventory lot during a dust event (`:338`, notice `:353`). This grade is inventory-generic. Honey smoke harm uses a different mechanism: `smokeTaintPct → honeyGrade processing` (`apiary-quality.ts:123,155`), with `smoke_damaged: 0.35` as a grade-discount constant (`grade-discounts.ts:43`).
+## What works / is verified
 
-**Findings.**
-- **Low (F40-04) [S]** — documentation-only distinction: bin-entry smoke damage and honey smoke taint are separate mechanics; no honey lot receives the `smoke_damaged` bin grade, but taint is live and price-relevant. **Fix:** clarify in docs; no code change required.
+`recordBinEntry` (`engine/bin-entry.ts:270-390`) applies `grade: 'smoke_damaged'` on a dust-hazard bin-entry loss (`:338-353`) to inventory/grain lots. Honey smoke harm is a **separate, live** path: `smokeTaintPct → processing/B/C` via `honeyGrade` (`apiary-quality.ts:141-158`), with `smoke_damaged: 0.35` appearing as a grade discount in `grade-discounts.ts` for inventory valuation. `source-verified`.
 
-**Resolved:** the prompt's suspected "grain-only smoke damage with no honey effect" is only half true — bin grading is grain-oriented, while honey has its own live taint path.
+## What is broken / missing
+
+**OPEN F40-04 (LOW, documentation-only) — no honey-equivalent `smoke_damaged` bin grade.** There is no `smoke_damaged` grade applied to honey lots through bin entry; honey taint is tracked as a percent on `ApiaryState` and expressed via honey grades A/B/C/processing. This is not a mechanic gap (the honey path is live) but a terminology/consistency issue: an agent reading grain `smoke_damaged` entries may expect the same label on honey. `source-verified`.
+
+## How to fix
+
+Documentation only: state explicitly in `lat.md/livestock.md#Apiary#Winter ration and honey storage` and `lat.md/compliance-trade.md#Food safety` that `smoke_damaged` is a grain-bin grade while honey uses `smokeTaintPct → processing` grading. Do not add a duplicate honey grade authority.

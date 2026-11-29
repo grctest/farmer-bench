@@ -1,16 +1,22 @@
-# Stage 3 — Field conditions — Combine (used class 7)
+# Stage 3 — Best and worst field conditions — Combine (used class 7)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).** Condition multipliers are consumed by real wear/grounding/fuel, not notices.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| `wearPoints = min(5, h × wearFactor × 0.1 × weatherWearMultiplier)` | `machinery.ts#applyMachineWear:232` | source-verified |
+| Mud ≥0.85 ×2.5, frozen <2 °C ×1.6, forced ×1.5 | `machinery.ts#weatherWearMultiplier:152` | source-verified |
+| `GROUNDED_CONDITION = 40` stops work; 32 L/h debited | `machinery.ts:509`, `#machineGrounded:578`, `#machineFuelBurnL:1280` | source-verified |
+| Rock ingestion 25,000¢ + 2 downtime days | `machinery.ts` rock-damage seam; Night hazard roll | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: wear formula and 5-point cap | `engine/machinery.ts#applyMachineWear:232-255` |
-| source-verified: mud/frost/forced multipliers, cold factor 2 vs 0.5 | `engine/machinery.ts#weatherWearMultiplier:152` |
-| source-verified: grounding below 40 | `engine/machinery.ts#machineGrounded:578`, `#GROUNDED_CONDITION:509` |
-| source-verified: 32 L/h against 500 L tank; rock damage 25,000¢ + 2 days | `catalog/data/equipment.json`; `engine/machinery.ts#machineFuelBurnL:1280`; `engine/harvest.ts#rockIngestionOutcome:410`, `#ROCK_INGESTION_DAMAGE_CENTS:394`, `#ROCK_INGESTION_DOWNTIME_DAYS:397` |
-
-## Trace
-
-`applyMachineWear` derives wear from persisted weather, caps at 5 points and recomputes resale. Trafficability/grounding refuses impossible work; `rockIngestionOutcome` (harvest.ts:410) charges 25,000¢ damage plus two downtime days when no rock trap is engaged (posted through `crop-completion.ts:2446,2492`). `machineFuelBurnL` debits 32 L/h against the 500 L tank. Night notices publish wear/reserve/grounding with actionable enabling tools. Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `start_work_order`/`activate_work_order` with optional `trafficOverride` (a chosen, disclosed consequence).
+- **Registration/availability:** `field-work-irrigation-gates`-style shared checks; traffic override is caller-flagged, not hidden.
+- **Handler:** `activate_work_order` binds machine; `machine-capability.ts` grounds sub-40 units.
+- **Engine mutation:** `applyMachineWear` writes condition/hours/`mudWorkHours`/`weatherWearDeltaPct`; `fuelBurnAgainstReserve` debits tank with 5 L reserve.
+- **Scheduler/Night:** `machinery-system.ts:328-426` applies tank draw and wear; `:525` odometer.
+- **Persisted state/invariants:** `machine.condition`, `engineHours`, `fuelTankL`, `mudWorkHours`; invariants hold across tick.
+- **Observation/alert:** `buildObservation` `infrastructure.machines` publishes `mudWorkHours`, `condition`, `grounded`, `coldStartRiskPct`.
+- **Ledger/NAV:** wear → `repairs`/`cash`; fuel → yard diesel quote; no caller price.
+- **Evidence class:** source-verified.

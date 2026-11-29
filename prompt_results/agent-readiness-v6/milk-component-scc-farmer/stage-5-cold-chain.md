@@ -1,24 +1,25 @@
-# Stage 5 — Cold chain (Fully functional)
+# Stage 5 — Cold chain (milk-quality farmer)
 
-Tank warming/cooling, dump share, notices, paid recovery and Night emergency effects are live in the tick.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `manage_dairy action=cool_tank|service_cooler` registered |
-| Executed | Pass | source-verified | `dairyTankTick:343`, `nextTankTempC:115`, `tankDumpShare:317`, `tankDumpNotice:375` (`dairy-operations.ts`), `advanceHerdForTick` |
-| Effective | Pass | source-verified | paid actions restore persisted `herd.tankTempC`; dump share reduces realized milk |
-
-## Trace
-
-`nextTankTempC` models per-tick warming; `tankDumpShare` converts temp to lost fraction; `milkAndBlock` blocks collection on temperature/withdrawal/antibiotic screens. Paid cooling/service actions write persisted tank truth, so recovery is real. The parity defect is at sale (stage 6), not in the cold-chain physics.
+**Stage verdict: Partially functional.** Tank warming/cooling, dump share, notices and paid recovery are live, but the collection path honours the raw tank temperature while the sale path clamps it (MC-01).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Cold-chain physics live | source-verified | `dairy-operations.ts:115,317,343,375` |
-| Recovery writes persisted truth | source-verified | `manage_dairy` cool/service handlers |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Per-tick warming/cooling and dump share | `dairyTankTick:343`, `nextTankTempC:115`, `tankDumpShare:317`, `tankDumpNotice:375` (`engine/dairy-operations.ts`) | source-verified | pass |
+| Collection honours persisted/overridden tank temp | `tools/livestock/registry-livestock.ts:1338-1353` | source-verified | pass |
+| Sale clamps tankTempC to safe max | `tools/livestock/registry-livestock-sales.ts:764-774`, `Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C)` | source-verified | MC-01 (High) |
+| Paid recovery actions | `manage_dairy action=cool_tank|service_cooler` (`animalCareToolEntries:1897`) | source-verified | pass |
 
-No open finding at this stage. No runtime probe.
+## Complete trace
+
+- **Public tools:** `manage_dairy action=cool_tank|service_cooler`, `manage_livestock action=collect`.
+- **Registration / availability:** `animalCareToolEntries:1897`, `livestockToolEntries:81`; cash/prereq gating.
+- **Handler → engine:** `dairyTankTick:343` warms/cools; `tankDumpShare:317` computes dumped units; `milkAndBlock:461` evaluates block reasons.
+- **Scheduler / Night caller:** `advanceHerdForTick` Night dairy pass; emergency Night effects.
+- **Persisted state / invariants:** tank temp, dump notices; `assertLivestock`.
+- **Observation / alert:** `tankDumpNotice:375`.
+- **Ledger / NAV:** recovery actions post balanced costs.
+- **Repeatability:** repeated cooling cycles.
+
+**MC-01 (High):** pass head-weighted `milkTankTempC` unclamped to `milkAndBlock` at sale, then apply `tankDumpShare` once on the same value (as collection does). Positive: a 9 °C tank is rejected with `TEMPERATURE` at both collect and sale. Negative: a 3 °C tank passes both with no dump share.

@@ -1,27 +1,28 @@
-# Stage 9 — Specific duties: grain delivery, premium and default
+# Stage 9: Specific duties: grain delivery, premium and default — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Delivery obligation with capacity booking | `src/farmbench/tools/registry/community.ts:491-520,650-653` | source-verified |
-| Premium above spot at trusted band | `src/farmbench/tools/registry/community.ts:534-542`; `markets.json:46` | source-verified |
-| Missed delivery default penalty | `src/farmbench/tools/registry/community.ts:635-642`; `deliveryWindowStandingDelta` | source-verified |
-| Community/reputation observability | `src/farmbench/engine/community.ts:382-458`; `community.ts:289-353` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Delivery obligation | `deliver_to_coop` consumes a same-day booking and conforming lot at graded quote plus premium. | source-verified | pass |
+| Default path | `coop-system.ts:73,198-243` `COOP_CALL_DEFAULT_PREFIX` posts penalty and reduces standing/equity. | source-verified | pass |
+| Premium scope gap | Premium applies only in the trusted buyer band (CR-01); caller premium ignored. | source-verified | partially fixed |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Delivery consumes a same-day booking, applies graded quote + conditional premium, shrinks/dries, posts cash and patronage, and mirrors standing; inventory and cash settle once.
-- Premium applies only at `coop_contract` trusted band (CR-01), not purely `neighbour-coop` standing.
-- Default path lowers delivery standing and neighbour standing; conforming grain required for premium.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Real delivery obligation — yes. Premium above spot — conditional (CR-01). Default penalty published — yes. Premium only on conforming grain — yes.
-
-## Findings raised here
-
-- CR-01 (Medium).
+Premium is paid only on conforming grain, but the standing trigger is narrower than the prompt implies.

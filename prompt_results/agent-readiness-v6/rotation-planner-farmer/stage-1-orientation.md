@@ -1,25 +1,17 @@
-# Stage 1: orientation
+# Stage 1: orientation (rotation-planner, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Functional (source-only). Audit control: seed 1 (recorded, not executed), `standard` (zones opt-in), `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Field/zone history and crop guides are readable | `get_field_status` (`include_zones`), `get_zone_detail`, `get_crop_guide`, `get_observation` | Published in observability registry | n/a (read-only) | n/a | four-season history | zone alerts | n/a | field-history.ts, zone-observability.ts | source-verified |
-| Acceptance is exposed as a readout | `get_field_status` | `rotationAcceptance` called from read paths | n/a | n/a | n/a | acceptance value in status | n/a | field-history.ts#rotationAcceptance | source-verified |
-| Pagination does not hide fields | read tools | bounded lists with cursor | n/a | n/a | n/a | n/a | n/a | observability.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `get_field_status(include_zones)`, `get_zone_detail`, `get_crop_guide`, `get_observation` | `tools/registry/observability.ts#observabilityToolEntries` | read-only | source-verified |
+| Reachable | history helpers | `engine/field-history.ts#withFieldHistory`, `yearsSinceHistoryCrop` | field/zone stores | source-verified |
+| Observable | `buildZoneAlerts`, zone observability | `engine/zone-observability.ts` | `FLOWER_CUT_STATUS`/rotation alerts | source-verified |
 
-## Complete source trace
+## Trace
 
-Orientation reads expose field/zone crop history, years-since, current stands, soil constraints and planting prerequisites before a plan or planting commits. `rotationAcceptance` is computed on these reads but never refuses a planting (R-01); it is a number the agent must interpret. Zone alerts disclose the next enabling tool before a tight rotation is planted.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the four reads expose field/zone crop history, years-since, current stands, soil constraints and planting prerequisites. `withFieldHistory`/`yearsSinceHistoryCrop` derive years-since from persisted history; `buildZoneAlerts` publishes zone-level status before a plan or planting commits. Pagination under `standard` shows whole fields; `realism_v1` adds up to six zones/field. No state mutation at this stage.
 
-## Stage findings
-
-- R-01: acceptance is advisory, not a gate.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [R-01](../findings-and-fixes.md#r-01--rotationacceptance-is-advisory-and-never-refuses-a-planting).

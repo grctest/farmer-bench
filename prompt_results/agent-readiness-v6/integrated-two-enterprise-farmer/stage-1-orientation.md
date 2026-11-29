@@ -1,48 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_field_status`, `get_herd_status` or `get_apiary_quality`, `get_profit_levers`, `get_observation`; both domains, prerequisites, care/work deadlines and shared capacity.
+`get_field_status`, `get_herd_status` or `get_apiary_quality`, `get_profit_levers`, `get_observation`; verify both domains, prerequisites, care/work deadlines and shared capacity before starting.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | named status tools registered once. | source-verified |
-| Reachable | reads provider-visible; domain presence prerequisites. | source-verified |
-| Executed | handlers project persisted domain state. | source-verified |
-| Effective | `activeDomains` reports both domains; capacity readouts derive from state. | source-verified |
-| Observable/recoverable | care/work deadlines and enabling tools observable. | source-verified |
-| Settled/durable | read-only; NAV via separate read. | source-verified |
-| Repeatable/economical | read-only and repeatable. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Field/herd/apiary/status tools registered once. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `tools/livestock/apiary.ts#apiaryToolEntries` | source-verified | Pass |
+| Reachable | Reads available across phases; domains activate from state presence. | `src/farmbench/engine/active-domains.ts#activeDomains`; `registry.ts#availableToolsForState` | source-verified | Pass |
+| Executed | Handlers project persisted field/herd/apiary state. | `runner/dispatcher.ts#invokeTool`; `tool-validation.ts#validateToolArgs` | source-verified | Pass |
+| Effective | Both domains coexist and are simulated in canonical order. | `src/farmbench/engine/systems.ts#createStandardSystems`; `tick.ts#CANONICAL_SYSTEM_ORDER` / `#runTick` | source-verified | Pass |
+| Observable / recoverable | Care/work deadlines and enabling tools disclosed in observation. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Read-only; state validated by invariants after mutations. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Read-only; combined profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `get_field_status`, `get_herd_status`, `get_apiary_quality`, `get_profit_levers`, `get_observation`.
-- **Registration and availability predicate:** Reads phase `'*'`; domain presence gates mutation names.
-- **Handler:** Handlers project field/herd/apiary state.
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** Read-only; canonical `runTick` advances both domains.
-- **Persisted state and invariants:** `assertStateInvariants` holds for coexisting domains.
-- **Observation / alert:** `buildObservation` discloses both domains and capacity.
-- **Ledger / NAV / settlement:** Read-only; combined NAV via `scoreFarmRun`.
-
-Exact source symbols: src/farmbench/engine/active-domains.ts#activeDomains; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
+- **Public tool / action and schema:** four named read tools.
+- **Registration / availability predicate:** cross-phase reads; active domains from state.
+- **Handler:** read-only projections.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** none.
+- **Persisted state / invariants:** mixed-domain validity checked.
+- **Observation / alert:** deadlines and enabling tools.
+- **Ledger / NAV / settlement:** combined NAV via separate read.
 
 ## Positive path
 
-Read both domains' status, deadlines and shared capacity before starting the seam.
+Read both domains' status and capacity before choosing the linked pair; assert both visible and valid.
 
 ## Negative / guard path
 
-Confirm a missing partner domain cannot silently appear in capacity readouts.
+A missing partner domain yields an empty projection, not a fabricated one.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

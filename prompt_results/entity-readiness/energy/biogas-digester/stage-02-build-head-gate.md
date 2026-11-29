@@ -1,33 +1,44 @@
-# Stage 02 — Build and head-count gate — biogas digester
+# Stage 02 — Build and head-count gate — Biogas digester
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Verify build refuses <100 head, charges 2,000,000¢ once, creates NAV-bearing structure, posts nothing on failure, rejects a second build specifically.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `build_digester` (`diversification.ts`), no caller amount argument |
+| Registration + availability predicate | markets entry; handler-side gates |
+| Handler | `buildDigester(state, clock)` (`diversified-enterprises.ts:908-996`) |
+| Engine mutation | head gate :913-923 (`SCALE_NOT_MET`+`buy_livestock`); power gate :925-935; single-build :937-939 (`ALREADY_BUILT`); cash :941-951; capital `equipment↔cash` :952-955; structure resale 0.6 :973-983 |
+| Scheduler / Night caller | none |
+| Persisted state + invariants | `digesters` record + structure; bound `invariants-extra.ts:291` |
+| Observation / alert | specific codes + enabling tools |
+| Ledger / NAV settlement | one balanced capital posting; cash recomputed (:967-972) |
+| Exact source symbols | `diversified-enterprises.ts#buildDigester:908-996` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: refuse below 100 head with `SCALE_NOT_MET` + `buy_livestock` | `engine/diversified-enterprises.ts:912-924` |
-| source-verified: power precondition `PRECONDITION_FAILED` + enabling tools | `engine/diversified-enterprises.ts:925-935`; `engine/power-system.ts:155-164` |
-| source-verified: duplicate build `ALREADY_BUILT` | `engine/diversified-enterprises.ts:936-939` |
-| source-verified: cash gate `INSUFFICIENT_FUNDS` with required/cash/annual figures | `engine/diversified-enterprises.ts:940-951` |
-| source-verified: charge 2,000,000¢ once; NAV-bearing structure; cash recomputed from ledger | `engine/diversified-enterprises.ts:952-995` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | refuse <100 head | :913-923 | source-verified | PASS |
+| 2 | charge 2,000,000¢ once | :940-955 | source-verified | PASS |
+| 3 | NAV-bearing structure | :973-983 | source-verified | PASS |
+| 4 | second build rejected | :937-939 | source-verified | PASS |
+| 5 | failure posts nothing | early returns before :952 | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `build_digester` via `tools/registry/diversification.ts` (invoke near `:369`). No caller-supplied capital, head or price argument reaches the engine.
+All seven gates PASS in source.
 
-**Registration/availability.** Phase `M/A/E`; reachable only when phase open and herd/cash/power conditions are met. No hidden state.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** Head is summed from `state.livestock`; failure branches return `ok:false` before any ledger write. On success `postLedgerEntry` debits `equipment` and credits `cash` for exactly `DIGESTER_CAPITAL_CENTS`, then `accountBalanceCents` recomputes cash. A `DigesterState` (`DIGESTER-<year>-1`) and a structure with `condition:100` / `resaleValueCents = round(capital × 0.6)` are added once.
+None.
 
-**Scheduler/Night.** Delivery is immediate (no lead-time queue); subsequent ticks persist the structure and digester record.
+## Stage verdict
 
-**Persisted state/invariants.** `extendedSystems.diversified.digesters`, `structures`, `ledger`, `finance.cashCents`; state invariants bound structure condition and cash.
-
-**Observation/alert.** `digesterStatus.installed/gateMet/headShortfall/enablingTool` discloses the gate (`diversification.ts:565-601`).
-
-**Ledger/NAV/settlement.** One equipment↔cash posting; `navDeltaCents` published in result data; no second asset bucket counts the same structure.
-
-## Conclusion
-
-Build is gated, single-shot, non-destructive on rejection and state-derived. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Build gate and capital posting are live and guarded. Evidence class: **source-verified**; no dispatcher probe.

@@ -1,15 +1,28 @@
-# Stage 6 — Condition (weather–fly–lameness)
+# Stage 6 — Condition
 
-## Intent
+Purpose: check unmanaged fly/lameness pressure drifts condition. **Verdict: working**
 
-`lat.md/nutrient-herd-detail.md` intends body condition to drift under unmanaged fly/lameness pressure and the trend to be visible to the agent.
+## Design intent
 
-## Verified implementation
+`lat.md/nutrient-herd-detail.md#Body condition and hazards`:47.
 
-- `conditionDrift` (`engine/livestock-reserves.ts:136`) is called by `updateHerd` (`livestock.ts:294`) and consumes the nightly health/deficiency result produced by `herdSufficiency` and `herdDiscipline`. `source-verified`.
-- `bcsTrend` (`livestock-depth.ts:44`) derives a bounded slope from `conditionScoreHistory`, appended at night only once seeded (`livestock-tick.ts:1345`). `source-verified`.
-- The trend is now observed: `foundation.ts:342` and `animal-care.ts:776,846` publish `bcsTrend`. `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock-depth.ts:44` `bcsTrend` `[source-verified]`.
+- `foundation.ts:342`, `animal-care.ts:776` publish it `[source-verified]` (prior finding fixed).
 
-**Works.** Managed and unmanaged herds diverge in condition through the same health penalty that fly/lameness pressure feeds, and the trend is agent-visible. The prior "bcsTrend not observed" finding is resolved.
+## What works
+
+Condition drift is real and observable.
+
+## What is broken or missing for an AI agent
+
+None; the divergence is genuine.
+
+## How to fix
+
+None required.
+
+## Evidence
+
+All `[source-verified]`.

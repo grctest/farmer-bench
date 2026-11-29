@@ -1,28 +1,20 @@
-# Stage 7 — Profit: does a fixed-seed year reward young-stock protection?
+# Stage 7 — Profit
 
-Purpose: decide whether neonatal protection is consequential. **Verdict: consequential in settlement, but the agent lacks accurate exposure data and several cohorts are unprotectable.**
+**Verdict: Neonatal protection is consequential; its signals are unreliable.**
 
 ## Design intent
 
-`lat.md/nutrient-herd-detail.md#Body condition and hazards`:47; `lat.md/cli-and-operations.md#Replay and reporting`:25.
-
-## Source verification
-
-- `assessColdWetNewborn`, `assessBrooder`, `assessCreepZone` and their head-loss wiring are live (`livestock-husbandry.ts:447-548`, `livestock-tick.ts:722-747`) `[source-verified]`.
-- H1 (bedding window), H2 (creep gate), M3 (poultry-only brooder), M4 (cohort fallback), M5 (notice truncation), M6 (hidden exposure) all reproduce `[source-verified]`.
+A fixed-seed 365-day year should reward protecting young stock and punish neglect through losses.
 
 ## What works
 
-Protecting newborns with dry bedding, brooders and creep zones genuinely reduces losses over a seeded season.
+- [source-verified] Cold-wet/brooder/creep assessments change head count and health in the nightly tick, so neglect has a real cost; `manage_livestock` exposes the protective actions.
+- [committed-artifact] `runner/lifecycle-drivers-environmental.ts` includes cold-wet/newborn scenarios in the environmental driver matrix.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1/H2/M3/M6:** the agent can be told conditions are safe, cannot see exposure magnitude, and cannot protect ruminant or already-farrowed cohorts, so realized profit falls short of the mechanic's potential `[source-verified]`.
+- [source-verified] An agent planning from reads sees a 2-day bedding window (H1), a boolean-only risk flag (M6), and no creep exposure for tracked cohorts (H2) — each understates the loss that actually settles.
 
 ## How to fix
 
-Apply the six fixes in `findings-and-fixes.md`.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.
+- Align the reads with `herdDiscipline`, publish the full assessment, and assert a protected-vs-neglected calf/piglet survival delta at seed 1.

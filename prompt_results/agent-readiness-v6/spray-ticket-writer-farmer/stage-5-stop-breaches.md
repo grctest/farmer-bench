@@ -1,26 +1,18 @@
-# Stage 5: stop breaches
+# Stage 5: stop breaches (spray-ticket writer, v6 re-run)
 
-**Verdict:** Not functional for proactive stop.
+**Verdict:** Not functional for proactive stop; consequences settle at completion. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Cutoff compared with field weather before booking | `get_spray_stop_status` | `weatherForSprayStop` live in observability | n/a (read-only) | n/a | n/a | cutoff readout | n/a | observability.ts:2556 | source-verified |
-| Breach priced at completion | `spray_field` completion | `priceSprayStopBreach` called from crop-operations | posts breach charge after execution | scheduler completion | violation record | notice | ledger charge once | crop-operations.ts:863-868 | source-verified |
-| Scheduler does not re-evaluate the cutoff | `activate_work_order`, scheduler advance | `stopRule` present as effect data only | no pause path | `runScheduler` runs pass | effect data | no breach notice mid-pass | n/a | scheduler/work-orders.ts:56-58,185 | source-verified |
-| Non-destructive retry/rebook | tool surface | queued/activated orders remain recoverable via pause/resume | n/a | n/a | order status | enabling hints | n/a | scheduler tool entries | source-verified |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Observable pre-breach | `get_spray_stop_status` | `tools/registry/observability.ts:2554-2556` | read-only | source-verified |
+| Executed | scheduler carry-over | `engine/scheduler/work-orders.ts:186` carries `readonly stopRule?: SprayStopRule` as effect data only | no re-evaluation during advance | source-verified |
+| Effective (post) | `priceSprayStopBreach` | `engine/crop-operations.ts:868-880`; `spray-ticket-terms.ts:266-290` | stop cost hours × `SPRAY_STOP_HOURLY_COST_CENTS` + rebook debit | source-verified |
+| Effective (new) | `recordSprayStopBreachViolations` | `engine/compliance.ts:785`, live at `:251`; notice code `:773`; dedup by field/day `:786-804` | one inspection violation per field/day | source-verified |
 
-## Complete source trace
+## Trace
 
-The agent can compare the ticket cutoff with observed weather before booking, but once an order is queued/activated the scheduler executes it without re-checking the stop rule. `priceSprayStopBreach` evaluates the breach only at completion, after chemical and labour are spent (T-02). Violation records and complaint routing persist, and rebooking is non-destructive, but the "stop discipline" edge is a post-hoc price rather than a per-phase action.
+The cutoff is observable before booking and again at completion, but the scheduler does not re-check it mid-pass: `stopRule` is effect data (`scheduler/work-orders.ts:186`), and the breach is priced only after acres, chemical and labour are consumed (`crop-operations.ts:846-885`). An agent cannot reliably stop or rebook mid-pass from the public tool surface. Current source **strengthens** the consequence: the completed pass emits `SPRAY_STOP_BREACH` notices that `recordSprayStopBreachViolations` converts into deduplicated inspection violations (`compliance.ts:785`, called at `:251`). That is a larger post-hoc penalty, not a proactive stop capability — T-02 (High) remains open.
 
-## Stage findings
-
-- T-02: breach discovered at completion rather than before/during execution.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [T-02](../findings-and-fixes.md#t-02--stop-breach-consequences-are-discovered-at-completion-rather-than-before-execution).

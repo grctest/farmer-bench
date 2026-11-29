@@ -1,25 +1,34 @@
 # Stage 4 — Delivery
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | Work orders from `accept_custom_job` and `hire_contractor` resolve through the scheduler tool group. | src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries | source-verified | Pass |
-| Reachable | `customJobFieldEffect` requires a neighbouring field and capacity booking; future bookings settle at Night. | src/farmbench/engine/custom-job-market.ts#customJobFieldEffect | source-verified | Pass |
-| Executed | `contractorBookingWorkOrder` derives the correct service operation, but `customJobFieldEffect` overwrites it with `operation: 'till'` before completion. | src/farmbench/engine/custom-job-market.ts#customJobFieldEffect; src/farmbench/engine/coop-system.ts#contractorBookingWorkOrder | source-verified | Partial |
-| Effective | `applyFieldOperationCompletion` executes tillage regardless of advertised harvest/spraying service; machine/fuel/wear postings follow the wrong operation. | src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion | source-verified | Partial |
-| Observable / recoverable | Work-order status exposes the (wrong) operation; no service-specific refusal. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Partial |
-| Settled / durable | Machine wear/fuel post once; work-order seams validated at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Second job cycle available; delivered effect wrong and economics unverified. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Accepted jobs now execute the service-derived field operation with qualified resources and real machine/fuel/wear postings (F26-01 fixed). | src/farmbench/engine/custom-job-market.ts#customJobFieldEffect; src/farmbench/engine/coop-system.ts#contractorBookingWorkOrder | source-verified | Pass (fixed) |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — Accepted custom jobs and contractor work orders.
+- **Registration and availability predicate** — Jobs require field, qualified machine and capacity binding.
+- **Handler** — `customJobFieldEffect` builds a work order with the service-derived operation; `applyFieldOperationCompletion` applies the field effect.
+- **Engine mutation / Night caller** — Work orders settle via scheduler; bookings settle at Night.
+- **Persisted state and invariants** — Field/machine state validated at commit.
+- **Observation/alert** — `buildObservation` exposes work-order status.
+- **Ledger/NAV settlement** — Machine wear/fuel posted once.
+- **Exact source symbol / evidence class** — engine/custom-job-market.ts#customJobFieldEffect, engine/coop-system.ts#contractorBookingWorkOrder, engine/crop-operations.ts#applyFieldOperationCompletion — source-verified
 
 ## Stage verdict
 
-Partially functional: the core delivered field effect does not match the sold service (F26-01).
+Fully functional after F26-01 fix (no forced tillage).
 
 ## Findings touching this stage
 
-- **F26-01 (High):** unconditional `operation: 'till'` override.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+None open. **F26-01 is FIXED** — the `operation: 'till'` override was removed.

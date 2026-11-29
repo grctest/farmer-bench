@@ -1,48 +1,21 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6 — Planting calendar — Fully functional
 
-## Claim under audit
-
-Verify slopes/soil gate and that four-season history stays bounded.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_crop` / `start_work_order` |
-| Registration + availability predicate | planting registry |
-| Handler | timing-curves.ts#PLANTING_SLOPES sunflower_flowers:152-157 / #plantingDateYieldFactor:165 |
-| Engine mutation | Stand plantedDay/initialQuality mutate |
-| Scheduler / Night caller | Planting work order binds planter |
-| Persisted state + invariants | FINAL_PLANTING_DAYS has no flower entry |
-| Observation / alert | get_field_status publishes gate |
-| Ledger / NAV settlement | Seed/plug cost posts |
-| Exact source symbols | timing-curves.ts:152-157; sunflower_flowers.json:22-35; field-history.ts:17-29 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Slopes and 6.7 °C gate live | timing-curves.ts:152-157 | source-verified | PASS |
-| 2 | Bloom windows fit horizon | sunflower_flowers.json:6-14,22-35 | source-verified | PASS — arithmetic |
-| 3 | Replant work order rebinds inputs | registry-work-order-planting.ts | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| May 1–Jun 15 window, May 10–30 optimum | sunflower_flowers.json#planting | source-verified | Observable | Published by guide. |
+| 6.7 °C gate and legacy slope | timing-curves.ts#PLANTING_SLOPES.sunflower_flowers | source-verified | Executed | Matches catalog GDD base. |
+| Three cuts fit horizon | sunflower_flowers.json windows end day ~265 | source-verified | Executed | Source-derived arithmetic. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 6 verdict: calendar is live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — Bloom cut windows lie inside 365 days — source-derived arithmetic.

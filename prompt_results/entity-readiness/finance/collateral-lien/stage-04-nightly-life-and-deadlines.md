@@ -1,25 +1,30 @@
-# Stage 04 — Nightly life and deadlines
+# Stage 4 — Nightly life and deadlines — collateral and lien
 
-Verify day-306 covenant check and guarantee fee accrual run at Night. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Covenant check day, cure deadlines and pending-pledge settlement run in Night with non-destructive breach paths. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Covenant Night | lender.ts:788-910 evaluates from `COVENANT_CHECK_DAY=306`, cures/defaults | source-verified | live |
-| Guarantee fee | lender.ts:1026 `(guaranteedCents*150)/10000` | source-verified | published |
-| Notice | uncured breach past day 306 -> default notice | source-verified | specific |
+| Covenant check day 306 | source-verified | `lender.ts` | present |
+| Pending pledge settlement | source-verified | Night finance passes | present |
+| Missed deadline produces notice | source-verified | breach markers/notices | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: Night system
-- **Reachable**: line present
-- **Executed**: Night mutates breach/default state
-- **Effective**: line spread and limit change
-- **Observable**: breach markers and notices
-- **Settled / durable**: survives tick
-- **Repeatable**: cure path works
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_lender_status`, Night composer |
+| Exact schema | read-only status |
+| Registration / availability | finance domain |
+| Handler | covenant results from state |
+| Engine mutation | breach/cure markers |
+| Scheduler/Night caller | `lending-night.ts` |
+| Persisted state / invariants | application prefixes |
+| Observation / alert | `COVENANT_*` notices enabling `get_lender_status` |
+| Ledger / NAV settlement | enforcement only |
+| Exact source symbols | `COVENANT_CHECK_DAY`, `openCovenantBreaches` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None.

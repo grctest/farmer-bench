@@ -1,44 +1,51 @@
 # Verification — conservation-lease farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Dispatcher and shared-infrastructure chain
-Dispatcher chain (source-verified): `TOOL_REGISTRY` (`tools/registry.ts:578`) → `providerVisibleTools` (`:736`) / `exportToolSchemas` (`:802`) → `availableToolsForState` (`:714`) → `validateToolArgs` (`runner/tool-validation.ts:39`) / `normalizeToolArgKeys` (`tools/registry-types.ts:325`) → `invokeTool` (`runner/dispatcher.ts:835`). `buildObservation` is at `engine/observe.ts:2377`; `postLedgerEntry` at `engine/ledger.ts:141`; `scoreFarmRun` / `computeDetailedNav` at `engine/scoring.ts:968` / `:1484`; `assertStateInvariants` at `engine/state/invariants.ts:106`.
+Dispatcher chain (source-verified on 2026-11-29): `TOOL_REGISTRY` (`tools/registry.ts:579`) → `providerVisibleTools` (`:741`) / `exportToolSchemas` (`:807`) → `availableToolsForState` (`:715`) → `validateToolArgs` (`runner/tool-validation.ts:43`) / `normalizeToolArgKeys` (`tools/registry-types.ts:357`) → `invokeTool` (`runner/dispatcher.ts:901`). Shared infrastructure: `buildObservation` (`engine/observe.ts:2702`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` / `computeDetailedNav` (`engine/scoring.ts:968` / `:1484`), `assertStateInvariants` (`engine/state/invariants.ts:115`).
 
 ## Symbol-location audit (current owners)
 | Symbol | Current location |
 |---|---|
-| `LAND_ENTERPRISES / publishedLandEnterpriseBands / enrollLandEnterprise / honourLandEnterpriseDuty / terminateLandEnterprise / advanceLandEnterpriseNight` | `src/farmbench/engine/land-enterprises.ts` |
-| `sweepExpiredLandEnterprises / landEnterpriseAlerts / landEnterpriseStatusView / landEnterpriseNavBucket` | `src/farmbench/engine/land-enterprises.ts (bucket imported scoring.ts:31)` |
-| `croppingAcresForLandEnterprise` | `src/farmbench/engine/land-enterprises.ts:28` |
-| `FieldState` | `src/farmbench/engine/state/field-state.ts` |
-| `createAgronomySystem` | `src/farmbench/engine/agronomy.ts` |
+| `LAND_ENTERPRISES / publishedLandEnterpriseBands` | `src/farmbench/engine/land-enterprises.ts` |
+| `enrollLandEnterprise` | `src/farmbench/engine/land-enterprises.ts (:160-234)` |
+| `honourLandEnterpriseDuty / terminateLandEnterprise` | `src/farmbench/engine/land-enterprises.ts` |
+| `advanceLandEnterpriseNight / sweepExpiredLandEnterprises` | `src/farmbench/engine/land-enterprises.ts (:425-501)` |
+| `landEnterpriseAlerts / landEnterpriseStatusView / landEnterpriseNavBucket` | `src/farmbench/engine/land-enterprises.ts` |
+| `FieldState / createAgronomySystem` | `src/farmbench/engine/state/field-state.ts, src/farmbench/engine/agronomy.ts` |
 | `createEventSystem` | `src/farmbench/engine/events.ts` |
-| `landEnterpriseToolEntries` | `src/farmbench/tools/registry/land-enterprises.ts:19` |
-| `postLedgerEntry / scoreFarmRun / computeDetailedNav` | `src/farmbench/engine/ledger.ts:141 / scoring.ts:968 / :1484` |
+| `landEnterpriseToolEntries` | `src/farmbench/tools/registry/land-enterprises.ts` |
+| `assembleNav / computeDetailedNav` | `src/farmbench/engine/scoring.ts (:654-738, :1484)` |
 | `assertLandEnterpriseState` | `src/farmbench/engine/state/invariants-extra.ts` |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts (:115)` |
 
 ## Evidence-class ledger
 | Material claim class | Count | Basis |
 |---|---|---|
-| source-verified | all findings + matrix rows | direct `src/` reads on the re-run date |
-| committed-artifact | 0 used as evidence | prior 2026-11-27 reports read as leads only |
-| runtime-probed | 0 | no fixed-seed dispatcher probe authorized/run |
+| source-verified | all open findings + every matrix row | direct `src/` reads on the re-run date |
+| committed-artifact | 0 used as evidence | prior 2026-11-28 reports read as leads only |
+| runtime-probed | 0 | no fixed-seed dispatcher probe authorized or run |
 | historical | 0 used as evidence | prior claims not relied on |
 
 ## Gate coverage
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-Exposed: all four tools in `landEnterpriseToolEntries:19`, operations/M-A-E phases. Reachable: owned eligible field (`enterpriseUse === undefined`, `:663`), positive acres, record cap. Executed: enrollment/duty/termination handlers mutate state; `advanceLandEnterpriseNight` called from `engine/events.ts`. Effective: annual cash posts immediately; duty/clawback via persisted state; NAV bucket excluded from total (F1); partial-acre easement does not stop planting (F2). Observable: status/alerts live. Settled: payment posts once but no receivable for unpaid clawback (F4); id reuse (F3). Repeatable: sweep/re-enrollment guarded; economics not re-probed.
+Exposed: four tools, operations domain, M/A/E phases, aliases and result codes present. Reachable: owned eligible field and cash gate. Executed: enrollment posts immediate annual cash; Night breach detection runs. Effective: `enterpriseUse` now set for partial acres (resolved F2); NAV bucket is breakdown-only (F1). Observable: status/alerts and duty previews present. Settled: clawback capped by cash with no receivable (F4); id reuse hazard (F3). Repeatable: expiry/re-enrollment structurally present; economics not re-probed.
+
+## Resolved-item verification
+- F2 (High): source-verified resolved — Partial-acre easements now stop cropping: `enrollLandEnterprise` sets `enterpriseUse:'conservation_easement'` unconditionally for `restrictsCropping` profiles instead of only when `acres>=field.acres` (`engine/land-enterprises.ts:206-216`). The prior 'enrolled acres remain plantable' claim no longer reproduces.
 
 ## Probe limitations
-Runtime behavior, one-seed profitability, and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
+Runtime behavior, one-seed profitability and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
 
 ## Scope guardrails
-Annual land enterprises only. Land purchase/sale, crop production on remaining acres, energy conversion and marketing are out of scope except where an enrollment decision changes them.
+Annual land enterprises only. Land purchase/sale, crop production on remaining acres, energy conversion and marketing are out of scope except where an enrollment decision directly changes them.

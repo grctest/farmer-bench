@@ -1,34 +1,36 @@
-# Stage 5 — Task Task Assignment And Review Delegation Authority
+# Stage 5 — Task assignment and review/delegation authority
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | delegation once |
-| Reachable | PASS | owner allowlist |
-| Executed | PASS | care binds via specs |
-| Effective | PASS | rejected rolls back |
-| Observable/recoverable | PASS | review observable |
-| Settled/durable | PASS | state persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify care duties bind through chore specs, review is live, and rejected bindings roll back. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `SPECIALTY_FOR_CARE_TASK` gates vaccinate/deworm/foot_trim/vet/inspect/shear to stockperson | `src/farmbench/engine/workforce.ts:104-119` | source-verified |
-| Hire/payroll/performance/workforce/delegation tools each once | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33; src/farmbench/tools/registry/delegation.ts:25` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Chore binding | `TASK_KIND_SPECS` (`task-assignments.ts:55`), `SPECIALTY_FOR_CARE_TASK` (`workforce.ts:104-119`) | source-verified | health chores gated |
+| Delegation/review | `delegateWorkOrder` (`delegation.ts:590`), `verifyTask` (`:221`) | source-verified | owner/foreman review where allowed |
+| Allowlist interaction | `FOREMAN_TASK_ALLOWLIST` (`delegation.ts:428-438`) includes feeding_assist; not vaccinate/vet | source-verified | as prompt expects |
+| Rollback | hours accumulate only on progressed work (`labor.ts:503-534`) | source-verified | rejected duty consumes no hours |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221), `ORG_OWNER_ID` (src/farmbench/engine/delegation.ts:30). _[source-verified]_
-- **Engine mutation.** Health-sensitive care requires stockperson seam (src/farmbench/engine/workforce.ts:110-119). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `delegate_work_order`, `verify_task`, `assign_task` |
+| Registration / availability | delegation/labor registries |
+| Handler | dispatcher → chore gate → task mutation |
+| Engine mutation | care task persisted; hours only on progress |
+| Scheduler/Night caller | `advanceDelegationNight` in Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | review backlog disclosed |
+| Ledger/NAV settlement | wages only for completed duties |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Care duties bind and review is live; rejected-binding rollback is not runtime-probed.
+None open; rollback runtime proof absent (LW-06). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: feeding_assist delegated to foreman; vaccinate requires stockperson/owner.
+- Negative: rejected duty leaves hours and herd state unchanged.
+- Probe status: **not run**.

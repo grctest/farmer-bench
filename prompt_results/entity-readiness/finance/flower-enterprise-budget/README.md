@@ -1,33 +1,23 @@
-# FarmBench individual-entity audit — flower enterprise budget
+# Flower enterprise budget — entity readiness (re-run against current source)
 
-Audit target: the single `flower_enterprise_budget` (per-cut bunch net margin and settlement for `cut_flowers` and `sunflower_flowers`). Full rewrite against current source on 2026-11-28; all prior content replaced.
+Verdict: **Partially functional** (bottom-line loop incomplete). The flower enterprise, bunch units, grades and a cooler asset now exist; an enterprise-budget helper and a per-cut labour helper are present but have **no live callers**. The full per-cut cost stack, demand cap and agent-visible margin are not wired. Economics not evidenced.
 
-## Verdict
-
-- **Overall**: **Partially functional** — the underlying bunch-revenue, cost and NAV mechanics exist, but the enterprise's bottom line is not integrated, observable or NAV-bearing.
-- **Technical support**: partial (see verification.md).
-- **Economics**: not established — no fixed-seed dispatcher run.
-
-## Findings
-
-5 open: FBE-01/FBE-02/FBE-03 (High), FBE-04/FBE-05 (Medium). Top: FBE-01 the prompt's "no flower enterprise" premise is stale; FBE-02 no integrated per-cut budget result; FBE-03 margin invisible to the agent. **Now-fixed this re-run: none** — all five re-verified against current source.
+Parameters: seed `'3'`, ruleset `standard`, default 365-day opening state, horizon 365 days + repeat season. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** / **committed-artifact**.
 
 ## Stage index
 
-| # | Stage | Verdict | Finding |
-|---|---|---|---|
-| 01 | Identity and discovery of the enterprise result | Not functional for the budget result; the prior 'no enterprise exists' premise is itself stale | FBE-01 (High), FBE-02 (High) |
-| 02 | Bunch revenue by grade | Partially functional — outlet pricing is sound, per-cut aggregation is absent | FBE-02 (High) |
-| 03 | Seed/plug and fertility costs | Partially functional | FBE-04 (Medium) |
-| 04 | Per-cut labour and cutter hire | Partially functional — the mechanic is live but not cut-attributed | FBE-04 (Medium) |
-| 05 | Cooler, grading, packaging and cull costs | Partially functional | FBE-04 (Medium), FBE-05 (Medium) |
-| 06 | Demand capacity and unsold bunches | Partially functional | FBE-03 (High) |
-| 07 | Single posting of cash and receivables | Fully functional | none |
-| 08 | NAV and asset treatment | Partially functional | FBE-05 (Medium) |
-| 09 | Observation and auditability of the margin | Not functional | FBE-03 (High) |
-| 10 | Failure modes and recovery | Partially functional | FBE-04, FBE-05 (open) |
-| 11 | Profit, invariants and repeatability | Not verifiable at runtime; budget not functional | FBE-02, FBE-03 (open) |
-| — | findings-and-fixes.md | detail + exact fixes + regressions | all |
-| — | verification.md | audit posture and scope | — |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity/discovery | `stage-01-identity-and-discovery-of-enterprise-result.md` | Partial (FBE-01) |
+| 2 Bunch revenue by grade | `stage-02-bunch-revenue-by-grade.md` | Partial (FBE-02) |
+| 3 Seed/plug and fertility costs | `stage-03-seed-plug-and-fertility-costs.md` | Partial (FBE-02) |
+| 4 Per-cut labour and cutter hire | `stage-04-per-cut-labour-and-cutter-hire.md` | Partial (FBE-04) |
+| 5 Cooler/grading/packaging/cull | `stage-05-cooler-grading-packaging-cull-costs.md` | Partial |
+| 6 Demand capacity and unsold bunches | `stage-06-demand-capacity-and-unsold-bunches.md` | Not supported (FBE-06) |
+| 7 Single posting of cash/receivables | `stage-07-single-posting-cash-receivables.md` | Functional |
+| 8 NAV and asset treatment | `stage-08-nav-and-asset-treatment.md` | Functional (FBE-05 fixed) |
+| 9 Observation/auditability of margin | `stage-09-observation-and-auditability-of-margin.md` | Not supported (FBE-03) |
+| 10 Failure modes and recovery | `stage-10-failure-modes-and-recovery.md` | Partial |
+| 11 Profit, invariants, repeatability | `stage-11-profit-invariants-repeatability.md` | Not evidenced |
 
-All material claims are **source-verified** against direct reads of current source and `lat.md/`. No runtime probe, source/test/config/`lat.md/` modification.
+Findings: FBE-01..04, FBE-06 open; **FBE-05 now-fixed**. Details in `findings-and-fixes.md`.

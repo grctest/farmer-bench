@@ -1,49 +1,21 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 2 — Site and soil — Fully functional
 
-## Claim under audit
-
-Check soil multipliers, phQualityFactor, trafficability, compaction/stone penalty and a mandatory next-season plow.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` / `get_crop_guide`; `start_work_order` for plow |
-| Registration + availability predicate | field-work registry; work orders phase M/A/E |
-| Handler | soil-grading.ts / field-work handlers |
-| Engine mutation | Stand yield potential and quality receive soil/compaction/stone factors |
-| Scheduler / Night caller | Plow work order binds machine/operator via scheduler capacity |
-| Persisted state + invariants | Field soil state; ROTATION_INTERVAL_YEARS.sugar_beet = 3 (crop-quality.ts:1318) |
-| Observation / alert | get_field_status publishes soil class and trafficability reasons |
-| Ledger / NAV settlement | No direct ledger; input costs via work orders |
-| Exact source symbols | engine/soil-grading.ts#phQualityFactor; engine/crop-quality.ts#rotationPathogenPressure:1358; timing-curves.ts:1318 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | PH/trafficability/stone factors are read by crop decision path | soil-grading.ts + crop-quality.ts:615 | source-verified | PASS |
-| 2 | Rotation interval 3 present | crop-quality.ts:1318 | source-verified | PASS |
-| 3 | root pathogen pressure compounds tight rotations | crop-quality.ts:1358-1385; :614 | source-verified | PASS |
-| 4 | Frost-pocket microclimate modelled as decision input | observe-views/zone observation | source-verified | PARTIAL — advisory windrow/zone signal, not a sugar-beet-specific soil gate |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Soil class, pH, trafficability, stone | engine/soil.ts#createSoil,#phQualityFactor,#isTrafficable,#soilTrafficabilityReason | source-verified | Effective | Stones raise tare and break roots. |
+| Rotation interval 3 and pathogen pressure | crop-quality.ts#ROTATION_INTERVAL_YEARS,#rotationPathogenPressure:1358; field-history.ts#rotationAcceptance | source-verified | Effective | Bounded four-season history. |
+| Plow required after harvest | crop-completion.ts#PLOW_REQUIRED_AFTER_CROPS:199 | source-verified | Effective | runtime-probed NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | soil and rotation penalties reach quality, but no sugar-beet-specific plow obligation was proven to be enforced at completion. |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 2 verdict: soil and rotation memory are live; a next-season plow is a practice recommendation rather than a proven hard gate in the paths read.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Soil reasons published before work — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

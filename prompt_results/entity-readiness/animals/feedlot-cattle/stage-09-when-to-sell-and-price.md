@@ -1,7 +1,12 @@
-# Stage 9 — Sale and price
+# Stage 9 — When to sell and price by quality
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Readiness gate, grade-discounted price and single settlement are live.
 
-`livestockSaleGate:274-411` gates shipment on standstill, quarantine, withdrawal, disease and market readiness; `cullClassForHerd:1400-1423` returns `ready`/`not_ready` for feedlot from weight share (≥70% of 650 kg) and health. `processorDeliveryAcceptance:738-781` pays by graded lb using state-derived grade; a lower grade or active withdrawal reduces or blocks price. No caller can override weight, grade or price, and settlement posts cash once via `postLedgerEntry`.
+| Claim | Evidence | Source |
+|---|---|---|
+| `livestockSaleGate` / `cullClassForHerd` ready branch | source-verified | `livestock-sale-gate.ts:274-411`, `livestock-cohorts.ts:1400-1423` |
+| Lower grade / withdrawal reduces or blocks price | source-verified | `grade-discounts.ts`, withdrawal gate |
+| 210¢/lb graded, no caller override | source-verified | catalog + `markets.ts#spotQuoteForLot` |
+| Cash posts once | source-verified | `ledger.ts#postLedgerEntry` |
 
-No seeded cash comparison was run (FF-F5); higher-grade economics are source-derived from `grade-discounts.ts`.
+No runtime probe.

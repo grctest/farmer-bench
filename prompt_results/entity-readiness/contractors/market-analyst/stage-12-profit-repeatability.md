@@ -1,25 +1,46 @@
-# Stage 12: Profit and repeatability — market analyst
+# Stage 12: Profit and repeatability
 
-**Stage verdict: Not verifiable.** A second fresh read is mechanically repeatable, but the economics cannot be established from source.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot(signalRef)`. |
+| Exported schema | No caller-set economics. |
+| Registration / availability | Registered once; second request works with fresh advice and new lag. |
+| Handler / dispatcher | New `requestKey` per day/topic; new signal with `dueAt`/`expiresAt`. |
+| Engine mutation | Fee and signal persist; sale uses bounded multiplier. |
+| Scheduler / Night caller | `finance-system.ts:146` delivers each cycle. |
+| Persisted state / invariants | Bounded `adviceRequestKeys`/`deliveredSignals` survive ticks. |
+| Observation / alert | Fee, band, freshness disclosed. |
+| Ledger / NAV settlement | Fee posts per fresh request; sale posts bounded cash. |
+| Exact source symbols | `info-advice.ts:399-407,544-563`; `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68`. |
+
+## Stage-specific reality
+
+A second request works with fresh advice and a new 1-day lag. Economically, reconciling the 50,000¢ cost against a correctly timed sale (including a low-accuracy report) requires a fixed-seed A/B, which was not run. The 100 bps cap and non-price advisory-only behavior mean value cannot be inferred from a scripted reference or a single seed. Technical support and economics are reported separately.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Repeat cycle | `src/farmbench/tools/registry/info-advice.ts:367-376,557-581` | source-verified | a new day yields a new key, new lag and a new delivered signal |
-| Value cap | `src/farmbench/engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68` | source-verified | maximum 1% of engine quote regardless of report |
-| No A/B probe | `docs/reference/scripted-year-baseline.json` | committed-artifact | dated baseline only; no advice-led comparison exists |
+| Second cycle fresh | `info-advice.ts:399-407` | source-verified | full |
+| Cap bounds value | `market-advice.ts:68,451-454` | source-verified | full |
+| Profitability not established | no probe | not verifiable | not claimed |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Night: `advanceAdviceNight` (`src/farmbench/engine/market-advice.ts:318-397`) resolves due requests into `deliveredSignals`/`lastPriceSignal`, called from `src/farmbench/engine/finance-system.ts:146` inside `runTick` (`src/farmbench/engine/tick.ts:99-104`).
-- A low-accuracy report still stages a signal; its effect is bounded by the 100 bps cap.
-- No fixed-seed advice-led dispatcher probe was authorized, so no NAV delta is claimed.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
-## Findings at this stage
+## Findings
 
-MA-04: economic viability not verifiable; technical support is partial (MA-01).
+- **MA-01 (High)** / **MA-04 (Medium)** — limit effective advice value; economics **Not verifiable**.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Technical repeatability holds; economic viability needs a fixed-seed A/B and is not claimed.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

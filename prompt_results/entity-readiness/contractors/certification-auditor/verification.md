@@ -1,57 +1,36 @@
-# Verification — Certification auditor (program relationship) re-run
+# Verification — Certification auditor (program relationship) (re-run 2026-11-28)
 
-## Method and persona
+## Method
 
-Source-only re-audit against current `src/`. Stale finding claims were re-verified one by one; resolved claims are relabeled FIXED rather than reported as open gaps. Prior reports were used only to preserve finding IDs and probe ideas, never to establish current status. No fixed-seed dispatcher probe, `bun test`, full check chain, or live model provider was run; **no runtime success is claimed**. Committed artifacts are dated evidence, not proof of today's source.
+Source-first audit of current `src/` (HEAD) and current `lat.md/`. Design docs were read first for intent; every claimed gap was then re-derived from the current owner of each symbol (split/moved symbols were traced to their live owner). No `bun test`, no full check chain, no live model provider and no fixed-seed public-dispatcher probe were run.
 
-| Parameter | Recorded value |
-|---|---|
-| Seed | `1 (fixed; used only for source-level control-flow/arithmetic reasoning)` |
-| Ruleset | `standard` |
-| Opening scenario | canonical standard opening (CANONICAL_OPENING_ID) |
-| Horizon | 365 days / 4 phases per day / 1,460 ticks |
-| Runtime re-probe | Not authorized — not performed |
+**Persona parameters:** seed `rerun3-cert-20261128` (recorded, not executed), current default ruleset/calibrated tables, opening scenario with fields/herds and one short-transition plus one long-transition program, horizon 365 days (yearIndex 0), seeded audit survived and a certified sale attempted. No dispatcher probe authorized.
 
-## Documents read (contract §1)
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-Direct reads of non-test Markdown at `lat.md/` root plus `README.md` and `CHANGELOG.md`, treating `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Domain docs consulted included providers.md, information-programs.md, compliance-trade.md, enterprise-economics.md, finance.md, finance-night.md, machinery-labor.md, livestock.md, livestock-systems.md, marketing-channels.md, scheduler.md, scoring.md, invariants.md, state-seams.md, entity-readiness-implementation.md and validity-evidence.md. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `lat search` returned no results in this environment, so `lat locate` and direct reads were used.
+## Verification matrix
 
-## Shared source authorities inspected
+| Claim probed | Current source anchor | Result | Evidence |
+|---|---|---|---|
+| Six programs with published terms | certifications.ts#CertificationDefinition; catalog | Confirmed | source-verified |
+| No hire_inspector tool | src/ scan | Confirmed — H-1 | source-verified |
+| Seeded audit draw | certifications.ts#certificationAuditFires:477 | Confirmed | source-verified |
+| Night audit runner | certifications.ts#auditCertificationsNight:592; lending-night.ts:132 | Confirmed | source-verified |
+| Daily-changing audit marker | certifications.ts:499-500,677-680 | Confirmed — M-1 | source-verified |
+| Record completeness + suspension + fraud fine | certifications.ts:805,510,660 | Confirmed | source-verified |
+| Certified sale resolution | certifications.ts#resolveCertificationSale:899 | Confirmed — L-3 outlet gate | source-verified |
+| Dispatcher path success | none | Not re-probed | runtime not probed |
 
-| Concern | Source-verified authority |
-|---|---|
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / schema | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants / observation | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
+## Verdict reconciliation
 
-## Entity-specific source inspected
+**Verdict: Partially functional.** Six programs, seeded audits, record-completeness suspension, reinstatement and certified-sale resolution are live; there is no bookable inspector, the nightly audit marker re-draws daily, and local_csa needs an outlet flag.
 
-`engine/certifications.ts#certificationAuditFires#auditCertificationsNight#certificationNightAuditKey#certificationRecordsComplete#suspendCertification#resolveCertificationSale#reinstateCertification#certificationOutletMatches; tools/registry/certification.ts#certificationToolEntries`
+Per-acre cost vs certified premium is not proven by a single seed; no fixed-seed dispatcher probe was authorized.
 
-## Checks performed
+## Not-reproduced / resolved findings
 
-- Every stale finding re-derived from current symbol locations; line numbers in findings refer to files as read on this re-run.
-- Single-registration / duplicate-name guard checked via `TOOL_BY_NAME`; provider schema checked via `exportToolSchemas` with `validationInputSchema ?? inputSchema`.
-- Callers searched for every named helper; a helper or new module without a live caller is reported as a finding (e.g. equipment-dealer H-1 residual).
-- Success and rejection branches traced to a persisted write or explicit no-op; fee/fine postings checked against `postLedgerEntry` and cash recomputation.
-- Stale findings resolved by source edits in recent commits are separated under 'Now-fixed items'; none is counted as an open gap.
+none
 
-## Checks explicitly not performed
+## Runtime status
 
-- No fixed-seed public-dispatcher probe (operator authorization not given).
-- No `bun test`, `bun run check`, catalog/architecture/API gates or reference replay.
-- No live provider, season run or harvest-window feasibility simulation.
-- No modification of source, tests, config, `lat.md/`, prompts, golden/reference artifacts or folders outside the assigned deliverable folders.
-
-## Evidence labels used in this folder
-
-- **source-verified** — read directly from the cited current source file/symbol.
-- **source-derived** — arithmetic or control-flow consequence of source, not executed.
-- **committed-artifact** — dated file, not runtime proof.
-- **historical** — prior report, preserved only as a pointer, never as status.
-- **runtime-probed** — none. No probe was run or claimed.
-
-## Contradictions with stale claims
-
-- No stale claim was contradicted by current source; all remain open.
+**Not re-probed.** No dispatcher run was authorized; source-derived arithmetic is used only where it proves an impossibility, never to claim runtime success. Any committed artifact cited in a stage doc is dated evidence, not proof of today's behavior.

@@ -1,22 +1,22 @@
-# Stage 5 — Settlement
+# Stage 5 — Settlement (solar farmer)
 
-Question: do varying electrons settle real revenue rather than a flat contract?
+Verdict: **Partial** — radiation does change kWh, but the season integral is not day-aware (`F-03`).
 
-## Design intent
+## What works
 
-`lat.md/enterprise-economics.md#Final energy settlement guards` describes metered settlement keyed to the run seed and structure condition.
-
-## What works (source-verified + runtime-probed)
-
-- `settleEnergyContracts` (`:754-895`) is invoked by the tool (`diversification.ts:211-239`), reads the published run seed, computes `seasonSolarMj = energySeasonSolarMjTotal(ENERGY_SETTLEMENT_DAYS)` (`:780`), converts to kWh via `energyKwhForDay` (`:108`) and derates by `energyCapacityFactor(structure.condition)` (`:791-800`).
-- It posts a balanced ledger entry and stamps `lastSettledKwhGenerated` / `lastSettledConditionFactor` (`:870-871`).
-- **Runtime-probed:** seed-dependent season solar (5548.6 / 5614.7 / 5558.1 MJ) means settlement is not a flat constant.
+- **[S]** `diversified-enterprises.ts#settleEnergyContracts:754-808` derives `resourceKwh` from season solar via `energyKwhForDay`, multiplies by `energyCapacityFactor(structure.condition)`, applies the catalog buy price and posts a balanced ledger entry; it is once-per-year keyed by `lastSettledYearIndex` (`:762-765`).
+- **[S]** Settlement output publishes `lastSettledSolarMjTotal`, `lastSettledKwhGenerated` and `lastSettledConditionFactor` (`:866-871`), so metered output is observable after settlement.
+- **[S]** Metered export is lien-gated and reachably registered (`lat.md/enterprise-economics.md#Final energy settlement guards`).
 
 ## What is broken / missing for an AI agent
 
-- `ENERGY_SETTLEMENT_DAYS = 365` (`:277`) is used unconditionally: calling settle mid-season books a whole year of revenue, with no `settledThroughDay` and no forecast-vs-realized reconciliation.
-- The opportunity `sell_power_export` advertises `settle_energy_contracts` rather than the metered export tool (`profit-opportunities.ts:353`).
+- **[S]** `F-03`: `ENERGY_SETTLEMENT_DAYS = 365` (`:277`) is used unconditionally at `:780`, so a settlement invoked on day 100 prices a full year; `EnergySettlementWeather` has no `settledThroughDay`.
+- **[S]** `F-05`: the wrong tool id is advertised for the export opportunity (`profit-opportunities.ts:351-353`).
 
-## How to fix
+## Fix
 
-Add `settledThroughDay` derived from `clock.day`; expose per-day metered kWh; correct the advertised tool to `settle_power_export`.
+Stamp `settledThroughDay` and integrate only elapsed days; fix the advertised tool id.
+
+## Evidence
+
+[S] `src/farmbench/engine/diversified-enterprises.ts:225-233,277,754-808,866-871`, `src/farmbench/engine/profit-opportunities.ts:351-353`. [R] `ENERGY_SETTLEMENT_DAYS === 365`.

@@ -1,36 +1,29 @@
-# Stage 4: Weather and climate - good and bad
+# Stage 4: Weather and climate: good and bad — Pumpkins
 
-**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-pumpkin`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Fully functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| 10/32 C, 1,100 GDD, F->C x1.8 scaling, flowering date published | `crops/pumpkin.json; core/units.ts; phenology.ts#predictedFloweringDayFor` | source-verified | confirmed |
-| Strongest pollination effect sets fruit via live caller | `bees.ts#canonicalPollinationFactor; crop-completion.ts#harvestCompletion (harvestPollination)` | source-verified | confirmed |
-| Smoke/humidity/leaf-wetness reach disease/spray gates | `crop-quality.ts#diseaseSeverityYieldFactor; agronomy-spray-efficacy.ts; application-constraints.ts` | source-verified | confirmed |
-| Hard frost before the Oct 1-20 window modelled | `yield.ts#frostStressFactor; clock.ts; weather.ts` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Pollination | bees.ts:500,515; crop-completion-harvest.ts:1004 | source-verified | strong effect live |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Agronomy folds daily weather (rain, heat, ET, frost, hail) into `dailyQualityProduct`; flowering heat and water stress reach the realised yield factor.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+- **F-PUMP-03 (Low, Current)** — strongest response implemented under flag name 'strong'. Evidence: `crops/pumpkin.json#pollination_effect='strong'` (`:71`); `bees.ts#POLLINATION_EFFECT_SENSITIVITY.strong=1` (`:500`) and `CROP_POLLINATION.pumpkin=[1,1]` (`:515`), with a live caller at `crop-completion-harvest.ts:1004`. Historical premise drift.
+  - Fix: Update the prompt/design to cite 'strong'; no code fix needed.
+  - Positive: A 1 hive/ac placement maximises fruit set. Negative: Removing hives cuts realised yield.
 
-## Stage conclusion
-
-Weather and pollination are live and consequential.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

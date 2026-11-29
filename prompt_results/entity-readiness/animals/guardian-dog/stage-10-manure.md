@@ -1,29 +1,21 @@
-# Stage 10 — Byproducts and manure
+# Stage 10 — Byproducts and manure (guardian dog, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: 0.5 kg/day manure is a persisted output of the 0.5 kg feed; mass balance holds; invariants catch negative/duplicate stock. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| 0.5 kg/day manure persisted from feed | `catalog/data/animals/animals.json`, `engine/grazing.ts` | source-verified |
-| Manure re-enters nutrient cycle with setback/once-only credit, or safe exclusion | `engine/manure-application.ts`, `engine/manure-storage.ts` | source-verified |
-| Feed-in/manure-out mass balance consistent for a no-product species | `livestock-tick.ts`, `manure-application.ts` | source-verified |
-| `assertStateInvariants` catches negative/duplicated manure | `state/invariants.ts:104` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Manure rate | `animals.json#guardian_dog.daily_manure_kg_per_head:0.5` | source-verified | pass |
+| Persisted stock / nutrients | `manure-management.ts`, `manure-storage.ts` | source-verified | pass |
+| Invariants | `state/invariants.ts#assertStateInvariants`, `state/manure-invariants.ts` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `apply_manure`/`sell_manure` (nutrient domain); `get_herd_status` shows `manureKg`.
-- **Registration/availability:** requires herd + nutrient plan/setback.
-- **Handler:** nightly accumulation in `advanceHerdForTick`; land application once with setbacks.
-- **Engine mutation:** `manureKg` grows; store debited/field credited once.
-- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** `manureKg`, field ledger; `state/invariants.ts:104`.
-- **Observation/alert:** storage/setback alerts in `observe-alerts.ts`.
-- **Ledger/NAV:** manure sale posts cash once; store in NAV.
-- **Exact symbols:** `advanceHerdForTick` `livestock-tick.ts`; `applyManure` `manure-application.ts`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `apply_manure` with setback and once-only credit rules.
+- **Handler → Night:** feed in → manure stock out; no negative stock.
+- **Ledger:** manure value in inventory; no fabricated dog product.
 
-## §3 checks
+## Findings / now-fixed
 
-Manure persisted with consistent mass balance (pass). Setback/once-only credit (pass). No negative/duplicate stock (pass).
+- No current finding at this stage.

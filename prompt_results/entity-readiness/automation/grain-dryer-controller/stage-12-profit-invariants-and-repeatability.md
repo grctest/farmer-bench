@@ -1,27 +1,14 @@
 # Stage 12 — Profit, invariants and repeatability (`grain_dryer_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: technical pass; economics not verifiable.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| annual posted cost = capital 900,000c + maintenance 70,000c + labour 0.25h*365*1800c | source-derived arithmetic | source-verified | pass |
-| effect benefit is source-derived but not runtime-probed | automation-effects.ts#autoGrainDrying (lines 382-503) | source-verified | not re-probed |
-| second season persistence | state fields + chargeAutomationAnnualMaintenance | source-verified | pass |
-| assertStateInvariants at end of runTick | tick.ts#runTick (line 103) | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Capital/maintenance/labour/energy figures | `automation-profiles.ts` (125–135), `automation.ts#chargeAutomationLabourNight` (151–194), `automation-effects.ts#autoGrainDrying` (473–481) | source-verified |
+| Invariants | `invariants.ts:133` → `assertLeverageState` | source-verified |
 
 ## Complete trace
 
-- **Cost side (source-derived):** 900,000c capital + 70,000c annual maintenance + 0.25h/day x 365 x 1,800c/h = 164,250c still-required hands = 1,134,250c first-year posted cost. The saved 0.5h/day is capacity headroom, not cash (`overheadReserveHoursForState`). [source-verified]
-- **Benefit side:** autoGrainDrying moves wet lots toward `grainMoistureBandsForCrop(crop).safeMaxPct ?? AUTO_DRYER_TARGET_MOISTURE_PCT = 15`, bounded by `planDryerBatch`, `MAX_DRYER_BUSHELS_PER_CALL` and the night window; fuel via `dryerBatchFuelGallons` and `fuelDeliveryCostCents`, charged to utilities/cash, with `clearWetClockIfDry`. No invented per-night rate or per-point fee. [source-verified]
-- **Verdict:** technical support is source-verified; **economic viability is not verifiable** from a source-only audit. No 365-day fixed-seed dispatcher run was authorized, and generic reference profitability does not establish this entity's profitability. [source-verified]
-- **Second season:** condition, `lastMaintenanceYearIndex` and rule `assetId` are persisted; a second season would carry them, but it was not re-run. [source-verified]
-- **Invariants:** `assertStateInvariants` runs every tick; no source-level counter-example was found for this entity. [source-verified]
-
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+Technical support: purchase posts 900,000¢ once; annual maintenance 70,000¢ posts once (`automation.ts:390`); 0.25 h/day hands booked nightly; 8 kW power-gated; the drying effect produces a real moisture delta and a metered energy bill (D-F1 caveat on the source of capacity/rate). `assertStateInvariants` validates cap, condition and rule kinds. Economic viability: not verifiable — no authorized fixed-seed 365-day run; source-derived costs do not establish profitability. Repeatability designed via year stamps, not re-run. Evidence: source-verified; runtime not probed.

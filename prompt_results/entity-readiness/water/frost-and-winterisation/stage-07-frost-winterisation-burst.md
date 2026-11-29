@@ -1,30 +1,29 @@
-# Stage 07 — Frost, winterisation and burst pipe
+# Frost, winterisation and burst pipe — Frost protection, winterisation and burst pipe — current-source re-audit
 
-**Gate bottom line:** PASS; no remaining core hazard defect
-
-dated hazards are seeded, priced, physically gating and recoverable — never advisory notices.
-
-## Trace
-
-- **Exposed** — `get_winterisation_status` and `repair_burst_pipe` (`tools/registry/infrastructure.ts:482,542`); frost/winterise actions via `manage_water_ops`.
-- **Reachable** — `winterisationStatus` uses `WINTERISATION_DEADLINE_DAY = 280`; `burstPipeOutcome` uses `BURST_REPAIR_WINDOW_DAYS = 21` and `BURST_PIPE_REPAIR_COST_CENTS = 65,000` (`water-rights.ts:645,659,662`); `frostPlantingGate` uses 0.65 severe / 0.3 otherwise and `frostProtectionOutcome` uses 18,000¢ and 0.35/0.2 lifts.
-- **Executed** — `armFrostProtection` (`water-operations.ts:272`) runs from `manage_water_ops`; `applyWinteriseCompletion` (`water-rights.ts:841`) has live callers in `crop-completion.ts:2668` and `registry-work-orders.ts:1993` — the prompt's 'integration-owned' note is stale.
-- **Effective** — `pipeBurstIrrigationGate` physically blocks irrigation until repair (`water-rights.ts:795-809`) with a durable notice naming `repair_burst_pipe`; `applyBurstToField` / `clearBurstFromField` stamp and clear the burst.
-- **Observable** — Winterisation and burst alerts expose deadline, cost, window and enabling tool.
-- **Settled** — Protection, winterisation and repair post once; a denied irrigation posts no cash.
-- **Repeatable** — Burst history persists in field stamps; no second-season dispatcher run was authorized.
+**Stage bottom line: PASS.** Entity: the irrigation hazard chain (`frostPlantingGate`, `frostProtectionOutcome`, day 280, `burstPipeOutcome`). Findings carried into this stage: WF-05, RESOLVED-2, RESOLVED-4.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Dated hazard constants | `water-rights.ts:645,659,662,677,709,902,1007` | source-verified | PASS |
-| Burst physically gates irrigation | `water-rights.ts:795-809` | source-verified | PASS (previously fixed) |
-| applyWinteriseCompletion has live callers | `crop-completion.ts:2668; registry-work-orders.ts:1993` | source-verified | PASS |
-| Per-entity hazard margin | `no authorized dispatcher probe` | committed-artifact | NOT VERIFIABLE — WF-08 |
+| Exposed | covered by trace fact 1 | engine/water-rights.ts, :645, :656, :659, :662 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | #winterisationStatus:677-693, #frostPlantingGate:902, #frostProtectionOutcome:1007, #burstPipeOutcome:709-728, #applyBurstToField:741, #burstActive:753, #clearBurstFromField:769, #applyWinteriseCompletion:841 | source-verified (structure) |
+| Executed | covered by trace fact 3 | #pipeBurstIrrigationGate:795-809, enablingTool:'repair_burst_pipe', field-work-irrigation-gates.ts:70-84, water-rights.ts:1094-1109 | source-verified (structure) |
+| Effective | covered by trace fact 4 | tools/registry/infrastructure.ts:482, :542, engine/water-operations.ts#armFrostProtection, #advanceWaterOpsNight | source-verified (structure) |
+| Observable / recoverable | covered by trace fact 5 | see trace | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | see trace | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `engine/water-rights.ts` pins `WINTERISATION_DEADLINE_DAY = 280` (`:645`), `WINTERISATION_COST_CENTS = 6,000` (`:656`), `BURST_PIPE_REPAIR_COST_CENTS = 65,000` (`:659`) and `BURST_REPAIR_WINDOW_DAYS = 21` (`:662`).
+2. `#winterisationStatus:677-693`, `#frostPlantingGate:902`, `#frostProtectionOutcome:1007`, `#burstPipeOutcome:709-728`, `#applyBurstToField:741`, `#burstActive:753`, `#clearBurstFromField:769` and `#applyWinteriseCompletion:841` are all live, dated helpers; `frostGuardActiveOn:1388` is the shared previous-night guard (RESOLVED-2).
+3. `#pipeBurstIrrigationGate:795-809` returns code `PIPE_BURST_ACTIVE` with `enablingTool:'repair_burst_pipe'`; it gates both order (`field-work-irrigation-gates.ts:70-84`) and completion (`water-rights.ts:1094-1109`). `clearBurstFromField` removes stamp and posted-cost marker so a second repair cannot charge twice.
+4. Tools `get_winterisation_status` and `repair_burst_pipe` live in `tools/registry/infrastructure.ts:482` and `:542`; `manage_water_ops` books the priced arm through `engine/water-operations.ts#armFrostProtection` and `#advanceWaterOpsNight`.
+5. RESOLVED-4: `applyWinteriseCompletion` has live completion callers. WF-05: these states are absent from `get_water_status`.
+
+## Verdict for this stage
+
+PASS. Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

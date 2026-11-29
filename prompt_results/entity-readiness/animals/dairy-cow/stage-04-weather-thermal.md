@@ -1,29 +1,23 @@
-# Stage 4 — Weather and thermal conditions
+# Stage 4 — Weather and thermal (dairy cow, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: heat intake consumes persisted temperature/cooling/water and flows through `advanceHerdDetail` into milk and welfare; thermal warnings observable. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `heatIntakeFactor` consumes persisted temp/cooling/water | `engine/livestock-ration.ts:800`, `livestock-tick.ts:236-237` | source-verified |
-| Intake change flows into milk and `herdWelfare` | `livestock-tick.ts`, `engine/livestock-welfare.ts:88-133` | source-verified |
-| Heat/cold warning published with next enabling tool | `engine/observe-alerts.ts` | source-verified |
-| Cooling/shade intervention mutates state next tick | `livestock-tick.ts:236` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Persisted thermal inputs | `livestock-ration.ts#heatIntakeFactor` (temperature, cooling, water) | source-verified | pass |
+| Intake → milk/welfare | `livestock-detail-tick.ts#advanceHerdDetail`, `livestock-welfare.ts#herdWelfare`, `calibrated-livestock.ts#woodLactationYieldLbPerDay` | source-verified | pass |
+| Heat/cold warning | `observe-alerts.ts`, `observe.ts#buildObservation` | source-verified | pass |
+| Cooling intervention persists | `manage_livestock action:microclimate`; persisted herd state | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** forecast tools + cooling/shade husbandry levers.
-- **Registration/availability:** weather provider-visible; levers require owned herd.
-- **Handler:** `heatIntakeFactor` reads seeded weather + persisted cooling/water; tick applies intake.
-- **Engine mutation:** intake → milk yield and health/welfare; cold/wet raises maintenance.
-- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** thermal/cooling state, health; `state/invariants.ts:104`.
-- **Observation/alert:** heat/cold warning with enabling tool in `observe-alerts.ts`.
-- **Ledger/NAV:** effect via herd/milk value; no cash post.
-- **Exact symbols:** `heatIntakeFactor` `livestock-ration.ts:800`; `advanceHerdForTick` `livestock-tick.ts`; `herdWelfare` `livestock-welfare.ts:88`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:microclimate/water`.
+- **Handler:** writes persisted thermal/cooling state; no caller thermal label.
+- **Night:** tick reads weather + persisted cooling for intake and yield.
+- **Observation:** heat/cold alerts with enabling tools.
 
-## §3 checks
+## Findings / now-fixed
 
-Heat stress cuts intake/yield and is observable (pass). Cooling intervention changes persisted state next tick (pass). No caller-forged thermal label (pass).
+- No current finding at this stage.

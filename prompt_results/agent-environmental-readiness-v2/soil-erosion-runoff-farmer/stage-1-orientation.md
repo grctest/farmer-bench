@@ -1,11 +1,15 @@
 # Stage 1 — Orientation
 
-The agent must see each field's erosion and runoff exposure before choosing cover.
+The agent sees each field's erosion and runoff exposure before choosing tillage and residue.
 
-**Design intent:** `lat.md/crops.md#Soil` documents cover, slope and erosion runoff; `lat.md/land-water.md#Drainage` documents waterways and sediment; `lat.md/tool-domains.md#Schema fallbacks` requires enabling tools.
+## What works
+`buildObservation` publishes class-derived `slopePct` (C=6%, B=3%, else 1%) and real residue-based cover (`src/farmbench/engine/observe-views.ts:1566-1584`), plus `soilLostKgHa`, `runoffPKgHa`, `runoffKKgHa`, `waterwayConditionPct`, `soilTexture` and `pondDepthMm` (`:1518-1622`). `lat.md/crops.md#Soil` documents the loss helpers and `lat.md/land-water#Drainage` the waterway seam.
 
-**What works (source-verified):** `buildObservation` field rows now compute runoff with class-derived slope (C=6%, B=3%, else 1%) and cover `(cropStand ? 0.6 : 0.1) + min(0.2, residue/20000)` (`observe-views.ts:1835-1849`), matching settlement (`agronomy-field-weather.ts:249-251`). `get_field_status` (`tools/registry/observability.ts:441`) and `get_erosion_status` (`:2287`) are exposed with enabling tools; `soilTrafficabilityReason` (`soil.ts:462`) explains blocked fields.
+## What is broken or missing for an agent
+The named `get_erosion_status` tool (`tools/registry/observability.ts:2287-2327`) computes runoff with `slopePct: 0` and a binary 60/0 cover proxy. A runtime probe showed 0 runoff where the observation derives a non-zero value, so the tool an agent would naturally call disagrees with settlement.
 
-**What is broken (source-verified, High):** `get_erosion_status` itself still calls `phosphorusPotassiumRunoffKgHa` with `slopePct: 0` and `coverPct: (residue ?? 0) > 0 ? 60 : 0` (`observability.ts:2304-2310`), so the dedicated read disagrees with `buildObservation` and with settlement. **Fix:** share a `runoffForField(state, field, weather, view)` seam between `settleFieldWeatherAndSoil` and both read paths.
+## Fix
+Route both paths through one shared `runoffForField` helper (`findings-and-fixes.md#F1`).
 
-**Verdict:** observation view repaired; dedicated erosion tool still a proxy.
+## Evidence
+[S] source-verified, [R] runtime-probed.

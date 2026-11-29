@@ -1,29 +1,19 @@
-# Stage 2 — Guidance (nitrogen-MRTN steward farmer)
+# Stage 2 — Guidance
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
-
-Corn-after-soybean/corn bands, soybean credit, alfalfa bands and cereal-rye immobilization are live. The read tool now discloses nitrate and reported-only credits (improvement since prior audit) but still does not emit the builder's final credited rate (V29-02 residual).
+**Verdict:** Partially functional (core tool unreachable). **Evidence class:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_corn_mrtn_n_rate_band` (`*`) | `observe.ts#get_corn_mrtn_n_rate_band:654-826` | source-verified |
-| `get_soybean_nitrogen_guidance` (`*`) | `observe.ts:1478` | source-verified |
-| MRTN bands / guidance | `nutrient-recommendations.ts#cornMRTNNitrogenBand:140/#soybeanNitrogenGuidance:127` | source-verified |
-| Builder recommendation | `nutrient-recommendations.ts#cornNitrogenRecommendation:549/#authoritativeCreditedNRecommendation:454` | source-verified |
-| Credit bands (dead) | `nutrient-recommendations.ts:177,214` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `observe.ts#get_corn_mrtn_n_rate_band:678`; `#get_soybean_nitrogen_guidance` | one entry, phase `*` | source-verified |
+| Reachable | `registry.ts:594-631` generated closed schema; `tool-validation.ts:59-68` | **FAIL**: `previousCropId` absent from vocabulary → `VALIDATION_ERROR` | source-verified |
+| Executed | `dispatcher.ts:1291` | handler never reached with required arg | source-verified |
+| Effective | `observe.ts:793-847`; `registry-work-orders.ts:1113` | credit disclosure present, builder uses separate path | source-verified |
+| Observable | `observe.ts:846-847` `limitation`/`provisional` | discloses unmodelled credits | source-verified |
+| Settled | read-only | n/a | source-verified |
+| Repeatable | blocked | n/a | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** `get_corn_mrtn_n_rate_band` accepts `previousCropId` + optional `field_id`, applies latest valid nitrate credit to band bounds (`:769-786`), returns `nitrogenCredits` breakdown and `limitation` (`:810-823`); `get_soybean_nitrogen_guidance` is a `*` read tool.
-- **Registration & availability:** `observe.ts#observeToolEntries`, single entries, `phase:'*'`.
-- **Handler:** selects `cornMRTNNitrogenBand(previousCropId)`, rejects empty/unsupported crop (`:667-687`), fetches latest completed nitrate test (`:717-733`).
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** n/a (advisory).
-- **Persisted state/invariants:** reads `field.soilTests`, `state.extendedSystems.compliance.manureApplicationRecords`; no write.
-- **Observation/alert:** `adjustmentsApplied`, `evidenceStatus:'provisional'`, `nitrogenCredits.appliedToBand:false`.
-- **Ledger/NAV settlement:** n/a.
-- **Exact source symbols:** `observe.ts#get_corn_mrtn_n_rate_band`, `nutrient-recommendations.ts#cornMRTNNitrogenBand/#cornNitrogenRecommendation/#authoritativeCreditedNRecommendation`.
-
-**Findings:** V29-02 (Low residual, substantially fixed) — disclosure now explicit but builder's exact credited rate is not emitted; V29-03 (Low) — credit-band constants dead. Corn-after-soybean vs corn bands and embedded soybean credit are source-supported.
+`get_corn_mrtn_n_rate_band` (`observe.ts:678-852`) needs `previousCropId` (`stringArgAny(...,'previousCropId','previous_crop')`, `:686-690`) yet declares no `inputSchema`; the generated closed schema omits both keys. `get_soybean_nitrogen_guidance` is field-scoped and reachable. The read tool subtracts the latest valid nitrate credit from band bounds (`:793-800`), reports manure/legume/OM as `appliedToBand:false` (`:834-845`), while the work-order builder calls `authoritativeCreditedNRecommendation` (`registry-work-orders.ts:1104-1113`). `SOYBEAN_NITROGEN_CREDIT_BAND`/`ALFALFA_NITROGEN_CREDIT_BANDS` are unused. Findings: **V29-04 (High)**, V29-02 (Low), V29-03 (Low).

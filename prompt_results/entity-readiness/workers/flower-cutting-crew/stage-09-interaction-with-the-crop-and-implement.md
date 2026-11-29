@@ -1,37 +1,21 @@
-# Stage 9 — Interaction with the crop and implement
+# Interaction with the crop and implement — flower cutting crew
 
-## Claim under audit
-
-Does `applyCropWorkOrderCompletion`/`applyFieldOperationCompletion` actually complete the cut when the crew and a crop-scoped flower cutter are bound, with persisted grade/bunch state, and do the qualification gates jointly refuse an unqualified crew?
+**Verdict: Partially functional — crop completion persists bunches but no per-cut hour binding (F-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Artifact / symbol | Evidence class | Observation |
-|---|---|---|
-| `crop-completion.ts#applyFlowerHarvestCompletion:1250-1429` | source-verified | gate `flowerStandHarvestReady:1272-1282`; grade/bunches persisted (`:1366-1429`) |
-| `flower-contract.ts#flowerHarvestReady`, `#flowerCutWindowAllows` | source-verified | shared cut-window/cycle gate |
-| `crop-completion.ts:1347-1365` | source-verified | bunches from yield × acres; value from `workerSkillFactor` |
-| `catalog/data/equipment.json:741` `flower_cutter` | source-verified | implement crop scope enforced at `scheduler/machine-capability.ts:654-657` |
-| `scheduler/index.ts#operatorQualifiedForOperation:270` | source-verified | generic `harvest`→`machine_operator` mapping (F-02) |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| Gate / claim | Current source | Status | Evidence |
+|---|---|---|---|
+| Crop completion | `applyCropWorkOrderCompletion` (`crop-completion.ts:1420`), `applyFlowerHarvestCompletion` (`:1190`) | persists grade/bunches | source-verified |
+| Implement | `flower_cutter` catalog implement is a crop scope | not a worker specialty (F-02) | source-verified |
+| Machine gate | `checkMachineConfigure` (`machinery.ts`) | refuses wrong implement | source-verified |
+| Qualification | `operatorQualifiedForOperation` (`scheduler/index.ts:333`) | no cut mapping (F-02) | source-verified |
+| Persistence | cut counters/grade/bunches survive tick | live | source-verified |
 
-## End-to-end trace
+## Trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Executed | flower harvest work order | scheduler tools | cut completed, lot created, `cutsThisYear` incremented | crop work-order activation | `state.fields`, `state.inventory`, `harvestLog` | work-order + harvest notices | grade/bunch value via skill | `crop-completion.ts:1250-1429` | source-verified |
-| Qualification | implement + operator | scheduler | crop-scoped implement enforced; operator generic | activation | `order.operatorId` | n/a | n/a | `machine-capability.ts:654-657`, `scheduler/index.ts:241` | source-verified |
+The cut changes persisted crop state, but no qualified-crew binding and no per-cut fatigue/skill carry into the next cut because hours are never booked (F-01/F-02).
 
-The crop side is genuinely implemented: cut windows, persisted counters, grade/bunch lots and mass conversion are real and new. The implement `flower_cutter` crop scope is enforced. But the operator side uses the generic `harvest` operation, so a combine-capable `machine_operator` can be bound and no cut-specific specialty gate exists (F-02); fatigue/skill survive into the next cut only through value, not hours (F-01/F-06).
+## How to fix
 
-## Verdict
-
-**Partially functional (source)** — crop/implement side strong, crew binding weak. Runtime not re-probed.
-
-## Regression scenarios
-
-Positive: a crewed cut inside a window persists grade/bunches and increments `cutsThisYear`. Negative: an unqualified hand completes a cut; test must fail after F-02 fix.
-
-## Audit frame
-
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Bind the qualified cutter and per-cut hours in `flower_cut` completion so skill/fatigue persist into the next bloom window.

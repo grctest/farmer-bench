@@ -1,18 +1,29 @@
 # Stage 6 — Sale
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `sell_spot` is the registered crop sale outlet; `sell_product` redirects crop lots with unit-aware hints. | src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries; src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor | source-verified | Pass |
-| Reachable | Evening phase, delivery requirement, lien and withdrawal gates apply. | src/farmbench/engine/lender.ts#lienSaleGuard | source-verified | Pass |
-| Executed | `sellSpotLot` consumes the lot once and posts cash; caller prices ignored. | src/farmbench/engine/markets.ts#sellSpotLot | source-verified | Pass |
-| Effective | `settledLotPriceCents` and `gradeDiscountFromPriceCents` apply grade/storage-adjusted price; freight and quantity shrink are engine-derived. | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents / #gradeDiscountFromPriceCents | source-verified | Pass |
-| Observable / recoverable | Lien/withdrawal refusals are specific with enabling tools. | src/farmbench/tools/registry/markets.ts#marketsToolEntries | source-verified | Pass |
-| Settled / durable | Balanced cash/crop-sales posting; lot consumed once. | src/farmbench/engine/ledger.ts#postLedgerEntry | source-verified | Pass |
-| Repeatable / economical | Repeatable sale; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `settledLotPriceCents` and `gradeDiscountFromPriceCents` apply grade/storage-adjusted price; freight and quantity shrink engine-derived; caller prices ignored. | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents / #gradeDiscountFromPriceCents; src/farmbench/engine/markets.ts#sellSpotLot | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `sell_spot` (and `sell_product` redirect with unit-aware hints).
+- **Registration and availability predicate** — Evening phase, delivery requirement, lien and withdrawal gates apply.
+- **Handler** — `sellSpotLot` consumes lot once and posts cash.
+- **Engine mutation / Night caller** — Sale settles synchronously.
+- **Persisted state and invariants** — Balanced posting; lot consumed once at commit.
+- **Observation/alert** — Lien/withdrawal refusals specific with enabling tools.
+- **Ledger/NAV settlement** — Cash/crop-sales posting once.
+- **Exact source symbol / evidence class** — tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries, engine/markets.ts#sellSpotLot, engine/lender.ts#lienSaleGuard — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

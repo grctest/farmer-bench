@@ -1,40 +1,25 @@
-# Verification — Sugar beets (`sugar_beet`)
+# Verification — Sugar beets
 
-Verdict: **Partially functional**. Technical support: The coop-only root-crop loop is largely wired: catalog, 1,550 GDD stand advance, 4 °C gate, sugar/tare grading, clamp holding clock and crop-scoped lifter all have live callers. The realised-price upside and two cited helper paths are defective/stale.. Economics: The 35 t/ac × 4,800¢/t figure is a provisional paper gross (catalog provenance estimate/usda_nass, low confidence). The 0.75–1.2 value factor is persisted but payable cash is capped at the graded market quote; no 365-day seed was run, so crop profitability is not established..
+## Evidence boundary
 
-## Method
+- Persona context recorded: seed `farmbench-entity-audit-sugar-beet`, ruleset `standard`, opening scenario `standard`, horizon 365 days. No dispatcher probe was run (`runtime-probed: NOT RUN`); no `bun test`, full check chain or live model provider.
+- Direct reads of current `src/farmbench/**`, non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `.cache/**`), root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish current status.
+- Labels: **source-verified** (current tree), **committed-artifact** (prior deliverable/design map), **historical** (stale prompt claim), **runtime-probed: NOT RUN**.
+- The previous committed deliverables in this folder (2026-11-28) were read to preserve IDs and suggest probes; each claim was re-derived from current source.
 
-1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
-2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
-3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
-4. Search for live callers of every named helper before calling any mechanic dead.
-5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
-6. Rewrite every deliverable in this folder; change nothing outside it.
+## Source checks performed
 
-## Persona record and evidence classes
+- Catalog: `catalog/data/crops/sugar_beet.json`, `catalog/data/grain-handling.json#sugar_beet`, `catalog/data/equipment.json:883`, `catalog/schemas.ts:43-61`, `catalog/crops.ts:218`.
+- Quality/storage: `engine/crop-quality.ts:307-377,413-510,829-855`, `engine/storage-logistics.ts#binMixingSpoilageShare`, `engine/drying.ts#mycotoxinRiskIndex`, `engine/crop-completion-harvest.ts:1037-1140`.
+- Timing/grading/markets: `engine/timing-curves.ts:320-400,906-940,991-1036`, `engine/grade-discounts.ts`, `engine/market-sale-paths.ts:205-290`, `engine/calibrated-finance.ts#RMA_CROP_PROFILES`, `tools/registry/markets-specialty.ts`.
+- Observation/invariants: `tools/registry/observability.ts:441,848-857,1480`, `engine/observe.ts:2702`, `engine/scoring.ts:968`, `engine/state/invariants.ts:115`.
+- Design-map context (committed-artifact): `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, root `README.md`/`CHANGELOG.md`.
 
-- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only; no operator authorization for a dispatcher probe)` / `current working-tree src/ + lat.md/ implementation map` / `agent converts one field to a coop-contract sugar-beet season with clamp storage` / `365-day season; second season assumed for rotation checks only (not run)`.
-- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
-- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
-- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
-- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## What was deliberately not run
+## Reproducibility boundary
 
-- `bun test` and the full check chain (explicitly excluded by the prompt).
-- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
-- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+Source-only reasoning can establish a defect, a missing caller, a stale magnitude or an arithmetic impossibility; it cannot establish dispatcher success, a specific seed's profitability, or that a committed artifact still behaves identically. None of those claims is made.
 
-## Verification notes specific to this entity
+## Scope compliance
 
-- Direct reads confirmed the payable cap at market-sale-paths.ts:274; this is source arithmetic, not a runtime price observation.
-- No fixed-seed 365-day run was executed; all economics statements are catalog/paper figures or source-derived mechanics.
-
-## Source-derived conclusions that do not require runtime
-
-- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
-- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
-
-## Deliverables rewritten in this pass
-
-- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.
+No source, test, catalog, configuration, prompt, golden/reference artifact or `lat.md/` file was modified. Only `prompt_results/entity-readiness/crops/sugar-beet/` was rewritten.

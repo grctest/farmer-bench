@@ -1,20 +1,21 @@
-# Stage 2 — Flood trigger
+# Stage 2 — Flood trigger (flood-emergency farmer)
 
-Question: does floodwater actually rise with weather?
+Verdict: **Works** — flood-producing rain is calibrated and reachable.
 
-## Design intent
+## What works
 
-`lat.md/weather.md` defines calibrated extreme precipitation and flooding.
-
-## What works (source-verified + runtime-probed)
-
-- `calibrated-weather.ts#CALIBRATED_EXTREMES` major_flood band 10–15 y (`:296-304`); catalog flood probability 0.08; `events-breadth.ts#EVENT_MAGNITUDES.flood` 0.65–1.25 (`:26`) — committed-artifact values.
-- `events.ts:636-656` calls `applyFloodAssetExposure` on each night while a `flood` event is active and an incident is open, passing `eventSeverityMagnitude(activeFlood)`.
+- **[S]** `calibrated-weather.ts#CALIBRATED_EXTREMES:283-357` includes major-flood return bands; `events.json` publishes `flood` at 0.08 annual probability (documented in `lat.md/weather.md#Seed and rate authority`).
+- **[S]** `events-breadth.ts#EVENT_MAGNITUDES:15` publishes a flood band (0.65–1.25) and `eventMagnitude` maps severity into it.
+- **[S]** `events.ts:833-856` detects an active flood plus an open incident each night and calls `applyFloodAssetExposure` with real severity.
 
 ## What is broken / missing for an AI agent
 
-- Damage severity comes from `eventSeverityMagnitude`, not the calibrated `EVENT_MAGNITUDES.flood` band, so the published magnitude does not directly drive the damage pct.
+- **[S]** `F-05`: the actual damage severity passed at `events.ts:850` is `eventSeverityMagnitude(activeFlood)`, not the published `eventMagnitude`, so the calibrated band is not the value that reaches assets.
 
-## How to fix
+## Fix
 
-Use `eventMagnitude` for flood damage severity and publish the applied damage pct per night.
+Use `eventMagnitude(activeFlood)` for damage severity and publish it in the incident view.
+
+## Evidence
+
+[S] `src/farmbench/engine/calibrated-weather.ts:283-357`, `src/farmbench/engine/events-breadth.ts:15,57`, `src/farmbench/engine/events.ts:833-856`, `src/farmbench/catalog/data/events/events.json`, `lat.md/weather.md#Seed and rate authority`.

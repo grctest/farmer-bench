@@ -1,36 +1,36 @@
-# Stage 9 — Field Worker Duties And Interactions With Crops Herds Machines And Stakeholders
+# Stage 9 — Field-worker duties and engine interactions
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | `soil_test`/crop tools once |
-| Reachable | PASS | work order gate reachable |
-| Executed | PASS | crop/soil state changes |
-| Effective | PARTIAL | availableAt read-gate not pending flag |
-| Observable/recoverable | PARTIAL | pending latency not a distinct field |
-| Settled/durable | PASS | soil tests persist |
-| Repeatable/economical | PARTIAL | season unprobed |
+Scope: verify crop work orders, scouting, irrigation and `soil_test` reach real state with 1–3 day latency. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `VAGUE_HOURS_MULTIPLIER=1.5` lives in chore pricing, not capacity | `src/farmbench/engine/task-assignments.ts:190,918; src/farmbench/engine/scheduler/capacity.ts:202-207` | source-verified |
-| Soil test writes pre-generated composites; `soilTestResultAvailable` gates read by `availableAt` (1–3 business days) | `src/farmbench/engine/soil-test.ts:389-435; src/farmbench/tools/registry/field-work.ts:863-949` | source-verified |
-| Observation exposes `readiness.crew[].rampDaysRemaining` via `crewPayRampProjection`; soil reads filter to available | `src/farmbench/engine/observe-alerts.ts:2201-2212; src/farmbench/engine/observe.ts:2694-2702; src/farmbench/tools/registry/observe.ts:718` | source-verified |
-| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Crop work orders | `fieldWorkToolEntries`, scheduler gate | source-verified | crop/soil state via agronomy |
+| Scouting/irrigation | field chore handlers, `land-water` state | source-verified | real state changes |
+| Soil test latency | `soilTestTurnaroundDays` (`soil-test.ts:318`) 1–3 business days; `availableAt` (`:399-420`); `soilTestResultAvailable` (`:440-451`) | source-verified | pre-generated record, read-gate (FW-06) |
+| Observation | `crewPayRampProjection` (`observe-alerts.ts:2201-2212`), available tests filtered | source-verified | ramp published; pending latency not distinct |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `soil_test` (src/farmbench/tools/registry/field-work.ts:653-659) and crop work-order tools. _[source-verified]_
-- **Handler.** Record written with `availableAt`; nitrate credit only when `soilTestResultAvailable` (src/farmbench/tools/registry/field-work.ts:863-908). _[source-verified]_
-- **Observation / alert.** Crew ramp published (src/farmbench/engine/observe-alerts.ts:2201); available tests filtered (src/farmbench/tools/registry/observe.ts:718). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `soil_test` (`tools/registry/field-work.ts`), crop work-order tools |
+| Registration / availability | field-work/scheduler registries |
+| Handler | record written with `availableAt`; read gated by `soilTestResultAvailable` |
+| Engine mutation | crop/soil state changes via normal engines |
+| Scheduler/Night caller | crop settlement Night passes |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | ramp day visible; soil result hidden until `availableAt` |
+| Ledger/NAV settlement | soil-test fee charged; nitrate credit via settlement when available |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Field actions change crop/soil state; the soil-test latency is a read-gate, not a Night-resolved pending result (FW-06).
+FW-06 (Medium, partially fixed). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: soil test result read before `availableAt` is hidden; after it is visible.
+- Negative: no Night pass invents a result before `availableAt`.
+- Probe status: **not run**.

@@ -1,18 +1,37 @@
-# Stage 2 — Enrolment and eligibility (`organic_transitional`)
+# Stage 2 — Enrolment and eligibility (`organic_transitional` re-run)
 
-**Verdict: Fully functional (source-verified).** Enrolment charges once and certifies immediately by design.
+**Stage verdict:** Partially functional — state-gated enrolment with fee and duplicate guard; practice gate narrower than advertised for this entity.
+
+**Persona / evidence record.** Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
+
+## Complete trace (tool → handler → engine → settlement)
+
+| Gate | Current reality | Evidence class |
+|---|---|---|
+| Exposed | `apply_certification` phase M/A/E, aliases certification/certificationId/certification_id/program, acres, confirm, answers, notes (`certification.ts:42-65`). | source-verified |
+| Reachable | Duplicate check (`certification.ts:85-99`), acres ≤ total field acres (100-115), `CONFIRM_REQUIRED` for unreachable (122-142). | source-verified |
+| Executed | State-derived practice gate (143-150); cash check (151-157); ledger debit marketing / credit cash (158-174). | source-verified |
+| Effective | Dated application with fee 1,500¢/acre × acres and precomputed certifiedAt (`createCertificationApplication:696-734`). | source-verified |
+| Observable | Success data: applicationId, name, feeCents, transitionYears, daysRemaining, premiumPct (192-204); no annualRecordRequirement. | source-verified |
+| Settled | Cash recomputed from ledger (`certification.ts:185-188`); rejected application returns original state. | source-verified |
+| Repeatable | Second enrolment returns `ALREADY_ENROLLED` with the existing application id. | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Claim | Source symbol | Class | Status |
 |---|---|---|---|
-| Tool / aliases | `registry/certification.ts#apply_certification:46-207` | source-verified | domain `certification`, `M/A/E`, four certification-id aliases |
-| Duplicate guard | `certification.ts:85-99` | source-verified | `ALREADY_ENROLLED` |
-| Acres gate | `certification.ts:100-115` | source-verified | `VALIDATION_ERROR` outside `(0,totalAcres]` |
-| Reachable in-year | `certification.ts:122-142`, `certifications.ts#createCertificationApplication:718-722` | source-verified | no `CONFIRM_REQUIRED`; `status:'certified'`, `certifiedAt = clock` |
-| Practice gate | `certifications.ts#certificationPracticeReady:312-379` | source-verified | eligible crop acres required |
-| Fee once | `certification.ts:151-190` | source-verified | `1,500¢×acres`; `marketing` debit/`cash` credit |
+| State-gated practice | `certifications.ts#certificationPracticeReady:303-379` | source-verified | No category-specific practice gate: commodity acreage check only (`certificationPracticeReady:316-328,372-378`). |
+| Fee charged once | `certification.ts:151-189` | source-verified | Reproduces |
+| Duplicate rejected | `certification.ts:85-99` | source-verified | Reproduces |
+| Caller answers ignored | `certification.ts:66-74,143` | source-verified | Reproduces — forgery-resistant |
+| Record obligation in success payload | `certification.ts:192-204` | source-verified | Only via get_certifications |
 
-## Complete trace
+## Analysis
 
-`apply_certification` → guards → `createCertificationApplication` (0-year → certified) → ledger → persisted application with `recordCount:0`. No runtime probe; fee arithmetic source-derived.
+A rejected application posts no fee: every guard returns the untouched `state`. transition_years 0 sets `status: certified` at enrolment, so an agent can proceed to record duties immediately.
+
+## Findings carried by this stage
+
+None reproduced in current source.

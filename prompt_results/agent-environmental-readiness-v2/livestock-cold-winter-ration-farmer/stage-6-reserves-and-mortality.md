@@ -1,29 +1,19 @@
-# Stage 6 — Reserves and mortality: cover days and cold-driven losses
+# Stage 6 — Reserves and mortality
 
-Purpose: verify raised cold demand consumes reserves and settles losses. **Verdict: settlement real; sentinel presentation incomplete.**
+**Verdict: Reserves settle losses; infinity sentinel lacks a flag.**
 
 ## Design intent
 
-`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
-
-## Source verification
-
-- `reserveCoverageDays` and `dailyMortality` in `livestock-reserves.ts` compute cover and losses; `reserveQualityReport` reports `feedDaysRemaining`/`waterDaysRemaining` via `roundDays` (`:344-345`) `[source-verified]`.
-- `UNBOUNDED_DAYS_SENTINEL = 999` exists (`:350`) but is not flagged by `reserveQualityReport` (L6) `[source-verified]`.
-- The tick consumes reserves under cold demand (`livestock-tick.ts:991-1046`) `[source-verified]`.
+`lat.md/nutrient-herd-detail.md#Reserves and mortality` expects cold-driven demand raises to consume reserves and drive losses.
 
 ## What works
 
-Cold-driven demand genuinely depletes feed/water reserves and mortality settles when cover runs out; the report flags frozen water and short coverage.
+- [source-verified] `reserveCoverageDays`, `dailyMortality` and `conditionDrift` (`livestock-reserves.ts`) consume reserves and settle shortage losses; the tick debits feed/water by id order via `allocateSequentialShares`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **L6:** unbounded cover is rendered as 999 without an `unbounded` flag, which an agent could misread `[source-verified]`.
+- [source-verified] `reserveCoverageDays` returns `Infinity`, mapped to `UNBOUNDED_DAYS_SENTINEL = 999` (`livestock-reserves.ts:350`); `reserveQualityReport` applies `roundDays` at `:344-345` without an `unbounded` flag, so 999 can be read as literal days (L6).
 
 ## How to fix
 
-Emit the sentinel with `unbounded: true`. See `findings-and-fixes.md` L6.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Emit `unbounded: true` alongside the sentinel in `reserveQualityReport`.

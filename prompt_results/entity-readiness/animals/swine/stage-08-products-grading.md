@@ -1,30 +1,25 @@
-# Stage 8 — Products and quality grading
+# Stage 8 — Products and quality grading (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SW-07 (Low, price literals).
+Verified current: pork/piglet/manure products are catalog-listed and grade/weight are persisted on the animal or lot; processor and sale gates consume persisted truth. Verdict: mostly functional (SW-07 doc note).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Pork 75¢/lb, piglet 5000¢/head refs | `catalog/data/animals/animals.json`, `engine/livestock-processing.ts` | source-verified |
-| `processorDeliveryAcceptance` admits only weight/health/withdrawal/traceability-clean animals | `engine/livestock-processing.ts:738` | source-verified |
-| Grade and live weight persisted, not seller-supplied | `livestock-processing.ts:738`, `engine/markets.ts:1284-1287` | source-verified |
-| `livestockSaleGate` on every outlet | `engine/livestock-sale-gate.ts:274` | source-verified |
-| `transportWelfare` applies to the haul | `engine/livestock-welfare.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Products | `animals.json` `swine.products=['pork','piglet','manure']` | source-verified | pass |
+| Processor acceptance | `livestock-processing.ts#processorDeliveryAcceptance` | source-verified | pass |
+| Sale gate | `livestock-sale-gate.ts#livestockSaleGate` | source-verified | pass |
+| Grading/weight persisted | `livestock-cohorts.ts#cullClassForHerd`, `livestock-processing.ts` grade curves | source-verified | pass |
+| Price references | 75¢/lb pork, 5000¢/head piglet are catalog/market-derived, not literal gate constants | source-verified | SW-07 (doc) |
 
 ## Full trace
 
-- **Public tool/schema:** `processor_delivery`, `ship_livestock`, `sell_product` with lot ids.
-- **Registration/availability:** requires herd + sale-gate pass + withdrawal clear.
-- **Handler:** `processorDeliveryAcceptance` derives grade from persisted weight/health; `livestockSaleGate` gates; caller grade ignored.
-- **Engine mutation:** creates graded lot; piglet vs market-pork product ids distinct (`CULL_PRODUCT_BY_SPECIES.swine='pork'`).
-- **Scheduler/Night:** settlement at Night (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** lot grade/weight; `state/invariants.ts:104`.
-- **Observation/alert:** delivery readiness/weight disclosures in `observe-alerts.ts`.
-- **Ledger/NAV:** 75¢/lb and 5000¢/head are catalog-derived at settlement (SW-07: not literal constants).
-- **Exact symbols:** `processorDeliveryAcceptance` `livestock-processing.ts:738`; `livestockSaleGate` `livestock-sale-gate.ts:274`; `transportWelfare` `livestock-welfare.ts`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `send_to_processing`, `sell_product` (graded lot), `manage_livestock action:collect`.
+- **Handler:** grade and live weight read from persisted animal/cohort, never from seller input.
+- **Night settlement:** `postLedgerEntry` posts receivables once; `scoreFarmRun` includes them.
+- **Observation:** grade/weight disclosures in `buildObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-Grade/live weight from persisted truth (pass). Piglet cannot pass as market pork (pass at source). Withdrawal/quarantine animals unsellable (pass). Price literals are doc drift (SW-07).
+- SW-07 (Low): cite catalog/market price symbols rather than stale literals.
+- Now-fixed: piglet cannot be passed off as market pork; sale and processor gates share the same persisted truth.

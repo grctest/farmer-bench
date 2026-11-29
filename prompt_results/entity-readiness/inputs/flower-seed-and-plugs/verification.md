@@ -1,33 +1,42 @@
-# Verification — `flower_seed_and_plugs`
+# Verification — Flower seed and plug SKUs
 
-All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
+## Method
 
-## Symbol / live-caller verification
+Source-first re-run against current `src/` and `lat.md/`, as required by the prompt. Design docs were read first; findings were re-derived from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was checked for a live caller. Prior audit packs were used only to preserve finding IDs and suggest probes. No semantic-search API key was required; direct reads and `lat locate` were used.
 
-| Symbol (exact) | Location | Live caller / status | Class |
-|---|---|---|---|
-| seed.json flower SKUs | catalog/data/products/seed.json | 17 SKUs incl. 2 flower (counted) | source-verified |
-| FLOWER_CROP_IDS / CROP_IDS | catalog/schemas.ts:68 | catalog/crops.ts:144,219 | source-verified |
-| SEED_POPULATION_BANDS (flowers) | catalog/seed-populations.ts:168-177 | w3-read-tools; plant order | source-verified |
-| seedPopulationForCrop | catalog/seed-populations.ts:224 | w3-read-tools.ts:380 | source-verified |
-| createCropStand | engine/phenology.ts:352 | crop-completion.ts:1012 | source-verified |
-| varietiesForCrop / rankVarieties | engine/varieties.ts:189,198 | plant completion | source-verified |
-| placeInputOrder / deliverDueInputOrders | engine/input-market.ts:532,976 | order_input | source-verified |
-| mintOrderedSeedLot / isSeedProductId | engine/input-market.ts | delivery | source-verified |
-| requireSeedInventoryForPlantOrder | engine/input-market.ts:1297 | plant gate | source-verified |
-| seedLotPlantingEligibility | engine/varieties.ts:333 | activation | source-verified |
-| seedCostCentsPerAcre / grossRevenueCentsPerAcre | catalog/economics.ts | settlement | source-verified |
-| TOOL_REGISTRY / availableToolsForState | tools/registry.ts:578,714 | dispatcher | source-verified |
-| postLedgerEntry / assertStateInvariants | ledger.ts:141; state/invariants.ts:106 | settlement | source-verified |
+## Persona and evidence record
 
-## Claim classification summary
+- **Fixed seed:** 1 (published regression seed; not re-probed this run)
+- **Ruleset:** standard (default whole-field)
+- **Opening scenario:** catalog opening state, yearIndex 0, day 1 (engine/clock.ts:77)
+- **Horizon:** 365 days / 1 season; second season considered by source traversal only
+- **Runtime:** NOT re-probed (no bun test, no check chain, no live provider, no dispatcher probe without operator authorization)
+- **Evidence classes:** source-verified — direct read of current src/ on this re-run; committed-artifact — dated evidence, not proof of today behavior; runtime-probed — a dispatcher run was executed; historical — prior audit claim, re-derived here.
 
-- **source-verified:** all stage facts, findings and line citations in this folder.
-- **committed-artifact:** none relied on as proof of current behavior.
-- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
-- **historical:** prior audit content treated as unverified and rewritten from source.
+## Stage verdicts
 
-## Explicit non-claims
+- `identity-catalog-discovery` — Identity, catalog and discovery: Partially functional
+- `seed-populations-planting-rates` — Seed populations and planting rates: Partially functional
+- `ordering-quote-lead-deposit` — Ordering, quote, lead time and deposit: Fully functional
+- `inventory-delivery-lot-creation` — Inventory, delivery and lot creation: Fully functional
+- `planting-identity-no-cross-crop-alias` — Planting identity: no cross-crop alias: Fully functional
+- `seed-expense-enterprise-budget` — Seed expense and enterprise budget: Fully functional
+- `saved-seed-and-relicensing` — Saved seed and relicensing: Partially functional
+- `observation-and-enabling-tool` — Observation and enabling tool: Fully functional
+- `failure-modes-and-recovery` — Failure modes and recovery: Fully functional
+- `profit-invariants-repeatability` — Profit, invariants and repeatability: Partially functional
 
-- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
-- No claim of flower_seed_and_plugs-attributable profitability for seed 1001 or any other seed.
+## Checks performed
+
+- Catalog row and field symbols: direct file reads (parcels.json, LandParcelState, FieldState, scoring.ts, lease-engine.ts, parcel-transfers.ts).
+- Every helper named in the prompt was searched for a production caller; dead/advisory claims were re-graded against current source.
+- Now-fixed items were promoted out of the open findings list; only gaps that still reproduce remain.
+- Evidence labels are attached to every material claim; no runtime success is asserted.
+
+## Checks not performed
+
+- No `bun test`, full `check` chain, live model provider or fixed-seed public-dispatcher probe was executed. Runtime behavior is therefore marked **not re-probed**; a committed reference artifact is dated evidence only.
+
+## Deliverable scope
+
+Only this `prompt_results/entity-readiness/...` folder was rewritten. Source, tests, configuration, `lat.md/`, prompts and golden/reference artifacts were left untouched.

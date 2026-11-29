@@ -1,49 +1,21 @@
-# Stage 9 — Harvest execution, stem/bunch units and quality
+# Stage 9 — Harvest execution, stem/bunch units and quality — Fully functional
 
-## Claim under audit
-
-Verify handler, rollback and no oilseed conversion.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` → harvest |
-| Registration + availability predicate | work-order registry + capability gate |
-| Handler | crop-completion.ts#applyFlowerHarvestCompletion:1250-1422; harvest.ts#harvestToInventory:547 |
-| Engine mutation | Bunch lot minted; soil debited; stand counter increments |
-| Scheduler / Night caller | Scheduler binds cutter/crew |
-| Persisted state + invariants | Inventory lot; field soil |
-| Observation / alert | Rejection codes + enablingTool |
-| Ledger / NAV settlement | Inventory posting |
-| Exact source symbols | crop-completion.ts:1347-1385; flower-contract.ts:25,87; market-sale-paths.ts:38-71 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Integer bunch lot | harvest.ts:582-588 | source-verified | PASS |
-| 2 | Florist grade persisted | crop-completion.ts:1375; grade-discounts.ts:61-64 | source-verified | PASS |
-| 3 | No bushel conversion | market-sale-paths.ts:38-71 | source-verified | PASS |
-| 4 | Rejected work rolls back | crop-completion.ts:1272-1282 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Integer bunch lot unique per cut | crop-completion.ts:1305-1324; harvest.ts#harvestToInventory | source-verified | Settled | `FL-<order.id>`, unit bunch. |
+| Florist grade persisted; caller cannot relabel | flower-quality.ts#isFlowerGrade; crop-completion.ts:1273; grade-discounts.ts | source-verified | Effective | Storm-damaged stem cannot be grade a by label. |
+| No bushel/lb conversion at sale | market-sale-paths.ts#bushelOnlyLotBlock; markets.json#oil_crush crop_ids=[sunflower] | source-verified | Executed | Oil crush rejects bunches. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 9 verdict: stem-cut execution is live and distinct from oilseed.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — Labour and inventory post once per cut — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

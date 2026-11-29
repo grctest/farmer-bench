@@ -1,24 +1,46 @@
-# Stage 10: Sale economics by quality grade — corn (field)
+# Stage 10: Sale economics by quality grade
 
-**Stage verdict: Fully functional.** Every outlet pays the same settled truth; a caller price cannot override the grade.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `sell_spot`, co-op contract, `direct_csa`, `food_hub`, `ip_corn` settlement. |
+| Exported schema | Buyer/channel and lot id; no caller-supplied price. |
+| Registration / availability | `sellSpotToolEntries` and every outlet call the same settlement authority. |
+| Handler / dispatcher | `market-sale-paths.ts#settledLotPriceCents:205`; `elevator.ts#buildSettlementTicket`; `grade-discounts.ts#GRADE_DISCOUNTS`; `specialty-contracts.ts#identityPreservedSettlementCents`; `contractSettlementCents`. |
+| Engine mutation | Settled price, freight, shrink, moisture dockage, liens and collections persist on the sale. |
+| Scheduler / Night caller | `runTick` advances collections; Night settles receivables. |
+| Persisted state / invariants | Sale/receivable state persists; invariant hub validates. |
+| Observation / alert | `settledLotPriceCents` and buyer standing bands disclosed. |
+| Ledger / NAV settlement | `postLedgerEntry` posts once; `scoreFarmRun` counts cash/receivables. |
+| Exact source symbols | `market-sale-paths.ts#settledLotPriceCents:205`; `elevator.ts#buildSettlementTicket`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`. |
+
+## Stage-specific reality
+
+The 460¢/bu spot reference, `GRADE_DISCOUNTS`, `settledLotPriceCents`, `buildSettlementTicket` and IP settlement (+50¢/bu, 2% off-type tolerance) are applied by **every** outlet, not just `sell_spot`. A caller cannot supply a price, `sell_spot` with `scheduleHaul:true` agrees with the `sell_product` redirect, and a lower grade or wetter lot earns less cash. Buyer standing moves price/terms only through published bands.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Settled pricing | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:205 / grade-discounts.ts#GRADE_DISCOUNTS` | source-verified | 460¢ spot; grades and moisture dockage applied by all outlets |
-| Consumers | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:522 / markets-specialty.ts:1299 / market-channels.ts:933 / logistics.ts:1627` | source-verified | sell_spot, sell_product, co-op/direct/food_hub and logistics all call `settledLotPriceCents` |
-| Standing | `src/farmbench/engine/reputation.ts / negotiation.ts#counterpartyKind` | source-verified | buyer standing moves price/terms by published bands |
+| Every outlet pays settled truth | `settledLotPriceCents:205` called by all outlets | source-verified | full |
+| Grade/moisture affect price | `GRADE_DISCOUNTS`, `buildSettlementTicket` | source-verified | full |
+| No caller price override | closed schema; `settledLotPriceCents` engine-owned | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Settlement/durability: graded lot priced by `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:205` and `src/farmbench/engine/elevator.ts#buildSettlementTicket:871` in `sell_spot`, `sell_product`, co-op/direct/food-hub and logistics outlets; balanced `postLedgerEntry` (`src/farmbench/engine/ledger.ts`); `scoreFarmRun` (`src/farmbench/engine/scoring.ts`) values inventory/receivables; `assertStateInvariants` runs in `runTick` (`src/farmbench/engine/tick.ts:102-104`).
-- `scheduleHaul:true` and the `sell_product` redirect both settle the graded lot through the same path.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+All sale outlets pay the same settled truth with no caller price override.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

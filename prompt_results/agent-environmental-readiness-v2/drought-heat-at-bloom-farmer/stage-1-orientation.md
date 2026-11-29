@@ -1,13 +1,18 @@
-# Stage 1 — Orientation (drought-heat at bloom)
+# Stage 1 — Orientation (drought-heat-at-bloom farmer)
 
-**Intent.** Before committing hives the agent must see climate regime, drought state and heat forecasts (`lat.md/weather.md#Climate regimes`, `lat.md/events-markets.md#Events`).
+**Purpose.** Can the agent see the climate regime, drought state and heat forecasts before committing hives?
 
-**Source-verified chain [S].** `get_apiary_quality` (`foundation.ts#apiaryQuality:609-663`) is registered and reports grade, health, population, `miteLevel`, `winterRisk`, `forageDearthTicks`, `placement`. `get_field_status` is a registered tool; observation carries regime/climate/heat-dome and drought-forage views (`observe.ts:1905-1939`, `observe-alerts.ts:1041-1051`) with `enablingTool` hints. `workWindowForDay` is auto-enabled by the climate system (`weather.ts:1081`).
+## What works
 
-**Runtime probe [R].** Seed 1 year 1 draws `neutral` with the shipped catalog, `drought` via the no-catalog fallback (`weather.ts:856`) — the regime the agent sees depends on catalog availability (F34-03).
+`get_climate` reports a real seeded regime (`weather.ts#climateRegimeForYear`, `:851-875`; committed regime catalog `regimes.json`). `ApiaryObservation` (`observe.ts:1005-1046`) publishes `forageIndex` (computed with drought severity when active, `observe-views.ts:2017,2083`), `smokeTaintPct`, `varroaSeasonFactor`, `winterRisk` and storage fields; `workWindow` assessments with smoke/lightning codes are published (`observe-views.ts:1196-1260`). Field-level heat is alerted: `crop:flowering_heat` from `floweringHotDays` (`observe-alerts.ts:1049-1052`), and water/drought alerts from `droughtSeverityForState` (`:2014-2060`). `get_climate` also exposes `enabledExtremePack` (`observe.ts:2025`). `source-verified`; design intent in `lat.md/weather.md#Climate regimes` and `lat.md/events-markets.md#Events`.
 
-**Findings.**
-- **Medium (F34-06) [S]** — `get_apiary_quality` omits drought severity, smoke taint, siting hazard and varroa season that `ApiaryObservation` (`observe.ts:948`) exposes; the agent cannot read the drought/heat hive state from the primary quality tool. **Fix:** add the four fields to the quality row.
-- **Low (F34-07) [S]** — food-safety observation honey view (`observe.ts:543-557`) reads stale `moisturePct`/`floralPurityPct`, so it reports default 18 %/90 % instead of persisted `honey*` values. **Fix:** read persisted field names.
+## What is broken / missing
 
-**Resolved (verified, no longer a finding):** regime/heat-dome observations are registered and reachable before loss.
+**OPEN F34-06 (MEDIUM) — `get_apiary_quality` omits drought/heat hive signals.** `tools/registry/foundation.ts:609-663` returns grade, moisture/purity, standing, extraction, health/population/honey/mite/queen, feed ETA, withdrawal, placement, split/winter risk, geography and dearth ticks — but no `droughtSeverity`, smoke taint, siting hazard or `varroaSeasonFactor`, all of which `ApiaryObservation` carries. An agent reading the primary quality tool cannot see the regime stress it is meant to hedge. `source-verified`.
+
+**OPEN F34-07 (LOW) — stale honey-grade fields in food-safety observation.** `observe.ts:558-572` reads `view.moisturePct`/`view.floralPurityPct` (and `view.smokeTaintPct`) via an unsafe cast on `ApiaryState`; the persisted names are `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`), so the reported grade falls back to 18%/90% and can disagree with the graded lot. `source-verified`.
+
+## How to fix
+
+- Add `droughtSeverity`, `smokeTaintPct`, `sitingHazardFactor` and `varroaSeasonFactor` to the `apiaryQuality` row in `foundation.ts:634-662`, drawn from state and the same helpers used by `projectApiaryBlocks`.
+- In `observe.ts:558-572`, read `colony.honeyMoisturePct`, `colony.honeyFloralPurityPct` and `colony.smokeTaintPct` directly instead of the cast aliases.

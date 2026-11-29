@@ -1,27 +1,31 @@
-# Deer pressure — verification record (re-run 2026-11-28)
+# Verification record — Deer pressure
 
-## What was verified
+Re-audited 2026-11-28 at HEAD `b170effb` (prior pack: `b22a8a34`; five newer commits changed `wildlife.ts` and its registry entry). All claims `source-verified` direct reads unless labelled.
 
-- Direct reads at HEAD `b22a8a34` of `src/farmbench/engine/wildlife.ts`, `pests.ts` (`economicThresholdPressure`), `agronomy.ts` (`fieldPestQuality`, `wildlifeFieldFactor` call), `tick.ts` (`runTick`), `observe.ts`, `state/field-state.ts`, `tools/registry/wildlife.ts`, `tools/registry.ts` (`TOOL_REGISTRY`, `availableToolsForState`, `providerVisibleTools`, `exportToolSchemas`), `tools/registry-types.ts` (`normalizeToolArgKeys`), `tools/input-schema-fallbacks.ts` + `.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, and `lat.md/precision-agronomy.md`, `lat.md/tool-catalog.md`, `lat.md/tools.md`, `lat.md/remediation-state.md`, `README.md`, `CHANGELOG.md`.
-- Exact symbol/line citations in all eight stage documents, including the per-species arithmetic for the two published thresholds (0.053 vs 0.024/0.067 for `deer`).
-- Git history for the wildlife tool registry and the payback-flag commit (`d65e9624`, 2026-11-28).
-- Schema key membership for `enforcePayback` in both `input-schema-fallbacks.json` (`tools` and `all`) and `CROSSFIX_HANDLER_ARG_KEYS`.
+## Docs read
 
-## What was NOT verified
+`lat.md/precision-agronomy.md#Vertebrate pests` / `#Seeded pressure` (documents triangular draw, no baseline, 0.18 cap, default enforcement), `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, current-map docs and root `README.md`/`CHANGELOG.md`.
 
-- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
-- No runtime proof that a scout or install succeeds through the dispatcher; no runtime proof of tick/year-boundary persistence.
-- Prior audit folders were not consulted for current status; they are **historical** only.
+## Source reads and caller sweeps
 
-## Evidence classification
+| Symbol | Location | Result |
+|---|---|---|
+| `WILDLIFE_PROFILES.deer` | `wildlife.ts:27-36` | peak 210, spread 150, vulnerable 0–365, damage 0.045 — matches prompt |
+| `WILDLIFE_CONTROLS` | `wildlife.ts:89-129` | deer_fence 5,200¢/0.78, repellent 900¢/0.38 target deer |
+| `wildlifePressure` | `wildlife.ts:216-222` | stream draw × triangular band, no 0.25 baseline (WLD-deer-02) |
+| `MAX_WILDLIFE_DAMAGE_SHARE` | `wildlife.ts:147` | 0.18, not 0.4 (WLD-deer-01) |
+| `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | `wildlife.ts:150` | 100,000 — matches prompt |
+| `economicThresholdForSpecies` | `wildlife.ts:310-327` | single authority at `:480` (damage) and `:367` (decision) — resolved |
+| `wildlifeFieldFactor` | `wildlife.ts:465-487`; `agronomy.ts:1153` | 1 without seam; damage capped 0.18; trailing factor in `fieldPestQuality` |
+| `installWildlifeControl` | `wildlife.ts:595-695` | acres-scaled cost, 4-cap, habituation, duplicate/cash rejection, totals |
+| tool schema | `tools/registry/wildlife.ts:111-131`; `schema-extras.ts:20-45`; `tools/registry.ts:606-608` | hand-written schema admits `advisoryOnly`; default enforcement on — resolved |
+| `recordWildlifeObservation` | `wildlife.ts:701-730` | all-zero skip — resolved |
+| `wildlifeAlerts` | `wildlife.ts:749`; `observe-views.ts:2662` | published with enabling tool |
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage claims, values, line numbers and the schema-membership check (direct reads, 2026-11-28) |
-| committed-artifact | Commit `d65e9624` (2026-11-28) as dated evidence of the payback-flag change; not proof of today's runtime behavior |
-| runtime-probed | None |
-| historical | Pre-existing `prompt_results/entity-readiness/**` files, deliberately not used for status |
+## Trace chain
 
-## Verdict reconciliation
+`TOOL_REGISTRY` (`scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`) → `invokeTool` → `recordWildlifeObservation`/`installWildlifeControl` → `runTick` → `wildlifePressure`/`wildlifeFieldFactor` → `agronomy.ts#fieldPestQuality` → yield/lot quality → `buildObservation`/`wildlifeAlerts` → `postLedgerEntry` → invariants.
 
-Overall **Partially functional**: the technical loop is source-verified present (`repellent`/`deer_fence` target `deer`; damage reaches persisted `pestQuality`; tools and alerts are registered once), but prompt constants/formula are stale, the two published thresholds diverge, the payback gate is advisory by default, and the new enforcement flag is blocked by both schemas. Economics and persistence were not runtime-established, so no profitability claim is made.
+## Evidence classes / not probed
+
+`source-verified` for symbols above; `committed-artifact` for root baseline/prior packs; `historical` for stale prompt formulas/caps and resolved finding IDs; **`runtime-probed`: none**. No dispatcher run, `bun test`, check chain or model provider.

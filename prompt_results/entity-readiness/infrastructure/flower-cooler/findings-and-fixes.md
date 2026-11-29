@@ -1,52 +1,49 @@
 # Findings and fixes — flower cooler
 
-All findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. Overall: 1 Critical, 3 High, 2 Medium, 0 Low. Re-verification found **no finding resolved**; prior packs are **historical/committed-artifact**. Direct search confirms `flower_cooler` appears nowhere in `src/farmbench`.
+All active findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. 1 Critical, 0 High, 4 Medium, 0 Low active. Prior packs are **historical/committed-artifact**.
+## F-C1 [Critical] cooler engine assets are unreachable — no build tool or opening instance
 
-## F-C1 [Critical] No `flower_cooler` asset kind, structure or bunch-capacity field
+**Evidence (source-verified).** Corrected premise: `INFRASTRUCTURE_ASSET_KINDS` now includes `flower_cooler` (`infrastructure-assets.ts` 137-151), `infrastructureDueDay` returns `FLOWER_COOLER_DUE_DAY=150` and cost `FLOWER_COOLER_CAPITAL_CENTS=400,000` (`infrastructure-service.ts` 27-28, 65-66, 84), `StructureState` has `bunchCapacity` (`state/storage-state.ts` 34), and `buildFlowerCoolerStructure` (`infrastructure-assets.ts` 423-487) creates the structure+asset with resale basis. BUT `buildFlowerCoolerStructure` has no caller (grep across `src/farmbench`), `build_structure` (`tools/registry/structures.ts` 315-323) accepts only barn/machine_shed/grain_bin_hopper, and `flowerCoolerStructureTemplate` (`scenario.ts` 136-152) is never called — `lat.md/flowers.md` line 43 confirms it does not change the opening farm. The prior "no kind" finding is re-scoped to reachability, not deleted.
 
-**Evidence.** `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts` 134-147) is a closed list of 12 kinds with no cooler; `addInfrastructureAsset` rejects unknown kinds (253-255) and `assertInfrastructureState` validates against the same list (1306-1312). `STRUCTURES` (`scenario.ts`) has no cold store and `StructureState` (`state/storage-state.ts`) has no bunch-capacity field. `infrastructureDueDay`/`infrastructureRegistrationCostCents` (`infrastructure-service.ts` 36-80) have no cooler case.
+**Fix.** Add `flower_cooler` to `build_structure` enum and dispatch `buildFlowerCoolerStructure`; optionally add the template to a documented opening scenario.
 
-**Fix.** Add `'flower_cooler'` to `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts` 134), add due-day/cost cases (`infrastructure-service.ts` 36-80), add a cooler row with `capacityUnit:'bunch'` in `STRUCTURES` (`scenario.ts`) and a `bunchCapacity` field in `StructureState` (`state/storage-state.ts`).
+**Regression.** + build a uniquely identified cooler with condition 100 and 2,400-bunch capacity, one cash debit, invariant holds; − duplicate build or forged capacity rejected with no state change.
 
-**Regression.** + register a uniquely identified cooler with condition 100 and published bunch capacity; invariant passes; - unknown kind/duplicate id rejected with no cash/state change.
+## F-C3 [Medium] sale/grading tools still do not require a working cooler
 
-## F-C2 [High] No bunch-capacity entry gate or over-capacity rejection
+**Evidence (source-verified).** `flowerCoolingGate` is called only in `tools/registry/storage.ts` 1073 (hold). Sale path `tools/registry/market-channels.ts` 612-640 bypasses the moisture gate for bunch units but never calls `flowerCoolingGate`; a graded bunch sale is not gated on a serviceable cooler. The hold gate is a partial enabling tool, not an end-to-end one.
 
-**Evidence.** `holdFlowers` (`tools/registry/storage.ts` 1034-1131) validates lot identity/quantity and writes setpoints then returns OK; it never sums held bunches against a structure capacity and has no `OVER_CAPACITY`/`COOLER_FULL` code. `storageCapacityAvailable`/`binEntryAllowed` are bushel/moisture based and not reused (correctly — but no bunch equivalent exists).
+**Fix.** Add a cooler precondition in `availableToolsForState`/sale gate for `cut_flowers`/`sunflower_flowers` grade/sale actions, requiring a cooler with capacity and `failed !== true`.
 
-**Fix.** In `holdFlowers` resolve the cooler structure and `bunchCapacity`, sum already-held bunches, accept only remaining capacity and return `COOLER_FULL` with `enablingTool:'sell_product'`; reject forging a bunch quantity.
+**Regression.** + sale with a failed/absent cooler refused with a named enabling tool; − healthy loaded cooler permits grade-aware sale.
 
-**Regression.** + half-full cooler accepts only remaining bunches; - over-capacity deposit refused non-destructively, lot stays unheld.
+## F-C4 [Medium] no operating/energy cost posted on live ticks
 
-## F-C3 [High] Cooler is not an enabling tool
+**Evidence (source-verified).** `buildFlowerCoolerStructure` posts one construction entry and `flower-enterprise.ts#coolerCostCents` (50-54) aggregates ledger memos beginning `Build flower cooler`/`Flower cooler`, but no caller posts a recurring energy/handling cost, so the aggregator has nothing to sum on live ticks.
 
-**Evidence.** `availableToolsForState` (`tools/registry.ts`) has no cooler precondition; `projectInfrastructureView` (`observe-views.ts` 1539-1637) has no cooler/capacity/setpoint/load view; sale tools consume decayed grade via `settledLotPriceCents` (`market-sale-paths.ts` 205) and `GRADE_DISCOUNTS` (128-129) but never require a working cooler.
+**Fix.** Post energy/handling cost from persisted cooler setpoints on each Night or per hold action via `postLedgerEntry` with a unique memo.
 
-**Fix.** Add a cooler availability predicate in `availableToolsForState` gating grading/sale of `cut_flowers`/`sunflower_flowers` bunches on a cooler with capacity and `failed !== true`; add a cooler view in `buildObservation` exposing capacity, setpoints, load, nights held and next enabling tool.
+**Regression.** + Night holding posts one energy cost and the budget reflects it; − duplicate Night tick posts nothing extra.
 
-**Regression.** + sale with failed/absent cooler refused with named tool; - healthy loaded cooler permits grade-aware sale.
+## F-C5 [Medium] nightly decay reads stamped lot values, not live cooler condition
 
-## F-C4 [High] No construction cost, operating cost, NAV or resale
+**Evidence (source-verified).** `advanceFlowerQuality` (`flower-quality.ts` 138-189) is live from `crop-quality.ts` 1028-1049 but reads `storageQuality.holdingTempC/RhPct` stamped at hold time, not the cooler's current condition or setpoints. `failedStorageSpoilageFactor` (`infrastructure-assets.ts` 948-969) now includes `flower_cooler` and is consumed on the sale side (`market-system.ts` 388), but a failed cooler does not accelerate nightly decay.
 
-**Evidence.** `STRUCTURE_BUILD_SPECS` (`infrastructure-assets.ts` 207-239) covers only barn/machine_shed; `buildFixedStructure`/`buildGrainBinStructure` (285-407) have no cooler variant. `holdFlowers` posts no `postLedgerEntry`. `collectRawSums` (`scoring.ts` 557-565) and `infrastructureAssetNavValueCents` (`scoring-nav-helpers.ts` 35-48) have no cooler bucket; resale is machinery/structure based.
+**Fix.** Have `advanceFlowerQuality` read the linked cooler structure/asset state and apply `failedStorageSpoilageFactor` at Night.
 
-**Fix.** Add a cooler build spec and a construction debit in `buildFixedStructure`; post energy/labour from persisted cooler setpoints each Night; include the cooler in `collectRawSums` and price resale via `resaleValueAtCondition`.
+**Regression.** + failed cooler raises nightly decay and grade falls faster; − repair restores the published curve without recharging cash.
 
-**Regression.** + build -> cash debited once and NAV rises by condition-priced basis; Night holding posts energy cost; - duplicate build/repeated Night no double charge.
+## F-C6 [Medium] economic viability not established
 
-## F-C5 [Medium] Setpoints are per-lot, not a cooler asset with failure/weather path
+**Evidence (source-verified).** Construction/resale/grade channels are source-verified but the cooler cannot be built through tools and no fixed-seed season was run; no entity-level margin exists.
 
-**Evidence.** `holdFlowers` stores `holdingTempC`/`holdingRhPct` on `lot.storageQuality` (storage.ts 1100-1113). `advanceFlowerQuality` (`flower-quality.ts` 134-151) reads those lot values; no cooler asset exists to fail, be weather-damaged or spoil lots faster via `failedStorageSpoilageFactor` (bin/silo only, `infrastructure-assets.ts` 700-719).
+**Fix.** After F-C1/F-C4, add a seeded 365-day cooler scenario booking construction, energy, repair, grade preservation and resale.
 
-**Fix.** Move setpoints to cooler `StructureState`/asset; have `advanceFlowerQuality` read the cooler's condition/setpoints; route `applyStructureWeatherDamage` and `failedStorageSpoilageFactor` to the cooler kind.
-
-**Regression.** + failed cooler raises decay multiplier and grade falls faster; - repair restores published curve without recharging cash.
-
-## F-C6 [Medium] Economic viability not established
-
-**Evidence.** No cooler cost/revenue loop exists (F-C4) and no fixed-seed season was run. **Fix:** after F-C1/F-C4, add a seeded 365-day cooler scenario booking construction, energy, repairs, grade preservation and resale. **Regression:** + margin reconciles to ledger and preserved grade earns more than a warm hold; - omitting cooler yields lower realized grade price.
+**Regression.** + margin reconciles to ledger and preserved grade earns more than a warm hold; − omitting cooler yields lower realized grade price.
 
 ## Re-verification / now-fixed items
 
-- **None.** All six findings remain source-verified.
-- Confirmed-positive (not a fix): `holdFlowers` derives setpoints from the catalog profile (`holdingSource: 'catalog'`) and ignores caller-supplied temp/RH/grade/price via `ignoredArgs` (storage.ts 1084-1091).
+- **F-C2 — RESOLVED:** bunch-capacity entry gate is live. `holdFlowers` (`tools/registry/storage.ts` 1073-1088) calls `flowerCoolingGate` and `flowerCoolerCapacityGate`; the latter (`infrastructure-assets.ts` 379-421) returns `COOLER_FULL` with capacity/held/remaining detail and accepts only the remaining capacity. The prior "no capacity gate" finding no longer reproduces.
+
+- **Still present:** F-C1, F-C3, F-C4, F-C5, F-C6.
+- No source, test, config, catalog or `lat.md/` file was modified during this audit.

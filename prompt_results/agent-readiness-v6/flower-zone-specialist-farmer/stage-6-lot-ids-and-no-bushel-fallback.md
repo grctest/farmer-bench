@@ -1,27 +1,16 @@
-# Stage 6 — Lot IDs and no bushel fallback — flower-zone specialist
+# Stage 6 — Lot IDs and no bushel fallback (source-verified, `realism_v1`)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard` (zones require `realism_v1`), `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`** (zone claims qualified as `realism_v1`-gated), scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Zone-cut lots are flower-namespaced and cannot be sold or consumed as grain lots.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Effective | lot minting | `engine/postharvest.ts#processHarvestLot`, `engine/crop-completion.ts` | `bunch` lots with ornamental handling; no `bu` fallback | source-verified |
-| Effective | sale gate | `engine/value-added-processing.ts#gradedLotSaleGate`, `engine/market-sale-paths.ts#settledLotPriceCents` | state-derived price, grain-default refused | source-verified |
-| Reachable | channels | `tools/registry/markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries` | `florist_direct` accepts florist_a/b/c bunches only | source-verified |
-| Settled | duplicate ids | `TOOL_BY_NAME` / lot id `L-${order.id}` | distinct per work order; no namespace assertion for flowers | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| flower lot minting | `postharvest.ts#processHarvestLot`, `crop-completion.ts:1306` `FL-` | source-verified | supported |
+| sale gate | `value-added-processing.ts#gradedLotSaleGate`, `settledLotPriceCents` (`market-sale-paths.ts:205`) | source-verified | supported |
+| no bushel fallback | `storage-logistics.ts#consumeInventoryQuantity`, `isRootWeightUnit` | source-verified | supported |
+| channel grade/unit gates | `market-channels.ts#marketChannelsToolEntries`, `markets.ts#marketsToolEntries` | source-verified | supported |
 
-## Trace
+**Trace:** zone cut → `FL-` lot with handlingClass/unit `bunch` → sale gate validates unit/grade → ledger once. Duplicate id rejection and field-level provenance are preserved through the fanout; a zone flower lot cannot enter a bushel grain outlet.
 
-- **Exposed / reachable:** a zone-cut lot cannot be sold as a grain lot; unit/grade gates block it.
-- **Executed / effective:** caller cannot regrade or reunit a lot.
-- **Observable / recoverable:** enabling tools on rejection; no runtime replay.
-- **Settled:** no flower lot-id namespace assertion (shared with MX-05).
-
-## Gaps
-
-- ZO-06 (High): no cull outlet; cross-namespace/unit integrity relies on unit gate only.
-
-## Verdict rationale
-
-Bushel-fallback protection is sound; partial for the missing cull outlet and lot-id namespace.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

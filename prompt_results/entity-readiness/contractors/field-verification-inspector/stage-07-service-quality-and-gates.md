@@ -1,57 +1,42 @@
-# Stage 7: Service quality and gates
+# Stage 7: Service quality and gates — Field verification inspector
 
-Re-audit of the inspector against current source for stage 7 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+**Stage verdict: Fully functional.** Every check kind turns on real records.
 
-## Complete trace
+## Trace (current source)
 
-| Element | Current source state |
+| Item | Detail |
 |---|---|
-| Public tool / action | `verify_field` and `verify_ecosystem_credits` in `tools/registry/scheduler.ts`, each once; VERIFY_CHECK_KINDS admits the eight kinds (foundation-seams.ts:60). |
-| Exported schema | `registry.ts#exportToolSchemas` admits dig_check, coverage_check, loss_check, stand_count, spray_card, feed_audit, bin_probe, calibration_check as required alternatives; no shadow registration. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `scheduler.ts#verify_field:648-1050` validates checkKind, builds a synthetic WO (`WO-...-V`, machine id 'STANDALONE-AUDIT' fallback) and calls `recordVerificationOutcome`. |
-| Engine mutation | `verification.ts#evaluateVerificationCheck:253` compares effect data to COMBINE_BOUNDS/SPRAYER_BOUNDS, planter depth and skill; `recordVerificationOutcome:700` persists finding/reworkHours and settles the 5,000c credit once. |
-| Scheduler / Night caller | Verification reads completed work-order effects; rework hours are reported through the scheduler/observation surface. |
-| Persisted state / invariants | Verification outcomes under extendedSystems; `traceabilityCreditCents === cleanAuditCreditCents(state)` checked by the invariant hub. |
-| Observation / alert | buildObservation publishes PASS/ISSUE_FOUND, reworkHours and operations-log coverage; enabling tools are named for failed checks. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | engine/verification.ts#evaluateVerificationCheck#currentVerificationOutcomes#verificationFieldsFor#recordVerificationOutcome#cleanAuditCreditCents; state/foundation-seams.ts#VERIFY_CHECK_KINDS#COMBINE_BOUNDS#SPRAYER_BOUNDS; tools/registry/scheduler.ts#verify_field |
-
-## Stage-specific reality
-
-All eight kinds have a live comparison path; verify_ecosystem_credits requires agent-filed operations-log evidence.
+| Public tool/action + exact schema | All eight check kinds. |
+| Registration and availability predicate | COMBINE_BOUNDS/SPRAYER_BOUNDS, planter depth and skill in bounds. |
+| Handler and validation/normalization | Each kind has a live comparison path (`verification.ts:253-560`). |
+| Engine mutation | `verify_ecosystem_credits` requires agent-filed operations-log evidence (`:737-748`). |
+| Scheduler / Night caller | No Night dependence. |
+| Persisted state + invariants | Effect/evidence persisted. |
+| Observation / alert / deadline | Status discloses evidence requirement. |
+| Ledger / NAV settlement | No premium/credit without evidence. |
+| Exact source symbols | verification.ts:253-560,737-748; precision-agronomy bounds |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol / citation | Evidence class | Gate result |
-|---|---|---|---|
-| Exported schema admits all eight check kinds | `state/foundation-seams.ts#VERIFY_CHECK_KINDS:60; scheduler.ts:571` | source-verified | full |
-| Compliance docs enumerate the same eight kinds | `lat.md/compliance-trade.md:55` | source-verified | partial — L-2 |
-| Outcome gates rework and credit | `verification.ts#evaluateVerificationCheck#verificationFieldsFor` | source-verified | full |
-| A later PASS cannot clear an ISSUE without rework | `verification.ts#verificationFieldsFor:808-846` | source-verified | full — H-1 fixed |
-| verify_field respects scheduler capacity/qualification | `scheduler.ts#verify_field:773-798` | source-verified | partial — M-1 |
-| Credit posts once and is counted in scoring | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | PASS | See trace above |
+| Reachable | PASS | See trace above |
+| Executed | PASS | See trace above |
+| Effective | PASS | See trace above |
+| Observable and recoverable | PASS | See trace above |
+| Settled and durable | PASS | See trace above |
+| Repeatable and economical | PASS | See trace above |
 
-## Gate assessment
+## Findings raised at this stage
 
-| Gate | Status |
-|---|---|
-| Exposed | full |
-| Reachable | full |
-| Executed | full |
-| Effective | full |
-| Observable | partial |
-| Settled | full |
-| Repeatable | full |
+L-2 (docs).
 
-## Findings
+## Scope note
 
-None specific to this stage.
+Inspector and check systems; full machinery calibration, precision-agronomy math and other specialists are out of scope.
 
-## Stage verdict
+## Re-run evidence note
 
-Eight kinds have live comparison paths; ecosystem credits need operations-log evidence.
-
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.

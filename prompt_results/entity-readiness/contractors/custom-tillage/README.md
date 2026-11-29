@@ -1,49 +1,46 @@
 # Custom tillage — FarmBench entity audit (re-run 2026-11-28)
 
-Entity: the single hireable `till` custom-hire service. This re-audit re-derived every claim from current `src/` and `lat.md/`; the 2026-11-27 deliverables were replaced, not edited.
+Entity: the single custom-hire service `till` ("Custom tillage"). Every claim below was re-derived from current `src/` and `lat.md/`; this folder fully replaces the prior deliverables.
 
-Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
+**Overall verdict: Partially functional.** Technical support: Partially functional. Economic result: Not verifiable (source-only).
 
-Identity: `till` is a first-class `ContractorService` with engine label and operation `till`.
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only; no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report, not proof of current behavior), **runtime-probed** (none — no public-dispatcher probe was authorized), **historical** (superseded claim). Source-derived arithmetic can prove an impossibility but cannot prove a dispatcher path succeeds. No `bun test`, check chain or live provider was run.
 
-Persona adopted (not probed): fixed seed `farmbench` (handler fallback), ruleset `standard`, shipped opening farm with a real non-energy field and positive cash, horizon 365 days / 1,460 ticks / four phases. No dispatcher probe or model provider was run; runtime success is never claimed.
+## Stage index (section 3)
 
-Re-verification outcome: C-05 and TILL-06 are **now-fixed** since the prior audit; new finding H-01 was added.
-
-## Findings summary
-
-| Severity | Open | Now-fixed |
-|---|---|---|
-| Medium | 3 | 2 |
-| Low | 2 | 0 |
-
-See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Stage index (§3)
-
-| Stage | Document | Stage verdict | Findings |
+| Stage | Document | Verdict | findings |
 |---|---|---|---|
-| 1 Identity, service ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | C-01, C-04, H-01 |
-| 2 What it does versus what it only records | [stage-02-real-field-effect.md](stage-02-real-field-effect.md) | Partially functional | TILL-06 |
-| 3 Best and worst time to hire: seasonal capacity windows | [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md) | Partially functional | C-01, C-02, C-03, C-04 |
-| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | C-02, C-03, H-01 |
-| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional | C-04 |
-| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | C-03, H-01 |
-| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | C-05 |
-| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | H-01 |
-| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | C-05 |
-| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Fully functional | — |
-| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | C-01, C-03, TILL-06 |
-| 12 Profit, invariants and repeatability | [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Not verifiable (economic); source-only technical | C-05 |
+| 1 Identity, service ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional (source-only) | see findings |
+| 2 Real field effect versus recorded-only | [stage-02-real-field-effect.md](stage-02-real-field-effect.md) | Partially functional (source-only) | see findings |
+| 3 Seasonal capacity windows | [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md) | Partially functional (source-only) | see findings |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional (source-only) | see findings |
+| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional (source-only) | see findings |
+| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional (source-only) | see findings |
+| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional (source-only) | see findings |
+| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional (source-only) | see findings |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional (source-only) | see findings |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional (source-only) | see findings |
+| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional (source-only) | see findings |
+| 12 Profit, invariants and repeatability | [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Partially functional (source-only) | see findings |
 
 ## Cross-cutting documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked, re-verified findings with exact fixes and regression scenarios.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked, re-verified findings with exact fixes and positive/negative regressions.
 - [verification.md](verification.md) — evidence labels, probe status and what remains unproved.
 
-## Headline source facts
+## Finding summary: 3 open, 4 now-fixed
 
-- `BASE_RATE_CENTS.till = 2500`, `PEAK_WEEK.till = 5`, `SEASON_SPREAD_WEEKS = 3`, `BASE_POOL_CREW_DAYS.till = 30` (`contractor-capacity.ts:60-99`); cap `2.5 x 2500 = 6250` cents/acre (`commercial-helpers.ts#CONTRACTOR_RATE_CEILING_MULTIPLE`). — **source-verified**.
-- Real field effect via `applyFieldOperationCompletion` (`machinery.ts:2923-2948`; Night `coop-system.ts:788-799`) — **source-verified**.
-- Night no-till refusal is now specific (`coop-system.ts:995-1017`); `applyFieldOperationCompletion` remains the real residue/soil writer. — **source-verified**.
-- `lat.md/machinery-labor.md:69` publishes peak 6 for till while `PEAK_WEEK.till = 5` (`contractor-capacity.ts:80`) — **source-verified drift** (C-04).
+- **Medium** `C-01` — get_machinery_status now publishes the full multi-week quote table
+- **Medium** `C-03` — next-available-week hint reuses the requested week's capacity context for later candidate weeks in bookContractor
+- **Medium** `C-05` — Night contractor settlement now gates cash affordability
+- **Medium** `H-01` — hire_contractor now carries the externalLaborAllowed availability gate
+- **Low** `C-02` — prompt-named nextWeekWithCapacity is not the live booking scan
+- **Low** `C-04` — lat.md publishes peak week 6 for till while PEAK_WEEK.till = 5 (label drift resolved)
+- **Medium** `TILL-06` — no-till refusal at Night now emits a specific notice
+
+## Now-fixed items (do not carry forward)
+
+- `C-01` — get_machinery_status now publishes the full multi-week quote table (machinery.ts#getMachineryStatusToolEntry.invoke (machinery.ts:632-636) spreads `weeks: row.weeks` and `nextAvailableWeek` alongside `row.weeks[0]`; contractorMarketView builds nine weeks (:446-496).).
+- `C-05` — Night contractor settlement now gates cash affordability (coop-system.ts#settleDueContractorBookings defers up to three nights with CONTRACTOR_BOOKING_DEFERRED when cashCents < costCents (:964-994), expires with a 25% forfeiture and -3 standing (:910-935), and posts the ledger entry only after the gate (:1158-1170). Immediate hire checks cash at hire-contractor.ts:689-698.).
+- `H-01` — hire_contractor now carries the externalLaborAllowed availability gate (hire-contractor.ts#hireContractorToolEntry declares `available: externalLaborAllowed` (:158); availableToolsForState also blocks hire_contractor when external labour is disabled (registry.ts:727-729).).
+- `TILL-06` — no-till refusal at Night now emits a specific notice (coop-system.ts#settleDueContractorBookings:995-1017 emits CONTRACTOR_TILLAGE_CONFLICT with 'Use set_tillage_system before booking; no charge posted.'; hire-time refusal carries TILLAGE_SYSTEM_CONFLICT with enablingTool set_tillage_system (hire-contractor.ts:259-270); applyFieldOperationCompletion still refuses a till order on a no-till field.).

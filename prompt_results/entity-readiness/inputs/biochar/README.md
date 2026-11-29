@@ -1,34 +1,30 @@
-# FarmBench individual-entity audit — `biochar (Biochar, 9,800¢/acre)`
+# FarmBench individual-entity audit — `biochar` (Biochar, 9,800¢/acre)
 
-**Entity under audit.** One amendment input and the state it changes; crops/soil/weather/labour are in scope only where an application directly depends on them.
+**Entity under audit.** One long-duration amendment and the state it changes; crops/soil/weather/labour are in scope only where an application directly depends on them.
 
-**Bottom line (source-verified).** `AMENDMENT_PROFILES#biochar` (soil-amendments.ts:35-43): cost 9,800¢/acre, uptake 1.07, water +0.12, N 0 kg/ha, **730-day** authored duration. The application loop is live and reaches persisted soil/crop state, but the catalog/engine price duplication, the absent inventory-consuming path, and the absent timing/window gate leave the prompt's full premise unmet.
+**Re-run basis.** Every claim was re-derived from current `src/` on this re-run (2026-11-28). Prior reports were treated as unverified. No `bun test`, check chain, dispatcher probe or live provider was run.
+
+## Bottom line
+
+- **Overall: Partially functional.** Application is source-live and preserves the full 730-day authored duration across the 730-capped `untilDay` stamp. Price authority, inventory consumption and window gating remain unimplemented as described.
+- **Technical support: partially source-supported.** Record → Night factors → ledger → alerts → invariants have live callers.
+- **Economic results: not verifiable (source-only).** No counterfactual or fixed-seed dispatcher run.
 
 ## Persona / evidence policy
 
-Fixed seed **1001** (analytical frame), ruleset `standard`, opening canonical, horizon 365 days / one crop year; second-season comparison is analytic only. No claim that seed 1 profitability proves the entity.
-- Source-first: current `src/` read directly; no `plans/`/`deferred/`, no `bun test`, full check chain or live provider.
-- Labels: **source-verified** (current `src/`), **committed-artifact** (dated reference only), **runtime-probed** (none — no operator authorization), **historical** (prior reports, never proof of current status).
-- No runtime success is claimed; a source-only audit can establish a defect, not that a dispatcher path succeeds.
-
-## Verdicts
-
-- **Overall: Partially functional.** Application mechanics and Night effect are source-live and effective; purchase/inventory and best/worst timing premises are not present as described.
-- **Technical support: source-supported** through record → Night agronomy → soil/crop state, ledger, alerts, invariants.
-- **Economic results: not verifiable (source-only).** Price is an engine constant mirrored in the catalog; no counterfactual was probed and one seed cannot establish profitability.
+Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening, horizon 365 days with a second-year carryover comparison (biochar persists 730 days). Labels: **source-verified** (current `src/`), **committed-artifact** (dated reference only), **runtime-probed** (none — no operator authorization), **historical** (prior reports). No runtime success claimed.
 
 ## Stage index
 
 | Stage | Document | Bottom line |
 |---|---|---|
-| Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | profile + catalog SKU; duplicated price authority |
-| Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | direct cash debit; no inventory lot / lead-time consumption |
-| Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | published factors reach persisted soil/crop state |
-| Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | stacking + expiry only; no window gate |
-| Interaction with the enterprise | [stage-05-enterprise-effect.md](stage-05-enterprise-effect.md) | live yield/water/N paths in Night agronomy |
-| Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | status + wired expiry/over-application alerts |
-| Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | specific, non-destructive reject codes |
-| Profit, invariants and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | multi-year record; economics unverified |
+| 1 Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | profile + catalog SKU, 730-day duration; duplicated price |
+| 2 Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | direct cash debit; no inventory-consuming path |
+| 3 Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | uptake 1.07, water +0.12; duration preserved |
+| 4 Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | stacking + expiry only; no window gate |
+| 5 Enterprise effect | [stage-05-enterprise-effect.md](stage-05-enterprise-effect.md) | live uptake/water paths; zero N by design |
+| 6 Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | status + alerts; enabling-tool drift |
+| 7 Failure and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | specific, non-destructive rejections |
+| 8 Profit and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | cross-year record; economics unverified |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact fixes, regression pairs, resolved items.
-- [verification.md](verification.md) — symbol/live-caller table, evidence classes, explicit non-claims.
+- [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

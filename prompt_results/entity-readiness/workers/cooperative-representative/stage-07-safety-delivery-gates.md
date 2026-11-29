@@ -1,27 +1,27 @@
-# Stage 7 — Safety and compliance analogue: delivery and food-safety gates
+# Stage 7: Safety and compliance analogue: delivery and food-safety gates — Cooperative representative
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `neighbourSaleBlock` food-safety gate | `src/farmbench/engine/community.ts:325-379` | source-verified |
-| Severe moisture gate in co-op delivery | `src/farmbench/tools/registry/community.ts:468-487` | source-verified |
-| Grade/shrink/drying ticket math | `src/farmbench/tools/registry/community.ts:550-577`; `engine/elevator.ts#buildSettlementTicket` | source-verified |
-| Delivery obligation persisted in `scheduled` | `src/farmbench/tools/registry/community.ts:492-520,650-653` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Same quality gates | `tools/registry/community.ts:373-720` `deliver_to_coop` applies moisture shrink/drying dockage, grade and residue gates; `elevator.ts#buildSettlementTicket` is the shared receipt authority. | source-verified | pass |
+| Traceability | Delivery obligations and booking records persist; rejected lots do not become cash. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Delivery checks withdrawal/traceability/residue/unsound lot (`neighbourSaleBlock`), severe moisture gate, and uses `buildSettlementTicket` for shrink/drying; caller grade/price ignored.
-- Booking is consumed on conforming delivery; `deliveryWindowStandingDelta` reflects missed windows.
-- Rejected lot does not become cash — all gates precede `sellSpotLot`.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Grade/moisture/residue gates — yes. Quality failure produces real rejection, not log line — yes. Rejected lot becomes no cash — yes.
-
-## Findings raised here
-
-- None beyond `findings-and-fixes.md`.
+A quality failure produces a real dock/refusal rather than a log line.

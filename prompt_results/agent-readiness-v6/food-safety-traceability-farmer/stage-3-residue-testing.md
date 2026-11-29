@@ -1,40 +1,41 @@
-# Stage 3 — Residue testing
+# Stage 3 — Residue testing (food-safety farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-Read-only safety status versus the buyer test embedded in sale; lot-stable seeded outcomes, fines, violations, buyer standing, non-destructive retry.
+Read-only safety status versus buyer test embedded in sale; lot-stable seeded outcomes, foreign matter, fines, violations, buyer standing, non-destructive retry.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `run_residue_test`, `cancel_residue_test`, `get_residue_status` registered. | source-verified |
-| Reachable | screen requires an existing residue-tested lot. | source-verified |
-| Executed | `run_residue_test` persists result via `residueTestOutcome`. | source-verified |
-| Effective | withdrawal lifts risk to 0.65, untraceable adds 0.2; fine/violation once. | source-verified — H-37-1 residual |
-| Observable/recoverable | replay returns persisted result without second charge. | source-verified |
-| Settled/durable | result keyed on stable `productId:lotId` in events stream. | source-verified |
-| Repeatable/economical | second screen free replay; failed test non-destructive. | source-verified |
+| Exposed | `run_residue_test:55`, `cancel_residue_test:259`, `get_residue_status` registered once. | source-verified |
+| Reachable | Screen requires an existing residue-tested lot; state-derived seed/fee. | source-verified |
+| Executed | `residueTestOutcome:132` persists `residueTestResult`; replay at `:109-122` returns it with `feeCents: 0`. | source-verified |
+| Effective | Withdrawal raises risk to 0.65; untraceable adds 0.2; fine/violation posted once (`:112,124-126`). | source-verified — H-37-1 |
+| Observable/recoverable | Persisted result replay is non-destructive; `get_residue_status` read. | source-verified |
+| Settled/durable | `residueFinePosted` marker keyed by product/lot/year in extended systems. | source-verified |
+| Repeatable/economical | Second screen is free replay; failed test does not destroy inventory. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `run_residue_test`, `cancel_residue_test`, `clear_honey_residue`; `sell_product` embedded buyer test.
-- **Handler:** `food-safety-residue-lab.ts` tool entries.
-- **Engine mutation:** persists `residueTestResult` on the lot; posts fine + violation once.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** `residueFinePosted` marker; `assertStateInvariants`.
-- **Observation/alert:** `get_residue_status` read.
-- **Ledger/NAV:** fee and fine post once.
-- Exact symbols: src/farmbench/tools/registry/food-safety-residue-lab.ts#run_residue_test:55; src/farmbench/engine/food-safety.ts#residueTestOutcome:132 / #matchingWithdrawalActive:70.
+- **Tool/action/schema:** `run_residue_test`, `cancel_residue_test`, `clear_honey_residue`; buyer test embedded in `sell_product` / `sellLivestockProduct`.
+- **Registration/availability:** `food-safety-residue-lab.ts` tool entries (`:55,259,362`); sales entries in `registry-livestock-sales.ts`.
+- **Handler:** residue-lab tool handlers; sales handler `registry-livestock-sales.ts#sellLivestockProduct:357`.
+- **Engine mutation:** persists lot result, posts `RESIDUE_TEST_FEE_CENTS` (`food-safety.ts:120`) once; sale failure posts `RESIDUE_TEST_FINE_CENTS` (`:112`) and a violation once (`:631-644`).
+- **Scheduler/Night caller:** none for the screen; buyer test runs synchronously at sale.
+- **Persisted state/invariants:** `residueTestResult` on lot; `residueFinePosted`; `assertStateInvariants:115`.
+- **Observation/alert:** `get_residue_status`; alert enables the lab tool.
+- **Ledger/NAV:** fee + fine post once through `postLedgerEntry` (`ledger.ts:141`).
+- **Exact symbols:** `src/farmbench/tools/registry/food-safety-residue-lab.ts:55,109,259`; `src/farmbench/engine/food-safety.ts:49,70,132,233`; `src/farmbench/engine/livestock-sale-gate.ts:133`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:616`.
 
 ## Positive path
-Buy a screen for a clean lot; assert persisted pass and no repeated charge.
+Buy a screen for a clean, traceable lot; assert persisted pass and zero charge on replay.
 
 ## Negative / guard path
-Screen a lot with a treated source herd; assert residue fail and one fine (guard: H-37-1 species-wide fallback on raw lots without lineage).
+Screen a lot whose source herd is in withdrawal; assert fail and one fine. Guard gap: `matchingWithdrawalActive` uses species-wide matching when callers omit `sourceHerdIds` (H-37-1), so a different treated animal can fail this clean lot.
 
 ## Findings raised in this stage
-H-37-1 (High, species-wide fallback reached at sale).
+H-37-1 (High). L-37-4 (buyer-test preview) is **fixed** and re-verified.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

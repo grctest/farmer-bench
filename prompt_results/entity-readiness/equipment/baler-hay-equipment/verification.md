@@ -7,32 +7,28 @@ This re-run re-derived every material claim by direct reads of current `src/` an
 | Class | Use in this audit |
 |---|---|
 | source-verified | Every engine/tool/catalog-loader claim, traced to a named symbol and read directly. |
-| committed-artifact | Catalog data values and the dated reference-year baseline; not proof of today's behaviour. |
+| committed-artifact | Catalog data values and dated `lat.md/` design docs; not proof of today's behaviour. |
 | runtime-probed | **None** — no dispatcher probe was authorised or run. |
 | historical | Earlier audit reports and prompt resource-scope notes; used only to locate prior claims, never to establish status. |
 
 ## Symbols opened or searched in this re-run
 
-- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#validateMachine`, `#assertNoOrphanImplements`, `#assertOperationCoverage`
-- `src/farmbench/catalog/data/equipment.json` (the eight entity rows and starting fleet)
-- `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor`, `#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`
-- `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#machineWorkRateFactor`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#checkMachineConfigure`, `#machineHoursUntilService`, `#breakdownHazard`, `#repairQuoteCents`, `#repairDowntimeDays`, `#resaleValueAtCondition`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#machineFuelBurnL`, `#dieselQuoteCentsPerL`, `#MACHINE_FACTORY_OPTIONS`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyCalibrationConsequences`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#workOrderFuelBurnL`, `#regimeFuelUplift`, `#deepTillFuelUpliftPct`, `#repossessExpiredLeases`
-- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#planterSeedErrorPct`, `#sprayerOverapplyPct`, `#overlapWastePct`, `#balerCalibrationLossPct`, `#mulcherCalibrationLossPct`, `#calibrationOverdue`
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `#tillPassQuality`, `#applySprayWorkOrderCore`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyPlantCompletion` (stand/seed-error block)
-- `src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField`, `src/farmbench/engine/timing-curves.ts#crustingStandFactor`, `#crustingEmergenceLossFraction`
-- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, buy/status handlers, `kitCalibrationDays`, `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine`, `#calibrateToolEntry`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`
-- `src/farmbench/tools/registry-work-orders.ts` (capacity derivation, till/deep-till settings, no-till gate, activation/rejection), `src/farmbench/engine/scheduler/machine-capability.ts`, `src/farmbench/engine/tillage-policy.ts`
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, `src/farmbench/runner/dispatcher.ts#invokeTool`
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `lat.md/machinery-labor.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, plus `lat.md` document map entries for tool plumbing, catalogs, crops, finance and invariants.
+- `catalog/equipment.ts#EQUIPMENT_OPERATIONS,#parseEquipmentCatalog`; `catalog/data/equipment.json` (all eight entity rows + starting fleet).
+- `engine/equipment-acquisition.ts#machineTierAllowedFor,#buyMachine,#sellMachine,#leaseMachineCostCents`.
+- `engine/machinery.ts#applyMachineWear,#weatherWearMultiplier,#machineWorkRateFactor,#machineGrounded,#GROUNDED_CONDITION,#checkMachineConfigure,#machineHoursUntilService,#breakdownHazard,#repairQuoteCents,#repairDowntimeDays,#resaleValueAtCondition,#auctionRealisedGrossCents,#auctionSettlement,#coldStartFailureRisk,#machineColdExposureLossPct,#machineFuelBurnL,#dieselQuoteCentsPerL,#MACHINE_FACTORY_OPTIONS`.
+- `engine/machinery-system.ts#createMachinerySystem,#applyCalibrationConsequences,#regimeFuelUplift,#deepTillFuelUpliftPct,#runScheduledMaintenance,#applyMachineLayUp (private),#applyMachineColdExposure,#completeReadyRepairs,#MACHINE_LAY_UP_COST_CENTS`.
+- `engine/calibration.ts#CALIBRATION_KINDS,#CALIBRATION_INTERVAL_DAYS,#planterSeedErrorPct,#sprayerOverapplyPct,#overlapWastePct,#balerCalibrationLossPct,#cultivatorDepthFuelUpliftPct,#calibrationOverdue,#THERMOSTAT_LAPSE_CAPACITY_FACTOR (dairy)`.
+- Domain loops: `dairy-operations.ts#dailyMilkKg,#dairyTankTick,#tankDumpNotice,#bulkTankCoolerCapacityCPerTick`; `livestock-tick.ts`; `crop-operations.ts#applyFieldOperationCompletion,#applySprayWorkOrderCore,#tillPassQuality`; `crop-completion.ts#applyCropWorkOrderCompletion`; `agronomy-spray-efficacy.ts#sprayEfficacyForField`; `forage.ts#applyForageWorkOrderCompletion,#advanceForageNight,#forageBaleQualityFactor`; `storage-logistics.ts#storageCapacityAvailable`.
+- Tool surface: `tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`; `tools/registry/machinery.ts#machineryToolEntries` (buy/status); `tools/registry/machinery-logistics.ts#calibrateToolEntry,#layUpToolEntry`; `tools/registry/machinery-repair.ts#repairToolEntries`; `tools/registry/machinery-auction.ts#auctionToolEntries`; `tools/registry/animal-care.ts#get_dairy_status`.
+- Settlement: `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants`, `engine/state/invariants-extra.ts#assertTillageSystem`.
+- Docs: `lat.md/machinery-labor.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, plus `README.md`/`CHANGELOG.md`.
 
 ## Verification results
 
-- Catalog identity: `baler_hay_equipment` resolves once with 3,500,000¢ new / 1,837,500¢ used / 78,750¢ lease, lead 7 days, 75 hp, 1.5 m, width-derived (acres_per_hour null). **source-verified + committed-artifact.**
-- Overall verdict `Partially functional` follows from 4 re-verified open finding(s) and the resolved list in `findings-and-fixes.md`. **source-verified.**
+- Catalog identity: `baler_hay_equipment` resolves once: baler T1, `bale_straw` + `bale_forage`, 3,500,000/1,837,500/78,750 c, 7-day lead, 75 hp, 1.5 m (`equipment.json:385-410`). **source-verified + committed-artifact.**
+- Overall verdict `Partially functional` follows from 7 re-verified open finding(s) and the resolved list in `findings-and-fixes.md`. **source-verified.**
 - No dispatcher path was executed; every 'Executed' row describes the code path that would run, not an observed run. **not re-probed.**
-- Published reference-year profitability flags were not re-measured; the committed artifact marks all three seeds unprofitable. **committed-artifact.**
+- Published reference-year profitability flags were not re-measured. **committed-artifact.**
 
 ## Explicit non-claims
 

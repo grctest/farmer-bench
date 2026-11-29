@@ -1,22 +1,45 @@
-# Stage 5: Conflict and disclosure — extension bulletin
+# Stage 5: Conflict and disclosure
 
-**Stage verdict: Fully functional.** No conflict of interest, published beside the paid sources.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(source=extension_bulletin)` and other sources for comparison. |
+| Exported schema | `conflictOfInterest` returned from state. |
+| Registration / availability | Registered once; source list enumerates all sources (:385-391). |
+| Handler / dispatcher | `conflictOfInterest: source.sellsRecommendation` (:646,352); bulletin profile `sellsRecommendation:false` (`info-network.ts:72`). |
+| Engine mutation | None on conflict state. |
+| Scheduler / Night caller | None. |
+| Persisted state / invariants | Conflict flag is published profile data. |
+| Observation / alert | Flag visible alongside paid sources' flags. |
+| Ledger / NAV settlement | No standing or fee effect from conflict. |
+| Exact source symbols | `info-network.ts:72`; `info-advice.ts:352,646,385-391`. |
+
+## Stage-specific reality
+
+`sellsRecommendation:false` is honoured — the bulletin is published as non-conflicted and the flag is returned alongside the paid advice sources, letting the agent compare. There is no hidden seller conflict in the free source path.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No conflict | `src/farmbench/engine/info-network.ts:72 / info-advice.ts:321,613` | source-verified | `sellsRecommendation=false` |
-| Comparison | `src/farmbench/tools/registry/info-advice.ts:313-329` | source-verified | all profiles including accuracy and lag disclosed |
+| Non-conflict flag honoured | `info-network.ts:72`; `info-advice.ts:646` | source-verified | full |
+| Published alongside paid sources | `info-advice.ts:385-391` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- `adviceConflictDiscount` returns 1 for extension sources (`info-network.ts:365-368`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Conflict status is honest and comparable across sources.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

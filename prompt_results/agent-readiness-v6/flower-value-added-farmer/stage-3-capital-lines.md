@@ -1,27 +1,18 @@
-# Stage 3 — Capital lines — flower value-added farmer
+# Stage 3 — Capital lines (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Postharvest and processing lines are capital-posted, unique, capacity-bounded, and NAV-bearing.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `build_postharvest_line`, `build_processing_line` | `engine/postharvest.ts#buildPostharvestLine`, `engine/value-added-processing.ts#buildProcessingLine` | single registrations | source-verified |
-| Reachable | line kinds | `engine/value-added-processing.ts#PROCESSING_LINES` | bouquet/wreath/dried_flowers kinds among others | source-verified |
-| Effective | capital / capacity | `capitalCents`, `capacityKgPerDay` | capital posted, NAV-bearing structures, daily capacity | source-verified |
-| Settled | unique ids / cash gate | `value-added-processing.ts`, `tools/registry/value-added-processing.ts#valueAddedToolEntries` | unique line ids and cash prerequisites | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| build postharvest line | `engine/postharvest.ts#buildPostharvestLine` | source-verified | supported |
+| build processing line | `engine/value-added-processing.ts#buildProcessingLine`, `tools/registry/value-added-processing.ts:24` | source-verified | supported |
+| line kind validation | `PostProcessingLineId` guard (`value-added-processing.ts:364`) | source-verified | supported |
+| capital posting / NAV | `postLedgerEntry`, `infrastructure-assets.ts`/line records in NAV | source-verified | supported |
+| unique ids / capacity | `MAX_PROCESSING_LINES` (`:277`), unique line id | source-verified | supported |
+| cash prerequisite | build handler cash gate | source-verified | supported |
 
-## Trace
+**Trace:** `build_postharvest_line`/`build_processing_line` → invokeTool → line record + capital ledger → NAV → observation. Guard paths (duplicate id, over-capacity, insufficient cash) reject non-destructively.
 
-- **Exposed / reachable:** flower-capable processing lines are buildable.
-- **Executed / effective:** capital posts and capacity applies; no runtime replay.
-- **Settled / durable:** lines are NAV-bearing; invariants cover value-added state.
-- **Repeatable:** line construction is idempotent by unique id.
-
-## Gaps
-
-- None specific to line construction; VA-06 concerns prices, not line capital.
-
-## Verdict rationale
-
-Capital lines are source-complete; "functional" is qualified as source-only.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

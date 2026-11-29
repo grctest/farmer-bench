@@ -1,34 +1,37 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1: Identity, catalog and acquisition — Grain header (20 ft) (re-audit)
 
-**Entity:** `grain_header_20ft` · **Verdict: Mostly functional** (GH-04)
+Stage gate assessment for `grain_header_20ft` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
 
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool + schema | `buy_machine`, `configure_machine`, `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts`); fallback keys in `tools/input-schema-fallbacks.json` | source-verified |
-| Exposed / registration | `registry.ts#TOOL_REGISTRY:578`, `#providerVisibleTools:736`, `#exportToolSchemas:802`; one name/action/domain per entry | source-verified |
-| Reachable | `registry.ts#availableToolsForState:714`; phase/domain gating; opening state `scenario.ts#buildStartingState` | source-verified |
-| Handler → mutation | `machinery-configure.ts#invoke` → `machinery.ts#checkMachineConfigure:701`; buy path debits cash and adds uniquely IDed machine | source-verified |
-| Scheduler / Night | `tick.ts#runTick:80`; `invariants.ts#assertStateInvariants` at `tick.ts:103` | source-verified |
-| Persisted state + invariant | catalog entry `equipment.json:768-800`; condition 60 / 800000¢ anchor persisted; duplicate-ID guard `equipment.ts:183-189` | source-verified + committed-artifact |
-| Observation | `observe.ts#buildObservation:2377` + `observe-views.ts` | source-verified |
-| Ledger / NAV | `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968` | source-verified |
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
 
-| Claim | Symbol / line | Class | Gate | Result |
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| One unambiguous 6.1 m combine header | `equipment.ts:177,183-189`; `equipment.json:768-800` | source-verified | Exposed | PASS |
-| Three distinct price figures (2800000 / 1470000 / 63000) | `equipment.json:782-784` | committed-artifact | Effective | PASS |
-| 7-day lead → dated queue | `equipment.json:798`; `machinery.ts#leadTimeDaysFor` | source-verified | Executed | PASS |
-| Condition 60 / 800000¢ persisted | `scenario.ts` starting fleet + invariant | source-verified | Settled | PASS (book basis — GH-04) |
-| Cash debited once / unique ID | buy handler + `assertStateInvariants` | source-verified | Settled | PASS |
+| Distinct catalog/structure identity | `catalog/data/equipment.json; engine/scenario.ts#STRUCTURES:85` | source-verified | pass | — |
+| Price/lead distinct labels | `catalog/data/equipment.json` | source-verified | pass | — |
+| Single cash/hours debit and unique id | `tools/registry/machinery.ts#buy_machine; engine/infrastructure-assets.ts` | source-verified | gap/pass | COMMON-01 (machinery only) |
+| Provider-visible registration | `tools/registry/machinery.ts#machineryToolEntries:605; tools/registry/storage.ts#storageToolEntries:1514` | source-verified | pass | — |
 
-**Gates:** Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (GH-04).
+## Complete trace
 
-**Findings:** GH-04 (Medium) — see `findings-and-fixes.md`.
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `catalog/data/equipment.json; engine/scenario.ts#STRUCTURES:85`; `catalog/data/equipment.json`; `tools/registry/machinery.ts#buy_machine; engine/infrastructure-assets.ts`; `tools/registry/machinery.ts#machineryToolEntries:605; tools/registry/storage.ts#storageToolEntries:1514`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** this entity and direct dependencies only; no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

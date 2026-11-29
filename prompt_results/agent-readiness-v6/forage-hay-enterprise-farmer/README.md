@@ -1,43 +1,47 @@
 # Forage and hay enterprise farmer — agent readiness v6
 
-Current-source re-audit (batch 064). One overall verdict: **Partially functional**.
+Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
 
-The single `manage_forage` tool exposes schedule/test/budget/status with published crop and storage bands; mow/rake/bale work orders, Night curing/spoilage, delayed lab results, home-feed budgets and `sell_forage` are wired. One source-verified economics defect remains: `sell_forage` takes the crop id used for the certification premium from the caller instead of persisted lot provenance. No runtime success is claimed.
+Forage establishment, mow/rake/bale work orders, Night curing/spoilage, delayed lab results and hay sale are wired to live callers. One High defect remains: `sell_forage` derives certification crop identity from a caller argument rather than persisted lot provenance. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** `forageToolEntries` is registered once, `advanceForageNight` has a live caller in `labor-system.ts`, bale completion creates a provenance lot plus an ordinary `hay` inventory lot, and `sell_forage` is a distinct outlet with catalog pricing, RFV and lien/wet-bale gates. The prior status-observability finding is remediated.
+**Functionally wired in current source.** `manage_forage` resolves once with `schedule|test|budget|status` actions; `applyForageWorkOrderCompletion`, `advanceForageNight` (live caller in `labor-system.ts`), `setForageBudget`, `testForageLot` and `sellSpotLot` all reach real handlers. No double Night advancement (source-verified).
 
 ## Economic result
 
-**Not verifiable, with caller-declared premium identity.** RFV adjustment and catalog price are engine-derived, but the certification crop id is caller-controlled (F23-01), so a premium can be selected without lot provenance. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
+**Not verifiable, with one premium-identity defect.** `sell_forage` can apply a caller-selected certification premium (F23-01). No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (committed-artifact).
 
 ## Scope
 
-Hay/forage production, storage, testing, feeding and sale only; dairy/beef-for-sale and grain marketing out of scope.
+Hay/forage production and home herd feeding only; no dairy/beef sale enterprise or grain marketing. Household and succession tools out of scope.
 
 ## Audit frame and evidence labels
 
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact**, **historical**; no claim is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact** and **historical**; no claim is **runtime-probed** (no dispatcher probe, test chain, or live model provider was authorized).
 
 ## Severity counts
 
-Critical 0, High 1, Medium 0, Low 0. Findings fixed since the prior audit: 0.
+Open findings — Critical 0, High 1, Medium 0, Low 0. Findings now fixed in current source: **none**.
 
 ## Stage documents
 
 | Stage | Document | Verdict |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Establishment | [stage-2-establishment.md](stage-2-establishment.md) | Fully functional |
-| 3 Cutting and curing | [stage-3-cutting-and-curing.md](stage-3-cutting-and-curing.md) | Fully functional |
-| 4 Baling and storage | [stage-4-baling-and-storage.md](stage-4-baling-and-storage.md) | Fully functional |
-| 5 Budget, labs and use | [stage-5-budget-labs-and-use.md](stage-5-budget-labs-and-use.md) | Fully functional |
-| 6 Sale | [stage-6-sale.md](stage-6-sale.md) | Partially functional |
-| 7 Profit and repeatability | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Partially functional |
+| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 | [stage-2-establishment.md](stage-2-establishment.md) | Fully functional |
+| 3 | [stage-3-cutting-and-curing.md](stage-3-cutting-and-curing.md) | Fully functional |
+| 4 | [stage-4-baling-and-storage.md](stage-4-baling-and-storage.md) | Fully functional |
+| 5 | [stage-5-budget-labs-and-use.md](stage-5-budget-labs-and-use.md) | Fully functional |
+| 6 | [stage-6-sale.md](stage-6-sale.md) | Partially functional |
+| 7 | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Partially functional |
 
 ## Top open issues
 
-- **F23-01 (High):** `sell_forage` derives the certification `cropId` from caller `cropId`/`crop` (default `alfalfa`) rather than the lot's persisted provenance, allowing a richer active certification premium to be claimed on another crop's lot.
+- **F23-01 (High):** sell_forage uses caller-declared cropId for certification premium instead of persisted lot provenance
+
+## Now-fixed items
+
+- None.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,26 +1,32 @@
 # Stage 5 — Reputation consequences
 
-**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is the correct key recorded and does a later interaction read updated creek standing?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `recordCommunityReputation` ⇒ `neighbour:<id>` | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
-| `mirrorNeighbourStanding` writes both stores | `src/farmbench/tools/registry/community.ts:255-266` | source-verified |
-| Drift complaint lowers standing | `src/farmbench/engine/community.ts:516-533`; `crop-interventions.ts:284-302` | source-verified |
-| `landlordReputationKey` separate lease key | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
+| `reputation.ts#recordCommunityReputation:382-389` | source-verified | writes `neighbour:${neighbourId}` |
+| `community.ts:1404-1409` (`file_complaint`) | source-verified | complaint then reputation |
+| `community.ts:793-809` (`trade_with_neighbour`) | source-verified | standing mirror on settlement |
+| `compliance-night.ts:119`, `compliance.ts:369,489` | source-verified | regulator violations use separate key |
 
-## Complete trace
+## End-to-end trace
 
-- Complaints against the farm target nearest sensitive neighbour (`community.ts:672-694`), which includes water bodies; standing drops and reputation mirrors.
-- Later interactions read persisted standing.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | `file_complaint` / trade | id validated | keyed reputation write | n/a | record persisted | complaint count | NAV priced standing | `community.ts:1404-1409`, `:793-809` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Right key recorded — yes. Later interaction reads update — yes.
+**Mostly functional.** Keys are correct and reads consume persisted standing. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- None beyond `findings-and-fixes.md`.
+Positive: a complaint lowers creek standing and the next trade prices from it. Negative: unknown id returns `UNKNOWN_NEIGHBOUR` with no change.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

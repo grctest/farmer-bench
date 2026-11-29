@@ -1,21 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (storm-outage farmer)
 
-Question: does the agent see grid state, fuel and automation rules?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/land-water.md` and `lat.md/cli-and-operations.md` describe power status and Night automation controls as agent-visible.
-
-## What works (source-verified)
-
-- `get_power_status` and `get_machinery_status` are registered phase `*` with fallback schemas (`tools/registry/operations.ts:966-1044`, `input-schema-fallbacks.json`).
-- Observation publishes `outageDaysRemaining`, `gridUp`, fuel and cause (`observe-views.ts:1598`; `observe.ts:1999`), with an alert pointing to `refuel_generator` (`observe-alerts.ts:1158`).
+- **[S]** `get_power_status` (`tools/registry/operations.ts:1001+`) publishes grid availability, generator capacity/fuel, automatic-transfer condition, low-reserve alert, whether automation has power, and the settlement day; `get_machinery_status` exposes machine condition.
+- **[S]** `power-system.ts#powerAvailable:155` treats grid-up or a fuelled automatic-transfer generator as available; the power seam is validated and restored from persisted state (`:333-385`).
+- **[S]** `lat.md/land-water.md#Farm utilities` documents these tools and the bounded outage contract.
 
 ## What is broken / missing for an AI agent
 
-- Last-night automation executions are not published, so the agent cannot verify that standing rules actually skipped.
-- The background 0.25 outage hazard is not disclosed alongside the catalog 0.2 probability.
+- **[S]** Neither of the two annual outage probabilities is published (`F-03`), and last-night automation executions are not exposed (`F-05`), so the agent cannot see how often storms are expected or what actually ran.
 
-## How to fix
+## Fix
 
-Expose `lastNightExecutions` in `get_power_status` and publish the combined outage probability.
+Publish combined outage probability and last-night `executions` in `get_power_status`.
+
+## Evidence
+
+[S] `src/farmbench/tools/registry/operations.ts:974-1010`, `src/farmbench/engine/power-system.ts:155,333-385`, `lat.md/land-water.md#Farm utilities`.

@@ -1,18 +1,19 @@
 # Stage 1 — Orientation — tax-aware farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**. Parameters (not probed): `--seed 1`, `standard`, default opening scenario, 365 days / 1,460 ticks.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `get_tax_status`, `get_finance`, `get_upcoming_obligations` | phase `*`, read-only | observe + finance registries | reads ledger-derived income, basis and obligations | none | same state-derived position as filing | source-verified |
-| `get_tax_forms`, `get_nav_breakdown` | phase `*`, read-only | finance-filings + observability registries | what-if validation readout; NAV components | none | ignoredArgs disclosed | source-verified |
+| Public tool / action | Registration & availability | Handler → engine mutation | Observation / recovery | Evidence class |
+|---|---|---|---|---|
+| `get_tax_status`, `get_tax_forms`, `get_upcoming_obligations`, `get_finance`, `get_nav_breakdown` | `tools/registry/finance.ts`, `finance-tax.ts`, `observe.ts`, `*` | `engine/tax.ts#stateDerivedTaxPosition/#taxElectionState:104`, `engine/calibrated-finance.ts#CALIBRATED_TAX` | measured income, basis, §179/bonus/MACRS outputs, prepayments, property-tax installments, filing state; readouts and alerts share the same state-derived position | source-verified |
 
 ## Complete trace
 
-All five reads are registered and state-derived; measured income, purchase basis, §179/bonus/MACRS outputs, prepayments, property-tax installments and filing state are observable through the same position used by filing. No orientation defect.
+Readouts use persisted basis, not caller labels. The election what-if inputs are non-mutating (TAX-01).
+
+## Findings touching this stage
+
+- **TAX-01 (High) — caller election keys are validated then ignored.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

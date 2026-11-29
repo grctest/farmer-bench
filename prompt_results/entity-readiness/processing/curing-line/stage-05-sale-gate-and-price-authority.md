@@ -1,29 +1,30 @@
-# Stage 05 — Sale gate and price authority — curing line
+# Stage 05 — Sale gate and price authority — Curing line
 
-**Stage verdict:** Partially functional (source-verified)
+**Stage verdict:** Fully functional except noted (source-verified)
 
-`finishedGoodPriceCentsPerKg` (3,000¢/kg) and `finishedGoodSaleGate` are the only price/gate authority at `sell_direct` and `sell_product`; status revenue drift is VF1 and outlet reachability is VF3.
+`finishedGoodPriceCentsPerKg` is the only register authority; both outlets ignore caller prices and enforce the same gate. Status revenue figure diverges from realised direct price (VF1); produce-only outlet boundary (VF3).
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Engine price authority | `engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:195-203` | source-verified | PASS — `processed_curing` resolves 3,000¢/kg; other ids return undefined. |
-| Caller prices ignored | `tools/registry/market-channels.ts:682-698 / tools/registry/markets.ts:665-692` | source-verified | PASS — `FINISHED_GOOD_PRICE_ARGS`/`IGNORED_SALE_PRICE_ARGS` echoed, settlement uses engine price. |
-| Spoilage + traceability + withdrawal gates | `engine/value-added-processing.ts#finishedGoodSaleGate:417-451` | source-verified | PASS — `EXPIRED_PRODUCT`, `TRACEABILITY_INCOMPLETE`, `WITHDRAWAL_ACTIVE`. |
-| Lien by lot id | `engine/market-system.ts:1129 / engine/transaction-friction.ts` | source-verified | PASS — `SALE_REQUIRES_LIEN_RELEASE` keyed on the lot id. |
-| Status revenue drift | `tools/registry/value-added-processing.ts:108-116` | source-verified | FAIL — `expectedRevenueCents = register price × quantity` ignores settled channel price (VF1). |
-| Outlet reachability | `tools/registry.ts#LIVESTOCK_ONLY_TOOLS:701-732` | source-verified | PASS — raw input requires livestock domain, so both outlets reachable. |
+| Register price authority | `engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:195-203` | source-verified | PASS — `processed_curing` → 3,000¢/kg. |
+| Gate authority | `engine/value-added-processing.ts#finishedGoodSaleGate:423-457` | source-verified | PASS — traceability + inherited withdrawal. |
+| sell_direct caller-proof | `tools/registry/market-channels.ts:384,660-699,928-947` | source-verified | PASS — engine price; caller price/grade keys echoed in `ignoredArgs`. |
+| sell_product caller-proof | `tools/registry/markets.ts#sellFinishedGoodLot:116-218,689-718` | source-verified | PASS — engine price only; lien, spoiled and gate checks. |
+| Every outlet same gate | `market-channels.ts:675-687 / markets.ts:147-187` | source-verified | PASS — both call `finishedGoodSaleGate` and spoiled check. |
+| Realised vs status price | `tools/registry/value-added-processing.ts:114-116 / market-channels.ts:928-947` | source-verified | FAIL — VF1: channel premium/standing are absent from status. |
+| Outlet reachability | `tools/registry.ts#LIVESTOCK_ONLY_TOOLS:702-712` | source-verified | PARTIAL — VF3: `sell_product` livestock-gated. |
 
 ## Complete trace
 
-1. Public tool/action: `sell_direct` (`market-channels.ts`, accepts a `processed_*` lot through a direct/contract channel) and `sell_product` (`markets.ts:660-699`); caller price keys are accepted only to be echoed as `ignoredArgs`.
-2. Registration/availability: both provider-visible; `sell_product` is in `LIVESTOCK_ONLY_TOOLS`, so a produce-only farm cannot reach it (VF3).
-3. Handler: price from `finishedGoodPriceCentsPerKg(product)`; lot lookup by product/quantity; spoilage, `finishedGoodSaleGate`, graded-lot gate, lien-by-lot-id and standing gates all read persisted state.
-4. Engine mutation: `sellFinishedGoodLot` consumes the finished lot, credits cash/crop-sales, debits inventory and posts one ledger entry keyed by the sale.
-5. Scheduler/Night: settlement is synchronous at the outlet; `computeNav` sees the lot removed and cash posted once.
-6. Observation/alert: rejection codes are specific and non-destructive (`EXPIRED_PRODUCT`, `WITHDRAWAL_ACTIVE`, `TRACEABILITY_INCOMPLETE`, `SALE_REQUIRES_LIEN_RELEASE`, `UNKNOWN_PRODUCT`), with `enablingTool` hints; status revenue is an estimate, not the settled price (VF1).
+1. Public tools: `sell_direct` (domain `markets`, phase `M/A/E`) and `sell_product` (same; livestock domain only).
+2. Price: `finishedGoodPriceCentsPerKg(productId)` resolves the register from the persisted `processed_*` id; no caller price is read.
+3. Settlement: sell_direct applies channel premium and buyer standing then settledLotPriceCents; sell_product sells at the register via sellSpotLot.
+4. Gates: spoiled batch → `EXPIRED_PRODUCT`; traceability/withdrawal → gate code; lien → `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool`.
+5. Observation: status advertises register price and expected revenue; cash and buyer standing post once.
+6. Invariants: `assertStateInvariants` holds; no caller can set a price or clear a gate.
 
 ## Findings touching this stage
 
-See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: VF1, VF3. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

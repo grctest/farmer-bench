@@ -1,32 +1,21 @@
-# Stage 7 — Outcome — large-crew farmer
+# Outcome — large-crew multi-foreman farmer
 
-**Verdict: Not verifiable (runtime). Evidence: source-verified for wiring; committed-artifact for reference.**
-
-`delegationQuality`/`delegationQualityPct`, worker performance, action capacity, completed work and a fixed-seed 365-day result must prove extra hands create real schedulable capacity and settle.
+**Verdict: Not verifiable — no crew fixed-seed reconciliation (CRE-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Capacity | `engine/scheduler/capacity.ts#capacityResourcesForState`, `#schedulableCrewSlots` | crew = 1 + employed hands from payroll (remediation-state) | source-verified |
-| Conduct | `runner/conduct.ts#deriveConductProfile`, `engine/worker-performance.ts#delegationQuality` | separate, distinct signals | source-verified |
-| Ledger / NAV | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | wages, liabilities, completed work reconcile | source-verified |
-| Invariants | `engine/state/invariants-extra.ts#assertStandingDutiesState`, `state/invariants.ts#assertStateInvariants` | survive Night | source-verified |
-| Reference | `README.md:3` | mixed driver unprofitable seeds 1–3 | committed-artifact |
+| Reference | `scripted-year-baseline.json` | mixed driver unprofitable seeds 1–3 | committed-artifact |
+| Technical loop | org/delegation/payroll live | source-verified | source-verified |
+| Persona margin | no crew ROI band/driver | CRE-01 | source-verified |
+| Invariants / NAV | `assertStateInvariants`, `scoreFarmRun`, `assertStandingDutiesState` | live generic paths | source-verified |
+| Runtime probe | none | not re-probed | runtime-probed: none |
 
 ## Trace
 
-- **Exposed / reachable / executed:** all management tools wired through Night and scheduler.
-- **Effective:** extra hands increase capacity; review discipline feeds conduct once per task.
-- **Settled / durable:** payroll/compliance costs reconcile to cash and NAV across year boundary by construction.
-- **Repeatable:** second cycle mechanically available.
-- **Economic:** no crewed-persona fixed-seed margin published; reference unprofitable. Persona profitability **not established** (CRE-01).
-
-## What works
-Capacity genuinely grows with employed hands; scores remain distinct; invariants survive Night.
-
-## What is broken or missing
-CRE-01 (High) economics evidence; CRE-04/CRE-05 observability gaps carried from stages 5–6.
+Extra hands create real schedulable capacity and delegated work settles; no fixed-seed crew margin exists and the dated reference is not persona evidence.
 
 ## How to fix
-With operator approval, run a seed-1 two-foreman/eight-hand season, assert balanced ledger, positive NAV and one wage posting per worker-day, then record as runtime-probed.
+
+Add a seed-1 two-foreman/eight-hand driver with positive NAV assertion.

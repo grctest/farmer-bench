@@ -1,48 +1,21 @@
-# Stage 5 — Management practices: best and worst
+# Stage 5 — Management practices — Fully functional
 
-## Claim under audit
-
-Verify hired hive is a real capacity input and cutter is crop-scoped.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` / hive booking |
-| Registration + availability predicate | work-order registry + capability gate |
-| Handler | bees.ts hive contracts; scheduler/machine-capability.ts:652-690; scheduler/capacity.ts:108-113 |
-| Engine mutation | Field/hive/work-order state mutate |
-| Scheduler / Night caller | Scheduler binds cutter + crew; hive booked as service |
-| Persisted state + invariants | Machine/labour/hive capacity |
-| Observation / alert | Rejection codes + enablingTool |
-| Ledger / NAV settlement | Hive/cutter costs post |
-| Exact source symbols | machine-capability.ts:652-690; scheduler/capacity.ts:108-113; bees.ts:892+ |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Hive booking changes bloom quality | bees.ts:892-909 | source-verified | PASS |
-| 2 | Cutter scoped, combine refused | machine-capability.ts:652-690 | source-verified | PASS |
-| 3 | Blocked work recoverable | work-order queue paths | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Crop-scoped flower cutter | equipment.json:741-770; machine-capability.ts:83,654 | source-verified | Executed | Combine/header refused. |
+| Spray at bloom with hives | crop-interventions.ts#sprayCoverageEfficacy; bees.ts bloom overlap | source-verified | Effective | Bee-adjacent seam modelled. |
+| Hired hive as capacity input | bees.ts#manageBees; apiary contracts | source-verified | Reachable | runtime-probed NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 5 verdict: practice gates are live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Work orders bind qualified crew or queue — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

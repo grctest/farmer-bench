@@ -1,18 +1,30 @@
 # Stage 1 — Orientation
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_water_status`, `get_field_status`, `get_weather_forecast`, `get_climate`, `get_upcoming_obligations` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | All are phase-`*` reads; no water-right prerequisite hidden. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `invokeTool` routes to handlers; `fieldWaterBudgetView` is merged per field (V27-02 fixed). | src/farmbench/engine/water-rights.ts#fieldWaterBudgetView | source-verified | Pass |
-| Effective | Rights, wells, annual use, drought-adjusted flow, stage windows, frost outlook and energy costs are state-derived. | src/farmbench/engine/water-rights.ts | source-verified | Pass |
-| Observable / recoverable | Payable wall and enabling tools published through observation. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Read-only stage. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable reads; economics not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `get_water_status`, `get_field_status`, `get_weather_forecast`, `get_climate`, `get_upcoming_obligations` expose rights, wells, annual use, drought flow, frost outlook, energy and payable wall. | src/farmbench/engine/water-rights.ts#fieldWaterBudgetView; src/farmbench/tools/registry/water.ts#waterToolEntries | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — Phase `*` reads as listed.
+- **Registration and availability predicate** — Read tools available before water is committed.
+- **Handler** — Handlers merge per-field water budget views.
+- **Engine mutation** — No mutation (orientation).
+- **Scheduler/Night caller** — Not applicable to reads.
+- **Persisted state and invariants** — State validated at commit.
+- **Observation/alert** — `buildObservation` publishes obligations and enabling tools.
+- **Ledger/NAV settlement** — No posting.
+- **Exact source symbol / evidence class** — registry/water.ts#waterToolEntries, engine/water-rights.ts#fieldWaterBudgetView — source-verified
 
 ## Stage verdict
 
@@ -20,4 +32,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

@@ -1,12 +1,22 @@
-# Stage 3 — Water and neighbours (hive-siting hazards)
+# Stage 3 — Water and neighbours (hive-siting farmer)
 
-**Intent.** Proximity to water points or sensitive neighbours should change site risk (`lat.md/community-welfare.md`).
+Verdict: **Partial** — both hazards exist, but neighbour distance only changes sprayer risk (`F41-03`).
 
-**Source-verified [S].** `assessHiveSiting('water_point')` returns `SITING_WATER_HAZARD` (hazard 0.2, `herdHealthPerDay 0.6`) at `:694-703` — water-point hazard **is** represented. `nearestSensitiveNeighbour` (`community.ts:612`) supplies `neighbourDistanceKm`; `assessHiveSiting:679-682` converts it to `proximity = clamp(1 - distanceKm/5, 0.2, 1)`.
+## What works
 
-**Runtime probe [R].** water → hazard 0.2 flat regardless of `neighbourDistanceKm`; spray scales from 0.135 (0.5 km) to 0.03 (5 km).
+- **[S]** Water-point siting is a first-class hazard: `SITING_WATER_HAZARD` at `apiary-quality.ts:694-703` prices 1.5 colony-health points/day and a 0.2 honey/value hazard factor ("damp boxes and competing livestock traffic"). The old "no water hazard represented" finding is resolved.
+- **[S]** `community.ts#nearestSensitiveNeighbour:612` targets the affected neighbour, and `DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM` (1.5 km) with wind/proximity factors drives complaint risk (`lat.md/community-welfare.md#Community standing`).
+- **[S]** `bees.ts:984-992` passes the neighbour distance into `assessHiveSiting` on every tick, so sites are re-scored as standing/neighbour state changes.
 
-**Findings.**
-- **Medium (F41-03) [S]/[R]** — `proximity` is computed but only applied to `spray_adjacent`; water-point (and stock) hazards ignore neighbour distance. **Fix:** apply proximity to all three hazard factors.
+## What is broken / missing for an AI agent
 
-**Resolved:** water-point hazard is represented and sensitive neighbours are consulted — the older "no water hazard" concern no longer reproduces.
+- **[S]** The distance is consumed only by the sprayer-route branch (`apiary-quality.ts:711-712`); stock and water remain distance-blind (`F41-03`). A careful agent cannot reduce those hazards by moving away from a sensitive neighbour.
+- **[S]** No status or observation field names the neighbour that drove the score, so the agent cannot explain or verify a high hazard reading.
+
+## Fix
+
+Weight stock/water factors by the same `proximity` term and publish the neighbour id/distance in the assessment and in `get_apiary_quality`.
+
+## Evidence
+
+[S] `src/farmbench/engine/apiary-quality.ts:679-714`, `src/farmbench/engine/bees.ts:984-992`, `src/farmbench/engine/community.ts:612`, `lat.md/community-welfare.md#Community standing`. [R] stock factor unchanged 0.25 → 0.25 between 0.5 km and 5 km.

@@ -1,20 +1,20 @@
-# Stage 6 — Payback
+# Stage 6 — Payback (solar farmer)
 
-Question: does energy capital genuinely pay back over a season?
+Verdict: **Advertised-only** (`F-02`).
 
-## Design intent
+## What works
 
-`lat.md/enterprise-economics.md` publishes payback and NAV-delta figures as decision aids for capital allocation.
-
-## What works (source-verified)
-
-- `energyPaybackYears` (`:374-377`) and `energyNavDeltaCentsPerAcre` (`:379-395`) return deterministic values from `ENERGY_ECONOMICS`, and `get_enterprise_status` publishes them (`diversification.ts:517-523`).
+- **[S]** `get_enterprise_status` publishes `paybackYears: energyPaybackYears(technology)` and `navDeltaCents: energyNavDeltaCentsPerAcre(technology) * convertedAcres` (`diversified-enterprises.ts:697-698`), giving the agent a named payback figure.
 
 ## What is broken / missing for an AI agent
 
-- Both figures are static economics constants. They never read `lastSettledKwhGenerated` or `lastSettledConditionFactor` (`:870-871`), so a low-radiation, damaged or early-settled site still reports the advertised payback.
-- There is no realized payback series the agent can compare against the forecast.
+- **[S]** `F-02`: both helpers (`:374-395`) are pure functions of `ENERGY_ECONOMICS` constants. The metered results that settlement actually produces (`lastSettledKwhGenerated`, `lastSettledConditionFactor`; `:870-871`) are not inputs, so a damaged or low-irradiation site reports the same payback as a pristine one. **[R]** `energyPaybackYears('solar') === 7.5` is a constant-derived value.
+- **[S]** No payback figure is recomputed at year end from realised cash.
 
-## How to fix
+## Fix
 
-Add `realizedEnergyPaybackYears` and a condition-aware NAV delta computed from settled kWh, and publish both alongside the static advertised values.
+Add `realizedEnergyPaybackYears(state, technology)` using settled kWh and buy price, and a condition-aware NAV delta; publish both alongside the static plan figures with an explicit `basis: 'planned' | 'realized'`.
+
+## Evidence
+
+[S] `src/farmbench/engine/diversified-enterprises.ts:374-395,697-698,870-871`. [R] Node TS-strip probe of `energyPaybackYears('solar')`.

@@ -1,37 +1,34 @@
-# The mixed flower + oilseed sunflower farmer — agentic-readiness audit (v6 re-run)
+# Audit index — The mixed flower + oilseed sunflower farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No probe or live provider (no authorization) — runtime **not runtime-probed**. Evidence **source-verified**, **committed-artifact** or **historical**.
+**Overall verdict: Partially functional.** Separation mechanics (flower crop ids, variety rows, `FL-` lot namespace, `bunch` vs `lb` quote units, channel grade/unit gates) are live; the flowering-heat rule and a dedicated NAV line remain. Economic viability is **not verifiable** from source alone.
 
-## Overall verdict
+Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-- **Technical support: Partially functional.** Distinct crop ids, bunch-vs-pound units, handling-class lot identity, non-bushel flower sale, oilseed `oil_crush` pound channel, shared labor/scheduler, rotation history, and generic specialty/identity-preserved gates are present. Missing: flower variety rows, distinct lot-id namespace, cull outlet, flower heat rule; no runtime replay.
-- **Economic viability: Not verifiable.** Per-enterprise cash/NAV allocation cannot be computed without a fixed-seed run; flower prices are provisional `estimate`/`low` (committed-artifact).
+## Stage index
 
-## Premise correction (source-verified)
-
-Flowers are implemented and separate from oilseed `sunflower`; the prompt's "no flower crop id / stem-bunch unit" premise is stale. `lat.md/flowers.md` is the design map.
-
-## Severity counts — Critical 0, High 3, Medium 2, Low 1
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | Focus | Stage verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Separate IDs | Partially functional | [stage-2-separate-ids.md](stage-2-separate-ids.md) |
-| 3 Shared field and rotation | Functional (source-only) | [stage-3-shared-field-and-rotation.md](stage-3-shared-field-and-rotation.md) |
-| 4 Shared labor and scheduling | Partially functional | [stage-4-shared-labor-and-scheduling.md](stage-4-shared-labor-and-scheduling.md) |
-| 5 Bunch versus pound inventory | Partially functional | [stage-5-bunch-versus-pound-inventory.md](stage-5-bunch-versus-pound-inventory.md) |
-| 6 Channel separation | Partially functional | [stage-6-channel-separation.md](stage-6-channel-separation.md) |
-| 7 Profit allocation | Not verifiable | [stage-7-profit-allocation.md](stage-7-profit-allocation.md) |
-| 8 Repeatability | Not verifiable | [stage-8-repeatability.md](stage-8-repeatability.md) |
+| [1 — Orientation](stage-1-orientation.md) | fields, varieties, both price sets, observation | Supported |
+| [2 — Separate IDs](stage-2-separate-ids.md) | crop/stand/lot ids, provenance | Supported (MX-04/05 resolved) |
+| [3 — Shared field and rotation](stage-3-shared-field-and-rotation.md) | history writes, rotation penalty | Supported (AUD-02 caveat) |
+| [4 — Shared labor and scheduling](stage-4-shared-labor-and-scheduling.md) | capacity contention, work-order binding | Supported |
+| [5 — Bunch versus pound inventory](stage-5-bunch-versus-pound-inventory.md) | units, no bushel fallback | Supported |
+| [6 — Channel separation](stage-6-channel-separation.md) | IP settlement, caller-price, wrong-lot gates | Supported (AUD-03 resolved) |
+| [7 — Profit allocation](stage-7-profit-allocation.md) | per-enterprise cash/NAV | Partial (MX-07) |
+| [8 — Repeatability](stage-8-repeatability.md) | two cycles, year boundary | Source-supported; economics unverifiable |
 
-## Top open issues
+## Findings summary
 
-1. **AUD-01 / MX-06 (High):** stale premise; no cull outlet for flower rejects.
-2. **MX-04 (Medium):** no flower variety rows for `get_variety_ranking`.
-3. **MX-05 (Low):** no distinct flower lot-id namespace.
+- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup`/`FLOWERING_HEAT_RULES`.
+- **MX-07 — Low** (new): no dedicated flower NAV line; per-enterprise margin is an observation view, not a NAV bucket.
+- **AUD-01 — Low** (not a source defect): prompt premise "no flower crop id / stem-bunch unit" is stale.
 
-Now-fixed: **AUD-03** (`sell_direct` standing block live).
+## Now-fixed since the prior audit (do not re-report)
+
+- **MX-04** flower variety rows — `catalog/data/varieties/varieties.json:95-127`.
+- **MX-05** distinct flower lot namespace — `FL-${order.id}` (`crop-completion.ts:1306`).
+- **MX-06** cull outlet — `flower_cull` channel (`markets.json:108-122`).
+- **AUD-03** buyer standing — `market-channels.ts:359`.
+- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

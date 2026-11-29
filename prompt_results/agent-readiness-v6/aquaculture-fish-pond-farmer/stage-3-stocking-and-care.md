@@ -1,48 +1,48 @@
 # Stage 3 — Stocking and care
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`stock_fish_pond`, `manage_fish_pond`; positive integer fingerlings, per-acre cap, fingerling/feed cost, one-time stocking, health/care records, water state and recovery from insufficient cash or an invalid pond.
+`stock_fish_pond`, `manage_fish_pond`; positive integer fingerlings, per-acre cap, fingerling/feed cost, one-time stocking, health/care records, water state, recovery from insufficient cash or invalid pond.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `stock_fish_pond` and `manage_fish_pond` registered once. | source-verified |
-| Reachable | Requires an existing pond, valid fingerling count and cash. | source-verified |
-| Executed | `stockFishPond` deducts cash, writes fingerlings/care records; `careForFishPond` updates health/water. | source-verified |
-| Effective | Health/care and fingerling counts persist into growth and harvest. | source-verified |
-| Observable/recoverable | `get_fish_pond_status` exposes stocking, health, water; specific rejection codes. | source-verified |
-| Settled/durable | Fingerling/feed cost post once; per-acre cap `MAX_FINGERLINGS_PER_ACRE`. | source-verified |
-| Repeatable/economical | Re-stocking an already-stocked pond rejected; invalid/over-cap/insufficient-cash paths non-destructive. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Both tools registered once with required args and aliases. | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:491-520` / `:672-700` | source-verified | Pass |
+| Reachable | Requires an existing built pond; stocking one-time guard on `fingerlings`. | `src/farmbench/engine/animal-enterprises.ts#stockFishPond` | source-verified | Pass |
+| Executed | Handler calls engine stocking/care, which posts fingerling/feed costs and records care/water state. | `animal-enterprises.ts#stockFishPond` / `#careForFishPond` | source-verified | Pass |
+| Effective | Fingerlings, health/care and drought-bounded water delivered persist and feed growth/mortality. | `animal-enterprises.ts#pondWaterDeliveredL`; `fishPondStatus` | source-verified | Pass |
+| Observable / recoverable | Invalid pond/cash/quantity returns specific rejection; no partial stocking. | `animal-enterprises.ts#stockFishPond` | source-verified | Pass |
+| Settled / durable | Fingerling/feed costs posted once; pond record persisted. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Repeatable / economical | Care repeats through the window; economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `stock_fish_pond`, `manage_fish_pond`.
-- **Registration and availability predicate:** Pond presence; positive-integer fingerlings; cash.
-- **Handler:** `stockFishPond` (695-770), `careForFishPond` (913-973).
-- **Engine mutation:** Fingerling count, health, water and care records persist.
-- **Scheduler / Night caller:** Canonical `aquaculture` tick advances growth Nightly.
-- **Persisted state and invariants:** `assertExpansionState` validates pond seam.
-- **Observation / alert:** `get_fish_pond_status` exposes stocked state and care due.
-- **Ledger / NAV / settlement:** Stocking/feed costs post once to cash.
-
-Exact source symbols: src/farmbench/engine/animal-enterprises.ts#stockFishPond:695-770 / #careForFishPond:913-973 / #MAX_FINGERLINGS_PER_ACRE:118; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState.
+- **Public tool / action and schema:** `stock_fish_pond` (pondId, fingerlings), `manage_fish_pond` (care action, ration/water).
+- **Registration / availability predicate:** pond must exist; per-acre cap and positive integer checked.
+- **Handler:** engine stocking/care functions mutate pond seam.
+- **Engine mutation:** fingerlings, health, care stamps, water delivery persisted; costs debited.
+- **Scheduler / Night caller:** daily growth/mortality in canonical tick.
+- **Persisted state / invariants:** pond records validated by expansion invariants.
+- **Observation / alert:** care-due and water notices with enabling tools.
+- **Ledger / NAV / settlement:** costs posted once; fish lot value only at harvest.
 
 ## Positive path
 
-Stock a valid pond with positive fingerlings within the per-acre cap; assert care/health records and cash draw.
+Stock a positive integer of fingerlings within the per-acre cap, apply care/water, and observe health/water state.
 
 ## Negative / guard path
 
-Stock an invalid pond, over cap, or with insufficient cash; assert a specific rejection with unchanged pond and ledger.
+Re-stock an already stocked pond, exceed cap, or use an invalid pond id; assert specific rejection with unchanged inventory/ledger.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

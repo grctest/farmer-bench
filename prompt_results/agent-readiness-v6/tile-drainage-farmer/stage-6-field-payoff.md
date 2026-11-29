@@ -2,43 +2,43 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium M-63-2 for unmeasured payoff.
+Partially functional (Medium M-63-2)
 
-## Scope
+## Scope and gates
 
-Verify earlier trafficability and work windows reach real field operations, yield, erosion/sediment loss and harvest rather than only a status field.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Trafficability/work-window reads published | source-verified |
-| Reachable | Drainage seam changes soil water | source-verified |
-| Executed | `settleFieldWeatherAndSoil` -> `isTrafficable`/`assessWorkWindow` -> scheduler | source-verified |
-| Effective | Workable days, yield and erosion consume persisted soil-water truth | source-verified |
-| Observable | Drainage fields now filled in observation | source-verified |
-| Settled | Yield/sale gates settle | source-verified |
-| Repeatable | No paired workable-day counterfactual | source-verified / not re-probed |
+| Exposed | Work-window + yield + harvest reads | source-verified |
+| Reachable | Trafficability gate | source-verified |
+| Executed | Earlier work reaches real field operations | source-verified |
+| Effective | Yield/erosion/sediment paths traced | source-verified |
+| Observable | Work-window status published | source-verified |
+| Settled | Harvest/crop sale gates live | source-verified |
+| Repeatable | No paired workable-day counterfactual | committed-artifact |
+
+## Trace (source-verified)
+
+Earlier trafficability reaches `assessWorkWindow` and real field operations, and yield/erosion/sediment paths exist, but no drainage workable-day counterfactual is published to quantify the payoff.
 
 ## Positive path
 
-A drained field becomes workable earlier, allowing planting/harvest work orders and improving yield.
+A tiled arm shows more workable days and higher yield on a reviewed seed.
 
 ## Negative / guard path
 
-Blocked outlets leave soil water high and work windows closed. **M-63-2:** no published workable-day/NAV delta isolates this payoff.
+A blocked-outlet arm shows no gain and fails closed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil
-- src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor#drainageTrafficabilityGain#tileReopensField
-- src/farmbench/engine/soil.ts#isTrafficable; src/farmbench/engine/work-windows.ts#assessWorkWindow
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual (no drainage lens)
+- `engine/work-windows.ts#assessWorkWindow`
+- `engine/soil.ts#isTrafficable`
+- `engine/tile-drainage.ts#drainedWaterloggingFactor#tileReopensField`
+- `runner/scenario-library.ts#V6_PERSONA_LENS_IDS`
+
+## Stage finding
+
+**M-63-2 (Medium):** no workable-day/profit counterfactual.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-63-2 (Medium):** no drainage workable-days counterfactual.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

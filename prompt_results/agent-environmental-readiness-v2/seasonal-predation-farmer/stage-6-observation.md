@@ -1,21 +1,28 @@
-# Stage 6 — Observation (seasonal predation)
+# Stage 6 — Observation
 
-## Intent
+Purpose: check risk bands, introductions and hygiene alerts surface before losses. **Verdict: partial**
 
-`lat.md/tool-domains.md` intends risk bands, introductions and hygiene alerts to surface before losses, through one consistent projection.
+## Design intent
 
-## Verified implementation
+`lat.md/tool-domains.md#Schema fallbacks`:47.
 
-- `predationRiskBand` (forward) is published by `observe-views.ts:2249-2256`; `observe.ts:927-929` declares the fields. `source-verified`.
-- `manage_predation action=risk` emits a forward view (`tools/registry/predation.ts:119-127` → `predationRiskView`). `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:1980-1984` risk band `[source-verified]`.
+- `foundation.ts:525-530` divergent band `[source-verified]`.
 
-**Partial.** Two gaps:
+## What works
 
-- **F2 (MEDIUM):** `get_herd_status` still emits `predationRiskBand` from event counts (`foundation.ts:525-530`) while `buildObservation` uses `nightlyRiskPct` and `manage_predation risk` uses the full forward view. The same farm can read `low` in one tool and `high` in another. `source-verified`.
-- **F4 (LOW):** `fox_raid`/`wildlife` event flags are absent from observation (stage 3). `source-verified`.
+A forward nightly-risk band is published.
 
-## Fix
+## What is broken or missing for an AI agent
 
-Centralize the band in one helper consumed by `observe-views.ts`, `foundation.ts` and `registry/predation.ts`; add the active event flags to the herd view.
+Flags, loss cents and a unified band are missing.
+
+## How to fix
+
+See F2, F4, F5.
+
+## Evidence
+
+All `[source-verified]`.

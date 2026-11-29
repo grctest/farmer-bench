@@ -1,42 +1,26 @@
-# Stage 5: Cross-instrument gates — `term loan`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 5 — Cross-instrument gates
 
-Lien, covenant and insurance-maintained gates apply at every relevant sale/payment outlet.
-## Gate classification
+**Entity:** `term loan` · **Verdict: Functional**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | pass | source-verified | See trace/evidence matrix. |
-| Reachable | pass | source-verified | See trace/evidence matrix. |
-| Executed | pass | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** none.
-## Complete trace
+## Full trace
+| Trace element | Source symbol / location | Class |
+|---|---|---|
+| Covenant constants | `lender.ts` (`LENDER_COVENANTS`, `COVENANT_CHECK_DAY`, thresholds) | source-verified |
+| Lien gate | `lender.ts#lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` | source-verified |
+| Collateral interaction | land and machinery sale outlets consult lien release | source-verified |
+| Night check | `finance/lending-night.ts` covenant sweep | source-verified |
 
-| Dimension | Current-source detail |
-|---|---|
-| Public tool / action + schema | `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE`, covenant checks at day 306. |
-| Registration and availability predicate | Every sale/payment outlet consults the guard. |
-| Handler | `lender.ts#lienSaleGuard:661-691`, covenant step-up `#covenantNight:788+`, insurance-maintained gate `:374-378`. |
-| Engine mutation | Blocked sales post nothing; covenant breach remembered. |
-| Scheduler / Night caller | Night covenant evaluation from `COVENANT_CHECK_DAY`. |
-| Persisted state and invariants | `assertStateInvariants` holds; no sale without release. |
-| Observation / alert | Breach and cure-by-day disclosed. |
-| Ledger / NAV settlement | Cash/asset legs gated consistently. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Covenant day 306 and thresholds | `lender.ts` | source-verified | Executed | PASS |
+| Lien release gates collateral sale | `lender.ts` lien gate | source-verified | Effective | PASS |
+| Insurance-maintained requirement | lender package state | source-verified | Reachable | PASS |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Identity/terms for `term loan` | source-verified | `term loan` is a collateral-backed amortising obligation whose terms come from `issueTermLoan`, `refinance_loan` and `creditDecision`; covenants live in `lender.ts#LENDER_COVENANTS` with `COVENANT_CHECK_DAY = 306`. | present |
-| Opening/pricing/night for `term loan` | source-verified | `issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock. Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label. `finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward. | present |
-| Observation for `term loan` | source-verified | `get_credit_status` and `buildObservation` disclose principal, rate, next payment, collateral and enabling tool. | present |
-| Lien/covenant/insurance gates at every sale or payment outlet | source-verified | engine/lender.ts#lienSaleGuard:661-691, #COVENANT_CHECK_DAY:88, insurance-maintained :374-378 | present |
-## Stage verdict
+**Gates:** all PASS.
 
-**Functionally supported in source** — technical support and economics reported separately; no runtime-success claim.
+**Findings:** None open.
+
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

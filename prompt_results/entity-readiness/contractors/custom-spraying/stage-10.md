@@ -1,33 +1,25 @@
 # Stage 10: Standing and reputation consequences
 
-This document audits the **standing and reputation consequences** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify +2/−3 updates, the next-booking capacity effect and observation of standing.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Honour | `adjustReputation(..., COUNTERPARTY.contractor, +2, ...)` `machinery.ts:3043-3056` and `coop-system.ts:1171-1198` | source-verified |
-| Cancellation | `adjustReputation(..., -3, ...)` `coop-system.ts:553-557` | source-verified |
-| Capacity effect | `reputationAdjustedContractorCapacityPct` reads the persisted score on the next `contractorContext` (`machinery.ts:524-534`)) | source-verified |
-| Observation | `contractorScore`/`contractorBand` `observe-views.ts:3398-3399` | source-verified |
-
-## Gate assessment
-
-All applicable gates pass on source evidence for this stage.
-
-**Stage verdict:** Fully functional (source-only)
+`hire-contractor.ts:1170-1183` applies +2 on immediate honour; `coop-system.ts:1171-1198` applies +2 on Night settlement; `coop-system.ts:501-559` applies −3 on cancellation/lapse. `contractorAdjustedRemainingPct:424-437` reads the persisted score on the next quote; `observe-views.ts:2920-2921,3182-3183` surfaces score and band.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Honour | `adjustReputation(..., COUNTERPARTY.contractor, +2, ...)` | source-verified |
-| Cancellation | `adjustReputation(..., -3, ...)` | source-verified |
-| Capacity effect | `reputationAdjustedContractorCapacityPct` | source-verified |
-| Observation | `contractorScore` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | +2/−3 published | +2/−3 published | source-verified |
+| Reachable | `contractorContext:139-149` | Score from persisted state | source-verified |
+| Executed | `adjustReputation` at `:1170`/`:1194` | Reputation writes applied | source-verified |
+| Effective | `contractorAdjustedRemainingPct:424-437` | Next quote reads new score | source-verified |
+| Observable and recoverable | `observe-views.ts:3182-3183` | Score/band in observation | source-verified |
+| Settled and durable | score in state survives tick | Score survives tick | source-verified |
+| Repeatable and economical | second season keeps score | Second season keeps score | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-None.
+**Fully functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

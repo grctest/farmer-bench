@@ -1,27 +1,33 @@
 # Stage 8 — Performance, coaching and autonomy
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Can the agent see standing, the donation record and a next enabling action, and is the food bank's accept/refuse/cap autonomy simulated rather than rubber-stamped?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Standing/record visible | `src/farmbench/engine/community.ts:382-458`; `community.ts:289-353` | source-verified |
-| Next enabling actions disclosed | `donate` description, rejection `enablingTool` fields | source-verified |
-| Standing improves with safe donations | `src/farmbench/tools/registry/community.ts:1297-1305` | source-verified |
-| Autonomy accept/refuse/cap | kind/phase/capacity gates (`community.ts:173-209,1251-1265`) | source-verified |
+| `tools/registry/community.ts#get_community:357-368`, `engine/community.ts#communityReport:382-428` | source-verified | standing band, donations, intake remaining/night reset published |
+| `tools/registry/community.ts:1251-1265` | source-verified | capacity refusal with `enablingTool: end_day` |
+| `tools/registry/community.ts:199-207` | source-verified | replay refusal with specific code |
+| `engine/community.ts#neighbourIsDriftExposed:550-568` | source-verified | risky-neighbour exposure simulated for drift (autonomy of risk, not donation) |
 
-## Complete trace
+## End-to-end trace
 
-- Agent sees standing, donation count, remaining intake and enabling tools; repeated safe gifts raise standing within a band.
-- Autonomy is simulated through eligibility, phase window and capacity ceilings; failed unsafe donation does not improve standing.
-- Coaching partially misleading: donated points are neutralized in NAV but not disclosed (NB-03); generic trade can still treat the food bank as a buyer (FB-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Observable | `get_community` | always on | read-only | n/a | donations + intake | band, receipts, remainingUnits | — | `communityReport:382-428` | source-verified |
+| Autonomy | `donate` capacity/safety/refusal | phase + cap + safety gates | refuse or accept | n/a | receipts | specific codes + enablingTool | standing only on accept | `community.ts:1251-1280` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Standing/donation record/next action visible — yes. Autonomy simulated — yes. No silent recovery — yes.
+**Mostly functional.** Accept/refuse/cap and next-step disclosure are real; failed unsafe gifts do not raise standing. Prices/terms are not part of the donation (by design). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- FB-01 (High), NB-03 (Low).
+Positive: repeated safe gifts measurably raise standing within the published band. Negative: a refused unsafe gift leaves standing unchanged and names the enabling tool.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

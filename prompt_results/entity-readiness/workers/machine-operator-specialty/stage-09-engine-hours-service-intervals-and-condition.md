@@ -1,32 +1,28 @@
-# Stage 9 — Engine Hours Service Intervals And Condition
+# Stage 9: Engine hours, service intervals and condition — Machine operator specialty
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | service tools once |
-| Reachable | PASS | hours reachable |
-| Executed | PASS | 100h interval live |
-| Effective | PASS | condition<40 grounds |
-| Observable/recoverable | PASS | observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| 100 h service interval; engine hours accrue; condition bands 0-100, ground below 40 | `src/farmbench/engine/machinery.ts:208,273-287` | source-verified |
-| Machine hours/condition/operator state survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Engine hours & service | `machinery.ts#accrueEngineHours`; `machineServiceOverdue` and `machinery.ts:299-315` service interval; `machine-capability.ts:213-223` `DUE_SERVICE` pre-bind gate. | source-verified | pass |
+| Condition bands & grounding | `machinery.ts:577-579` `machineGrounded` (<40), `:282-290` zero rate when grounded; `machine-capability.ts:152-163` pre-bind refusal with `repair_machine`. | source-verified | pass |
+| Observability | `machinery.ts:1186-1212` fuel reserve alert; machine observation publishes hours-to-service/condition. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `MACHINE_SERVICE_INTERVAL_HOURS=100` (src/farmbench/engine/machinery.ts:208); condition decay/grounding (src/farmbench/engine/machinery.ts:273-287). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Engine hours, 100h service and condition-band grounding are live and persisted.
+Overdue service and low condition block binding and are visible before committing the operator.

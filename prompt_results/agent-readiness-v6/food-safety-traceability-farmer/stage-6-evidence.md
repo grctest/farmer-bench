@@ -1,40 +1,41 @@
-# Stage 6 — Evidence
+# Stage 6 — Evidence (food-safety farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`record_chain_audit`, `get_chain_audit`, `verify_field`, `file_log_entry`; records validated against real duties, missing evidence priced/surfaced, audit credit reaching an outcome.
+`record_chain_audit`, `get_chain_audit`, `verify_field`, `file_log_entry`: validate records against real duties/completed work, price missing evidence, reach an outcome beyond a notice.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | chain-audit/verification tools registered once. | source-verified |
-| Reachable | duties and completed work required. | source-verified |
-| Executed | `evaluateVerificationCheck` consumes persisted work/log evidence. | source-verified |
-| Effective | missing-record rework priced; audit credit affects scoring. | source-verified |
-| Observable/recoverable | incomplete evidence surfaced as findings. | source-verified |
-| Settled/durable | outcomes persist; `assertOperationsLogState`. | source-verified |
-| Repeatable/economical | second audit reads same evidence. | source-verified |
+| Exposed | `record_chain_audit`/`get_chain_audit` at `foundation.ts:176,144`; `verify_field` in verification registry. | source-verified |
+| Reachable | Duty ids validated against `allDuties()` (`lifecycle-chains.ts:428`). | source-verified |
+| Executed | `recordChainAudit:115` persists evidence rows; `evaluateVerificationCheck:253` consumes persisted work/log. | source-verified |
+| Effective | `operationsLogCoverage` (`operations-log.ts:250`) feeds `verificationFieldsFor` (`verification.ts:787`) and scoring (`:939`). | source-verified |
+| Observable/recoverable | `get_chain_audit` and `get_records_status` list gaps and enabling tools. | source-verified |
+| Settled/durable | `recordVerificationOutcome:700` applies `cleanAuditCreditCents:851` once when audit-ready. | source-verified |
+| Repeatable/economical | Evidence persists; re-recording is non-duplicating; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `record_chain_audit`, `get_chain_audit`, `verify_field`, `file_log_entry`.
-- **Handler:** `chain-audit.ts#recordChainAudit`; `verification.ts#evaluateVerificationCheck`.
-- **Engine mutation:** writes audit/verification outcome; no cash unless priced rework.
-- **Scheduler/Night caller:** scheduler verification variants.
-- **Persisted state/invariants:** `assertOperationsLogState` bounds entries.
-- **Observation/alert:** missing-evidence findings in observation.
-- **Ledger/NAV:** `cleanAuditCreditCents` folds credit into scoring.
-- Exact symbols: src/farmbench/engine/chain-audit.ts#recordChainAudit; src/farmbench/engine/verification.ts#evaluateVerificationCheck / #cleanAuditCreditCents; src/farmbench/engine/lifecycle-chains.ts#allDuties; src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder.
+- **Tool/action/schema:** `record_chain_audit(chainId,dutyId,status,evidenceTool,note)`, `get_chain_audit`, `verify_field`, `file_log_entry`.
+- **Registration/availability:** `foundation.ts:144,176`; verification entries; `TOOL_REGISTRY:579`.
+- **Handler:** `foundation.ts` chain-audit handlers; verification tool handlers.
+- **Engine mutation:** `chain-audit.ts#recordChainAudit:115` writes validated duty evidence; `verification.ts#evaluateVerificationCheck:253` and `#recordVerificationOutcome:700` persist checks/credit.
+- **Scheduler/Night caller:** verification fields consumed in `scoreFarmRun:968`; audit credit posted through ledger once.
+- **Persisted state/invariants:** duty evidence rows, log entries; `assertOperationsLogState` (`invariants-extra.ts:1750`).
+- **Observation/alert:** `get_chain_audit`, `get_records_status` (`records.ts:55`), `buildObservation:2702`.
+- **Ledger/NAV:** `cleanAuditCreditCents:851` is an actual credit, not a notice-only field.
+- **Exact symbols:** `src/farmbench/engine/chain-audit.ts:115`; `src/farmbench/engine/verification.ts:253,700,787,851`; `src/farmbench/engine/lifecycle-chains.ts:428,473`; `src/farmbench/engine/operations-log.ts:250`.
 
 ## Positive path
-Complete a duty and audit it; assert clean credit reaches scoring.
+File evidence for every chain duty; assert audit-ready status and a posted clean-audit credit.
 
 ## Negative / guard path
-Audit with missing log evidence; assert rework cost and no credit.
+File evidence for an unknown duty id; assert rejection without state mutation; omit evidence and assert coverage falls.
 
 ## Findings raised in this stage
-None.
+None. Records-side coverage defects are tracked under prompt 38, not this persona.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

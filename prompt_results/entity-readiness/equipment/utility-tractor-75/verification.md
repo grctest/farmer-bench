@@ -2,30 +2,31 @@
 
 ## Method and labels
 
-Source-only audit of current `src/` and `lat.md/`; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG), **runtime-probed** (none), **historical** (prior packs). Source arithmetic can prove impossibility, not dispatcher success.
+Source-only audit of current `src/` and the non-test `lat.md/` implementation map; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG / prior pack), **runtime-probed** (none), **historical** (prior audit text). Source arithmetic can prove a constant or code path, not dispatcher success.
 
-Persona: ruleset `standard`, horizon 365 days; opening fleet already has this tractor at condition 65 / 3,200 h / 1,800,000¢ resale; seed not probed.
+Persona parameters: ruleset `standard`, horizon 365 days + second season (not executed), opening scenario `acquire/run utility_tractor_75 with T1 implements and grain handling`, seed not probed. Opening fleet: condition 65 / 3,200 h / 1,800,000¢.
 
-## Claims verified
+## Claims verified against current source
 
 | Claim | Current source | Label |
-|---|---|---|
-| Catalog row T1/75 hp/7 L per h/70 L/0-day/transport_machine and prices | `catalog/data/equipment.json` | source-verified |
-| Catalog load, operations union, machine validation | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `#validateMachine:213` | source-verified |
-| Buy/lease/sell, used mint at condition 58 / 2,000 h, tier and delivery gates | `tools/registry/machinery.ts:898,938,1204-1205`; `engine/equipment-acquisition.ts:53,107,83` | source-verified |
-| Wear formula, weather multiplier, grounding at 40, fuel burn | `engine/machinery.ts:232,152,578,509,1280` | source-verified |
-| Service 100 h / 500 km, maintenance 2%+12,000¢, hazard cap .25/.6 | `engine/machinery.ts:208,515,223,266`; `engine/machinery-system.ts` | source-verified |
-| Repair, auction, resale economics and relist fee (posted at failed settlement) | `engine/machinery.ts:824,855,912,400,477,1560,1711,1427,1429,1435` | source-verified |
-| Night lay-up 8,500¢, odometer in all rulesets, cold start/exposure | `engine/machinery-system.ts:1496,520-529`; `engine/machinery.ts:1307,1331` | source-verified |
-| Observation, tick, ledger, scoring, invariants | `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Prior remediation passes | `CHANGELOG.md:3-13` | committed-artifact |
+| --- | --- | --- |
+| Catalog T1/75 hp/7 L/h/70 L/0-day/`transport_machine` and three prices | `catalog/data/equipment.json:5-28`; `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8` | source-verified |
+| Catalog load and machine validation at load | `catalog/equipment.ts:189,213` | source-verified |
+| Buy/lease/sell, used mint 58 / 2,000 h, T1 tier exemption | `engine/equipment-acquisition.ts:38,53,83,107`; `machinery.ts:512` | source-verified |
+| Wear formula, mud 2.5/frozen 1.6/forced 1.5, grounding 40, 7 L/h | `machinery.ts:152,232,509,578,1280` | source-verified |
+| Service 100 h / 500 km, maintenance 2%+12,000¢, hazard cap .25/.6 | `machinery.ts:208,213,223,266`; `machinery-system.ts` | source-verified |
+| Repair/downtime/parts, resale, auction commission/transport/relist | `machinery.ts:824,855,912,400,477,1427,1429,1435,1560,1711` | source-verified |
+| Lay-up 8,500¢ at Night, unconditional odometer, cold start/exposure | `machinery-system.ts:1496,525,1501`; `machinery.ts:1307,1331` | source-verified |
+| Diesel quote location (F-EQ-01) | `machinery.ts:1152`; `fuel-pricing.ts:4-31` | source-verified |
+| Switch-trip vs field-plan speed (F-EQ-03) | `machinery.ts:663`; `machinery-configure.ts:241`; `registry-work-order-activation.ts:1468`; `registry-work-orders.ts:277,747` | source-verified |
+| Observation/tick/ledger/scoring/invariants | `engine/observe.ts#buildObservation`; `tick.ts:80`; `ledger.ts:141`; `scoring.ts:968`; `invariants.ts:115` | source-verified |
+| Prior remediation passes | `CHANGELOG.md:3-13`; `lat.md/entity-readiness-implementation.md:37-51` | committed-artifact |
 
 ## Not verified / explicitly not claimed
 
-- No fixed-seed 365-day run; no runtime success, profitability or terminal-state claim.
-- Economics are source-derived only; one seed or generic reference profit does not establish this entity's profitability.
-- No catalog, config, test, source or `lat.md/` file was modified.
+- No fixed-seed 365-day run, dispatcher probe, runtime success or terminal-state claim.
+- Technical support and economic viability reported separately; economics source-derived only.
 
 ## Scope guardrails
 
-Implements, crops, storage and contractors were examined only as tractor dependencies (power gate, attachment switch, haul, fallback). No file outside the 8 assigned `prompt_results/entity-readiness/...` folders was modified.
+Implements, crops, storage and contractors were examined only as tractor dependencies (power gate, attachment switch, haul, fallback). No file outside the eight assigned `prompt_results/entity-readiness/...` folders was modified.

@@ -1,53 +1,29 @@
-# Verification — `spraying` custom hire
+# Verification — `spraying` (Custom spray)
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+Every stage was re-derived from current source. All verdicts are source-verified; no dispatcher, test-suite or model-provider run was performed.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## What was read (direct reads, current tree)
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
-- `lat.md/machinery-labor.md`
-- `lat.md/scheduler.md`
-- `lat.md/simulation.md`
-- `lat.md/crop-operations.md`
-- `lat.md/compliance-trade.md`
-- `lat.md/community-welfare.md`
-- `lat.md/events-markets.md`
-- `lat.md/finance-night.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tools.md`
-- `README.md`
-- `CHANGELOG.md`
-- `src/farmbench/engine/contractor-capacity.ts`
-- `src/farmbench/engine/commercial-helpers.ts`
-- `src/farmbench/tools/registry/machinery.ts`
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts`
-- `src/farmbench/engine/coop-system.ts`
-- `src/farmbench/engine/tick.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/observe-views.ts`
-- `src/farmbench/engine/observe-alerts.ts`
-- `src/farmbench/engine/state/invariants-extra.ts`
-- `src/farmbench/engine/labour-management.ts`
+## Symbol-level verification
 
-## What was verified
+| Claim checked | Current source result | Evidence class |
+| --- | --- | --- |
+| `BASE_RATE_CENTS.spraying` / `PEAK_WEEK.spraying` / `BASE_POOL_CREW_DAYS.spraying` | `900` / `16` / `40` at `contractor-capacity.ts:60-99` | source-verified |
+| `SEASON_SPREAD_WEEKS`, pool band, Gaussian share | 3, 0.85–1.15, Gaussian at `:85-175` | source-verified |
+| `contractorRate` / `CONTRACTOR_RATE_CEILING_MULTIPLE` | `base×(1+1.5×booked²)` capped at 2.5× (`2250`) in `commercial-helpers.ts:13-29` | source-verified |
+| `contractorQuotedRateCents` / `bookContractor` / `nextWeekWithCapacityFor` | Quote, 9-week scan, 0% refusal with next week (`contractor-capacity.ts:192-260,352-415`) | source-verified |
+| `CONTRACTOR_CANCELLATION_PCT` / `cancellationPenaltyCents` / `reputationAdjustedContractorCapacityPct` | 0.25, locked-cost forfeiture seam, 0.8–1.2 capacity factor (`:102,440-498`) | source-verified |
+| `CONTRACTOR_SERVICES` / `hireContractorToolEntry` / `getContractorMarketToolEntry` / `exportToolSchemas` | Id and tools registered once, provider-visible (`machinery.ts:400-423,151-160,1982-1988`; `registry.ts:181,807-819`) | source-verified |
+| `availableToolsForState` / `externalLaborAllowed` | `hire_contractor` hidden when external labour disallowed (`registry.ts:727-729`; `labour-management.ts:154-156`) | source-verified |
+| `runTick` / `buildObservation` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | Tick system, observation slice, one ledger posting, payable liability, booking invariants (`tick.ts`, `observe-views.ts:2920-3192`, `hire-contractor.ts:1114-1126`, `scoring.ts:1192-1205`, `invariants-extra.ts:726-748`) | source-verified |
+| prior dated reports | Dated before this re-run; consulted only for finding IDs and probe suggestions | committed-artifact |
+| fixed-seed dispatcher behaviour | Not re-probed (no authorisation) | not re-probed |
 
-- `spraying` is in `CONTRACTOR_SERVICE_IDS` and exposed once via `hire_contractor`/`get_contractor_market` with generated closed schema (**source-verified**)
-- published constants: base 900¢/acre, peak week 16, 3-week spread, pool 40 crew-days, 25% cancellation, 0.8–1.2 reputation factor (**source-verified**)
-- `bookContractor` ignores the offered rate and returns a verified next bookable week at exhaustion (**source-verified**)
-- bookings persist on `state.scheduled` and settle at Night with one posting and +2/−3 reputation (**source-verified**)
-- compact observation now discloses bookings, crew-days, locked cost and next enabling tool (**source-verified**)
-- quote/floor, expiry forfeiture and year-aware capacity are live (**source-verified**)
+## Resolved versus still reproducing
 
-## What was NOT verified
+- Prior gaps listed in "Now-fixed items" were re-checked in current source and are **resolved**; they are not active findings.
+- Every active finding above **still reproduces** against current symbols and line numbers.
 
-No public-dispatcher probe, `bun test`, check chain or live model provider was run. Capacity-starvation timing, maturity windows and entity profitability at the chosen seed are not runtime-confirmed. Dated prior artifacts are `committed-artifact` only.
-
-## Resolved findings removed from the current finding set
-
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

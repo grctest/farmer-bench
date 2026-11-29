@@ -1,33 +1,28 @@
-# Stage 6 — Payroll Morale And Retention
+# Stage 6: Payroll, morale and retention — Spray hand
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | pay_payroll once |
-| Reachable | PASS | payable reachable |
-| Executed | PASS | accrues once |
-| Effective | PARTIAL | cash via tool |
-| Observable/recoverable | PASS | morale/reliability observable |
-| Settled/durable | PARTIAL | payable persists |
-| Repeatable/economical | PARTIAL | profit unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `task-assignments` noShow/reliability, `ORG_OWNER_ID` delegation authority | `src/farmbench/engine/task-assignments.ts:409,422; src/farmbench/engine/delegation.ts:30` | source-verified |
-| API manifest publishes `soilTestResultAvailable` and tool schemas | `src/farmbench/api-manifest.json` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Payroll & comp settlement | `src/farmbench/engine/labor-system.ts:1057-1061,1100-1226` Night accrues `wagesPayableCents`, quotes `payrollPenaltyCents`/`workersCompPremiumCents`, posts injury comp claims to insurance/cash; `src/farmbench/tools/registry/labor-payroll.ts:19` `pay_payroll` debits cash once. | source-verified | partially fixed |
+| Morale, performance & autonomy | `src/farmbench/engine/crew-morale.ts:6-15` `moraleBand`/`resignationRisk`; `src/farmbench/engine/worker-performance.ts:41-191` tiers/coach/warn/autonomy; `src/farmbench/engine/delegation.ts:30` `ORG_OWNER_ID`; `src/farmbench/engine/workforce.ts:1114-1132` `workerSkillFactor` consumes performance and fatigue. | source-verified | pass |
+| Hire/rehire coherence | `labour-management.ts#hireWorker/#hireMarketCandidate` create a fresh worker identity; certs/skill live on the worker and seam, not duplicated by rehire. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
-- **Handler.** `settleWorkerPay` (src/farmbench/engine/labor.ts:169); `workerSeams` cert/skill coherence on rehire. _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Wages post once; morale/reliability are live fields; two-phase settlement SH-05.
+Pay reconciles from hours/duty; morale failure visibly raises no-show and quit risk.

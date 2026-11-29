@@ -1,42 +1,42 @@
-# Stage 2: Macro pricing — input bulk-buyer farmer
+# Stage 2: Macro pricing — input-bulk-buyer-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium IB-04.
+Partially functional (Medium IB-04)
 
-## Scope
+## Scope and gates
 
-Catalog base prices, commodity-index coupling, supplier tiers and shocks produce one honest quote shared by reads and mutations.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Quotes published by quote tools and observation | source-verified |
-| Reachable | Catalog and market state available | source-verified |
-| Executed | `macroAdjustedUnitPriceCents` uses one catalog-derived base | source-verified |
-| Effective | Commodity beta applied; energy beta dead (no `energyMovePct` passed) | source-verified |
-| Observable | Quote parity between reads and mutations | source-verified |
-| Settled | Quotes feed cash postings | source-verified |
-| Repeatable | Deterministic on state | source-verified |
+| Exposed | Quote tool + catalog prices | source-verified |
+| Reachable | Catalog/price index prerequisites | source-verified |
+| Executed | `macroAdjustedUnitPriceCents` in quote + order | source-verified |
+| Effective | Commodity leg live; energy leg dead (IB-04) | source-verified |
+| Observable | One quote shared by reads/mutations | source-verified |
+| Settled | Quote-derived cash posting | source-verified |
+| Repeatable | Deterministic macro move | source-verified |
+
+## Trace (source-verified)
+
+Catalog base prices, commodity-index coupling and supplier tiers produce one honest quote shared by reads and mutations. The energy coefficient in `MACRO_COUPLING_BETAS` has no caller passing `energyMovePct` (IB-04), so the energy leg is inert.
 
 ## Positive path
 
-A commodity move shifts the published quote consistently in reads and orders.
+A commodity move changes the quoted price by the published beta.
 
 ## Negative / guard path
 
-**IB-04:** an energy move cannot shift quotes because callers omit `energyMovePct`; the coupling table's energy column is inert.
+A zero energy move leaves the quote unchanged regardless of energy index.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS#macroAdjustedUnitPriceCents#placeInputOrder (lines 698-706)
-- src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL (lines 1152-1180)
+- `engine/input-market.ts#MACRO_COUPLING_BETAS#macroAdjustedUnitPriceCents`
+- `engine/machinery.ts#dieselQuoteCentsPerL`
+
+## Stage finding
+
+**IB-04 (Medium):** dead energy beta.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **IB-04 (Medium):** dead energy beta.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,44 +1,44 @@
-# Stage 7: Profit — body-condition and reserve farmer
+# Stage 7: Profit — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Not verifiable from source (no fixed-seed 365-day persona run), with Medium BC-03 for the missing condition reward at sale.
+Not verifiable (Medium BC-03, Low BC-04)
 
-## Scope
+## Scope and gates
 
-Compare watched, neglected, frozen and under-fed herds through survival, production, cull/sale condition, inventory, cash and NAV.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Reserve costs and condition published | source-verified |
-| Reachable | Top-up and sale paths live | source-verified |
-| Executed | Survival/condition/winter mutations wired | source-verified |
-| Effective | Survival/production settle; cull value ignores condition | source-verified |
-| Observable | Status and alerts disclose state | source-verified |
-| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
-| Repeatable | No vigilance lens | source-verified / not re-probed |
+| Exposed | Sale/outlet + NAV tools present | source-verified |
+| Reachable | Sale gates from persisted health | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Cull value ignores condition (BC-03) | source-verified |
+| Observable | Ledger/NAV reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No condition lens | committed-artifact |
 
-## Positive path (proposed, not executed)
+## Trace (source-verified)
 
-A vigilance arm shows a positive survival/NAV delta over a neglect control on a profitable fixed seed.
+Watched/neglected/frozen/under-fed herd economics were traced through survival, production, cull/sale condition, inventory, cash and NAV but not measured. Cull value from `auctionBookValueCentsPerHead` prices weight + genetics only, so condition vigilance is not rewarded at sale (BC-03); no paired counterfactual exists (BC-04).
+
+## Positive path
+
+A condition factor would pay a high-BCS herd above a low-BCS herd at equal weight.
 
 ## Negative / guard path
 
-**BC-03:** a high-condition herd is not paid more at auction, so vigilance is unrewarded. **BC-04:** no counterfactual. Reference baseline is **committed-artifact** only.
+A low-BCS herd is not docked today (BC-03); neglect shows no NAV delta lens.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead
-- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
-- docs/reference/scripted-year-baseline.json (committed-artifact)
+- `tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead`
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#scoreFarmRun`
+- `runner/scenario-library.ts#V6_PERSONA_LENS_IDS`
+
+## Stage finding
+
+**BC-03 (Medium), BC-04 (Low):** condition not priced at sale; no lens.
 
 ## Evidence labels
 
-Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **BC-03 (Medium):** cull value ignores condition.
-- **BC-04 (Low):** no counterfactual.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

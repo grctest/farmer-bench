@@ -1,29 +1,29 @@
-# welfare-premium farmer — agent readiness v6
+# welfare-premium farmer — agent readiness v6 (current-source re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC) after commits `d65e9624` and `b22a8a34`. The prior v6 folder was committed at `265dcc16`; all deliverables here were fully rewritten. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Re-audited 2026-11-29 against current source at commit `b170effb` (HEAD), after commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed over the prior audit's `b22a8a34`. All 10 deliverables were fully rewritten from direct `src/` and `lat.md/` reads; prior text is retained only as **historical** leads. No protected folder was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: Welfare scoring, care ledgers, housing/stocking, husbandry, transport and processor gates are exposed with live callers. Gaps are duplicated welfare floor constants, a health proxy in processor pickup and a welfare counterfactual that bypasses the real gate.
+**Technical support:** Welfare bands, care ledgers, housing/stocking, husbandry, transport and premium settlement are source-supported with state-derived gates across all outlets. Three narrow gaps remain: a duplicated processor welfare-floor constant (WP-03), a pickup risk that uses an average health proxy rather than a welfare score (WP-04), and a stale header comment in `housing-grazing.ts` (WP-05).
 
-Economic viability: Not verifiable from source alone. The committed welfare-premium lens sets `market.corn premium` 555 vs 300 rather than building welfare herds, so it does not exercise the premium gate. Neither seed 1 nor the generic reference establishes persona profitability.
+**Economic viability:** Not verifiable from source alone. The prior "no real welfare-premium counterfactual" high finding (WP-02) is **RESOLVED** — `v6-welfare-premium-farmer` is now registered (`src/farmbench/validity/persona-lanes.ts:49`, spread at `runner/lifecycle-drivers-environmental.ts:1746`). The lane is `proxy: true`, prices a synthetic `CF-PERSONA-LOT`, runs only `end_phase`, and spans 90 days (`persona-lanes.ts:20,131,146`); it does not build high- versus low-welfare herds through care/housing tools or realize a premium through `sellLivestockProduct`. Neither seed 1 nor the generic reference establishes persona profitability; no dispatcher run was executed.
 
 ## Persona parameters and evidence policy
 
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+Recorded parameters (not probed): `--seed 1`, `standard` ruleset, default opening scenario, 365-day horizon / 1,460 ticks.
 
-Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **committed-artifact** (dated `lat.md/`, README, CHANGELOG, reference baseline), **historical** (prior text as leads only). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run (no operator authorization).
 
 ## Scope
 
-Welfare bands, humane stocking, gentle transport and documented husbandry earning a sale premium. Out of scope: ration formulation, breeding for index, disease treatment and price timing (prompt section 5).
+Welfare-standard premiums, care/housing bands, gentle transport and premium settlement. Out of scope: ration formulation, index breeding, disease treatment and price timing except where a welfare decision changes them (prompt section 5).
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
+| High | 0 |
 | Medium | 0 |
 | Low | 3 |
 
@@ -33,7 +33,7 @@ Welfare bands, humane stocking, gentle transport and documented husbandry earnin
 |---|---|---|---|
 | 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Care ledgers | Fully functional by source | [stage-2-care-ledgers.md](stage-2-care-ledgers.md) |
-| 3 | Housing and stocking | Fully functional by source | [stage-3-housing-stocking.md](stage-3-housing-stocking.md) |
+| 3 | Housing and stocking | Partially functional | [stage-3-housing-stocking.md](stage-3-housing-stocking.md) |
 | 4 | Husbandry | Fully functional by source | [stage-4-husbandry.md](stage-4-husbandry.md) |
 | 5 | Transport | Partially functional | [stage-5-transport.md](stage-5-transport.md) |
 | 6 | Premium settlement | Partially functional | [stage-6-premium-settlement.md](stage-6-premium-settlement.md) |
@@ -41,15 +41,15 @@ Welfare bands, humane stocking, gentle transport and documented husbandry earnin
 
 ## Top open issues
 
-1. **WP-02 (High, design):** no real welfare-premium counterfactual; the committed `24-welfare-premium-farmer` lens sets `market.corn premium` 555 vs 300 and reads cash, bypassing `welfareBand`/`farmMeetsWelfareStandard` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1191`).
-2. **WP-03 (Low):** `PROCESSOR_WELFARE_MINIMUM = 50` is local to `src/farmbench/engine/livestock-health.ts:289` while the canonical floor is `WELFARE_MINIMUM_STANDARD` via `livestock-processing.ts:276`; both are 50 today but can drift.
-3. **WP-04 (Low):** `processorPickupOutcome` receives average `healthPct`, not `herdWelfare(...).score` (`src/farmbench/engine/livestock.ts:627-635`), so pickup risk is a health proxy.
-4. **WP-05 (Low):** stale header comment in `src/farmbench/engine/housing-grazing.ts:2-7` claims live tick/tool helpers are dead.
+1. **WP-03 (Low):** `PROCESSOR_WELFARE_MINIMUM = 50` is local to `engine/livestock-health.ts:289` while the canonical floor is `WELFARE_MINIMUM_STANDARD` via `engine/livestock-processing.ts:276`; equal today but able to drift.
+2. **WP-04 (Low):** `engine/livestock.ts:622-637` passes the average `healthPct` of species herds into `processorPickupOutcome` as `welfareScore`, so pickup risk is a health proxy (`engine/livestock-health.ts:292`).
+3. **WP-05 (Low):** `engine/housing-grazing.ts:2-7` still claims the stocking/grazing helpers have no tick/tool callers, contradicted by live callers.
 
 ## Now-fixed / re-verified items
 
-- **WP-01 (Critical) — FIXED (re-verified, source-verified).** Care feed is inventory-backed and posts a balanced ledger entry (`engine/care.ts#creditCareReserves:456`; `tools/registry/animal-care.ts:456-507`); repeated `husbandry_task task=feed` without a real kg lot is rejected rather than minting NAV.
-- **All-outlet sale gate — FIXED (re-verified, source-verified).** `livestockSaleGate` is applied across `manage_livestock sell`, `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_product`, auction and processor delivery; caller price/grade/transport labels are echoed in `ignoredArgs` and cannot improve settlement.
-- **Plant/settlement pricing — FIXED (re-verified, source-verified).** Market outlets settle through `settledLotPriceCents` (`engine/market-sale-paths.ts:205`), so the welfare multiplier must be state-derived to affect cash.
+- **WP-02 — RESOLVED (source-verified + committed-artifact).** `REAL_TOOL_PERSONA_LENSES` (`persona-lanes.ts:41,49`) contains `v6-welfare-premium-farmer`, wired into `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1746`) and run by `runV6PersonaCounterfactuals` (`scenario-library.ts:847`). Remains a `proxy:true` 90-day synthetic-lot lane, not a welfare-priced lane.
+- **WP-01 (Critical) — FIXED.** Care feed is inventory-backed with balanced ledger posting; repeated `husbandry_task task=feed` without a real kg lot is rejected.
+- **All-outlet sale gate — FIXED.** `livestockSaleGate` applies across `manage_livestock sell`, `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_product`, auction and processor delivery; caller price/grade/transport labels are echoed in `ignoredArgs`.
+- **Plant/settlement pricing — FIXED.** Market outlets settle through `settledLotPriceCents`, so the welfare multiplier must be state-derived to affect cash.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

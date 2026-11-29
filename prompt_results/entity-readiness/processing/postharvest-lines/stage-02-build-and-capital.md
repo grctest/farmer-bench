@@ -1,14 +1,27 @@
-# Stage 2 — Build and capital
+# Stage 02 — Build and capital — postharvest lines
 
-Verifies line purchase charges state-derived capital, creates a NAV-bearing structure and guards duplicates.
+**Stage verdict:** Fully functional (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| One registry entry, phase M/A/E | `tools/registry/crop-animal-expansion.ts#build_postharvest_line:68-93` domain `field_work` | source-verified |
-| Handler derives kind | `stringArgAny(input,'lineKind','kind')` → `isPostharvestLineId` → `buildPostharvestLine` | source-verified |
-| Capital from state, not caller | `engine/postharvest.ts#buildPostharvestLine:325-360`; `profile.capitalCents`, ledger `equipment` debit / `cash` credit | source-verified |
-| Idempotence + cap + funds guards | `#ALREADY_INSTALLED:328-330`, `RECORD_CAP_EXCEEDED:331-333`, `INSUFFICIENT_FUNDS:334-336` (all precede ledger) | source-verified |
-| NAV-bearing structure | `:372-382` adds `StructureState` with `resaleValueCents: profile.capitalCents`; `engine/scoring.ts#computeNav` reduces `structures:559` | source-verified |
+`buildPostharvestLine` charges line-specific capital, appends a NAV-bearing structure and refuses repeats/over-cap builds before posting.
 
-**Trace:** tool → `buildPostharvestLine` → `postLedgerEntry` → `structures[]` + `extendedSystems.postharvest.lines[]` → `finance.cashCents` → `get_postharvest_status`/NAV. A failed build returns before any mutation.
-**Verdict:** PASS.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Capital from state | `engine/postharvest.ts:335-361` | source-verified | PASS — debit equipment / credit cash. |
+| NAV structure | `engine/postharvest.ts:373-384` | source-verified | PASS — resaleValueCents = capital. |
+| Idempotence + cap | `engine/postharvest.ts:330-334` | source-verified | PASS — ALREADY_INSTALLED / RECORD_CAP_EXCEEDED before ledger. |
+| Failed build posts nothing | `engine/postharvest.ts:330-337` | source-verified | PASS — guards precede postLedgerEntry. |
+
+## Complete trace
+
+1. Public tool: `build_postharvest_line {lineKind}` with `kind` alias (`crop-animal-expansion.ts:74-92`).
+2. Handler: `isPostharvestLineId` validation; failure codes returned with unchanged state.
+3. Engine guards: `UNKNOWN_PRODUCT` → `ALREADY_INSTALLED` → `RECORD_CAP_EXCEEDED` → `INSUFFICIENT_FUNDS`.
+4. Persistence: line record + structure; cash recomputed from ledger.
+5. Observation: status lists owned lines and remaining capacity.
+6. Ledger/NAV: one capital posting; structure counted once.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

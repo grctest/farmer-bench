@@ -1,31 +1,32 @@
-# Verification - `corn_rootworm` (Corn rootworm)
+# Verification — `corn_rootworm` (Corn rootworm)
 
-Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper with no live caller is **not** an implemented loop, and runtime success is never inferred from source-only wiring.
+Persona (analytical): seed 1001, ruleset `standard`, canonical `buildStartingState` opening, 365-day horizon + source-arithmetic second year. **source-verified** = direct read of current `src/` (HEAD `b170effb`, `agronomy.ts` mtime 2026-11-28 18:50); **committed-artifact** = dated `lat.md/`/`CHANGELOG.md`/prior-pack claim; **runtime-probed = none**.
 
 ## Symbol check table
 
 | Check | Current source symbol | Evidence class | Result |
 |---|---|---|---|
-| profile and host/stage gate | pests.ts#PEST_PROFILES:99-112; #profileForCropState:264 | source-verified | PASS |
-| degree-day / wetness math | pests.ts#pestDegreeDaysForDay:445; agronomy.ts#advancePestPressure:23 | source-verified | PASS |
-| live pressure to persisted state | agronomy.ts:513,1471-1473; crop-zones.ts:1500 | source-verified | PASS |
-| threshold and treatment gates | pests.ts#economicThresholdPressure:642; field-work.ts#spray_field:181; application-constraints.ts:733 | source-verified | PASS |
-| profile cost posts to cash | pests.ts:99-112 vs field-work.ts:181 | source-verified | OPEN (V-02) |
-| loss reaches lot | crop-completion.ts:2160-2171,2331 | source-verified | OPEN (V-05) |
-| advisory helpers correctly labelled | pests.ts:543,682; lat.md/precision-agronomy.md:45 | committed-artifact | PARTIAL (V-01/V-03) |
+| profile and host/stage gate | `pests.ts#PEST_PROFILES:98-254` (rootworm `:99-112`); `#profileForCropState:264-311` | source-verified | PASS |
+| degree-day / wetness math | `pests.ts#pestDegreeDaysForDay:445`, `#leafWetnessHours:473-498` | source-verified | PASS (advisory) |
+| live pressure to persisted state | `pests.ts#advancePestPressure`; `agronomy.ts:493-554,557-633` | source-verified | PASS |
+| threshold and treatment gates | `pests.ts#economicThresholdPressure`; `wildlife.ts:318`; `field-work.ts#spray_field:181` | source-verified | PASS |
+| profile cost posts to cash | `pests.ts:108` vs `field-work.ts:181` | source-verified | OPEN — V-02 |
+| loss reaches lot | `crop-completion-harvest.ts:1037-1048,1072-1079` | source-verified | OPEN — V-05 |
+| advisory helpers correctly labelled | `pests.ts:543,682`; `lat.md/precision-agronomy.md` | committed-artifact | PARTIAL — V-01/V-03 |
 | dispatcher / profitability | not run | not re-probed | Not verifiable |
-| V-01 | Prompt/design 'advisory-only' premise is stale for several h | source-verified | OPEN (High) |
-| V-02 | 2600¢/acre profile treatment cost is not the spray cash char | source-verified | OPEN (High) |
-| V-03 | Degree-day band is advisory-only in the live settlement path | source-verified | OPEN (Medium) |
-| V-04 | Fixed alert crop value misprices the economic threshold | source-verified | OPEN (Medium) |
-| V-05 | 25% maximum loss does not reach the lot grade for Corn rootw | source-verified | OPEN (High) |
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified** - direct read of the current `src/farmbench` file named in the row; arithmetic derived from it never claims runtime success.
-- **committed-artifact** - a dated `lat.md/`, `CHANGELOG.md` or prior-pack statement; corroborates intent or a fix, not today's dispatcher behaviour.
-- **not re-probed** - runtime status for every dispatcher, `bun test`, check-chain and live provider claim.
+- **source-verified** — direct read of the named current `src/farmbench` file; derived arithmetic labelled, never a runtime claim.
+- **committed-artifact** — dated design/prior-pack statement; corroborates intent or a fix, not today's dispatcher behaviour.
+- **runtime-probed** — none; no dispatcher, test suite, check chain or model provider was run.
 
-## Execution limits and non-claims
+## Key re-verification results
 
-No public-dispatcher probe was authorized; no test suite, check chain or model provider was run. Every PASS is a source-wiring or arithmetic result. No profitability figure, yield saving, lot id or cash posting is claimed as an observed runtime outcome. Resolved items were re-derived from current source and are not counted as open gaps.
+- V-01 reproduced: four helpers have live callers (`pests.ts:423-442,389`; `crop-completion-harvest.ts:1075`; `observe-views.ts:2693`; `agronomy.ts:332-338`; `wildlife.ts:318`); only degree-day helpers caller-free.
+- V-02 (`pests.ts:108` vs `field-work.ts:181`), V-03 (`agronomy.ts:493-554` ignores band), V-04 (`pests.ts:343,392`; `crop-completion-harvest.ts:1078`), V-05 (`agronomy.ts:596-633`; `crop-completion-harvest.ts:1037-1048`) all reproduce.
+- Newly fixed: pressure guild/stage awareness at `agronomy.ts:536-553`; settlement callers named in V-01 resolution; beneficial/wildlife live paths.
+
+## Non-claims
+
+No PASS is an observed runtime outcome. No profitability figure, yield saving, lot id or cash posting is claimed from a probe.

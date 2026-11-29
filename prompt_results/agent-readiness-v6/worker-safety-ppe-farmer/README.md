@@ -1,29 +1,29 @@
-# worker-safety and PPE farmer — agent readiness v6
+# worker-safety and PPE farmer — agent readiness v6 (current-source re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC) after commits `d65e9624` and `b22a8a34`. The prior v6 folder was committed at `265dcc16`; all deliverables here were fully rewritten. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Re-audited 2026-11-29 against current source at commit `b170effb` (HEAD). Since the prior audit's `b22a8a34`, commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed. All 10 deliverables were fully rewritten from direct `src/` and `lat.md/` reads; prior audit text is retained only as **historical** leads. No protected folder was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: Certification, PPE, heat/ergonomic strain, bin-entry parity and employment filing/payroll are exposed with live Night callers and state-derived gates. The remaining gaps are economic visibility: no fixed-seed injury-prevention lane and no safety/PPE enabling opportunity.
+**Technical support:** Safety/certification status, PPE stock, heat/ergonomic exposure, bin-entry gates and employment filings are source-supported and wired through Night rolls and observation. One gap remains: the opportunity catalog has no safety/PPE entry, so no enabling opportunity points the agent at certification or PPE levers (WSP-7).
 
-Economic viability: Not verifiable from source alone. No fixed-seed protected-vs-unprotected lane exists; injuries are priced in Night rolls but persona profitability is unmeasured. Neither seed 1 nor the generic reference establishes zero-harm profitability.
+**Economic viability:** Not verifiable from source alone. The prior "no safety lane" high finding (WSP-5) is **RESOLVED** — `v6-worker-safety-ppe-farmer` is now registered in `V6_PERSONA_LENSES` (`src/farmbench/validity/persona-lanes.ts:77`, spread at `runner/lifecycle-drivers-environmental.ts:1746`). But the lane is `proxy: true`, prices a synthetic `CF-PERSONA-LOT`, runs only `end_phase`, and spans 90 days (`persona-lanes.ts:20,131,146`); it does not compare certified+PPE versus unprotected crews or count incidents. Neither seed 1 nor the generic reference establishes zero-harm profitability, and no dispatcher run was executed.
 
 ## Persona parameters and evidence policy
 
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+Recorded parameters (not probed): `--seed 1`, `standard` ruleset (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
 
-Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **committed-artifact** (dated `lat.md/`, README, CHANGELOG, reference baseline), **historical** (prior text as leads only). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run (no operator authorization).
 
 ## Scope
 
-Crew certification, PPE stock, heat and ergonomic exposure, confined-space bin entry and employment paperwork. Out of scope: skill training depth, hiring-market depth, agronomy and marketing (prompt section 5).
+Injury prevention, certification, PPE, heat/ergonomics, bin entry and employment compliance. Out of scope: skill training, hiring-market depth, agronomy and marketing except where a safety decision changes them (prompt section 5).
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
+| High | 0 |
 | Medium | 0 |
 | Low | 1 |
 
@@ -41,15 +41,13 @@ Crew certification, PPE stock, heat and ergonomic exposure, confined-space bin e
 
 ## Top open issues
 
-1. **WSP-5 (High, design):** no fixed-seed lane prices injury prevention; `V6_PERSONA_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1589`) has no safety/PPE entry and the committed reference leaves seed 1 unprofitable.
-2. **WSP-7 (Low):** no safety/PPE opportunity in `src/farmbench/engine/profit-opportunities.ts`, so observation never points an agent at certification or PPE levers.
+1. **WSP-7 (Low):** `src/farmbench/engine/profit-opportunities.ts` has no safety/PPE opportunity — only a generic `sell_certified_produce` case (`:376,:574,:757`) — so observation never points an agent at `train_worker`/`buy_ppe` when certification or PPE stock is missing.
 
 ## Now-fixed / re-verified items
 
-- **WSP-8 — RESOLVED (re-verified, source-verified).** The stale 'absent' claim is false: a private `advanceOwnerWellbeingTick` exists at `src/farmbench/engine/labor-system.ts:386` with callers at `:760` and `:1254`, wrapping exported `advanceOwnerWellbeing` (`wellbeing-system.ts:73`). Residual drift is path-only.
-- **WSP-2 — FIXED (re-verified, source-verified).** `schedule_safety_inspection`/`complete_safety_inspection` are registered at `src/farmbench/tools/registry/labor.ts:2083,2161`.
-- **WSP-4 — FIXED (re-verified, source-verified).** `rollInjury` folds PPE and certification into incident rolls (`labor-system.ts:194-220`) and owner exposure (`labor-system.ts:360`); `engine/safety.ts` now also exports `SAFETY_INCIDENT_COST_CENTS`.
-- **WSP-6 — FIXED (re-verified, source-verified).** `get_safety_status` discloses `ppeStock`, `heatFactor`, `strainExposure` and `enablingTool` through `buildObservation`.
-- **Bin-entry parity — FIXED (re-verified, source-verified).** `bin_entry` (`registry/operations.ts`) and `manage_storage action=enter_bin` (`registry/storage.ts:549`) both call `engine/bin-entry.ts#performBinEntry:160`.
+- **WSP-5 — RESOLVED (source-verified + committed-artifact).** `REAL_TOOL_PERSONA_LENSES` (`persona-lanes.ts:41,77`) contains `v6-worker-safety-ppe-farmer`, wired into `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1746`) and run by `runV6PersonaCounterfactuals` (`scenario-library.ts:847`). Remains a `proxy:true` 90-day synthetic-lot lane, not an incident-priced lane.
+- **WSP-8 — RESOLVED.** Private `advanceOwnerWellbeingTick` in `engine/labor-system.ts` has live Night callers wrapping `advanceOwnerWellbeing`.
+- **WSP-2/4/6 — FIXED.** Safety-inspection tools are registered in `tools/registry/labor.ts`; `rollInjury` folds PPE/certification into incident rolls; `get_safety_status` discloses `ppeStock`/`heatFactor`/`strainExposure`/`enablingTool` through `buildObservation`.
+- **Bin-entry parity — FIXED.** `bin_entry` and `manage_storage action=enter_bin` both call `engine/bin-entry.ts#performBinEntry`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

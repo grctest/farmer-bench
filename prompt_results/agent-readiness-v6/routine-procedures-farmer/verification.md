@@ -1,24 +1,27 @@
 # Verification — routine-procedures farmer
 
+Current-source re-audit 2026-11-29 produced without executing the benchmark. Citations were re-checked against the current tree.
+
+## Design / implementation-map documents read
+
+`lat.md/livestock-systems.md`, `livestock.md`, `community-welfare.md`, `machinery-labor.md`, `compliance-trade.md`, `finance.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`. Test docs, `plans/` and `deferred/` excluded; no live model provider used.
+
+## Source symbols re-verified
+
+`tools/livestock/livestock.ts#livestockToolEntries`, `tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry#routineProcedureHusbandry`, `tools/registry/workforce.ts#workforceToolEntries`, `registry.ts#TOOL_REGISTRY#exportToolSchemas`, `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME#toolArgSchema#fallbackArgKeysFor`, `registry-types.ts#normalizeToolArgKeys`, `runner/tool-validation.ts#validateToolArgs`, `runner/dispatcher.ts#invokeTool`, `engine/routine-husbandry.ts#ROUTINE_PROCEDURES#procedureAllowsSpecies#routineOperatorSkill#routineProcedureQualified#applyRoutineProcedure#MAX_PROCEDURES_PER_HERD#husbandryProcedureScore`, `core/rng.ts#RNG_STREAMS` (`husbandry.routine`), `engine/workforce.ts#WORKER_SPECIALTIES#setWorkerSpecialty#attemptCertification`, `engine/livestock-health.ts#recordTreatment#checkLivestockSaleAllowed`, `engine/livestock-husbandry.ts#assessTreatmentPrecision`, `engine/livestock-welfare.ts#welfareIndex#procedureSaleMultiplier#herdWelfare`, `observe.ts#buildObservation`, `livestock-sale-gate.ts#livestockSaleGate`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`, `state/invariants-extra.ts#assertExpansionState`.
+
 ## Evidence classes used
 
-- **source-verified**: read directly from current `src/` symbol on 2026-11-28; all stage claims use this class.
-- **committed-artifact**: `README.md:3` reference seeds 1–3 unprofitable; baseline lens set; dated evidence, not proof of today's runtime.
-- **historical**: prior v6/v4 findings used only as leads; explicitly resolved where current source differs.
-- **runtime-probed**: none. No operator authorization for a fixed-seed dispatcher probe; no `bun test`, check chain, CLI, season run or provider was invoked. Runtime behavior is **not re-probed**.
+**source-verified** for all wiring/symbol claims; **committed-artifact** for the reference baseline seeds 1-3; **historical** for prior v6 leads. No claim is **runtime-probed**.
 
-## Run parameters (for any future authorized probe)
+## Re-verification results
 
-Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail only); opening: default benchmark livestock opening with at least one herd; horizon 365 days / 1460 ticks. No probe executed.
+- **RP-01 open:** `procedureSaleMultiplier` sole consumer beyond definition is `observe.ts:507`; no sale outlet applies it.
+- **RP-02 open:** `followUpDueDay` written at `routine-husbandry.ts:268` with no reader.
+- **RP-03 open:** handler-local species set emits `WRONG_SPECIES`; engine emits `SPECIES_NOT_ALLOWED`; ids omit year/herd.
+- **RP-04 open:** no skilled-vs-skipped lens in the reference baseline.
+- Prior resolved items remain closed: skill from state, `train_worker` recovery, `skill` filtered, qualification/complication/cap live.
 
-## Symbols directly confirmed present
+## Unresolved checks
 
-`TOOL_REGISTRY` / `availableToolsForState:714` / `providerVisibleTools:736` / `exportToolSchemas:802` (`tools/registry.ts`); `validateToolArgs` (`runner/tool-validation.ts:39`); `invokeTool:835` / `invokeToolCore:918` (`runner/dispatcher.ts`); `normalizeToolArgKeys` (`tools/registry-types.ts:325`); `routineProcedureHusbandry` (`registry-livestock-husbandry.ts`, action table :1664-1668); `ROUTINE_PROCEDURES`, `procedureAllowsSpecies:95`, `routineOperatorSkill`, `routineProcedureQualified:152`, `applyRoutineProcedure`, `MAX_PROCEDURES_PER_HERD`, `husbandryProcedureScore:174`, `ROUTINE_SAFETY_CERTIFICATION:109` (`engine/routine-husbandry.ts`); `herdWelfare`/`procedureSaleMultiplier:226` (`engine/livestock-welfare.ts`); `livestockSaleGate` (`engine/livestock-sale-gate.ts`); enabling tools `manage_workforce`/`train_worker`/`hire_worker`.
-
-## Repo-wide caller searches performed
-
-`procedureSaleMultiplier` → only `observe.ts:54,486,492` (grounds RP-01). `followUpDueDay` → only `routine-husbandry.ts:19,268` (grounds RP-02). `husbandryProcedureScore` → `livestock-welfare.ts:15,190,230` (confirms prior gap resolved).
-
-## Limits
-
-No claims about unread regions. No horizon-impossibility arithmetic was needed. No runtime success claimed.
+- No fixed-seed 365-day persona run; economic viability unmeasured.

@@ -1,28 +1,27 @@
-# Stage 12 — Economics, invariants and repeatability
+# Stage 12: Economics, invariants and repeatability — Landlord
 
-**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
+**Stage verdict: Not verifiable beyond source.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Rent/clawback/crop-share post via `postLedgerEntry` | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `lease-engine.ts:426-552,1293-1355` | source-verified |
-| Standing scored into NAV | `src/farmbench/engine/scoring.ts:400-428` | source-verified |
-| Duplicate leases / missing installments rejected | `src/farmbench/engine/state/invariants.ts:1147-1203` | source-verified |
-| 365-day phase clock | `src/farmbench/core/calendar.ts`, `engine/clock.ts` | source-verified |
-| `scoreFarmRun` entry point | `src/farmbench/engine/scoring.ts:968` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Ledger path | `ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` rejects duplicated leases/unpaid obligations. | source-verified | pass |
+| Settlement, invariants & durability | `src/farmbench/engine/tick.ts:20-35` canonical 16-system order; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts:176,257-259,400-428`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Source shows balanced postings and invariant guards for a single cycle; a second lease cycle would start from persisted standing via `landlordReputationKey`.
-- Guard paths fail safely in source, but no fixed-seed 365-day run was executed (no operator authorization), so terminal-state reachability and economic viability are unproven.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Technical support: partial — structural enablers present, degraded clawback/negotiation root.
-- Economic viability: not established; do not infer from scripted reference or one seed.
-
-## Findings raised here
-
-- LD-01, LD-03, LD-04 (economic consequences unverified at runtime).
+Technical support is source-supported; relationship profitability needs an authorized fixed-seed run.

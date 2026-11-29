@@ -1,25 +1,20 @@
 # Stage 6 — Development pacing
 
-**Verdict: Consequential in the engine, but badly observed.**
+## What the agent needs
 
-## Design intent
+GDD-driven stage transitions must change quality, pest and harvest timing rather than being cosmetic labels.
 
-`lat.md/crops.md#Crop development` expects GDD-driven stage transitions to change quality/pest/harvest timing.
+## What works
 
-## Traced caller chain
+- `stageForGdd` (`phenology.ts:433-447`) maps GDD fraction to planted/emergence/vegetative/flowering/grain_fill/mature; agronomy consumes the stage for hardiness, heat-dome kill, water Ky stage, flowering heat, crust and replant logic. [source-verified]
+- `predictedFloweringDay` is derived and published (`observe-views.ts:2070-2072`); `get_field_harvest_outlook` predicts moisture from field-resolved weather (`tools/registry/quotes.ts:1043-1085`). [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Crop quality and rotation memory`, `lat.md/season-workflows.md#Season workflows#Planning`. [source-verified]
 
-`stageForGdd` → `advanceCropStandTick` → `fieldPestQuality` → harvest settlement (`crop-completion.ts`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Stand stage/quality mutate nightly and flow into realized quality and harvest lots.
-- [source-verified] `predictedFloweringDay` is published in field status and harvest views.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Observation publishes `field.gddAccrued` (incremented even for bare fields at `agronomy.ts:941-944,1059`), not `stand.gddAccrued` (`observe-views.ts:1653`).
-- [source-verified] Dead/duplicate helpers (`advanceStandDay*`, `agronomy.ts.new`) offer wrong wiring targets.
+- **S-08 (Medium):** `FieldObservation.gddAccrued` is the field-level accumulator (`observe-views.ts` copies `field.gddAccrued`, incremented for bare fields), while stage transitions use `stand.gddAccrued`. [source-verified]
+- **S-01 (Critical):** because solar does not enter GDD, pacing by light has no quality/harvest consequence. [source-verified]
 
 ## How to fix
 
-- Publish `standGddAccrued`/`gddFraction`; route through `quarterlyCropGdd → effectiveGddForDay → advanceCropStandTick` and remove duplicates.
+Publish `standGddAccrued`, `gddFraction` and the applied light modifier; wire solar into the daily quality product so a light decision changes harvest, not only observation.

@@ -1,35 +1,28 @@
-# Stage 3 — Standing As The Gating Credential And Reputation
+# Stage 3: Standing as the gating credential, and reputation — Neighbour farmer
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | reputation tools once |
-| Reachable | PASS | keys reachable |
-| Executed | PASS | bounded delta persisted |
-| Effective | PASS | dynamic neighbour keys |
-| Observable/recoverable | PASS | changes observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `communityStandingBand` maps standing to visible band | `src/farmbench/engine/community.ts:119` | source-verified |
-| `communityTermsMultiplier` bounded formula published in `get_reputation` and used by `trade_with_neighbour` | `src/farmbench/engine/community.ts:137; src/farmbench/tools/registry/community.ts:322,751-858` | source-verified |
-| `adjustNeighbourStanding` bounded/persisted, `recordNeighbourComplaint`, `driftComplaintRisk` | `src/farmbench/engine/community.ts:461,516,571` | source-verified |
-| `buildSettlementTicket` uses persisted truth; get_community/get_reputation reflect state | `src/farmbench/engine/elevator.ts:871; src/farmbench/tools/registry/community.ts:294-362` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Reputation key | `reputation.ts:18-42` `COUNTERPARTY` plus dynamic `neighbour:<id>` keys; `tools/registry/community.ts:303-329` `get_reputation` publishes score, band, complaints and `counterpartyKind`. | source-verified | pass |
+| Bounded persistence | `community.ts:461-484` `adjustNeighbourStanding` clamps to 0..100 and stamps last-interaction day. | source-verified | pass |
+| No caller-forged standing | Trade standing is read from `findNeighbour(state, id)` (`community.ts:222`); caller cannot supply a score. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `adjustNeighbourStanding` bounded (src/farmbench/engine/community.ts:461); mirror into reputation (`src/farmbench/tools/registry/community.ts:96-123`). _[source-verified]_
-- **Observation.** `get_reputation` reflects standing/band/terms (src/farmbench/tools/registry/community.ts:318-323). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Standing is the sole working credential; no friendship/hidden credential (NF-03 nuance).
+There is no hidden friendship credential; the relationship is a bounded persisted standing value.

@@ -1,15 +1,22 @@
 # Stage 6 — Wear, service and breakdown — Combine (class 9)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).** 35-day replacement lead raises stakes; recovery still live.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| Service at 100 h; 2% + 12,000¢ | `machinery.ts#machineHoursUntilService:213`, `#machineMaintenanceCostCents:223` | source-verified |
+| `breakdownHazard` min(.25, …), Night uplift cap 0.6 | `machinery.ts#breakdownHazard:266`; Night roll | source-verified |
+| Out-of-service ready 2 d (5 if c<20); bound orders paused | `machinery.ts#readyTickAfterDays:923`; `machine-capability.ts` | source-verified |
+| `schedule_maintenance` recovery | `machinery-logistics.ts` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: service 100 h / 500 km, maintenance 2%+12,000¢ | `engine/machinery.ts:208,515,213,223` |
-| source-verified: hazard .25 cap, Night combined .6 cap | `engine/machinery.ts#breakdownHazard:266`; `engine/machinery-system.ts` |
-| source-verified: out-of-service 2/5 days, paused harvest orders | `engine/machinery-system.ts:508-514` |
-
-## Trace
-
-`machineHoursUntilService` reads persisted hours/km; `machineMaintenanceCostCents` charges 2% of the stable basis plus 12,000¢. `breakdownHazard` uses the cap-.25 formula with Night neglect/cold uplift capped at .6. A breakdown during a compressed harvest sets readiness in 2 days (5 if condition <20) and pauses bound orders; `schedule_maintenance` is the recovery, made worse by the 35-day replacement lead. Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `schedule_maintenance`, `repair_machine`.
+- **Registration/availability:** machinery domain, single entries.
+- **Handler:** Night roll sets `outOfService`; scheduler skips bound orders.
+- **Engine mutation:** hours/condition advance; service debits ledger once.
+- **Scheduler/Night:** `runScheduledMaintenance` night pass.
+- **Persisted state/invariants:** `lastServiceEngineHours`, `readyTick` persist.
+- **Observation/alert:** `infrastructure.machines.available`/`readyTick`/`enablingTool`.
+- **Ledger/NAV:** service cost balanced once.
+- **Evidence class:** source-verified.

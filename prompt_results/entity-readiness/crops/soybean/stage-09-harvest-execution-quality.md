@@ -1,22 +1,27 @@
-# Stage 9: Harvest execution and quality grading — soybean
+# Stage 9: Harvest execution and quality grading — Soybeans
 
-**Stage verdict: Fully functional.** Combine/header gates, shatter-prone settings, 60 lb/bu and 18% gate persist on the lot.
+**Stage verdict: Fully functional**
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Machine gates | `src/farmbench/engine/machinery.ts#checkMachineConfigure:701/#headerCoversCrop:797 / harvest.ts#combineLossFromSettings:248` | source-verified | concave/fan/speed windows; cracked-seed dockage |
-| Lot integrity | `src/farmbench/engine/harvest.ts#harvestToInventory:547 / crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified | integer bushels, 6O lb/bu, 18% severe gate, grade/dockage; N credit ledger entry |
+| Lot bounds | harvest.ts#harvestGrade:172-189; crop-quality.ts#grainTestWeightBand:1782; calibrated-weather.ts:471 | source-verified | 70 bu/ac, 60 lb/bu, 0.5 bu/ac shatter |
 
 ## Complete end-to-end trace
 
-- Harvest: `src/farmbench/engine/harvest.ts#harvestToInventory:547` with `combineLossFromSettings:248`, `headerMismatchOutcome:347` (18%), `rockIngestionOutcome:410` (25,000¢ + 2 downtime days), `drydownMoisture:148`, `moistureDiscountCents:193`; machine gates `src/farmbench/engine/machinery.ts#checkMachineConfigure:701`/`#headerCoversCrop:797` and `src/farmbench/engine/machinery-system.ts#applyCombineLoss:1205`.
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Harvest settlement checks header scope and combine settings, persists an integer lot with grade/dockage, and reconciles nutrient export.
 
 ## Findings at this stage
 
-No defect.
+No defect reproduced at this stage against current source.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

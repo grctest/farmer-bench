@@ -1,24 +1,24 @@
-# Stage 1 — Orientation (Fully functional)
+# Stage 1 — Orientation (processing/auction farmer)
 
-`get_observation`, `get_herd_status`, `get_processor_queue`, `get_livestock_movements` and `manage_markets action=weight` disclose sale-ready head, gate clocks, capacity and weight timing.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_processor_queue` (`markets.ts:1512`), `get_livestock_movements`, `get_observation`, `manage_markets` registered |
-| Reachable | Pass | source-verified | markets/livestock domains; `availableToolsForState` `registry.ts:714` |
-| Observable | Pass | source-verified | `get_processor_queue` projects remaining daily slot capacity; `observe-views.ts` projects gate clocks |
-
-## Trace
-
-The processor queue reports capacity used by `send_to_processing`; movement history and herd status expose standstill/quarantine/withdrawal; weight advice is available. PA-01 limits targeting a specific pen but not discovery.
+**Stage verdict: Fully functional.** Sale-ready head, withdrawal/quarantine/standstill clocks, remaining processor capacity, transport welfare and weight-class timing are visible.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Slot calendar observable | source-verified | `markets.ts#get_processor_queue:1512` |
-| Gate clocks observable | source-verified | `observe-views.ts` / `foundation.ts#get_herd_status` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Observation/projected slots, fee previews, gate clocks | `buildObservation:2702`, `observe-views.ts` | source-verified | pass |
+| Herd status / processor queue / movements | `get_herd_status` (`foundation.ts:1021`), `get_processor_queue` (`markets.ts`), `get_livestock_movements` | source-verified | pass |
+| Weight advice read | `marketRhythmToolEntries:20`, `weightClassAdvice:155` | source-verified | pass |
 
-No new finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `get_observation`, `get_herd_status`, `get_processor_queue`, `get_livestock_movements`, `manage_markets action=weight`.
+- **Registration / availability:** `marketsToolEntries:223`, `marketRhythmToolEntries:20`, `foundationToolEntries:1021`; `availableToolsForState:715`.
+- **Handler → engine:** read handlers; gate clocks from `livestockSaleGate`.
+- **Scheduler / Night caller:** Night market rhythm `advanceMarketRhythmNight:83`.
+- **Persisted state / invariants:** slot calendars, notice clocks; `assertStateInvariants:115`.
+- **Observation / alert:** enabling tools named.
+- **Ledger / NAV:** read-only.
+- **Repeatability:** safe.
+
+No open finding at this stage.

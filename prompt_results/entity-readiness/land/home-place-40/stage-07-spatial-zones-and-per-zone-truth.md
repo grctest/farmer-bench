@@ -1,32 +1,35 @@
-# Stage — Spatial zones and per-zone truth (home_place_40 (Home place 40))
+# Stage — Spatial zones and per-zone truth — Home place 40 — Fully functional
 
-`assertFieldZones`, `FIELD_ZONES_MIN=1`/`MAX=6`, `ZONE_YIELD_POTENTIAL_MIN=0`/`MAX=200`, `ZONE_ACRES_TOLERANCE=0.01`, `buildFieldZonesFromSamples`/`FromPlan`, `rollupZoneScalars`, `fieldZonesYieldFactor`, `zoneHistories` and `realism/zone-nav.ts#zoneCropValues` are committed and observable via `zoneBriefingAlerts` under `realism_v1`; absent zone keys remain bit-identical under `standard`.
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Zone commit | field-zones.ts#assertFieldZones, #fieldZonesYieldFactor | source-verified | present |
-| Zone observation | realism/zone-observation.ts#zoneBriefingAlerts | source-verified | present |
-| Standard neutrality | provenance-standard flag exclusion | source-verified | present |
+| assertFieldZones bounds 1–6 / 0–200 / 0.01 tolerance | SV | `field-zones.ts#assertFieldZones; FIELD_ZONES_MIN/MAX; ZONE_YIELD_POTENTIAL_MIN/MAX` | PASS |
+| buildFieldZonesFromSamples/FromPlan persist zones+soils+histories | SV | `field-zones.ts:314,381,484-526` | PASS |
+| rollupZoneScalars + fieldZonesYieldFactor consumed | SV | `field-zones.ts:556-557; realism/zone-nav.ts:70` | PASS (FIXED) |
+| zoneCropValues reaches NAV; standard bit-identical | SV | `scoring.ts:1103; realism/zone-nav.ts` | PASS (FIXED) |
+| zoneBriefingAlerts under realism_v1 | SV | `observe-views.ts:2655; realism/zone-observation.ts` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** zone tools, `get_field_status`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Zone rollup.
-- **Engine mutation:** Zones committed to state.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
-- **Ledger/NAV:** Zone yield factor at settlement.
+- **Tool**: `get_zones` / zone commit read via describeFieldZones; realism_v1 `zoneBriefingAlerts`.
+- **Schema**: samples or plan (exactly one), maxZones, zoneId/acres/yieldPotentialPct admitted by exported schema.
+- **Availability**: `availableToolsForState` gates zone tools behind realism_v1; standard fields have no zone keys.
+- **Handler**: Zone commit builds and asserts zones, requires the reader to agree, mirrors zone histories and writes zones/zoneSoils/zoneHistories.
+- **Mutation**: Invalid count, out-of-range potential or acre mismatch throws a specific TypeError before state changes (non-destructive).
+- **Night**: Zone crop stands and harvest are processed by crop-zone-commit.ts in the Night completion path.
+- **State**: Zone arrays, zoneSoils and zoneHistories persist; standard absence keeps legacy hashes frozen.
+- **Observation**: describeFieldZones returns zoneCount, yieldFactor, scalars and sharePct; zoneBriefingAlerts observes realism_v1.
+- **Ledger**: zoneCropValues sums per-zone stands into crop assets exactly once under realism_v1.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- `L-04` (see `findings-and-fixes.md`)
+- `L-06` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

@@ -1,12 +1,15 @@
-# Stage 4 — Colony poisoning (beekeeper coordination / bloom spray)
+# Stage 4 — Colony poisoning (beekeeper-coordination-bloom-spray farmer)
 
-**Intent.** `spray_adjacent` exposure in `createApiarySystem` should damage colony strength and honey gain (`lat.md/livestock.md#Apiary`).
+**Purpose.** Does `spray_adjacent` exposure actually damage colony strength and honey gain?
 
-**Source-verified [S].** `bees.ts:1021-1051` rolls drift once per day; on exposure it applies `spray_drift_health_loss_points` health loss and a `beekeeperFallout` standing hit, and reduces placed-hive honey via the siting/health multipliers (`:1052-1115`). Siting hazard from `assessHiveSiting` (`apiary-quality.ts:675-725`) also debits `colonyHealthPerDay`.
+## What works
 
-**Runtime probe [R].** `beekeeperFallout({hivesAdjacent:true, bloomSpray:true, coordinated:false})` = `{standingHit:12, feeDockShare:0.25}` — a real cash/standing consequence, not a notice.
+A drift roll hit at `bees.ts:1024-1056` applies `spray_drift_health_loss_points` (5, `apiary.json:30`) to colony health and calls `beekeeperFallout`. `siting.colonyHealthPerDay` for `SITING_SPRAYER_ROUTE` (0.375/day, `apiary-quality.ts:705-714`) is applied per tick (`bees.ts:1154-1167`). Both `sitingHazard` (0.15) and `driftExposureFactor` feed `nectarFlow` (`bees.ts:1057-1060,1112-1118`) and `forageWeather` (`:1128`), so honey gain drops; `valueCents` is also multiplied by `(1 - sitingHazard)` (`:1343-1349`). Notices record the hazard (`hiveHazardNotices`, `:1171-1184`). `source-verified`.
 
-**Findings.**
-- **Medium (F36-02) [S]** — poisoning only reaches colonies carrying the adjacency label; a `near_bloom` colony next to a sprayed field is not poisoned. **Fix:** geometry-based exposure for all placements.
+## What is broken / missing
 
-**Resolved:** `spray_adjacent` exposure damages colony health and honey gain — confirmed live.
+No open finding specific to colony damage. The reachability qualification is F36-02 (a `near_bloom` hive beside a sprayed field takes no roll). The mechanic itself is real state mutation and settlement.
+
+## How to fix
+
+Apply the F36-02 geometry fix to broaden which physically adjacent hives receive the roll.

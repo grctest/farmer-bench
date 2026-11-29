@@ -1,28 +1,19 @@
-# Stage 4 — Standing effects (harvest-logistics farmer)
+# Stage 4 — Standing effects
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
-
-`get_reputation`/`get_community` are live reads; `hire_contractor`/`cancel_contractor_booking` have reputation/capacity helpers. The `manage_harvest action=crew` fixed-cost path has no standing feedback into price/terms — an advisory seam only.
+**Verdict:** Partially functional. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_reputation` / `get_community` (`*`) | `community.ts:289` / `:357` | source-verified |
-| Reputation adjustment | `reputation.ts#adjustReputation:199` | source-verified |
-| Capacity-by-reputation | `contractor-capacity.ts#reputationAdjustedContractorCapacityPct:483` | source-verified |
-| Crew fixed-cost path | `harvest-logistics.ts#bookCustomCrew:117` (no standing call) | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `community.ts#get_reputation/#get_community` | one entry each, `*` | source-verified |
+| Reachable | `hire_contractor`/`cancel_contractor_booking` state-derived | source-verified |
+| Executed | `reputation.ts#adjustReputation`; `contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | live for contractor path | source-verified |
+| Effective | price/terms from standing on `hire_contractor` | source-verified |
+| Observable | standing read | visible | source-verified |
+| Settled | no duplicate charge | source-verified |
+| Repeatable | future capacity recomputed | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** two `phase:'*'` read tools.
-- **Registration & availability:** `community.ts#communityToolEntries`.
-- **Handler:** read-only standing/community state.
-- **Engine mutation:** `hire_contractor`/`cancel_contractor_booking` call `adjustReputation`; crew path does not.
-- **Scheduler/Night caller:** `reputationAdjustedContractorCapacityPct` influences future capacity on the contractor path.
-- **Persisted state/invariants:** reputation persists.
-- **Observation/alert:** standing visible via reads.
-- **Ledger/NAV settlement:** no standing-driven price on the crew path.
-- **Exact source symbols:** `reputation.ts#adjustReputation`, `contractor-capacity.ts#reputationAdjustedContractorCapacityPct`, `community.ts#communityToolEntries`.
-
-**Assessment:** Advertised standing feedback is live on the contractor-market path; the crew fixed-cost path is advisory-only. No new severity-ranked finding (partial by persona relevance).
+`hire_contractor` and cancellation feed contractor reputation, price/terms and future capacity. `manage_harvest action=crew` posts a fixed cost only and does not touch standing; that advertised standing feedback has no live caller for the crew-record path. No new finding beyond the advisory residual noted in V33-02.

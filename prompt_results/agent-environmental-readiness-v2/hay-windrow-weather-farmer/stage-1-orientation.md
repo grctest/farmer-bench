@@ -1,16 +1,20 @@
 # Stage 1 — Orientation
 
-**Verdict: works.** Status exposes seeded windrows, moisture, quality, storage lots and capacity, forecast cut window, feed budget and alerts before a cut is chosen. **[source-verified]**
+Question: do status tools expose seeded cuts, windrow moisture, storage lots/capacity and the feed budget before a cut is chosen?
 
-**Design intent.** `lat.md/crops.md#Forage enterprise` expects bands and capacity to be visible; `lat.md/weather.md#Forecasts` expects a pre-cut forecast.
+## Design intent
 
-**Current source trace.**
-- `tools/registry-work-order-forage.ts#forageToolEntries` `status` (~109-208) returns per-windrow `fieldId`, `cropId`, `moisturePct`, `qualityPct`, `rainHits`, `status`, `targetMoisturePct`, `safeMoistureBandPct`, `cutMoistureBandPct`, `moistureBandReason`, `cureAdvice`; per-lot quantity/moisture/combustion risk; `cutWindow` from `forageCutWindow` over 3 forecast days; `availableKg`, `coverDays`, `budget`, `alerts: forageAlerts(...)` and published bands.
-- `forage.ts#forageAlerts:1145` surfaces moisture/combustion alerts; `observe-views.ts` merges them (~2936); `observe.ts:499-500` publishes `eligibleCrops: Object.keys(FORAGE_CROPS)` and storage bands.
-- `manage_forage` has a fallback schema key. **[committed-artifact]**
+`lat.md/crops.md#Forage enterprise` and `lat.md/weather.md#Forecasts` define what the agent can see before choosing a cut window.
 
-**Runtime probe.** `FORAGE_STORAGE` = barn 0.5%/month, field 4%, bag 1.5%, bunker 2.5%; capacities `{barn:60000, field:25000, bag:35000, bunker:80000}` kg; combustion cap 0.2. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Full pre-cut orientation with an enabling tool. Gap: `FORAGE_CROPS:51-74` exposes only `alfalfa` and `cover_mix`, while `FORAGE_COMPATIBLE_STANDS:85-91` also lists clover/vetch/cereal_rye; those stands can be cut by the engine but are rejected by the tool's `isForageCropId` check (`registry-work-order-forage.ts:56`). **[source-verified]**
+- `tools/registry-work-order-forage.ts#forageToolEntries` exposes `manage_forage` status with per-field `moisturePct`, cut bands, cure advice, per-lot storage and `combustionRiskPct` (`:140-165`). `forage.ts#forageAlerts:1126` surfaces moisture/combustion warnings, and `FORAGE_STORAGE`/capacity (`forage-constants.ts:7,22`) are published.
 
-**Fix (Medium).** Add the compatible stand ids to `FORAGE_CROPS` with catalog-derived bands, or validate against `FORAGE_COMPATIBLE_STANDS` in the tool.
+## What is broken / missing for an AI agent
+
+- Status shows `combustionRiskPct` but not the expected nightly loss (finding 5), so the agent cannot price holding a wet bale.
+- The status bands are derived from `isForageCropId` (`registry-work-order-forage.ts:56`), so stands in `FORAGE_COMPATIBLE_STANDS` but not `FORAGE_CROPS` never appear (finding 1).
+
+## How to fix
+
+Add `expectedNightlyCombustionLossKg` to status and widen the exposed crop-id validation.

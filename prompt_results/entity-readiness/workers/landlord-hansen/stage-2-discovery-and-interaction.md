@@ -1,26 +1,33 @@
 # Stage 2 — Discovery and interaction
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Can the agent discover `landlord-hansen` and initiate the documented lease interaction via a public tool?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_reputation` / `get_community` discovery | `src/farmbench/tools/registry/community.ts:289-368` | source-verified |
-| Lease/renewal/renegotiation tools registered | `src/farmbench/tools/registry/leases.ts:226,1413`; `community.ts:1431` | source-verified |
-| `landlordReputationKey` used by rent renegotiation | `src/farmbench/tools/registry/community.ts:1468` | source-verified |
-| `open_negotiation` uses generic key | `src/farmbench/tools/registry/advanced-systems.ts:383-385` | source-verified |
+| `tools/registry/community.ts:1468` (`renegotiate_lease`) | source-verified | resolves `landlordReputationKey(state, leaseId)` |
+| `tools/registry/land-auctions.ts:630` | source-verified | resolves named key |
+| `tools/registry/advanced-systems.ts:383-388` (`open_negotiation`) | source-verified | uses generic key (LH-01) |
+| `get_lease`/status tools | source-verified | disclose lease + landlordId |
 
-## Complete trace
+## End-to-end trace
 
-- Agent discovers lessor through reputation/lease tools; renewal and rent renegotiation resolve the named id.
-- `open_negotiation` still reads the generic key (LH-01), so the discovered standing does not price the negotiation.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Reachable | `renegotiate_lease` | named lease id standing key | standing/rent update | n/a | reputation + lease | terms | NAV priced | `community.ts:1468` | source-verified |
+| Gap | `open_negotiation` | generic landlord key | score from wrong key | n/a | — | `relationshipScore` generic | wrong terms | `advanced-systems.ts:383-388` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Discovery — yes. Documented interaction via public tool — yes. Standing-driven negotiation — LH-01.
+**Mostly functional.** Lease interaction is live with the named key; negotiation opening uses the generic key (**LH-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- LH-01 (High).
+Positive: after named standing rises, `renegotiate_lease` prices from it. Negative: `open_negotiation` must report the named key's score after LH-01.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

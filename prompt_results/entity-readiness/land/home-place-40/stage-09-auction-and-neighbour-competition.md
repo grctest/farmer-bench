@@ -1,32 +1,33 @@
-# Stage — Auction and neighbour competition (home_place_40 (Home place 40))
+# Stage — Auction and neighbour competition — Home place 40 — Fully functional
 
-`leaseAuctionReserveCentsPerAcre`, `neighbourAuctionBids`, `SOIL_RENT_MULTIPLIER` (A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82), `AUCTION_CAP_RATE=0.032`, `COMMODITY_CYCLE_MIN=0.6`/`MAX=1.4` (lease-engine.ts:640-644, module-private), `settleLeaseAuction` and public `bid_on_land_auction` agree on reserve/soil class; auction fees are engine-derived (V3 fix).
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Reserve/bids | lease-engine.ts#leaseAuctionReserveCentsPerAcre, #neighbourAuctionBids | source-verified | present |
-| Constants | lease-engine.ts:640-644 (private) | source-verified | present |
-| Settlement | #settleLeaseAuction; public bid path | source-verified | present |
+| SOIL_RENT_MULTIPLIER A+1.12 A1.07 B+1.01 B0.96 C0.82 | SV | `lease-engine.ts:648-652` | PASS |
+| AUCTION_CAP_RATE=0.032, COMMODITY_CYCLE 0.6–1.4 | SV | `lease-engine.ts:644-646` | PASS |
+| get_land_auctions and bid_on_land_auction share reserve/soil | SV | `land-auctions.ts:91-105,173-202,298-367` | PASS — same engineReserveCentsPerAcre |
+| Caller cannot forge winning bid or below-reserve rent | SV | `land-auctions.ts:317-361 AUCTION_BELOW_RESERVE + ignoredArgs` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `bid_on_land_auction`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Engine-derived reserve and fees.
-- **Engine mutation:** Auction state/cash.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Auctions disclosed via `get_land_auctions`.
-- **Ledger/NAV:** Posted once.
+- **Tool**: `get_land_auctions` (registry/land-auctions.ts:121) and `bid_on_land_auction` (:234).
+- **Schema**: auctionId, parcelId, bidCents/bidCentsPerAcre/bid aliases; price-forgery keys go to ignoredArgs.
+- **Availability**: Auction lots are phase/date gated; `catalogLotStatus` publishes open/closed status.
+- **Handler**: Engine reserve is recomputed from catalog price, soil class, acres and commodity cycle; `settleLeaseAuction` clears against neighbour bids.
+- **Mutation**: Auction lot state and tenancy persist on a win; below-reserve rejections are non-destructive apart from the published auction-year/day marker.
+- **Night**: Commodity cycle and neighbour standing update through market/neighbour systems.
+- **State**: Auction lots persist; duplicate/identity guarded by lot ids.
+- **Observation**: engineReserveCentsPerAcre, soilClass, parcelFeatures, daysUntilClose and suggestedBidCents disclosed.
+- **Ledger**: Winning bid settles through the lease/rent or purchase posting path once.
 
-## Related findings
+## Open findings for this stage
 
-- F-01 (private constants).
+- `L-01` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

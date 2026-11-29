@@ -1,26 +1,18 @@
 # Stage 2 — Planting for thermal time
 
-**Verdict: Reachable and functional, but the thermal-time strategy has no financeable target.**
+## What the agent needs
 
-## Design intent
+Planting work orders must settle into stands whose development accumulates GDD from the correct sowing date, and a light-sensitive crop must be able to reach a saleable stage in-year.
 
-`lat.md/season-workflows.md` expects planting work orders to settle into stands whose GDD accumulates from the sowing date.
+## What works
 
-## Traced caller chain
+- Planting orders create `CropStand` records with `plantingDay`, `gddTarget`, `gddAccrued` and a base/upper temperature profile; `advanceCropStandTick` uses `gddForDay` with the crop base. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Planting timing and weather losses`, `lat.md/season-workflows.md#Season workflows#Planning`. [source-verified]
 
-`plant_field` → work-order settlement → `createCropStand` → `createAgronomySystem` nightly GDD pass.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Planting settles into a real `CropStand` carrying base/upper temp and GDD target.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [runtime-probed] Winter wheat (base 0/upper 25, 1650 GDD) planted day 250 accumulates 249 GDD by day 365 (stage `vegetative`); from day 230, 471 GDD.
-- [source-verified] Catalog fixes the Aug 25–Oct 5 window and a `year_offset: 1` harvest (`winter_wheat.json`).
-- [source-verified] No tool projects GDD-to-flowering for a proposed sowing date.
+- **S-02 (Critical):** a light-sensitive winter crop cannot mature within the 365-day horizon. [runtime-probed] Seed 1 winter wheat (base 0 / upper 25, target 1650, planted day 250) accumulates ~249 GDD by day 365; `stageForGdd(249,1650) = 'vegetative'` (flowering at 825, mature at 1650). [source-verified] `winter_wheat.json` sets vernalization, 1650 GDD, Aug–Oct window and `year_offset: 1`. No saleable lot exists for a light strategy to improve in-year.
 
 ## How to fix
 
-- Add a vernalized spring-planted sensitive crop, lower the target, or support bounded cross-year carry-over.
-- Register a sowing-date projection tool returning predicted flowering vs a heat/light window.
+Lower the winter-wheat target, add a vernalized spring-planted photoperiod-sensitive crop, or support bounded cross-year carry-over with a published in-year maturity check.

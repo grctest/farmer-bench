@@ -1,29 +1,20 @@
-# Stage 5 — Fertility: does ambient heat reach the nightly reproduction pass?
+# Stage 5 — Fertility
 
-Purpose: verify `heatFertilityFactor`/`conceptionProbability` are reached by tMax. **Verdict: fully live, including the previously suspect tool-driven breeding path.**
+**Verdict: The suspected dead path is live; read/tool parity resolved.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Advanced reproduction`:95; `lat.md/nutrient-herd-detail.md#Body condition and hazards`:47.
-
-## Source verification
-
-- `advanced-reproduction.ts:227-237` computes `aiWx` via `weatherForRunDay` and passes `tMaxC: aiWx.tMaxC` into `conceptionProbability`; wired at `labor-system.ts:690` `[source-verified]`.
-- `tools/livestock/registry-livestock-husbandry.ts:426-442` now computes `tMaxC` with `weatherForRunDay({ seed, climate, yearIndex, day })` for AI/natural service (M5 resolved) `[source-verified]`.
-- `livestock-ration.ts` implements `heatFertilityFactor`/`conceptionProbability` with the 27 °C threshold `[source-verified]`.
+Ambient heat should reach the nightly reproduction pass through `heatFertilityFactor` and `conceptionProbability`.
 
 ## What works
 
-Ambient heat genuinely lowers conception in the nightly pass and in tool-driven breeding; both now use the same regime-aware weather.
+- [source-verified] `advanceReproductionNight` (`advanced-reproduction.ts:227-237`) passes `tMaxC: aiWx.tMaxC` from regime-aware weather into `conceptionProbability`; wired at `labor-system.ts:690`. The prompt's "likely dead path" does **not** reproduce.
+- [source-verified] The tool-driven breeding path now uses `weatherForRunDay({ seed, climate: state.climate, yearIndex, day }).tMaxC` (`tools/livestock/registry-livestock-husbandry.ts:421-426`), resolving the stale M5 finding: AI and natural-service breeding share the regime-aware value.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-None source-verified at this stage. The heat-fertility threshold is one of the unsynchronised constants noted in **L6**.
+- [source-verified] The 27 °C fertility threshold (`livestock-ration.ts:769`) is a literal unsynchronised with intake/health bands (L6); no `heatFertilityForecast` is surfaced before a hot spell.
 
 ## How to fix
 
-Only the L6 centralisation of thresholds remains. See `findings-and-fixes.md` L6.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Derive the fertility threshold from the shared `HEAT_BANDS` table and publish a pre-loss conception-risk note in the herd read.

@@ -1,11 +1,18 @@
-# Stage 1 — Orientation (honey-humidity storage)
+# Stage 1 — Orientation (honey-humidity-storage farmer)
 
-**Intent.** The agent must see honey grade, storage conditions and residue holds before choosing storage (`lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary`).
+**Purpose.** Can the agent see honey grade, storage conditions and residue holds?
 
-**Source-verified [S].** `get_apiary_quality` (`foundation.ts#apiaryQuality:609-663`) reports `honeyGrade`, `honeyMoisturePct`, `honeyFloralPurityPct`, `honeyWithdrawalUntilTick`, `honeyWithdrawalActive` and `miteLevel`. Residue holds are observable via `honeyTradeBlocked` (`registry-apiary-harvest.ts:36`, enabled tool hint at `food-safety-residue-lab.ts:352`). `ApiaryObservation:948+` carries the richer stored-grade/loss/temp/humidity view.
+## What works
 
-**Findings.**
-- **Low (F35-04) [S]** — the primary quality row omits `storedGrade`, `storageLossPct`, `storageTempC/HumidityPct`, so the agent cannot read storage quality from `get_apiary_quality`. **Fix:** add the fields.
-- **Medium (F35-03) [S]** — the food-safety observation honey view (`observe.ts:543-557`) reads stale `moisturePct`/`floralPurityPct` and reports default grade. **Fix:** read persisted `honey*` field names.
+`ApiaryObservation` (`observe.ts:1005-1046`) publishes `storedGrade`, `storageLossPct`, `storageTempC`, `storageHumidityPct`, `withdrawalActive`, `buyerStanding` and `miteDynamics`; `projectApiaryBlocks` fills them from persisted state (`observe-views.ts:2041-2052,2026-2028`). `get_apiary_quality` returns `honeyGrade`, moisture/purity, `honeyWithdrawalUntilTick` and `honeyWithdrawalActive` (`foundation.ts:614-651`). The `get_bee_treatment_guard` tool reports `inWithdrawal`, `withdrawalDaysRemaining`, `honeySaleBlocked`, `lotHoldActive` and `standingHit` (`tools/livestock/bees.ts:64-88`). Alerts report smoke taint, withdrawal and residue (`bees.ts:781-828`). `source-verified`; `lat.md/livestock.md#Apiary#Winter ration and honey storage` and `lat.md/enterprise-economics.md#Apiary quality`.
 
-**Resolved:** residue holds and withdrawal windows are exposed before sale — confirmed live.
+## What is broken / missing
+
+**OPEN F35-04 (LOW) — `get_apiary_quality` omits storage state.** The quality row (`foundation.ts:634-662`) has no `storedGrade`, `storageLossPct`, `storageTempC` or `storageHumidityPct`, though `ApiaryObservation` carries all four. An agent using the primary quality tool cannot read the storage conditions it is meant to manage. `source-verified`.
+
+**OPEN F35-03 (MEDIUM) — stale honey-grade fields in food-safety observation.** `observe.ts:558-572` reads `view.moisturePct`/`view.floralPurityPct` through an unsafe cast, falling back to 18%/90%; the persisted `ApiaryState` fields are `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`). Note: `view.smokeTaintPct` **is** a real `ApiaryState` field (`bees.ts:214`), so that third read is correct — the prior "two of three reads fall back" characterization is refined to two (moisture and purity). `source-verified`.
+
+## How to fix
+
+- Add the four storage fields to `apiaryQuality` in `foundation.ts:634-662` from `entry.storedGrade`/`storageLossPct`/`storageTempC`/`storageHumidityPct`.
+- In `observe.ts:558-572`, read `honeyMoisturePct`/`honeyFloralPurityPct` directly; keep `smokeTaintPct` as is.

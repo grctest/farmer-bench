@@ -1,26 +1,18 @@
-# Stage 7: profit
+# Stage 7: profit (hands-off delegator, v6 re-run)
 
-**Verdict:** Not verifiable.
+**Verdict:** Not verifiable. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Rework, withheld wages, urgency premiums reach cash | delegation/payroll tools | live | ledger posts once | Night | worker/task seams | notices | dual-basis NAV | ledger.ts, scoring.ts#scoreFarmRun | source-verified |
-| Scheduler capacity changes with delegated hands | `delegate_work_order`, `runScheduler` | live | reassignment + capacity | scheduler | work-order state | notices | costs | scheduler/index.ts | source-verified |
-| Year-boundary task/hierarchy retention | full season | invariants validate | n/a | Night | task/org seams | n/a | n/a | invariants-extra.ts#assertDelegationState | source-verified |
-| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Settled | `postLedgerEntry`, `accountBalanceCents` | `engine/ledger.ts` | pay, rework, urgency premiums, withheld wages once | source-verified |
+| Effective | `scoreFarmRun` | `engine/scoring.ts` | dual-basis NAV | source-verified |
+| Durable | `assertStateInvariants`, `assertDelegationState` | `engine/state/invariants.ts`, `invariants-extra.ts` | hierarchy/task invariants survive phase/year | source-verified |
+| Counterfactual | persona lens | `CHANGELOG.md:16` (nine persona-mechanic lanes) | harness proxies, not game gates | committed-artifact |
 
-## Complete source trace
+## Trace
 
-Rework, withheld wages, urgency premiums and withheld pay post through the ledger into NAV; delegated hands change real scheduler capacity with reassignment notices. Task and hierarchy seams survive phase and year boundaries under delegation invariants. No fixed-seed calibrated-versus-blind-trust A/B isolates delegation calibration, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
+Pay, rework, urgency cover and withheld wages post through the ledger and dual-basis NAV; hierarchy/task invariants guard retries, phase changes and year boundaries, and a second delegation/review cycle is structurally reachable. A calibrated-versus-blind-trust comparison under one fixed seed was not executed, and D-01/D-02 mean the persona's guardrails are not fully enforced at runtime. Economic viability is **not verifiable**; the reference driver is whole-farm evidence only (**committed-artifact**).
 
-## Stage findings
-
-- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
-
-## Evidence class note
-
-Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [D-01](../findings-and-fixes.md#d-01--delegated-task-review-outcomes-never-feed-rankability-verification-telemetry), [D-02](../findings-and-fixes.md#d-02--owner-unavailable-emergency-cover-is-caller-invoked-not-a-night-domain-pass).

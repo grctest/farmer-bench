@@ -1,32 +1,28 @@
-# Diversified/ancillary-income farmer — agent readiness v6
+# Diversified / ancillary-income farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were committed at `265dcc16` (2026-11-27 21:12); every claimed gap below was re-verified by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: Agritourism, field-to-energy, power export (canonical tool plus a registered alias sharing one settlement engine), biogas/digestate, ancillary/custom work and enterprise retirement reach real handlers with catalog/state-derived economics. Two accounting gaps remain **source-verified**: energy retirement can clear sites while a decommission payable is still unpaid (F18-01), and biogas settlement credits non-cash digestate inventory value to `other_income` (F18-02).
-
-Economic viability: **Not verifiable from source alone.** Two offering/settlement cycles, caps and liabilities were not measured through a fixed-seed 365-day run; no runtime probe was run.
+- **Technical support:** Agritourism, energy conversion/settlement, digester and ancillary/custom-work paths reach real handlers with caps and idempotency. Two verified defects: **F18-01 (Medium)** `retire_enterprise target=energy` clears `energySites`, so the state-derived decommission liability readout becomes zero while the ledger payable may remain; **F18-02 (Medium)** `settleBiogasRevenue` credits `other_income` for digestate book value at settlement without a matching production-cost debit.
+- **Economic viability:** **Not verifiable from source alone.** No fixed-seed 365-day diversification margin was measured.
 
 ## Persona parameters and evidence policy
 
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
-- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+- Seed: `--seed 1` (recorded only; **not executed**).
+- Ruleset: `standard`; opening scenario: default/base opening; horizon: 365 days (1460 ticks).
+- Evidence labels: **source-verified**, **committed-artifact**, **historical**.
+- **Runtime not re-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live provider.
 
 ## Scope
 
-Non-traditional farm income: agritourism, energy conversion/export, biogas, off-farm and custom work, and their NAV/liability effects. Crop/animal depth is out of scope except as an enterprise gate.
+Non-traditional revenue only — agritourism, field-to-energy, biogas/digestate, ancillary/custom work, monetization/exit/NAV. No deep crop/animal production except gates (herd size for digester, fields for energy).
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 0 |
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 0 | 2 | 0 |
 
 ## Stage documents
 
@@ -42,11 +38,12 @@ Non-traditional farm income: agritourism, energy conversion/export, biogas, off-
 
 ## Top open issues
 
-1. F18-01 (**Medium**) — With insufficient cash, `retire_enterprise target=energy` clears all `energySites` (so `diversifiedDecommissionLiabilityCents(state)` becomes zero) while `accounts_payable` still holds the unpaid balance; the result reports `unpaidDecommissionCents` but no state field or NAV bucket carries it.
-2. F18-02 (**Medium**) — `settleBiogasRevenue` credits `other_income` for the digestate coproduct's book value without a matching production-cost charge, raising income and inventory value without cash.
+1. **F18-01 (Medium)** — `retire_enterprise target=energy` (`diversification.ts:675-747`) clears `energySites`; `diversifiedDecommissionLiabilityCents(state)` then returns zero while `accounts_payable` may retain the unpaid balance. **source-verified.**
+2. **F18-02 (Medium)** — `settleBiogasRevenue` (`diversified-enterprises.ts:1035-1051`) debits `inventory` and credits `other_income` for digestate value at settlement with no matching cost-of-production debit. **source-verified.**
 
-## Now-fixed / re-verified fixed items
+## Now-fixed / re-verified items
 
-- No previously-open diversified v6 finding was resolved by commits `d65e9624` or `b22a8a34`; `diversification.ts` and `diversified-enterprises.ts` are unchanged since the prior audit, so F18-01 and F18-02 remain open. **source-verified.**
+- No previously-open diversified finding was resolved by commits after the prior audit; both F18-01 and F18-02 still reproduce. **source-verified.**
+- Power-export canonical alias behavior (`settle_power_export` alias of `sell_power_export`) re-verified; no duplicate settlement risk. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

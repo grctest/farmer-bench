@@ -1,28 +1,28 @@
-# Stage 8 — Performance, coaching and autonomy
+# Stage 8: Performance, coaching and autonomy — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `get_community` standing/band/kind observations | `src/farmbench/engine/community.ts:382-458` | source-verified |
-| Co-op observation block includes standing | `src/farmbench/engine/observe.ts:1836,2630-2636` | source-verified |
-| Standing/patronage/delivery state persisted | `src/farmbench/tools/registry/community.ts:658-685` | source-verified |
-| Autonomy: accept/reject/call/penalise | `src/farmbench/engine/buyer-standing.ts:129-136`; `coop-system.ts#applyCoopCallDefault` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Observability | `get_community`/`get_reputation` report standing, band and premium eligibility; a next enabling action is derivable from outstanding calls/bookings. | source-verified | pass |
+| Co-op autonomy | `coop-system.ts` accept/reject/call/penalise paths mutate persisted state. | source-verified | pass |
+| No silent recovery | Standing/equity move only through attributed events. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Agent sees standing, equity, delivery and observation hints; next enabling tools `join_coop`, `schedule_delivery`, `deliver_to_coop`, `pay_coop_call` are discoverable through observations.
-- Conforming delivery and paid calls raise standing; default lowers standing/equity; no silent recovery (bounded persisted state).
-- Autonomy simulated via blacklist, capital-call default and delivery window penalties.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Standing/equity/calls visible — yes ( standing priced-vs-donated split not disclosed — NB-03).
-- Coaching feedback partially misleading — CR-01.
-
-## Findings raised here
-
-- CR-01 (Medium), NB-03 (Low).
+A defaulted member does not silently recover.

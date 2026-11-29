@@ -1,21 +1,19 @@
-# Stage 7 — Profit (combine-settings farmer)
+# Stage 7 — Profit
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
+**Verdict:** Not verifiable. **Evidence:** source-verified + committed-artifact. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source / evidence | Evidence class |
-|---|---|---|
-| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
-| Tuning economics | `harvest.ts#combineLossFromSettings/#headerMismatchOutcome/#rockIngestionOutcome`; `machinery.ts#repairQuoteCents` | source-verified |
-| Scoring / invariants | `scoring.ts#computeNav/#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` | source-verified |
-| Fixed-seed 365-day persona probe | Not executed | not re-probed |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `scoring.ts#computeNav/#scoreFarmRun` | live | source-verified |
+| Reachable | no seeded tuning-season run | not re-probed |
+| Executed | n/a | not re-probed |
+| Effective | loss/yield/cost paths source-supported but tuning input blocked (V32-01) | source-verified |
+| Observable | `buildObservation` | source-verified |
+| Settled | ledger/NAV helpers live | source-verified |
+| Repeatable / economical | **Not verifiable**; reference unprofitable seeds 1–3 | committed-artifact |
 
 ## Complete trace
 
-- **Technical support:** source-supported. Tuned machines produce more saleable bushels; wrong headers, rocks, poor timing and downtime reduce quantity/value and add costs through real postings. Remaining findings are Low (schema parity, verified guard).
-- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run; committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona profitability.
-- **Repeatability:** a second harvest/settings cycle cannot be confirmed without a probe; guard paths source-supported.
-- **Terminal state:** terminal ledger, inventory, NAV and invariants source-present but not runtime-probed.
-
-**Conclusion:** Technical support partially functional (Low seams); persona economics not verifiable. No claim of seed-1 or reference profitability.
+Technical support for untuned harvest exists, but the persona's tuning edge cannot be expressed (V32-01). Economic result: **Not verifiable from source alone** — no fixed-seed 365-day run, and the committed reference (root README, **committed-artifact**) is unprofitable on seeds 1–3 and does not establish persona profitability.

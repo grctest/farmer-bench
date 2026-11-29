@@ -1,50 +1,35 @@
-# Verification — swine herd (re-audit 2026-11-28)
+# Verification — swine herd (rerun3, 2026-11-28)
 
-## What was verified, and how
+## Method
 
-All material claims are **source-verified** by direct reads of the current files. No `bun test`, `lat check`, full check chain or live model provider was run. No fixed-seed public-dispatcher probe was run (no operator authorization), so **no claim is `runtime-probed`**. Dated prior outputs are **committed-artifact** only.
+Source-first re-derivation by direct reads of current `src/farmbench/**` and `lat.md/**`; no semantic-search API, no `bun test`, no full check chain, no live model provider, no fixed-seed public-dispatcher probe. Every material claim is labeled below.
 
-## Coverage
+## Evidence classes used
 
-| Stage | Document | Evidence class | Result |
-|---|---|---|---|
-| 1 Identity/catalog/acquisition | `stage-01-identity-catalog-acquisition.md` | source-verified | pass with SW-02 |
-| 2 Housing/siting | `stage-02-housing-siting.md` | source-verified | pass with SW-04 |
-| 3 Ration/nutrition | `stage-03-ration-nutrition.md` | source-verified | pass with SW-05 |
-| 4 Weather/thermal | `stage-04-weather-thermal.md` | source-verified | pass |
-| 5 Health/biosecurity | `stage-05-health-biosecurity.md` | source-verified | fail SW-01; SW-06 |
-| 6 Breeding/lifecycle | `stage-06-breeding-lifecycle.md` | source-verified | pass with SW-03/SW-05 |
-| 7 Daily chores | `stage-07-daily-chores.md` | source-verified | pass with SW-07 |
-| 8 Products/grading | `stage-08-products-grading.md` | source-verified | pass with SW-07 |
-| 9 Sell/cull/price | `stage-09-sell-cull-price.md` | source-verified | pass |
-| 10 Manure | `stage-10-manure.md` | source-verified | pass |
-| 11 Death/disposal | `stage-11-death-disposal.md` | source-verified | pass |
-| 12 Profit/repeatability | `stage-12-profit-invariants-repeatability.md` | source-verified | technical only |
+- **source-verified** — direct read of the current file/symbol; the basis of every current finding and every "verified current" item.
+- **committed-artifact** — the dated prior audit output (`batch025-rerun-2026-11-28`) consulted only to preserve finding IDs and to compare resolved items; not proof of current behavior.
+- **historical** — a prior claim that no longer reproduces (e.g., "ASF/PRRS absent").
+- **runtime-probed** — none. No dispatcher probe was authorized, so no runtime success or profitability is claimed.
 
-## Symbol-presence checks (current source)
+## Verification results
 
-| Symbol named in prompt | Present? | Current location / note |
+| Area | Current source evidence | Class |
 |---|---|---|
-| `parseAnimalCatalog` / `ANIMAL_IDS` | yes / `swine` present | `catalog/animals.ts:17`, `catalog/schemas.ts` |
-| `createLivestockSystem` / `HERD_HOUSING_CAPS` / `HERD_CAPACITY_CAPS` | yes | `engine/livestock.ts`, `livestock-constants.ts:56`, `registry-livestock-sales.ts:1318` |
-| `SPECIES_RATIONS.swine` / `evaluateRation` / `heatIntakeFactor` | yes | `livestock-ration.ts:84-87`/`:194`/`:800` |
-| `SPECIES_GROWTH_CURVES.swine` / `COLOSTRUM_WINDOW_DAYS` / `BREEDING_WINDOWS` | yes | `livestock-growth.ts:75`, `livestock-nutrition.ts`, `livestock-breeding.ts:40` |
-| `advanceReproduction` (growth) / `advanceReproductionNight` | yes / yes | `livestock-growth.ts:402` (**no live callers**), `advanced-reproduction.ts:214` (live) |
-| `advanceHerdForTick` / `advanceHerdDetail` / `advanceHerdDisease` / `recordTreatment` / `withdrawalTicksRemaining` / `feedHazardHealthFactor` | yes | `livestock-tick.ts`, `livestock-detail-tick.ts`, `livestock-disease.ts:151`, `livestock-health.ts:35/:66/:…` |
-| `cullClassForHerd` / `processorDeliveryAcceptance` / `livestockSaleGate` / `herdWelfare` / `transportWelfare` | yes | `livestock-cohorts.ts:1383`, `livestock-processing.ts:738`, `livestock-sale-gate.ts:274`, `livestock-welfare.ts:88` |
-| `CARE_TASK_SPECS` / `predationRisk` | yes | `care.ts:54`, `predation.ts:364` |
-| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | yes | `observe.ts:2377`, `tick.ts:80`, `ledger.ts`, `scoring.ts`, `state/invariants.ts:104` |
+| Catalog 30000¢/head, 0–100/8 sows, 114 d | `animals.json`, `schemas.ts#ANIMAL_IDS`, `livestock-constants.ts#HERD_HOUSING_CAPS` | source-verified |
+| Four-part ration + heat/omit penalty | `livestock-ration.ts#SPECIES_RATIONS/#evaluateRation/#heatIntakeFactor` | source-verified |
+| Growth 1.5→7→140 kg, wean gate 2.45 kg | `livestock-growth.ts#SPECIES_GROWTH_CURVES/#weanEligibility` | source-verified |
+| Breeding 240 d/2.5 BCS/114 d; live Night authority | `livestock-breeding.ts#BREEDING_WINDOWS`, `advanced-reproduction.ts#advanceReproductionNight` | source-verified |
+| Treatments, withdrawals, DON, quarantine flag | `livestock-health.ts#recordTreatment/#withdrawalTicksRemaining/#feedHazardHealthFactor` | source-verified |
+| ASF/PRRS 3 mi standstill + 30 d trace-back | `livestock-reportable.ts`, `calibrated-livestock.ts#asfSwine`, `registry-livestock-followups.ts#reportDiseaseFollowup`, `livestock-sale-gate.ts#STANDSTILL_BLOCK` | source-verified (resolved) |
+| Single sale gate, cull classes | `livestock-sale-gate.ts#livestockSaleGate`, `livestock-cohorts.ts#cullClassForHerd` | source-verified |
+| Manure 1.5 kg/day + invariants | `animals.json`, `manure-management.ts`, `state/invariants.ts` | source-verified |
+| Ledger/NAV/settlement | `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` | source-verified |
 
-## Source-derived arithmetic (no runtime claim)
+## Now-fixed verification
 
-- 114-day gestation + 160-day farrowing interval both fit inside a 365-day horizon.
-- 1.5 → 7 → 140 kg over 120 d at FCR 3.0; wean gate 0.35 × 7 = 2.45 kg.
-- No ASF/PRRS pathogen id exists anywhere in `livestock-disease.ts` (SW-01).
+- SW-01: prior "no reportable disease path" claim was **committed-artifact/historical**; current `livestock-reportable.ts` + public report tool + sale gate make it live. **source-verified**.
+- 115-day gestation, dead `advanceReproduction`, missing aged-sow cull: all confirmed stale/incorrect prior claims. **source-verified**.
 
-## Not established
+## Limits
 
-- Any dispatcher reachability/idempotency at runtime; fixed-seed 365-day profitability; NAV durability; harness-fault freedom.
-
-## Scope compliance
-
-Only `prompt_results/entity-readiness/animals/swine/` was written. Source, tests, config, `lat.md/`, golden artifacts and other audit folders were not modified.
+No runtime evidence; no seed-specific profitability claim; six Medium/Low source gaps remain current.

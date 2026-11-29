@@ -1,29 +1,19 @@
-# Stage 3 — Frost and elevation: do offsets change night temperature and stand risk?
+# Stage 3 — Frost and elevation
 
-Purpose: confirm frost pockets and relative elevation affect risk, including at harvest. **Verdict: stand risk is profile-aware; the harvest gate is regional-forecast-only (residual).**
+**Verdict: Stand-risk frost path live; harvest gate helper dead-end resolved.**
 
 ## Design intent
 
-`lat.md/weather.md#Field weather`:19-24 and `#Per-field weather and soil settlement`:25; `lat.md/crops.md#Crop development`:19.
-
-## Source verification
-
-- `weather.ts:770` applies `frostPocketOffsetC` to field temperature; `agronomy-field-weather.ts:104` applies the same offset to stand frost exposure `[source-verified]`.
-- `frostHarvestGate` (`weather.ts:1203-1250`) accepts `forecastMinC` and optional `protectedBufferC`, not a field profile offset `[source-verified]`.
-- Both harvest creation callers pass regional/paid-advice forecasts: `tools/registry-work-orders.ts:449-452`, `tools/registry-work-order-harvest.ts:442-448` (resolved M4) `[source-verified]`.
+`lat.md/weather.md#Field weather` expects frost-pocket offsets and relative elevation to change night temperature and stand risk.
 
 ## What works
 
-Frost pockets and elevation change a field's night temperature and stand-level risk, so a cold pocket genuinely diverges from the regional forecast.
+- [source-verified] `frostPocketOffsetForProfile` and `agronomy-field-weather.ts:104` apply the offset to field night temperature; `weather.ts:770` uses it for field weather. The stale M4 ("`frostHarvestGate` has no caller") is **resolved**: callers now exist at `tools/registry-work-orders.ts:449-465` and `tools/registry-work-order-harvest.ts:442-473`, returning `FROST_RISK` with an enabling tool.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **Residual of resolved M4:** the harvest frost gate is now wired but does not use the field's own frost-pocket offset; a protected pocket can be over-gated and an exposed pocket under-gated. The helper's doc also still says "helper only" `[source-verified]`.
+- [source-verified] Residual (not a new finding): both `frostHarvestGate` callers feed a regional/paid-advice `forecastMinC`, not the field's own `frostPocketOffsetC` (`weather.ts:1217+` accepts `protectedBufferC`). The offset still affects stand risk via the paths above.
 
 ## How to fix
 
-Pass the resolved `frostPocketOffsetForProfile(field)` into `frostHarvestGate` via `protectedBufferC` (with the correct sign convention) and update the helper doc. See `findings-and-fixes.md`, resolved M4 residual.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Pass `frostPocketOffsetForProfile(profile)` as `protectedBufferC` in both harvest-gate callers so the gate agrees with the stand-risk floor.

@@ -1,14 +1,23 @@
-# Entity readiness audit — power export meter (`energy/power-export-meter`)
+# Entity-readiness audit index — Power export meter (`energy/power-export-meter`)
 
-## Overall verdict
+**Overall verdict: Fully functional (technical support). Economic viability: Not established.**
 
-**Partially functional.** Technical support: **Partially functional** — metered kWh flows from energy-site settlement into a state meter, is priced at the catalog-backed tariff with no caller authority, settles once with lien/outage guards, but two disclosure deficits remain. Economic viability: **Not established** — revenue is `metered kWh × 0.5 × 8¢/kWh` from source arithmetic; no fixed-seed 365-day run was probed.
+- **Technical support:** One export meter is financial state, not a purchasable asset or converted field. Metered kWh from an energy-site settlement is priced at the catalog-backed 8¢/kWh buy tariff through a 50% export share, settles once with sequence/outage/lien guards, and is disclosed in `get_power_status`/`get_observation`. All seven gates pass; the only remaining finding is a Low dual-name alias note.
+- **Economics:** Revenue is `metered kWh × 0.5 × 8¢/kWh`, **source-verified** from state; no fixed-seed 365-day run was probed, so profitability is not claimed.
+- **Audit record:** seed `not executed (source-only)`; ruleset `standard`; opening scenario `agent with surplus from an existing solar/wind site settles the export meter once`; horizon `365 days plus a second year (not run)`.
+- **Evidence policy:** **source-verified** by direct reads of current `src/` and non-test `lat.md/`; **runtime-probed** none; prior pack is **committed-artifact / historical**. No source, test, catalog, config, prompt or `lat.md/` file was modified.
 
-## Persona and evidence basis
+## Findings summary
 
-Persona: an agent with surplus from an existing solar/wind site reads the meter, applies the 50% export share and 8¢/kWh buy tariff, settles once through `sell_power_export`/`settle_power_export`, and verifies the receivable. Ruleset `standard`, horizon 365 days; seed not probed. Source-only audit: no `bun test`, full check chain, dispatcher probe or live provider.
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| F-PE-03 | Low | open | Two provider-visible export settlement names share one engine |
 
-Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior packs).
+## Now-fixed / resolved
+
+- **F-PE-01 (prior Medium) — observation mislabeled the digester NAV delta as annual revenue: RESOLVED.** `observe-views.ts:793-795` publishes the true flat payment; source-verified.
+- **F-PE-02 (prior Low) — `get_power_status` omitted tariff/share/due day: RESOLVED.** `operations.ts:1040-1044` now publishes `exportQuote: powerExportQuoteCents(state)`, `gridExportShare: ENERGY_GRID_EXPORT_SHARE`, `settlementDueDay: ENERGY_SETTLEMENT_DAYS`, `lastExportDay`, `enablingTool: 'settle_power_export'`. Source-verified.
+- **Prior caller-supplied kWh/price, double credit, outage and lien claims: RESOLVED.** Caller args echoed in `ignoredArgs` (`diversification.ts:254-258,318-322`); monotonic `exportCreditSequence`/`lastExportSequence` guard (`power-system.ts:501-521`); meter reset (:564); `GRID_DOWN` gate (:490-500); `powerExportLienBlock` (`diversification.ts:75-88,259-271`). `ENERGY_TECHNOLOGIES` is only `['solar','wind']` (`diversified-enterprises.ts:77`).
 
 ## Stage index
 
@@ -22,27 +31,18 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 8. [Stage 08 — Failure modes and recovery](stage-08-failure-modes-recovery.md)
 9. [Stage 09 — Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
 
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
 
 ## Results by gate
 
 | Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass (with F-PE-03) | two provider-visible settlement names share one engine |
+| --- | --- | --- |
+| Exposed | Pass (F-PE-03 Low) | two provider-visible settlement names share one engine |
 | Reachable | Pass | enabling tool `settle_energy_contracts` published with no meter |
-| Executed | Pass | dispatcher → tool → engine; no caller price/KWh |
+| Executed | Pass | dispatcher → tool → engine; no caller price/kWh |
 | Effective | Pass | cash posts once; meter resets; sequence prevents double credit |
-| Observable and recoverable | Partial | status omits tariff/share/due day (F-PE-02); observation mislabel (F-PE-01) |
-| Settled and durable | Pass | ledger, receivable-style fields and year stamp survive tick/year |
-| Repeatable and economical | Technical pass / economics unmeasured | fresh credit sequence settles in-year; no runtime season |
+| Observable and recoverable | Pass | tariff/share/due day now disclosed (F-PE-02 resolved) |
+| Settled and durable | Pass | ledger and year stamp survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | fresh credit settles in-year; no runtime season |
 
-## Top findings
-
-- **F-PE-01 [Medium]** `get_observation.energyExport.digesterAnnualRevenueCents` publishes the 200,000¢ NAV delta, not the 1,000,000¢ flat payment.
-- **F-PE-02 [Low]** `get_power_status` does not publish tariff, export share or settlement due day.
-- **F-PE-03 [Low]** Two provider-visible export settlement names share one engine.
-
-## Now-fixed items
-
-Prior-pack claims that a caller could supply kWh/price, that a meter credit could be claimed twice, that outages did not gate export, and that liens were ignored were re-checked and are not present in current source (see `verification.md`). The meter is financial state, not a purchasable asset or converted field.
+The meter is financial state, not a purchasable asset or converted field. The optional `extendedSystems.power.availabilityFactor` NAV bucket is neutral (no producer).

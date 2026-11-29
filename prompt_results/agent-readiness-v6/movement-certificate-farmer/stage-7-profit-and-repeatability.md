@@ -1,23 +1,23 @@
-# Stage 7 — Profit and repeatability (Not verifiable)
+# Stage 7 — Profit and repeatability (movement-certificate farmer)
 
-Movement documentation and sale legality are live in source, but persona profitability needs an authorized counterfactual.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Durable | Pass | source-verified | bounded history retains certificates needed by later sales; `assertStateInvariants`, `assertLivestock`, `assertCareLedgers` |
-| Economical | Not verifiable | committed-artifact | no compliance lens in baseline; seeds 1–3 unprofitable (`README.md:3`) |
-
-## Trace
-
-MV-01's duplicate cap is a drift risk, not a runtime blocker; MV-02 leaves verification advisory. No fixed-seed documented-move vs unreported-move counterfactual exists. Technical support is partially established; economic viability is not.
+**Stage verdict: Not verifiable.** Source supports multiple documented moves and legal sales within 365 days without erasing needed certificates, but no persona probe ran. A discovery drift remains (MV-01).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Invariants bound movement state | source-verified | `state/invariants-livestock.ts`, `invariants-community.ts` |
-| No counterfactual | committed-artifact | baseline lens set; `README.md:3` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Bounded history retains earliest certificate | `appendHerdMovement:147,160` | source-verified | pass |
+| Duplicated movement cap, one live | `MOVEMENT_RECORD_CAP:69` (no caller, `livestock-cohorts.ts`) vs `HERD_MOVEMENT_CAP:39` (live `livestock-movements.ts:147,160,467`) | source-verified | MV-01 (Medium) |
+| Compliance counterfactual | no movement-certificate lens among 120 lenses (`docs/reference/scripted-year-baseline.json`) | committed-artifact | MV-04 (Low) |
 
-Finding MV-04 (low). No runtime probe.
+## Complete trace
+
+- **Public tools / registration / handlers:** movement and sale tools above.
+- **Engine → Night → settlement:** movement ledger, sale gate, `postLedgerEntry:141`, `scoreFarmRun:968`.
+- **Persisted state / invariants:** bounded movement rows, unique ids, `assertStateInvariants:115`.
+- **Observation / alerts:** movement/certificate/standstill readouts.
+- **Ledger / NAV:** legal sales settle; NAV via `scoreFarmRun:968`.
+- **Repeatability:** not runtime-probed.
+
+**MV-01 (Medium):** delete or re-export the live constant so one authority owns the cap. Positive: observation reports the same 256 cap as the writer. Negative: changing the live cap updates every reader; the legacy constant no longer drifts.
+**MV-04 (Low):** publish a fixed-seed compliance lens with a reviewed floor. Positive: documented moves show a positive legal-sale NAV delta. Negative: unreported/standstill-evading moves show fines and blocked sales. Economic viability remains **Not verifiable**.

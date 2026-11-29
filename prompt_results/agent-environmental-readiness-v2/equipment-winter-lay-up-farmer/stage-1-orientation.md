@@ -1,20 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (winter-lay-up farmer)
 
-Question: does the agent see which machines are idle and their lay-up state?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` makes idle storage and lay-up state agent-visible.
-
-## What works (source-verified)
-
-- `get_machinery_status` reports `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex` and `sprayerLayUp`.
-- `observe.ts#buildObservation` publishes laid-up state with an exposure alert pointing to `lay_up_machine` (`observe.ts:1942-1954`; `observe-alerts.ts:2227`).
+- **[S]** `get_machinery_status` publishes `laidUp`, `layUpYearIndex`, `layUpCoverActive` and cold-exposure state; `lat.md/machinery-labor.md#Acquisition and auctions` documents that `lay_up_machine` sets `layUpRequested` and lays machines up in `standard` runs through the shared night pass.
+- **[S]** `machinery-system.ts#layUpProtectionActive:1529` and `#layUpCoverActive:1548` are the read-side predicates, so status and enforcement share one definition.
 
 ## What is broken / missing for an AI agent
 
-- No `coldExposureCount` / `remainingExposureNights` readout (F-04), so the agent cannot see when an exposed machine has stopped degrading, or that further exposure is free.
+- **[S]** No `remainingExposureNights` readout (`F-04`), so an agent cannot tell how close an unprotected machine is to the exposure-loss cap.
+- **[S]** The `fuelLitres` argument is visible in schemas but ignored (`F-03`), so the status cannot reflect a requested fuel treatment.
 
-## How to fix
+## Fix
 
-Publish exposure counters and a `winterExposureEligible` flag in machinery status.
+Publish `coldExposureCount`/`remainingExposureNights` and either implement or remove `fuelLitres`.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery-system.ts:1529-1553,1733`, `src/farmbench/tools/registry/machinery-logistics.ts:1131-1132`, `lat.md/machinery-labor.md#Acquisition and auctions`.

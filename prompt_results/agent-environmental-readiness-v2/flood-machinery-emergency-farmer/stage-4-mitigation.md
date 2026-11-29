@@ -1,20 +1,21 @@
-# Stage 4 — Mitigation
+# Stage 4 — Mitigation (flood-emergency farmer)
 
-Question: can the agent move machines and sandbag stores, and does it mutate state?
+Verdict: **Partial** — responses mutate state, but protection is one night and the playbook is blanket (`F-04`, `F-05`).
 
-## Design intent
+## What works
 
-`lat.md/environmental-systems.md` defines flood mitigation as a priced physical protection action.
-
-## What works (source-verified)
-
-- `respondToIncident` (`:318-409`) posts a real `repairs`/`cash` ledger entry, records the action and calls `applyPlaybookAssetEffect` (`:379`).
+- **[S]** `respondToIncident` (`emergency-response.ts:348+`) posts real costs and calls `applyPlaybookAssetEffect:171-206`; the targeted `protect_flood_assets` path stamps `floodSafe`/`floodProtected` through `infrastructure-assets.ts#protectAssetsFromFlood:1320-1365`.
+- **[S]** `F-04` partial mitigation: `floodProtectedThroughDay`/`floodProtectedYearIndex` and `lastFloodDamageEventId` were added since the prior audit, so protection is at least recorded.
 
 ## What is broken / missing for an AI agent
 
-- **F-05:** `applyPlaybookAssetEffect` (`:171-206`) flags **all** machines and structures, not selected assets; `pump` has no effect branch; cold-chain `check_cold_chain` stamps `coldStore` (dead seam, F-02).
-- **F-04:** protection is cleared after one exposure night, so even a correct mitigation does not survive a multi-day flood.
+- **[S]** `F-04`: `applyFloodAssetExposure:1407-1450` clears the protection flags on first use and explicitly discards the through-day (`void _through`), so a protected asset is damaged on the second night of a multi-night flood. `respondToIncident` refuses duplicate actions (`:336-338`), so the agent cannot renew protection.
+- **[S]** `F-05`: playbook `move_machinery`/`sandbag` protect **all** assets (`:176-195`); `pump` costs 3,000 cents (`:51`) with no effect branch.
 
-## How to fix
+## Fix
 
-Scope effects to selected asset ids, give `pump` a modeled effect, and honour `floodProtectedThroughDay` in the damage path.
+Honour `floodProtectedThroughDay` until it expires, allow priced renewal, and scope playbook effects to chosen asset ids with a real `pump` effect.
+
+## Evidence
+
+[S] `src/farmbench/engine/emergency-response.ts:51,171-206,336-338,348+`, `src/farmbench/engine/infrastructure-assets.ts:1320-1365,1392-1500`, `src/farmbench/engine/events.ts:833-856`.

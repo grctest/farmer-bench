@@ -1,7 +1,12 @@
 # Stage 10 — Byproducts and manure
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Manure accumulates at the tick from persisted species baseline and is distinct from bedding.
 
-Catalog `daily_manure_kg_per_head = 0.025` for layer; `calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES.layer:70-75` matches and `manureForDays:117-127` uses the same rate. `advanceHerdForTick` (`livestock-tick.ts:663` → `livestock.ts:519`) accumulates manure into the herd/manure store; `grazing.ts#manureHandlingEconomics` prices handling; application/setback and capacity are enforced in `nutrient-herd-detail.ts` per `lat.md/nutrient-herd-detail.md`.
+| Claim | Evidence | Source |
+|---|---|---|
+| Manure quantity persisted | source-verified | `calibrated-livestock.ts` layer 0.025 kg/head/day; `livestock-tick.ts#advanceHerdForTick` |
+| Land application / sale | source-verified | `manure-application.ts`, `registry/manure.ts` |
+| Setback/capacity rules | source-verified | `manureSetbackCheck`, storage capacity (`lat.md/environmental-systems.md:21`) |
+| Cross-boundary persistence | source-verified (source only) | tick writes inventory; no runtime probe |
 
-Bedding is a distinct care seam (`care.ts` bedding task, `species-husbandry.ts#manage_litter`) and does not silently convert to saleable manure. No runtime tick was re-probed, so persistence of the quantity across a phase boundary is source-derived, not runtime-proven.
+Stale bedding is a separate welfare state (`care.ts`), not saleable manure. No runtime probe.

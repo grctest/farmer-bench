@@ -1,41 +1,33 @@
-# Stage 08 — Drainage and water interaction (hill quarter 160 (`hill_quarter_160`))
+# Stage — Drainage and water interaction — Hill quarter 160 — Fully functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify tile install, drainage factors, blowout and Night effects persist and are repairable.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `tile-drainage.ts#installTile` (143) with `DEFAULT_TILE_SYSTEM` 15 m / 1.1 m / 12 mm/day / 95,000 c/ac (68-73) is live (source-verified).
-- `#tileDrainageForSoilWater`, `#drainedWaterloggingFactor` (WFPS 0.55–0.8) and `#drainageTrafficabilityGain` (cap 0.25, 354) are live (source-verified).
-- `#tileBlowoutProbability`, `#applyTileBlowout`, `#repairTileBlowout` (8% of install, 551) and `#drainageNightEffects` are live with a visible, repairable outlet (source-verified).
+Audited against current `src/` for entity `hill_quarter_160`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Tile install/default | engine/tile-drainage.ts#installTile:143/#DEFAULT_TILE_SYSTEM:68 | source-verified | yes |
-| Blowout + repair | engine/tile-drainage.ts#applyTileBlowout/#repairTileBlowout:551/#drainageNightEffects | source-verified | yes |
+| DEFAULT_TILE_SYSTEM 15m/1.1m/12mm/95000¢ | SV | `tile-drainage.ts#DEFAULT_TILE_SYSTEM` | PASS |
+| tileDrainageForSoilWater / drainedWaterloggingFactor 0.55–0.8 | SV | `tile-drainage.ts` | PASS |
+| drainageTrafficabilityGain cap 0.25; blowout + repair 8% | SV | `tile-drainage.ts#applyTileBlowout/#repairTileBlowout` | PASS |
+| drainageNightEffects live | SV | `tile-drainage.ts#drainageNightEffects` | PASS |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify tile install, drainage factors, blowout and Night effects persist and are repairable.
+- **Tool**: `install_tile`, `repair_tile_blowout` via registry work orders.
+- **Schema**: fieldId, spacing/depth/capacity args admitted; supplier and cash gates are state-derived.
+- **Availability**: Requires cash and a tile-drainage installer/contractor; blowout repair is offered when a blowout is persisted.
+- **Handler**: `installTile` writes drainage state; `applyTileBlowout`/`repairTileBlowout` mutate persisted water state.
+- **Mutation**: Field drainage and soil water persist; failed outlet is visible with `repair_tile_blowout` as enabling tool.
+- **Night**: `drainageNightEffects` adjusts soil water in the Night pass; `tileDrainageForSoilWater` runs on flux.
+- **State**: FieldState.drainage persists and is included in observation and trafficability reads.
+- **Observation**: get_field_status publishes `drainage` and fieldWaterBudget; blowout alerts are disclosed.
+- **Ledger**: Tile install posts one capital debit; drainage assessment remains advisory (L-02).
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- `L-02` (see `findings-and-fixes.md`)
 
-## Conclusion
-hill quarter 160 (`hill_quarter_160`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

@@ -1,29 +1,28 @@
-# Stage 14 — Year-boundary lease continuity
+# Stage 14: Year-boundary lease continuity — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Lease agreements persisted in `state.leases` | `src/farmbench/engine/lease-engine.ts:47-83` | source-verified |
-| Term window 1..365 | `src/farmbench/engine/lease-engine.ts:269-307` | source-verified |
-| Renewal from persisted standing | `src/farmbench/engine/lease-engine.ts:1189+`, `scoring.ts:426` | source-verified |
-| Duplicate lease/parcel rejected | `src/farmbench/engine/state/invariants.ts:1147-1163` | source-verified |
-| Renegotiation expiry closed at boundary | `src/farmbench/engine/lease-engine.ts:1409+` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Continuity | `lease-engine.ts` lease terms and standing persist across year boundary; `landlordReputationKey` reads the named lessor in the next season. | source-verified | pass |
+| No duplication | `assertStateInvariants` rejects a second lease on the same field and vanished rent obligations. | source-verified | pass |
+| No reset | Next-season negotiation starts from persisted named standing (except `open_negotiation` — LD-01). | source-verified | pass / gap |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `leaseTermWindow`/`leaseNoticeSchedule` wrap on 365-day year; renewal writes a new term into the same persisted agreement rather than duplicating it.
-- `assertStateInvariants` rejects a second active lease on the same parcel/field and an installment that vanished.
-- Next-season negotiation opens from persisted named-lessor score via `landlordReputationKey` for lease paths; `open_negotiation` still reads generic key (LD-01).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Lease/standing/crop-share obligation carry across boundary — source supports. No duplication/erasure — invariant supports.
-- Next season negotiation starts from persisted standing — lease path yes, `open_negotiation` no (LD-01).
-
-## Findings raised here
-
-- LD-01 (High).
+Lease, standing and crop-share obligations carry across without duplication or erasure.

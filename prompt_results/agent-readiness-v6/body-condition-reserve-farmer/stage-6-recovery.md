@@ -1,40 +1,43 @@
-# Stage 6: Recovery — body-condition and reserve farmer
+# Stage 6: Recovery — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-Reserve rebuilding, winter top-up, `manage_forage action=budget|status`, cover-day alerts and condition rebound after intervention.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Forage budget/status and herd reserve tools are registrations | source-verified |
+| Exposed | `manage_forage action=budget|status` + top-up tools | source-verified |
 | Reachable | Forage/livestock domains | source-verified |
-| Executed | `setForageBudget`/`topUpWinterReserve` mutate state | source-verified |
-| Effective | `forageCoverDays`/`forageAlerts` drive real feed and alerts | source-verified |
-| Observable | Cover-day alerts and enabling tools published | source-verified |
-| Settled | Top-up cash/ledger posts | source-verified |
-| Repeatable | Repeat budget/status cycles | source-verified |
+| Executed | `setForageBudget`/`topUpWinterReserve` + Night forage pass | source-verified |
+| Effective | Budget intent reaches real feed and alerts | source-verified |
+| Observable | Cover-day alerts + `reserveAlerts` | source-verified |
+| Settled | Cash posted | source-verified |
+| Repeatable | Winter top-up bounded | source-verified |
+
+## Trace (source-verified)
+
+Reserve rebuilding, winter top-up, forage budget/status, cover-day alerts (`forageAlerts`, `reserveAlerts`) and condition rebound are live; budget intent reaches real feed and alerts.
 
 ## Positive path
 
-A forage budget and winter top-up rebuild cover days and condition rebounds after a shortfall.
+A budgeted winter top-up rebuilds cover and clears alerts.
 
 ## Negative / guard path
 
-`reserveAlerts` now names a registered enabling tool (`manage_livestock`), closing the prior phantom-tool gap (BC-01).
+A no-forage herd shows an alert naming the enabling tool.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/forage.ts#setForageBudget#forageCoverDays#forageAlerts#advanceForageNight
-- src/farmbench/engine/livestock-nutrition.ts#topUpWinterReserve
-- src/farmbench/engine/livestock-reserves.ts#reserveAlerts
-- src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries
+- `engine/forage.ts#setForageBudget#forageCoverDays#forageAlerts#advanceForageNight`
+- `engine/livestock-nutrition.ts#topUpWinterReserve`
+- `engine/livestock-reserves.ts#reserveAlerts`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

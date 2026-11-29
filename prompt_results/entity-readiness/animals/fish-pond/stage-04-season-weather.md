@@ -1,29 +1,22 @@
-# Stage 4 — Water quality, weather and the season chain
+# Stage 4 — Water quality, weather and the season chain (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No finding.
+Verified current: `AQUACULTURE_SEASON_CHAIN` with days 60–330 bounds the season; weather and water state change daily mortality/growth; the 120-day window fits inside the season within 365 days. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `AQUACULTURE_SEASON_CHAIN`, `POND_SEASON_START_DAY`/`END_DAY` bound season | `animal-enterprises.ts:13-15`, `:317-321` | source-verified |
-| Season chain read by night tick and availability predicate | `animal-enterprises.ts:340-347/:481-489` | source-verified |
-| Weather/water change daily mortality and growth | `animal-enterprises.ts:491-529` | source-verified |
-| 120-day growth fits season boundaries in 365-day horizon | `animal-enterprises.ts:48`, `:317-321` (source arithmetic) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Season chain 60–330 | `POND_SEASON_START_DAY`, `POND_SEASON_END_DAY`, `AQUACULTURE_SEASON_CHAIN` | source-verified | pass |
+| Availability gating | tool availability predicate checks season | source-verified | pass |
+| Weather → mortality/growth | `advanceAquacultureNight` reads weather/water | source-verified | pass |
+| Horizon arithmetic | 120 d growth fits between 60 and 330 within 365 | source-verified arithmetic | pass |
 
 ## Full trace
 
-- **Public tool/schema:** pond tools gated by `isPondSeasonActive` (`:340`); season chain read in `buildObservation`.
-- **Registration/availability:** actions outside season refused/degraded (`buildPondStatus` `:317-321`).
-- **Handler:** `advanceAquacultureNight` posts `POND_SEASON` notice at open/close (`:481-489`).
-- **Engine mutation:** drought + hot/dry weather → shortage, health, mortality (`:491-529`).
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** season/health/survival; `state/invariants.ts:104`.
-- **Observation/alert:** season boundaries and water forecast disclosed.
-- **Ledger/NAV:** pond capital persists across season; no cash post at boundary.
-- **Exact symbols:** `AQUACULTURE_SEASON_CHAIN` `animal-enterprises.ts:13`; `POND_SEASON_START_DAY` `:14`; `POND_SEASON_END_DAY` `:15`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** pond tools report season bounds via `fishPondStatus` and observation.
+- **Handler:** out-of-season actions refused or degraded; season-open/close notices posted.
+- **Night:** growthDays and mortality advance from persisted state.
 
-## §3 checks
+## Findings / now-fixed
 
-Season gates stocking/feed/harvest (pass). Weather/water change mortality/growth (pass). 120 d fits 60–330 season (source arithmetic, no impossibility). Actions outside season refused (pass).
+- No current finding at this stage.

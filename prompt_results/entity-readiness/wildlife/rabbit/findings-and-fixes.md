@@ -1,78 +1,55 @@
-# Rabbit pressure — findings and fixes (re-verified 2026-11-28)
+# Findings and fixes — Rabbit pressure (re-verified 2026-11-28)
 
-Scope: only `rabbit` and its controls. Claims re-derived from current source at HEAD `b22a8a34`; evidence **source-verified** unless stated. No dispatcher probe was run. Severity follows the prompt rubric.
+Scope: only `rabbit` and its controls. Claims re-derived from **current source** at HEAD `b170effb`; evidence is `source-verified` unless stated. No dispatcher probe was run. Five prior findings no longer reproduce.
 
-## WLD-rabbit-09 — High — OPEN — `enforcePayback` absent from both tool schemas
+## Open findings
 
-**Current source:** install handler reads `input['enforcePayback']` and forwards `{ requireEconomicPayback: ... }` (`tools/registry/wildlife.ts:122`, commit `d65e9624`, 2026-11-28 — **committed-artifact**). The tool has no hand-written schema, so `TOOL_REGISTRY` assigns closed generated `inputSchema`/`validationInputSchema` (`tools/registry.ts:587-630`). `install_wildlife_control` per-tool keys in `tools/input-schema-fallbacks.json` include `controlId`/`control_id`/`fieldId`/`field_id` but not `enforcePayback`; `all` and `CROSSFIX_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts:82-97`) omit it. `validateToolArgs` (`runner/tool-validation.ts:54`) rejects the flag before the handler.
-**Fix:** add `enforcePayback` to `TOOL_ARG_KEYS_BY_NAME.install_wildlife_control` (or `CROSSFIX_HANDLER_ARG_KEYS`) and `BOOLEAN_TOOL_ARGS` in `src/farmbench/tools/input-schema-fallbacks.ts`; regenerate `tools/input-schema-fallbacks.json`.
-**Positive regression:** enforced below-threshold install returns `BELOW_ECONOMIC_THRESHOLD` with unchanged cash/ledger.
-**Negative regression:** enforced above-threshold install posts cost once and returns `economicPayback: true`.
+### WLD-rabbit-02 — High — OPEN — seasonal-pressure formula is stale in the prompt
 
-## WLD-rabbit-02 — High — OPEN — stale seasonal-pressure formula
+**Current source:** `wildlife.ts:197-224` computes `round(uniform(seed,'wildlife',day,phase,index) × max(0,1−|day−60|/110) × 100)/100` (`:216-221`). Comment `:218-219` rejects a 0.25 baseline; `lat.md/precision-agronomy.md:69-71` documents the same triangular band "with no out-of-season baseline". The prompt's `0.25 + 0.75×…` form is not implemented.
+**Fix:** correct the prompt text; do not change the engine.
+**Positive regression:** fixed-seed planted host field at day 60 yields the seeded draw rounded to 2 dp.
+**Negative regression:** day ≥170 (and, for damage, day >90) yields 0, matching the design doc.
 
-**Current source:** `wildlife.ts:216-222` = `round(uniform(seed,'wildlife',day,phase,index) × max(0,1−|day−60|/110) × 100)/100`; host gating at `:202,212-215`; comment at `:218-219` rejects a 0.25 baseline. `lat.md/precision-agronomy.md:69-71` documents this.
-**Fix:** correct prompt/docs; do not change the engine.
-**Positive regression:** planted host field at day 60 yields the seeded draw rounded to 2 dp.
-**Negative regression:** outside the band the species value is 0 and the scout publishes zeros.
+### WLD-rabbit-01 — Medium — OPEN — stale damage cap
 
-## WLD-rabbit-05 — Medium — PARTIALLY FIXED — payback advisory by default
+**Current source:** `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (`wildlife.ts:147`), justified at `:143-146`; `lat.md/precision-agronomy.md:71` publishes 0.18. The prompt says 0.4.
+**Fix:** update the prompt to 0.18 or recalibrate with a documented per-species change.
+**Positive regression:** stacked pressure floors the factor at 0.82.
+**Negative regression:** no factor below 0.82 is producible.
 
-**Current source:** `requireEconomicPayback` opt-in (`wildlife.ts:562-565`), enforced only when true (`:607-609`), result carries `economicPaybackAdvisoryOnly` (`:658`). Dispatcher now forwards the flag (`tools/registry/wildlife.ts:122`, commit `d65e9624`), resolving the prior "never set" claim; default remains advisory and flag is schema-blocked (WLD-rabbit-09).
-**Fix:** after the schema fix, default enforcement on in the public handler or surface a prominent advisory notice.
-**Positive regression:** enforced below-threshold install refuses with unchanged cash/ledger.
-**Negative regression:** unenforced below-threshold install posts cost and reports advisory-only.
+### WLD-rabbit-06 — Low — OPEN — observation caps are module constants
 
-## WLD-rabbit-01 — Medium — OPEN — stale damage cap
+**Current source:** 4 controls (`:132`), 12 observations (`:135`), 30-day max age (`:141`) are module constants; state only supplies the clock age filter (`:489-505`, `:717-724`).
+**Fix:** reword the prompt to "module-bounded with state age filtering".
+**Positive regression:** age-filtered observations never exceed 12.
+**Negative regression:** a 13th fresh record returns `RECORD_CAP_EXCEEDED`.
 
-**Current source:** `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (`wildlife.ts:147`, per-species sum 0.185); prompt says 0.4.
-**Fix:** update prompt/docs to 0.18 or recalibrate with documented per-species change.
-**Positive regression:** stacked pressure floors factor at 0.82.
-**Negative regression:** no factor below 0.82 producible.
+### WLD-rabbit-10 — Low — OPEN — display-name drift
 
-## WLD-rabbit-03 — Medium — OPEN — two economic thresholds
+**Current source:** `WILDLIFE_PROFILES.rabbit.name` is `'Rabbits'` (`wildlife.ts:69`), not the prompt's `'Rabbit'`. Numeric profile (peak 60, spread 110, window 0–90, 0.035/animal-day) matches.
+**Fix:** align the prompt's display label with the catalog.
+**Positive regression:** alerts print the catalog name.
+**Negative regression:** no hidden alias maps `Rabbit` to a different profile.
 
-**Current source:** damage path 10-day exposure + cheapest control (`wildlife.ts:386,445-455`) → rabbit ≈ 0.068 (`900/(100000×0.35×0.38)`). Decision path `min(120,90)=90` exposure (`:319-337`) → repellent `900/(100000×1×0.38)=0.0237 → 0.024`, published by tools (`tools/registry/wildlife.ts:179-193,654-657`).
-**Fix:** share one exposure authority between both call sites.
-**Positive regression:** status threshold equals the pressure where damage first applies.
-**Negative regression:** no band remains where the tool says "payback" but damage is zero.
+## Resolved since the prior audit
 
-## WLD-rabbit-04 — Medium — OPEN — per-acre benefit vs acre-scaled cost
-
-**Current source:** install charges `field.acres × costCentsPerAcre` (`wildlife.ts:593-596`); decision reports `netBenefitCentsPerAcre` (`:338-342`, echoed `:654-657`).
-**Fix:** scale decision loss/benefit by acres in the tool result or label advisory with a total companion.
-**Positive regression:** 40-acre install reports total benefit comparable to 40× cost.
-**Negative regression:** large-field install no longer shows positive advisory while total cost exceeds avoided loss.
-
-## WLD-rabbit-06 — Low — OPEN — observation caps are module constants
-
-**Current source:** 12 (`:135`), 30 days (`:141`), 4 controls (`:132`) are module constants; state only adds age filtering (`:684-688,465-480`).
-**Fix:** reword prompt to "module-bounded with state-age filtering".
-**Positive regression:** age-filtered records never exceed 12.
-**Negative regression:** 13th fresh record returns `RECORD_CAP_EXCEEDED`.
-
-## WLD-rabbit-08 — Low — OPEN — all-zero scout opens the damage seam
-
-**Current source:** `recordWildlifeObservation` always creates the seam (`:698-705`) even for all-zero values; damage still gated by planted stand/window (`:435-442,412-424`).
-**Fix:** skip seam creation on all-zero observations or document the opt-in.
-**Positive regression:** scout on planted host field activates damage.
-**Negative regression:** scout on fallow/out-of-season ground leaves no seam.
+| Prior ID | Prior claim | Current resolution | Evidence |
+|---|---|---|---|
+| WLD-rabbit-09 (High) | payback flag rejected by both exported schemas | **Resolved.** `tools/registry/wildlife.ts:111-117` declares `schemaWithExtraArgs(...,{advisoryOnly:{type:'boolean'}})`; `fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS` containing `advisoryOnly`/`enforcePayback` (`input-schema-fallbacks.ts:707-708`); both typed boolean (`:935,973`); `TOOL_REGISTRY` uses declared schema directly (`registry.ts:591-607`); `validateToolArgs` reads `validationInputSchema ?? inputSchema` (`tool-validation.ts:59`). | source-verified (committed-artifacts are dated only) |
+| WLD-rabbit-05 (Medium) | payback advisory by default | **Resolved.** `tools/registry/wildlife.ts:125-131` passes `requireEconomicPayback: input['advisoryOnly'] !== true`; `wildlife.ts:633-635` refuses below-threshold installs by default. | source-verified |
+| WLD-rabbit-03 (Medium) | damage floor 0.068 vs published 0.024 | **Resolved.** `wildlifeExposureDaysForSpecies` (`:299-306`) = `min(120,90) = 90` for rabbit; `economicThresholdForSpecies` (`:310-327`) is called by both damage (`:480`) and decision (`:364-369`). Floor ≈ `900/(100000×1×0.38)=0.024` on both paths. | source-verified |
+| WLD-rabbit-04 (Medium) | per-acre advisory vs acre-scaled cost | **Resolved.** acre-scaled totals in `wildlifeTreatmentDecision` (`:344-345,381-388`), install (`:684-689`) and status (`tools/registry/wildlife.ts:196-197,227-228`). | source-verified |
+| WLD-rabbit-08 (Low) | all-zero scout created the seam | **Resolved.** `recordWildlifeObservation` returns unchanged state for all-zero values on an unseamed field (`:725-730`). | source-verified |
 
 ## Finding inventory
 
 | ID | Severity | Status |
 |---|---|---|
-| WLD-rabbit-09 | High | OPEN — schema gap blocks enforcement flag |
 | WLD-rabbit-02 | High | OPEN — prompt formula stale |
-| WLD-rabbit-05 | Medium | PARTIALLY FIXED — dispatcher forwards flag; default advisory |
-| WLD-rabbit-01 | Medium | OPEN — stale 0.4 cap |
-| WLD-rabbit-03 | Medium | OPEN — divergent thresholds |
-| WLD-rabbit-04 | Medium | OPEN — unit mismatch |
+| WLD-rabbit-01 | Medium | OPEN — prompt cap stale |
 | WLD-rabbit-06 | Low | OPEN — cap wording drift |
-| WLD-rabbit-08 | Low | OPEN — all-zero seam side effect |
+| WLD-rabbit-10 | Low | OPEN — display-name drift |
+| WLD-rabbit-03/04/05/08/09 | — | RESOLVED in current source |
 
-## Previously reported, now resolved
-
-| Prior ID | Prior claim | Resolution | Evidence |
-|---|---|---|---|
-| WLD-rabbit-05 (High) | dispatcher never sets `requireEconomicPayback`, so payback can never be enforced | **Partially fixed**: handler now forwards `enforcePayback` | commit `d65e9624` (2026-11-28), `tools/registry/wildlife.ts:122` — committed-artifact; residual gaps re-rated WLD-rabbit-05/WLD-rabbit-09 |
+Technical support is source-verified; economic viability remains unproven because no fixed-seed run was authorized.

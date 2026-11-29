@@ -1,27 +1,28 @@
-# Stage 8 — Performance, coaching and autonomy
+# Stage 8: Performance, coaching and autonomy — Elevator buyer
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Slot/hours/standing observed | `src/farmbench/engine/observe.ts#buildObservation`; `competitor-arena.ts#elevatorSlotReport` | source-verified |
-| Buyer standing/terms in observation | `src/farmbench/engine/observe.ts:1573,1836` | source-verified |
-| `neg-buyer-standard` status/expiry | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:8-43`; `profiles.json:20-32` | source-verified |
-| Autonomy accept/dock/reject/price | `src/farmbench/engine/negotiation.ts:421-470`; `elevator.ts:362-487` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Observability | `get_reputation` publishes buyer standing/band; `get_elevator_slots` publishes slots, hours and queue state; next action (dry/regrade/rebook/renegotiate) is derivable. | source-verified | pass |
+| Buyer autonomy | Accept/dock/reject/price are driven by persisted grade and standing, not caller labels. | source-verified | pass |
+| No silent recovery | A rejected lot does not silently become cash; standing moves only through attributed events. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Agent reads slot report, standing, status and enabling tools (`schedule_delivery`, `dry_batch`, `regrade`, `make_negotiation_offer`).
-- Conforming deliveries improve standing via `recordBuyerSale`; rejected lots do not become cash.
-- Hours-vs-slots drift (EL-03) and missing staff identity (EL-01) limit coaching clarity.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Standing/slots/hours/next action visible — yes. Good dealing improves terms — yes. Autonomy simulated — yes.
-
-## Findings raised here
-
-- EL-01 (Medium), EL-03 (Low).
+The agent sees standing, slots, hours and a next enabling tool.

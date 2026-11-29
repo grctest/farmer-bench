@@ -1,48 +1,41 @@
-# Stage 4: Live settlement path - `fusarium_head_blight` (Fusarium head blight)
+# Stage 04 — Live settlement path — Fusarium head blight
 
-## Stage verdict
+**Stage verdict:** fully functional. **Entity:** `fusarium_head_blight` on winter_wheat, barley. **Evidence:** source-verified unless a row says otherwise.
 
-**Fully functional (source-verified)** Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper with no live caller is **not** an implemented loop, and runtime success is never inferred from source-only wiring.
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
+
+## Complete trace
+
+| Trace field | Current source reality |
+|---|---|
+| Public tool/action + exact schema | `harvest_field` (field_work, action `harvest`, phase `*`; `fieldId`/`field_id`, optional combine settings/`trafficOverride`). |
+| Registration / availability | `field-work.ts:417-438`; closed-window gate `closedWindowBlock` before booking. |
+| Handler | `crop-completion-harvest.ts#applyHarvestCompletion`; profile chosen at `:931` and `:1062`; lot built at `:1080-1126`. |
+| Engine mutation | Sets `diseaseFactor`/`diseaseGrade` and multiplies `settledValueFactor:1037-1048`; attaches `lot.pestEconomics:1208`. |
+| Scheduler/Night caller | Harvest work order completed by the scheduler; nightly pressure written by `agronomy.ts:1453`. |
+| Persisted state / invariants | Lot quantity/grade/value and `cropQuality` persisted; `invariants.ts:583-604` guards seedbank/resistance. |
+| Observation / alert | Harvest report carries `diseasePressure`/`sprayedProtectant` (`:1157-1161`) and `pestEconomics`. |
+| Ledger / NAV settlement | Cash/receivables from lot sale at market outlets; `pestEconomics` is a report record, not a posting. |
+| Exact source symbols | `agronomy.ts#advancePestPressure:23` (called at `:512`), `#pestPressureComponents:493`; `crop-zones.ts:1505`; `crop-completion-harvest.ts:885-960,1062-1079`. |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Claim | Status | Evidence class | Source |
 |---|---|---|---|
-| advancePestPressure called from agronomy | pests.ts#advancePestPressure:23; agronomy.ts:513 | source-verified | PASS |
-| disease pressure via crop-zones | crop-zones.ts:1473-1510 | source-verified | PASS |
-| sclerotinia helper is dry-bean-only | pests.ts#sclerotiniaDiseasePressure:319-340; crop-completion.ts:2070 | source-verified | PASS - not a fusarium_head_blight path |
-| persisted pressure consumed at harvest | agronomy.ts:1471-1473; crop-completion.ts:2045-2083 | source-verified | PASS |
+| `advancePestPressure` has a production caller | PASS | source-verified | agronomy.ts:512 |
+| `diseaseInfectionPressure` reaches persisted state | PASS | source-verified | crop-zones.ts:1505 -> agronomy.ts:1453 |
+| Harvest branch reaches persisted grade/value | PASS | source-verified | crop-completion-harvest.ts:885-960 |
+| `settledPestProfileId` writer exists | FAIL | source-verified | only tests write it; harvest reads crop-completion-harvest.ts:1067 |
 
-## Complete end-to-end trace
+## Findings raised by this stage
 
-1. **Public tool/action and exact schema.** `scout_field` (`tools/registry/field-work.ts:395`), `spray_field` (`:181`), `release_beneficials` (`:1294`) and the advisory reads in `tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107` are registered once in the field-work surface. `TOOL_REGISTRY` (`tools/registry.ts:578`) asserts name uniqueness (`registry.ts:635-644`) and exports closed schemas (`:802-830`). **source-verified**.
+- **F01 (High)** — `settledPestProfileId` is read but never written in production (full entry in `findings-and-fixes.md`).
 
-2. **Registration and availability.** `providerVisibleTools` (`tools/registry.ts:736-738`), `availableToolsForState` (`:714-733`) and the active `field_work` domain at the canonical opening make scouting and treatment reachable; no hidden caller-forged pressure enters the handler. **source-verified**.
+## Resolved / now-fixed items relevant to this stage
 
-3. **Dispatcher execution.** `invokeTool` (`runner/dispatcher.ts:835`, core `:918`) validates args (`engine/tool-validation.ts:39`) and normalises aliases (`tools/registry-types.ts:325`) before the handler. Runtime success **not re-probed**.
+- **Advisory-helper status corrected (source-verified + committed-artifact).** Prior reports called `pestLossBand`, `pestTreatmentDecision`, `projectResistanceTrajectory` and `economicThresholdPressure` dead advisory helpers. Current source gives them live callers: `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075`; `pests.ts#pestObservationAlerts:389` -> `observe-views.ts:2693`; `agronomy.ts#fieldMoaResistance:332`; `wildlife.ts#economicThresholdForSpecies:318`. Only `pestDegreeDayPressure:543` and `pestDailyGrowth:682` remain caller-free. `lat.md/precision-agronomy.md:45-47` and `CHANGELOG.md:5` already state this; treat the prompt's "all five advisory" premise as stale reference, not a source defect.
+- **Single profile authority (source-verified).** `pests.ts#profileForCropState:264-311` is used by scouting (`field-work-advisory.ts#pestProfileForCrop:88`), crop zones (`crop-zones.ts:1494`), harvest (`crop-completion-harvest.ts:931,1062`) and agronomy (`agronomy.ts:611`); it excludes `provisional` profiles, honours `susceptibleStages` and uses insertion order as the deterministic tie-break. The former separate insertion-order `.find` scan is gone.
 
-4. **Handler and engine mutation.** Scouting persists observations; the live pressure path is `engine/pests.ts#advancePestPressure:23` called from `agronomy.ts:513` and, for diseases, `pests.ts#diseaseInfectionPressure:504` via `crop-zones.ts:1500`. Harvest persists the outcome in `crop-completion.ts#applyHarvestCompletion` (`:1438`, settlement body `:1942-2349`). Spray work orders are charged through product/rate state, not a caller-supplied efficacy. **source-verified**.
+## Entity note
 
-5. **Scheduler/Night caller.** `runTick` (`engine/tick.ts:80`) executes the agronomy and crop-zone passes; `agronomy.ts:1471-1473` persists `infectionPressure`/`leafWetnessHours` on the stand for harvest settlement. **source-verified**.
-
-6. **Persisted state and invariants.** `assertStateInvariants` (`engine/state/invariants.ts:106`) and `scoreFarmRun` (`engine/scoring.ts:968`) protect cash/ledger/inventory; pest-specific economics are persisted as advisory `lot.pestEconomics` (`crop-completion.ts:2331`). **source-verified**.
-
-7. **Observation and alert.** `pests.ts#pestObservationAlerts:352-404` is published in the observation tail (`engine/observe-views.ts:2952`) with `enablingTool = spray_field`; the scout card comes from `field-work-advisory.ts:107-180`. **source-verified**.
-
-8. **Ledger and NAV settlement.** Treatment cash is posted by work-order settlement from state-derived product/rate (`tools/registry/field-work.ts:181`); lot value flows through `settledValueFactor` (`crop-completion.ts:2160-2171`) and `computeNav` (`scoring.ts:757`). The profile treatment cost is advisory only (V-02). **source-verified**.
-
-9. **Exact source symbols.** `pests.ts#PEST_PROFILES:98-254`, `#profileForCropState:264`, `#advancePestPressure:23`, `#diseaseInfectionPressure:504`, `#pestLossBand:755`, `#pestSettlementEconomics:423`, `#pestObservationAlerts:352`, `#economicThresholdPressure:642`, `#projectResistanceTrajectory:815`; `agronomy.ts#pestPressureComponents:494`, `#fieldPestQuality:558`, `#fieldMoaResistance:315-405`; `crop-zones.ts:1473-1510`; `crop-completion.ts:1942-2349`; `application-constraints.ts#resistanceFactorAfterSpray:1527`; `beneficials.ts#cropRelevantBeneficialSuppression:320`; `wildlife.ts#wildlifeFieldFactor:430`. **source-verified**.
-
-10. **Evidence class.** All source rows above are **source-verified**; design intent in `lat.md/precision-agronomy.md#Precision agronomy#Pest pressure` is **committed-artifact**. No runtime outcome is claimed.
-
-## Stage-specific analysis
-
-The live path changes persisted stand state and, for host disease paths, `diseaseFactor`/`diseaseGrade` at harvest (`crop-completion.ts:2053-2064`). Sclerotinia settlement is a separate dry-bean path, so it is not credited to `fusarium_head_blight`.
-
-## Runtime probe
-
-**Not re-probed.** No dispatcher call, `bun test`, check chain or live model provider was run; any PASS above is source-verified wiring or arithmetic only.
-
-## Related findings
-
-- **V-05 (Medium)** Loss reaches lot
+Small-grain disease: dedicated fungicide-timing, DON rejection and mycotoxin grading are live.

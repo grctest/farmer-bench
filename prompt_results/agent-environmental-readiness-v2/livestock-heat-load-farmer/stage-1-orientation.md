@@ -1,29 +1,19 @@
-# Stage 1 — Orientation: tMax, thermal bands, herd status, ration scores and shelter
+# Stage 1 — Orientation
 
-Purpose: the agent must see heat pressure versus cooling capacity. **Verdict: the general observation is regime-aware, but `get_herd_status` is not — the primary finding.**
+**Verdict: Reads disagree with the tick under a heat regime.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/weather.md#Daily weather`:7; `lat.md/environmental-systems.md#Worker safety`:31.
-
-## Source verification
-
-- `tools/registry/foundation.ts:219-225` uses `dailyWeather(context?.seed ?? state.configId, state.clock.day)` for herd weather (H1) `[source-verified]`.
-- `engine/livestock.ts:377-386` tick uses `weatherForRunDay({ climate: state.climate, ... })`; `observe-views.ts:2413-2421` also regime-aware `[source-verified]`.
-- No `herdWeatherFor` helper exists in `src/farmbench` `[source-verified]`.
+`lat.md/livestock-systems.md#Nutrition and growth` and `lat.md/weather.md#Daily weather` expect the agent to see heat pressure versus cooling capacity before losses land.
 
 ## What works
 
-`buildObservation` publishes regime-correct tMax and heat streak/streak-arming data, so an agent reading `get_observation` sees true heat pressure in a heat year.
+- [source-verified] `buildObservation` publishes thermal bands and heat notices from `weatherForRunDay` (`observe-views.ts:2144`); `manage_livestock` exposes shelter/cooling seams; `get_herd_status` reports intake and shelter fields (`tools/registry/foundation.ts:212+`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1:** the tool the prompt points at (`get_herd_status`) reads neutral-season weather, so its thermal status and cold/heat signals can contradict the tick [source-verified].
+- [source-verified] `foundation.ts:221` computes herd weather with `dailyWeather(context?.seed ?? state.configId, state.clock.day)`, while the nightly tick uses `weatherForRunDay({ climate: state.climate, ... })` (`livestock.ts:377-386`) and observation uses the same (H1). Under a +2.5 °C heat regime the tool can report a safe status while the tick applies heat bands. No `herdWeatherFor` helper exists.
 
 ## How to fix
 
-Share one `herdWeatherFor(state, context)` helper across `foundation.ts` and `observe-views.ts`. See `findings-and-fixes.md` H1.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Extract a shared `herdWeatherFor(state, context)` returning `weatherForRunDay`, and call it from `foundation.ts:221,246` and `observe-views.ts`.

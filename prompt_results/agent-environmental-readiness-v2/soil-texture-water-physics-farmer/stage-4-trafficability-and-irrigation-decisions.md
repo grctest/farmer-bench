@@ -2,10 +2,14 @@
 
 Texture must change work windows and irrigation need.
 
-**Design intent:** `lat.md/land-water.md#Irrigation timing` and `#Water rights` define irrigation windows; `lat.md/weather.md#Work windows` defines trafficability gates.
+## What works
+`soilTrafficabilityReason` and `isTrafficable` gate work on frozen or saturated states (`soil.ts:462-472,631`), and `lat.md/weather.md#Work windows` documents the `WORK_WINDOW_CLOSED` result. Texture affects ponding via `pondDepthMmForField(... infiltrationCapacityMm(...))` (`agronomy-field-weather.ts:318-331`), and registered tools `irrigate_field`, `schedule_irrigation` and `get_field_status` expose irrigation decisions (`lat.md/land-water#Water rights`).
 
-**What works (source-verified):** `isTrafficable` (`soil.ts:630`) and `soilTrafficabilityReason` (`:462`) gate work from WFPS and freeze; `irrigationWindowAdvice` (`water-rights.ts`) publishes stage weights; texture influences ponding through `infiltrationCapacityMm` at `agronomy-field-weather.ts:326-330`; `buildObservation` exposes stress and water state.
+## What is broken or missing for an agent
+Because F1 removes texture-limited infiltration from the live soil update, the texture signal reaching trafficability and irrigation is only partial. There is no single read that states texture-specific irrigation need from stored water.
 
-**What is broken (source-verified, Medium):** because the soil water pool is updated with a flat 50 mm infiltration cap (F-1), texture only reaches trafficability/irrigation decisions through the pond-depth side path, not through the main water balance. The agent's texture-based irrigation reasoning therefore sees the wrong water state. **Fix:** land F-1 first, then reprice irrigation timing against the corrected pool.
+## Fix
+After F1, publish a bounded `textureIrrigationNeed` derived from available water and ET deficit; keep the advisory label explicit.
 
-**Verdict:** gates are live; texture's effect on them is understated by the infiltration bypass.
+## Evidence
+[S] source-verified; design basis `lat.md/land-water#Irrigation timing`.

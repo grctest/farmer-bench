@@ -1,75 +1,90 @@
-# Findings and fixes — NPC `npc-hansen`
+# Findings and fixes — NPC `npc-hansen` (shared market-arena entity)
 
-Verdict: **Partially functional**. The arena is live, redacted and physically constrains elevator slots, but the advertised farm-scoring lever is dead and occupancy attribution is misleading. Source-only; no runtime probe.
+Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
----
+## NH-01 — High: Advertised farm-NAV scoring lever is dead
 
-## NH-01 — High: advertised farm-NAV scoring effect is absent
+**Where.** `engine/competitor-arena.ts:25` defines `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20`; its only production reader is `createCompetitorSystem` at `:181-184`, which updates **NPC** NAV/cash (`:195-208`). `engine/scoring.ts` contains zero arena/competitor references (direct read, 0 matches).
 
-**Where.** `engine/competitor-arena.ts:24-25` defines `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20`; its only production use is `:181-184` inside `createCompetitorSystem`, which updates NPC NAV/cash (`:195-208`). `engine/scoring.ts` contains no arena or constant reference (verified by direct search).
+**Impact.** Stage 4 claims NPC capacity prices into farm scoring only when the arena is live and that an absent arena stays bit-identical. The scoring consequence is absent for both cases; only `logistics.ts:561-573` queue cost is real.
 
-**Impact.** Stage 4's contract — NPC capacity prices into farm scoring only when the arena is live, absent arena bit-identical — is false. Real effects are NPC NAV and elevator queue cost (`logistics.ts:561-573`); the advertised scored lever is dead.
+**Fix.** Implement a bounded state-derived NPC-capacity adjustment in `scoreFarmRun` gated on `state.competitors !== undefined`, or delete the scoring claim and name queue cost as the sole authority.
 
-**Fix.** Either implement the scoring seam (state-derived NPC capacity/active flag into `scoreFarmRun` with a bounded bps adjustment and identical no-arena basis) or remove the scoring claim and keep queue cost as the sole authority.
-
-- **Positive regression:** With an arena containing npc-hansen at its published capacity, terminal NAV differs from the identical no-arena run by the disclosed bounded amount.
-- **Negative regression:** With no `state.competitors`, `scoreFarmRun` output remains byte-identical to the current implementation for the same states.
+- **Positive regression:** With an arena and a live `npc-hansen`, terminal NAV differs from the bit-identical no-arena run by the disclosed bounded amount.
+- **Negative regression:** With no arena, `scoreFarmRun` is unchanged.
 
 **Evidence class:** source-verified.
 
 ---
 
-## NH-02 — Medium: shared elevator occupancy uses only the first competitor
+## NH-02 — Medium: Elevator occupancy is single-owner (first catalog row only)
 
-**Where.** `competitor-arena.ts#elevatorSlots:104-137` takes `catalog.competitors[0]` for `bookedUnits` and `ownerId` (`:110-113,134`); `competitorArenaSummary:272-283` aggregates all competitors; `catalog/data/competitors/competitors.json` declares four.
+**Where.** `competitor-arena.ts#elevatorSlots:104-137` uses `catalog.competitors[0]` for `bookedUnits` (`:110-113`) and `ownerId` (`:134`); `competitorArenaSummary:264-275` aggregates all four competitors; the catalog has four rows.
 
-**Impact.** npc-hansen (catalog first) alone supplies its booked units to the physical slots while the public summary reports the sum of all declarations. The shared arena is single-owner for occupancy, so the summary overstates how the constraint is composed.
+**Impact.** Only `npc-hansen` contributes physical booked units (35% × 5,000 = 1,750 bu/day); the published summary reports the sum of all four declarations, so the disclosed constraint overstates how it is composed.
 
-**Fix.** In `elevatorSlots`, aggregate `competitorBookedUnits` over all catalog competitors with a cap at `capacityUnits` and publish per-owner contributions.
+**Fix.** In `elevatorSlots`, sum `competitorBookedUnits` over every catalog competitor capped at `capacityUnits`, and publish per-owner contributions.
 
-- **Positive regression:** All declared competitors' capacities appear in slot `bookedUnits` and the summary matches occupancy for the day.
-- **Negative regression:** A catalog with no competitors yields zero booked units and `contractorSource:'seeded_regional_market'` without a crash.
-
-**Evidence class:** source-verified.
-
----
-
-## NH-03 — Low: named `advanceCompetitorArenaState` is a validity wrapper, not the production tick
-
-**Where.** `competitor-arena.ts#advanceCompetitorArenaState:287-295` calls `createCompetitorSystem(catalog).run(state,{completedClock:state.clock})`; the production system is installed through `engine/systems.ts:211-212`, `facade.ts:286-291` and `runner/dispatcher.ts:412`.
-
-**Impact.** The named helper advances an arena, but an auditor probing only it is not exercising the canonical daily `TickSystem` or a completed-clock advance.
-
-**Fix.** Document the helper as a validity convenience and point probes at the installed `TickSystem`, or delegate it to the same clock source as `runTick`.
-
-- **Positive regression:** A probe of the installed system advances `lastUpdateDay` exactly once per completed clock.
-- **Negative regression:** Repeated `get_competitors` reads leave `lastUpdateDay` unchanged.
+- **Positive regression:** All four competitors appear in slot `bookedUnits` and the summary matches per-day occupancy.
+- **Negative regression:** A catalog with no competitors yields zero booked units with `contractorSource:seeded_regional_market` and no crash.
 
 **Evidence class:** source-verified.
 
 ---
 
-## NH-04 — Low: `get_competitors` is a pure read and does not itself refuse a full queue
+## NH-03 — High: Runner shared-capacity/basis helpers have no live player caller
 
-**Where.** `tools/registry/advanced-systems.ts#competitorsTool:1850-1914` always returns `OK`; the `SLOT_FULL` refusal with `npcBookedBu`, `nextAvailableDay` and `schedule_delivery` lives in `tools/registry/logistics.ts:648,1253`.
+**Where.** `runner/competitors.ts#shareArenaCapacity:226`, `#clearSharedMarket:165` and `#relativeNavRanking:276` have no caller outside `validity/competitors.ts` and public re-exports (direct search of `src/farmbench`, 0 other matches). Live reads use `competitorArenaSummary`/`publicCompetitorRows` (`advanced-systems.ts:2038-2039`, `foundation.ts:681,727`).
 
-**Impact.** Stage 5 attributes the refusal to the discovery tool; in source the disclosure tool cannot refuse and the write path does. This is naming drift, not a missing capability.
+**Impact.** The entity-specific claim that NPC contractor share and acres reduce the agent's available capacity or move the shared basis is not executed on any game or tool path; only elevator slots create physical scarcity.
 
-**Fix.** Describe `get_competitors` as disclosure and optionally add a `queueStatus:'full'` hint to its payload.
+**Fix.** Wire these helpers into `get_shared_market`/`get_competitors` and the sale/settlement path, or document them as validity-only and remove the live-effect claim.
 
-- **Positive regression:** Full occupancy yields a read hint plus a `SLOT_FULL` write refusal naming the next available day.
-- **Negative regression:** A read with no arena returns the seeded-market summary and no fabricated NPC hint.
+- **Positive regression:** A booked NPC week reduces `availableCrewDays` in a public read and basis moves in a settlement.
+- **Negative regression:** With no arena the same read stays seeded and no phantom pressure appears.
 
 **Evidence class:** source-verified.
 
 ---
 
-## Now-fixed items (recently resolved — not current findings)
+## NH-04 — Low: Named advance helper is a validity wrapper, not the production tick
 
-No recently fixed item was found for this entity: `competitor-arena.ts`, `scoring.ts` and the competitor tool entries are unchanged relative to the dated report, and all four findings remain source-verified against current symbols.
+**Where.** `competitor-arena.ts#advanceCompetitorArenaState:287-295` delegates to `createCompetitorSystem(catalog).run(...)`; production installs the system in `facade.ts:288-291`, `runner/dispatcher.ts:459-463` and `engine/systems.ts:211-212`.
 
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+**Impact.** Probing only the named helper does not exercise the canonical completed-clock `TickSystem`.
+
+**Fix.** Document the helper as a validity convenience and direct probes at the installed tick system.
+
+- **Positive regression:** The installed system advances `lastUpdateDay` exactly once per completed clock.
+- **Negative regression:** Repeated `get_competitors` reads leave it unchanged.
+
+**Evidence class:** source-verified.
+
+---
+
+## NH-05 — Low: `get_competitors` is a pure read; it cannot refuse a full queue
+
+**Where.** `advanced-systems.ts#competitorsTool:2003-2070` (order 112, phase `*`, readOnly) always returns `OK`; `SLOT_FULL` with `npcBookedBu`/`nextAvailableDay` is in `logistics.ts:643-655,1233-1262`.
+
+**Impact.** Stage 5 attributes the refusal to discovery; in source disclosure and refusal are separate. Naming drift, not a missing capability.
+
+**Fix.** Describe the tool as disclosure or add a `queueStatus:"full"` hint to its payload.
+
+- **Positive regression:** A full day yields both a read hint and a `SLOT_FULL` write refusal naming the next day.
+- **Negative regression:** A read with no arena returns the seeded-market summary.
+
+**Evidence class:** source-verified.
+
+---
+
+## Now-fixed items (verified resolved — removed from the active finding set)
+
+- **Arena creation on run open is live** — `facade.ts:164-172` calls `createCompetitorArenaState` whenever `catalog.competitors` is defined (previously reported missing). Evidence: `source-verified`.
+- **Canonical tick wiring is live** — `facade.ts:288-291`, `dispatcher.ts:459-463`, `systems.ts:211-212`, `tick.ts:39` install `createCompetitorSystem` as the `competitors` system. Evidence: `source-verified`.
+- **Competitor tools exposed** — `get_competitors` is in `advancedSystemsToolEntries:2084`; `get_shared_market` spreads the same `competitorArenaSummary` discriminator. Evidence: `source-verified`.
+
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

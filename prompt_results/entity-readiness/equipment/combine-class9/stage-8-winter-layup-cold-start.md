@@ -1,15 +1,21 @@
 # Stage 8 — Winter lay-up and cold start — Combine (class 9)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| 8,500¢ lay-up posted at Night | `machinery-system.ts:1496`, `applyMachineLayUp` | source-verified |
+| Summer fuel in freeze → 0.25 cold-start risk | `machinery.ts#coldStartFailureRisk:1307` | source-verified |
+| Cold-exposure ≤8%/night, ≤6 nights/yr | `machinery.ts#machineColdExposureLossPct:1331` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: lay-up 8,500¢ | `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS:1496` |
-| source-verified: Night lay-up/odometer all rulesets | `engine/machinery-system.ts:520-529` |
-| source-verified: cold start 0.25, exposure ≤8%/night ≤6 | `engine/machinery.ts#coldStartFailureRisk:1307`, `#machineColdExposureLossPct:1331` |
-
-## Trace
-
-`lay_up_machine` posts 8,500¢ once; the Night pass calls `applyMachineLayUp`, `applyMachineOdometer` and `applyMachineColdExposure` unconditionally in `standard`. Summer diesel in a freeze yields 0.25 cold-start risk; exposure loss caps at 8% per night and 6 exposures from persisted state. Prior doc drift fixed (F-EQ-02 resolved). Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `lay_up_machine`, `return_machine_to_service`.
+- **Registration/availability:** single entries; posts 8,500¢.
+- **Handler:** stamps lay-up state; Night applies fee once.
+- **Engine mutation:** cold soak writes condition; cold-start roll gates work.
+- **Scheduler/Night:** `machinery-system.ts` night pass.
+- **Persisted state/invariants:** `laidUpForYear`, exposure count survive year.
+- **Observation/alert:** `infrastructure.machines.laidUp`/`freezing`/`coldStartRiskPct`.
+- **Ledger/NAV:** 8,500¢ balanced once.
+- **Evidence class:** source-verified; odom-drift resolved.

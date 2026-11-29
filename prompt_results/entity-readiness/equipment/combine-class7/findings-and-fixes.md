@@ -1,22 +1,30 @@
 # Findings and fixes — Combine (used class 7) (`combine_class7`)
 
-All findings are **source-verified** against current `src/`. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. Labels: **S** source-verified, **C** committed-artifact, **H** historical, **R** runtime-probed (none).
+Re-audited against current `src/farmbench/**` (2026-11-28). Active findings are **source-verified**. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. **runtime-probed: none.** Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead/misleading/exploitable/major compliance gap; Medium = partial mechanic/hidden state/friction; Low = localized drift.
 
-## F-EQ-01 [Low] `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts`
+| ID | Severity | Finding | Evidence class |
+|---|---|---|---|
+| F-EQ-01 | Low | `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts` | source-verified |
+| F-EQ-03 | Low | Combine catalog travel-speed rating reaches switch-trip math only | source-verified |
 
-- **Evidence (S):** Prompt/design map cites `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`; that file exports only `FUEL_BULK_DISCOUNT_TIERS:4`, `DIESEL_PRICE_CENTS_PER_L:10`, `FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31`. Live function: `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL:1152`, used by `tools/registry/machinery-logistics.ts:519`, `tools/registry/inputs.ts:954`, `engine/observe.ts:214`.
-- **Fix:** Correct the citation to `engine/machinery.ts#dieselQuoteCentsPerL` (or re-export with one implementation).
-- **Positive regression:** Symbol lookup resolves on the first cited file and `refuel` quotes a state-derived price.
-- **Negative regression:** No second price implementation and no stale citation.
+Counts: Critical 0 · High 0 · Medium 0 · Low 2 (2 active).
 
-## F-EQ-03 [Low, partially resolved] Catalog travel-speed rating reaches switch-trip math only
+## F-EQ-01 [Low] Citation drift
 
-- **Evidence (S):** `catalog/data/equipment.json` publishes a combine catalog row; `engine/machinery.ts#travelSpeedKphFor:663` is called from `tools/registry/machinery-configure.ts:241` and `registry-work-order-activation.ts:1455` for switch travel. Current `tools/registry-work-orders.ts:705-747` derives harvest field-plan speed from the header row with an 8 kph ceiling from `COMBINE_SETTING_WINDOWS.maxGroundSpeedKph`; the combine's own rating governs switch travel only.
-- **Fix:** Document the switch-vs-field speed split, or derive power-unit speed at the planning site if field plans should use it.
-- **Positive regression:** A header plan shows its catalog width/speed and an 8 kph ceiling; switch travel shows the combine's catalog rating.
-- **Negative regression:** A caller `speedKmh` cannot override a resolved header row; fallback is crash-free.
+**Evidence (source-verified).** `engine/fuel-pricing.ts` exports only `FUEL_BULK_DISCOUNT_TIERS:4`, `DIESEL_PRICE_CENTS_PER_L:10`, `FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31`; no `dieselQuoteCentsPerL`. The live function is `engine/machinery.ts#dieselQuoteCentsPerL:1152`, consumed at `tools/registry/machinery-logistics.ts:519`, `tools/registry/inputs.ts:954`, `engine/observe.ts:229`.
+**Fix:** correct the design-doc/prompt citation to `engine/machinery.ts#dieselQuoteCentsPerL` (single implementation).
+**Positive regression:** symbol lookup resolves on the cited file and refuel quotes a state-derived price. **Negative:** no second price implementation or stale citation.
 
-## Resolved since prior packs
+## F-EQ-03 [Low] Travel-speed split
 
-- **F-EQ-02 RESOLVED:** `lat.md/machinery-labor.md:61` now states `applyMachineOdometer` runs in the unconditional night pass in every ruleset and `recordMachineDistanceKm` is realism-only; matches `engine/machinery-system.ts:520-529`.
-- Prior claims that rotor loss/cracked grain/header mismatch were notices-only were re-checked and absent: `engine/machinery.ts:1353-1419` and `engine/machinery-system.ts#applyCombineLoss:1205` reach graded bushels. `CHANGELOG.md:3-13` is committed-artifact only.
+**Evidence (source-verified).** `machinery.ts#travelSpeedKphFor:663` is called by `tools/registry/machinery-configure.ts:241` and `tools/registry-work-order-activation.ts:1468` for switch travel. `tools/registry-work-orders.ts:740` derives harvest field-plan speed from the header row with the 8 kph ceiling from `COMBINE_SETTING_WINDOWS.maxGroundSpeedKph`; the combine's own rating governs switch travel only.
+**Fix:** document the split, or derive power-unit speed at the planning site if field plans should use it.
+**Positive regression:** header plan shows catalog width/speed + 8 kph ceiling; switch travel shows combine rating. **Negative:** a caller `speedKmh` cannot override a resolved header row; fallback crash-free.
+
+## Now resolved / did not reproduce
+
+- **F-EQ-02 RESOLVED:** `lat.md/machinery-labor.md` documents the unconditional Night odometer pass; source `machinery-system.ts:525,1501` matches.
+- Prior "rotor loss / cracked grain / header mismatch are notices only" claim did not reproduce: `machinery-system.ts#applyCombineLoss:1205` (`:1266-1289`) writes graded lot quantity/value; `harvest.ts#headerMismatchOutcome:347` applies the 18% mismatch loss.
+- Prior "acquisition tank not stamped" claim does not reproduce for this entity: `tools/registry/machinery.ts#catalogFuelStamp:149` stamps the 500 L tank from the catalog row.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed. Labels: **source-verified** (direct read of current source), **committed-artifact** (dated `lat.md/` docs), **historical** (stale claim, retained only where re-verified), **runtime-probed: none.**

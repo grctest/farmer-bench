@@ -1,36 +1,21 @@
-# Stage 9: Harvest execution and quality grading
+# Stage 9 — Harvest execution and grading — Fully functional
 
-**Crop**: Potatoes (`potato`). **Stage verdict**: Partially functional. **Persona**: Fixed seed `farmbench-crop-audit-potato`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Verdict: Fully functional.** All claims below are labelled **source-verified** from direct reads of the current working tree; `runtime-probed: NOT RUN` where a dispatcher path would be needed. Design-map context came from the permitted `lat.md/` implementation docs (committed-artifact), never from `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
-|---|---|---|---|
-| potato_harvester_2row scope rejects a generic harvester | `scheduler/machine-capability.ts#headerCoversCrop; crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | confirmed |
-| Bruise/stone damage graded; 550 cwt/ac as integer hundredweight; grade persisted; rollback | `crop-completion.ts#harvestCompletion; harvest.ts#harvestToInventory; grade-discounts.ts#GRADE_DISCOUNTS` | source-verified | confirmed |
-| potatoBlightPressure and potatoCureOutcome drive US No.1/No.2/sample with storability 0.45-0.95, 1-12%/30d | `crop-quality.ts#potatoBlightPressure,#potatoCureOutcome,#advanceStoredCropQuality` | source-verified | confirmed |
-| Machine/plow gates not runtime-probed | `scheduler/machine-capability.ts#headerCoversCrop; crop-completion.ts#PLOW_REQUIRED_AFTER_CROPS` | runtime-probed (NOT RUN) | finding F-POT-04 |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Scoped harvester and stone/bruise handling | equipment.json:856; machine-capability.ts#headerCoversCrop; crop-completion-harvest.ts:225-269 | source-verified | Executed | Stone strike damages machine condition. |
+| US No.1/No.2/sample and 0.45–0.95 storability | crop-quality.ts#potatoCureOutcome:153-187 | source-verified | Effective | 1–12% loss per 30 days. |
+| 550 cwt/ac persisted as integer cwt | potato.json#yield_ceiling; harvest.ts#harvestToInventory | source-verified | Settled | Root unit has no test weight. |
 
 ## Complete trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
-
-### Tool / action and availability
-
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
-
-## Stage conclusion
-
-Harvest execution and grading are wired; refusal/plow behaviour is not runtime-probed.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (src/farmbench/tools/registry.ts:715) filters by phase, active domain and farm state; tool args are normalized and validated before any handler runs — source-verified.
+- **executed** — Rejected work rolls back — source-verified; runtime-probed NOT RUN.
+- **effective** — Grade and nutrient export persist on the lot — source-verified.
+- **observable** — `buildObservation` (src/farmbench/engine/observe.ts:2702), `get_field_status` (src/farmbench/tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (src/farmbench/engine/ledger.ts:141), `scoreFarmRun` (src/farmbench/engine/scoring.ts:968), `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); a second-season or terminal-state claim is `runtime-probed: NOT RUN` and is not asserted. Source paths for replay guards are listed per stage.

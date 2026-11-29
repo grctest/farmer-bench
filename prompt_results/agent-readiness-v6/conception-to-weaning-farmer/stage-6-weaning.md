@@ -1,26 +1,18 @@
-# Stage 6: weaning and sale gates
+# Stage 6: weaning and sale gates (conception-to-weaning, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| No public `wean` action; newborns age via tick | Night tick | live | head ageing + `growth_curve` weight | Night | herd/cohort seam | n/a | n/a | livestock-tick.ts, livestock-growth.ts | source-verified |
-| All sale outlets use the authoritative gate | `manage_livestock action=sell`, `sell_product`, `send_to_processing` | registered in livestock/markets registries | `livestockSaleGate` enforced | n/a | herd value removed once | blocks | balanced cash once | livestock-sale-gate.ts, registry-livestock.ts | source-verified |
-| Standstill, quarantine, withdrawal and movement-cert gates apply | sale tools | gate checks live | guarded sale | n/a | n/a | block reasons | n/a | livestock-sale-gate.ts#livestockSaleGate | source-verified |
-| Caller prices rejected; integer head enforced | sale tools | price authority is engine | no caller economics | n/a | n/a | n/a | ledger | markets.ts, registry-livestock-sales.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed (absence) | public `wean` action | none — newborn ageing + `growth_curve`/weight reach saleable state | by design, per prompt | source-verified |
+| Effective | `bodyConditionScore`, `bcsTrend`, `weightAtAgeKg`, `herdSufficiency` | `engine/livestock-depth.ts`, `livestock-growth.ts`, `livestock-tick-helpers.ts` | saleable head | source-verified |
+| Executed | `livestockSaleGate` | `engine/livestock-sale-gate.ts`, single authoritative gate | standstill/quarantine/withdrawal/movement cert/deadstock/head | source-verified |
+| Executed | `sellLivestock`, `sellLivestockProduct`, `send_to_processing`, `marketsToolEntries` | `tools/livestock/registry-livestock*.ts`, `tools/registry/markets.ts` | caller prices rejected, herd value removed once, balanced cash once | source-verified |
 
-## Complete source trace
+## Trace
 
-Newborns reach saleable state through Night ageing and `growth_curve`/weight; there is no public `wean` action to assume. Every sale outlet (`sell`, `sell_product`, `send_to_processing`) calls the authoritative `livestockSaleGate`, which enforces standstill, quarantine, withdrawal, movement-certificate, deadstock and head-count gates before removing herd value once and posting balanced cash. Caller-supplied prices are rejected.
+There is no public `wean` action; newborns age and `growth_curve`/`weightAtAgeKg` reach a saleable state, as the prompt anticipates. All sale outlets route through `livestockSaleGate`, which enforces standstill, quarantine, withdrawal, movement-certificate, deadstock and head-count gates, rejects caller prices, removes herd value once and posts balanced cash exactly once. `v6-weaned-calf-premium-farmer` is a `proxyLens` (`runner/lifecycle-drivers-environmental.ts:1595-1599`), not a live wean gate (**committed-artifact**).
 
-## Stage findings
-
-- No new finding.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: none (the single-authority sale gate is intact; see [C-01](../findings-and-fixes.md#c-01--mortalitycheck-is-a-compatibility-stub-not-the-mortality-engine) for the mortality authority).

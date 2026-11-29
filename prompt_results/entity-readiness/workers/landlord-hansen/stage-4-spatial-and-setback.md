@@ -1,26 +1,33 @@
 # Stage 4 — Spatial and setback interaction
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Does `landlordReputationKey` resolve a lease to `landlord-hansen` (not only the generic `landlord` key), and does the interaction use neighbour geometry where required?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `landlordReputationKey` resolves lease → named id | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
-| Lease binds parcel/field | `src/farmbench/engine/lease-engine.ts:159-229` | source-verified |
-| Conservation restriction on lease | `src/farmbench/engine/lease-engine.ts:40-47,159-201` | source-verified |
-| Clawback trigger from cropStand, not code | `src/farmbench/engine/finance/transfers-night.ts:317-323` | source-verified |
+| `reputation.ts#landlordReputationKey` | source-verified | resolves lease → named key across callers |
+| `negotiation.ts#counterpartyKind` | source-verified | classifies named lessor as `landlord` |
+| `community.ts#neighbourIsDriftExposed:550-568` | source-verified | sensitive/water/town unconditional before distance (NB-02) |
 
-## Complete trace
+## End-to-end trace
 
-- `landlordReputationKey` resolves the named lessor for lease-facing seams (unlike the generic negotiation root — LH-01); discretionary flags on neighbours are unrelated to the lessor entity.
-- Conservation set-aside on the named lease is enforced only through the coarse Night trigger/cash-capped clawback (LH-02).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | lease standing key | lease id | named key write | n/a | reputation | band | NAV priced | `community.ts:1468`, `scoring.ts:426` | source-verified |
+| Gap | negotiation key | generic key | wrong score | n/a | — | — | — | `advanced-systems.ts:386-388` | source-verified (gap) |
+| Gap | drift/setback | no per-kind distance gate | advisory only | n/a | — | — | — | `community.ts:554-562` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Named key resolves for lease — yes. Lease notice/setback consequence — LH-02.
+**Partially functional.** Lease-key resolution is correct; negotiation key (**LH-01**) and drift gating (**NB-02**) remain. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- LH-02 (Medium), NB-02 (Low).
+Positive: a lease resolves to the named key in status. Negative: an exposed sensitive neighbour beyond the published buffer must not be hard-gated after NB-02.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

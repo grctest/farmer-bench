@@ -1,30 +1,25 @@
-# Stage 2 — Apiary siting and housing
+# Stage 2 — Apiary siting and housing (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding HB-04 (no pre-establishment brief).
+Verified current: drift 0.1/health loss 5, move stress −3/−1, water gating and near-bloom 1.15 depend on persisted landscape/bloom; siting risk is disclosed after placement, not pre-establishment. Verdict: mostly functional (HB-04).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| 30-colony ceiling, 25000 hive value, 20000 start pop, 80% health, 0.1 mite | `catalog/data/apiary/apiary.json`, `engine/bees.ts` | source-verified |
-| Drift 0.1 / health loss 5 applied by `updateColony` | `engine/bees.ts:325` | source-verified |
-| `hiveMoveStress`: −3 unplanned / −1 daylight | `engine/bees.ts:459` | source-verified |
-| `consumeColonyWater` gates water need | `engine/bees.ts:115` | source-verified |
-| `apiaryBloomActive` + near-bloom 1.15 from landscape/bloom | `engine/bees.ts:562` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Drift / health loss | `bees.ts#updateColony` drift paths | source-verified | pass |
+| Move stress | `bees.ts#hiveMoveStress` (−3 unplanned, −1 daylight) | source-verified | pass |
+| Water need | `bees.ts#consumeColonyWater` | source-verified | pass |
+| Bloom factor | `bees.ts#apiaryBloomActive`, `apiaryPlacementFactor` (1.15) | source-verified | pass |
+| Pre-establishment brief | absent | source-verified | HB-04 |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_bees action=establish/plan_move`; siting/landscape tools.
-- **Registration/availability:** apiary tools reachable after establishment; siting risks disclosed post-placement.
-- **Handler:** `updateColony` applies drift/health; `hiveMoveStress` applies move penalties; `consumeColonyWater` gates need.
-- **Engine mutation:** colony health/population/mites/water mutate in `apiary.json`.
-- **Scheduler/Night:** nightly colony advancement via `runTick`.
-- **Persisted state/invariants:** colony records; `assertApiaryContracts` (`invariants-livestock.ts:514`).
-- **Observation/alert:** post-placement forage/siting disclosures; no single pre-establishment brief (HB-04).
-- **Ledger/NAV:** move costs post once (`apiary-quality.ts:595`).
-- **Exact symbols:** `updateColony` `bees.ts:325`; `hiveMoveStress` `:459`; `consumeColonyWater` `:115`; `apiaryBloomActive` `:562`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:establish/plan_move`; stand-plan/spray tools.
+- **Handler:** persists placement/landscape; risk derived from persisted landscape, not caller label.
+- **Night:** `updateColony` applies drift/move/water effects to health/population.
+- **Observation:** `apiaryAlerts` publishes siting hazard after placement.
 
-## §3 checks
+## Findings / now-fixed
 
-Drift/move/water penalties live (pass). Near-bloom factor depends on persisted landscape (pass). Agent cannot see siting risk before establishing (HB-04).
+- HB-04 (Medium): no single pre-establishment siting brief.
+- Now-fixed: siting is persisted and consequential; no caller geography label accepted by risk.

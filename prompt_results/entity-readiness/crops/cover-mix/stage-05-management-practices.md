@@ -1,48 +1,25 @@
-# Stage 5 — Management practices: best and worst
+# Stage 5 — Management practices — Partially functional
 
-## Claim under audit
-
-Verify all three seams are real handlers and grazing reachability for the persona.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop` |
-| Registration + availability predicate | intercropping.ts orders 151-154; graze gated on livestock |
-| Handler | engine/intercropping.ts#plantIntercrop / #grazeCoverCrop / #terminateIntercrop |
-| Engine mutation | Field intercrop, forage, residue and soil mutate |
-| Scheduler / Night caller | Work order binds machine; graze binds herd |
-| Persisted state + invariants | intercrop state; work orders |
-| Observation / alert | get_intercrop_status publishes age/eligibility |
-| Ledger / NAV settlement | Grazing/termination costs post |
-| Exact source symbols | intercropping.ts:22-184; crop-operations.ts#applyCoverTermination:1075 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Three real handlers exist | intercropping.ts orders 151-154 | source-verified | PASS |
-| 2 | Termination requires a bound work order | intercropping.ts:97-119 | source-verified | PASS |
-| 3 | Grazing unavailable without livestock | intercropping.ts:53-54 | source-verified | GAP — CM-01 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Interseed and terminate handlers | tools/registry/intercropping.ts:26-48,89-121; engine/intercropping.ts#plantIntercrop/#terminateIntercrop | source-verified | Executed | Real handlers, not notices. |
+| Grazing handler behind livestock domain | tools/registry/intercropping.ts:49-54 | source-verified | Reachable | Persona has no herd. |
+| Residue left on surface | crop-operations.ts:1119-1135 | source-verified | Effective | Biomass N and residue persisted. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PARTIAL | graze seam blocked for no-herd persona |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Only termination is reachable for a no-herd agent — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **CM-01 (Medium, open)** — Grazing seam is domain-gated behind livestock for a no-herd persona
-
-## Stage verdict
-
-Stage 5 verdict: termination loop live; grazing reachability gap (CM-01).
+- CM-01 (Medium): grazing prerequisite.

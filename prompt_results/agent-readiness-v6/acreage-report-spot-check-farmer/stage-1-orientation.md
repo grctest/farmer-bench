@@ -1,25 +1,18 @@
-# Stage 1: orientation
+# Stage 1: orientation (acreage-report spot-check, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Payment, field and obligation reads are live | `get_fsa_payment`, `get_field_status`, `get_observation`, `get_upcoming_obligations` | Published in finance/observability registries | n/a (read-only) | n/a | program + field seams | deadline notices | n/a | fsa.ts, observe.ts | source-verified |
-| Base acres, APH, planted/filed acres readable | `get_fsa_payment`, `get_programs` | `filedAcreageFor`/readout | n/a | n/a | applications seam | n/a | n/a | observe.ts:1258, programs.ts | source-verified |
-| Deadline readouts conflict | `get_upcoming_obligations`, `get_programs` | day-30 vs calibrated window | n/a | n/a | n/a | both published | n/a | A-01 | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `get_fsa_payment`, `get_field_status`, `get_observation`, `get_upcoming_obligations` | `tools/registry/finance.ts:1244`, `observability.ts`, `finance.ts` deadlines | read-only | source-verified |
+| Observable | base acres/APH/planted/filed + deadlines | `engine/fsa.ts#fsaPaymentReadout` (verification at `:47,88-95`) | signup window `:108` | source-verified |
+| Observable (gap) | election deadline contradiction | `finance.ts:199` day 30; `observe.ts:1316` day 30 vs `:1331-1333` calibrated window | A-01 | source-verified |
+| Durable (gap) | program invariant | `programsState` only at `engine/state/types.ts:435`; no `assertProgramsState` | A-02 | source-verified |
 
-## Complete source trace
+## Trace
 
-Orientation reads expose base acres, APH, planted/filed history, election/report/payment deadlines, stacking state and enabling tools through `get_fsa_payment`, `get_field_status`, `get_programs` and observations. The two deadline authorities are both published (A-01), so the agent receives contradictory signals about whether the election is open; leased ground is represented consistently as parcels but elected acres are keyed by crop/year.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the four reads expose base acres, APH, planted history, filed acres and deadlines. `fsaPaymentReadout` computes the same spot-check truth used at Day-215 settlement (`fsa.ts:84-95`). The agent-facing deadline picture is contradictory: `get_upcoming_obligations` publishes a day-30 `fsa_election` (`finance.ts:199`) while `get_fsa_payment`/observability publish the Sep–Dec calibrated `signupWindowOpen` (`observe.ts:1331-1333`, `fsa.ts:108`) — A-01 (High). `fsa.ts:42-43` even has a `signupWindowUnenforced` field hard-coded false at `:109`, so the docs and reads disagree.
 
-## Stage findings
-
-- A-01: deadline authority is contradictory.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [A-01](../findings-and-fixes.md#a-01--two-fsa-deadline-authorities-are-published-and-both-are-accepted-by-the-handler), [A-02](../findings-and-fixes.md#a-02--program-applications-filings-and-receivables-are-not-covered-by-the-invariant-hub).

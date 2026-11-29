@@ -1,24 +1,20 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (trafficability farmer)
 
-Question: does a fixed-seed 365-day year punish pushing through mud and reward patience?
+Verdict: **Unproven** — the committed lens never schedules a field or works mud (`F-01`).
 
-## Design intent
+## What works
 
-The lens asks for committed seasonal evidence that trafficability decisions change work completion, fuel, repairs and NAV.
-
-## What works (source-verified)
-
-- Pauses, wear and fuel are real mutations, so a patience-vs-force comparison is mechanically possible.
+- **[C]** `docs/reference/scripted-year-baseline.json` publishes a passing trafficability lens row (seed 3, `deltaCents: 57414`), re-verified by `scripts/check-reference-year.ts`.
+- **[S]** The engine can price patience versus forcing: order pauses, 2.5×/1.6× wear, 0.15/0.05 fuel uplift and resale write-downs.
 
 ## What is broken / missing for an AI agent
 
-- **F-01 (High):** `fieldLens` (`lifecycle-drivers-environmental.ts:425-439`, id `:965-971`) is a 1-day compaction/condition proxy; no scheduler/soil/wear step. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
-- No committed artifact compares completed work, fuel, repairs, downtime and NAV between respect-pause and forced-work arms.
+- **[S]/[C]** `F-01`: `fieldLens('mud-trafficability-machine-wear-farmer', 'field.compaction + machine wear', {compaction:0,...SOUND}, {compaction:0.95,...WORN}, ['firm','muddy'])` (`lifecycle-drivers-environmental.ts:968-974`) is a one-day state patch (`scenario-library.ts:795`) — no scheduler, soil reason, fuel or wear settlement. The NAV delta is not trafficability economics.
 
-## How to fix
+## Fix
 
-Add a 365-day `trafficability` driver with a forced-work arm (priced override) and a respect-pause arm, comparing the full cost basis.
+Add a 365-day `trafficability` driver with respect-pause and forced-work arms, publishing completed work, fuel, repairs, downtime and NAV per seed.
 
-## Previously-reported-now-fixed
+## Evidence
 
-None: the 1-day proxy finding still reproduces.
+[C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:968-974`, `src/farmbench/runner/scenario-library.ts:789-840`.

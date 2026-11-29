@@ -1,26 +1,18 @@
-# Stage 5: payroll
+# Stage 5: payroll (seasonal-hiring, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `pay_payroll` settles integer wages before deadline | `pay_payroll` (M/A/E) | registered in labor-payroll registry | `settleWorkerPay` posts wages | Night ageing | wage seam | `get_upcoming_obligations` | ledger once | labor-payroll.ts, labor.ts#settleWorkerPay | source-verified |
-| Wages and covered-hand comp premiums post separately | `pay_payroll` | premium helper live | separate ledger post | Night | comp seam | n/a | ledger | labour-management.ts#workersCompPremiumCents | source-verified |
-| Partial payment state and duplicate guard | `pay_payroll` | incremental settlement | one posting per obligation | n/a | obligation seam | n/a | no double charge | labour-management.ts#PAYROLL_DEADLINE_DAYS | source-verified |
-| Penalties and claims age at Night | Night pass | `payrollPenaltyNight`, workers-comp claims | posts penalty once | Night | penalty seam | notices | ledger/NAV | finance/payroll-night.ts#payrollPenaltyNight | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `pay_payroll` | `tools/registry/labor-payroll.ts#laborPayrollToolEntries` | M/A/E | source-verified |
+| Effective | `PAYROLL_DEADLINE_DAYS`, `payrollPenaltyCents`, `workersCompPremiumCents`, `workersCompClaimCents` | `engine/labour-management.ts` | seven-day deadline, covered-hand premium, claims | source-verified |
+| Executed | `payrollPenaltyNight` | `engine/finance/payroll-night.ts` | incremental penalty per obligation | source-verified |
+| Durable | `postLedgerEntry`, `accountBalanceCents` | `engine/ledger.ts` | one posting per obligation, partial state preserved, no duplicate charges | source-verified |
 
-## Complete source trace
+## Trace
 
-Payroll settles integer wages through `settleWorkerPay`; covered-hand comp premiums and penalties are separate postings with a deadline of `PAYROLL_DEADLINE_DAYS`. Night ageing applies incremental penalties, partial payments preserve state, and retries after insufficient funds do not double-charge. Upcoming-obligations and observation reads disclose due state and enabling tools. No new finding for this stage.
+`pay_payroll` settles integer wage amounts before the seven-day deadline, posts wages and covered-hand comp premiums separately, preserves partial-payment state, and rejects duplicate charges. `payrollPenaltyNight` ages obligations incrementally, while workers-comp claims and withheld pay reach `get_upcoming_obligations` and the ledger; retries after insufficient funds are non-destructive and reconcile cash. The stage is partially functional because emergency cover (stage 6) is caller-invoked and the reserve lacks a readout (H-04); the payroll arithmetic itself has no open finding.
 
-## Stage findings
-
-- No new finding.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [H-01](../findings-and-fixes.md#h-01--resolvenightemergency-has-no-night-caller-it-is-a-caller-invoked-public-tool-path).

@@ -1,21 +1,20 @@
-# Stage 6 — Mitigation
+# Stage 6 — Mitigation (cold-start farmer)
 
-Question: can the agent warm, refuel or avoid cold starts, and does it change outcomes?
+Verdict: **Partial** — winter diesel, refuelling and lay-up work, but the gate misses an absent grade (`F-05`).
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` describes winter diesel, lay-up and shed storage as mitigations.
-
-## What works (source-verified)
-
-- Winter diesel grade zeroes `coldStartFailureRisk` (**runtime-probed**: `(true,true)=0`).
-- `lay_up_machine` and Night lay-up protect machines through cold soak and storm damage; refuel moves a machine into the fuel regime.
+- **[S]** Winter diesel zeroes `coldStartFailureRisk` (`machinery.ts:1312`); `refuelTank` and `lay_up_machine` are real state mutations; `layUpProtectionActive` (`machinery-system.ts:1529`) suppresses cold-soak exposure through the winter.
+- **[S]** `scheduler/machine-capability.ts:240-243` refuses a machine explicitly marked `winterDiesel === false`, giving the agent a reason to switch grade before work.
 
 ## What is broken / missing for an AI agent
 
-- **F-05:** the scheduler capability gate checks `winterDiesel === false`, so a legacy machine with the field absent passes the gate yet still rolls 0.25 cold-start risk.
-- No forward `daysUntilFreezingSeason` to time mitigation.
+- **[S]** `F-05`: `winterDiesel === undefined` passes the gate despite rolling 0.25 in `machinery-system.ts:317-320`, and no `daysUntilFreezingSeason` readout lets the agent prioritise mitigation before the first freeze.
 
-## How to fix
+## Fix
 
-Gate on `winterDiesel !== true`; expose the freeze countdown so mitigation can be scheduled ahead of the threshold.
+Gate on `winterDiesel !== true`, publish the countdown, and emit an enabling notice naming the refuel/lay-up tool.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:1312`, `src/farmbench/engine/machinery-system.ts:1529,317-320`, `src/farmbench/engine/scheduler/machine-capability.ts:233-243`.

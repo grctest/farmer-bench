@@ -1,29 +1,27 @@
-# Stage 2 — Housing and siting (best/worst)
+# Stage 2 — Housing and siting (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SW-04 (no pre-purchase setback brief).
+Verified current: confinement cap (100 head) is enforced at purchase and by the daily tick; welfare reads persisted housing/density/ventilation. No pre-purchase manure-setback brief. Verdict: mostly functional (SW-04).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `HERD_HOUSING_CAPS.swine = 100`, 8-sow cap read at purchase/tick | `engine/livestock-constants.ts:56`, `registry-livestock-sales.ts:1315/:1458-1485` | source-verified |
-| Nonexistent/full facility rejected | `registry-livestock-sales.ts:1444-1504` | source-verified |
-| `herdWelfare` from persisted housing/density/ventilation | `engine/livestock-welfare.ts:88-133` | source-verified |
-| Ventilation/water levers change thermal outcome in-tick | `engine/livestock-ration.ts:800`, `engine/livestock-tick.ts:236-237` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| 100-head cap at purchase | `livestock-constants.ts#HERD_HOUSING_CAPS.swine=100`; `registry-livestock-sales.ts#HERD_CAPACITY_CAPS.swine=100` | source-verified | pass |
+| Cap at tick | `livestock-tick.ts#advanceHerdForTick` reads housing caps | source-verified | pass |
+| Facility variants | `catalog/data/products/housing.json` facility ids/capacities; buy-side `facilityId` check (`:1585-1611`) | source-verified | pass; unknown/full facility rejected |
+| Welfare from state | `livestock-welfare.ts#herdWelfare` | source-verified | pass |
+| Water/ventilation thermal effect | `livestock-ration.ts#heatIntakeFactor`, `livestock-tick.ts` thermal state | source-verified | pass |
+| Pre-purchase setback brief | buy-side brief | source-verified | SW-04 |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_livestock` facility arg; `husbandry_task`/`manage_livestock` water/ventilation levers.
-- **Registration/availability:** capacity checked by live caller; no caller-forged facility.
-- **Handler:** `buyLivestock` housing-type and structure headroom checks (`registry-livestock-sales.ts:1444-1504`).
-- **Engine mutation:** density/ventilation/water state → `heatIntakeFactor` → reserves/gain → health/welfare.
-- **Scheduler/Night:** nightly intake/health in `advanceHerdForTick` via `runTick`.
-- **Persisted state/invariants:** housing, head, ventilation/water state; `state/invariants.ts:104`.
-- **Observation/alert:** post-purchase welfare disclosures; no pre-purchase setback brief (SW-04).
-- **Ledger/NAV:** facility cost at purchase; no recurring capital post.
-- **Exact symbols:** `HERD_HOUSING_CAPS` `livestock-constants.ts:50/:56`; `herdWelfare` `livestock-welfare.ts:88`; `heatIntakeFactor` `livestock-ration.ts:800`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `buy_livestock(facilityId)`, `manage_livestock action:shelter/microclimate`.
+- **Handler:** validates `facilityId` exists and `currentHead + head <= facility.design_head_capacity`; rejects otherwise before ledger.
+- **Night caller:** `advanceHerdForTick` applies persisted housing, density and ventilation to intake and welfare.
+- **Persisted state:** `herd.housing`, `herd.facilityId`, microclimate flags; invariants on stock.
+- **Observation:** `herdWelfare` and thermal alerts in `buildObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-Caps enforced at buy and tick (pass). Full/nonexistent facility refused (pass). Welfare reads persisted state (pass). Well/neighbour/crop setbacks only in environmental tools, not at purchase (SW-04).
+- SW-04 (Medium): no single pre-purchase manure-setback siting brief; setbacks live in environmental tools only.
+- Now-fixed: facilities resolvable and capped; welfare reads persisted state rather than a caller label.

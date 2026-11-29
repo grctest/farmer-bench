@@ -1,26 +1,17 @@
-# Stage 2 — Raw stem supply — flower value-added farmer
+# Stage 2 — Raw stem supply (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Cut stems form the raw lot supply; grading and one-time consumption are live.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `harvest_field` | `engine/crop-completion.ts#applyFlowerHarvestCompletion` | cut stems → `bunch` lot with grade and provenance | source-verified |
-| Exposed | `process_harvest_lot` | `engine/postharvest.ts#processHarvestLot` | generic graded-lot minting | source-verified |
-| Effective | raw input id | `value-added-processing.ts#rawInputProductId`, `#rawLotQuantityKg` | generic raw-input resolution; no dedicated flower raw product id | source-verified |
-| Settled | one-time consumption | `engine/storage-logistics.ts#consumeInventoryQuantity` | raw lot consumed once | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| harvest raw lot | `harvest_field`, `crop-completion.ts#applyFlowerHarvestCompletion` | source-verified | supported |
+| grade / provenance | `flower-quality.ts#flowerHarvestGrade`, `crop-completion.ts:1305-1324` | source-verified | supported |
+| process raw lot | `postharvest.ts#processHarvestLot`, `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | source-verified | supported |
+| one-time raw consumption | `storage-logistics.ts#consumeInventoryQuantity` | source-verified | supported |
+| raw-input product id alias | `PROCESSING_LINES[*].inputProductId` accepts flower bunch (`value-added-processing.ts:44-188`) | source-verified | supported |
 
-## Trace
+**Trace:** cut → graded `bunch` lot → `consumeInventoryQuantity` at batch start → finished lot minted. No flower raw-input product catalog row is needed because the line accepts the bunch lot directly.
 
-- **Exposed / reachable:** a flower bunch lot is the actual public raw supply path.
-- **Executed / effective:** grade/unit/provenance persisted; raw id is generic (no flower raw SKU).
-- **Settled:** one-time consumption; no runtime replay.
-
-## Gaps
-
-- AUD-02 (Medium) heat not flower-aware; no dedicated flower raw-input product id (generic alias only).
-
-## Verdict rationale
-
-Raw supply is live; "partially" reflects the generic raw-id and heat-rule gaps.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

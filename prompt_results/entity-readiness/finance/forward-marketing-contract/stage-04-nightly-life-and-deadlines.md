@@ -1,25 +1,30 @@
-# Stage 04 — Nightly life and deadlines
+# Stage 4 — Nightly life and deadlines — forward marketing contract
 
-Verify due-collection Night path and deadline disclosure. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Delivery/payment deadlines now include cross-year contracts via absolute day ordinals; prior FWD-03 resolved. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Night collection | marketing-contracts.ts `settleDueCollections` | source-verified | live |
-| Delivery-miss penalty | market-system.ts:721 | source-verified | live |
-| Deadline wall | finance.ts:220 skips `deliveryYearIndex !== clock.yearIndex` | source-verified | FWD-03 |
+| Delivery deadline for open/pending contracts | source-verified | `observe-alerts.ts#namedDeadlines:440-466` | present |
+| Cross-year delivery disclosed | source-verified | `daysUntilYearDay:399-405` | **FWD-03 NOW-FIXED** |
+| Payment deadline with enabling tool | source-verified | `'get_contract_settlement'` | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: Night system + obligations tool
-- **Reachable**: due contracts processed at Night
-- **Executed**: collection and penalty mutate state
-- **Effective**: cash/receivables posted
-- **Observable**: cross-year delivery invisible until rollover (FWD-03)
-- **Settled / durable**: ledger once
-- **Repeatable**: appeal path recoverable
+| Gate | Trace |
+|---|---|
+| Public tool/action | `schedule_delivery`, `get_contract_settlement` |
+| Exact schema | read-only deadline entries |
+| Registration / availability | markets domain |
+| Handler | `namedDeadlines` iterates all open/pending contracts with remaining quantity |
+| Engine mutation | none |
+| Scheduler/Night caller | Night delivery settlement |
+| Persisted state / invariants | contract delivery/payment stamps |
+| Observation / alert | contract_delivery, contract_payment |
+| Ledger / NAV settlement | settlement posting on delivery |
+| Exact source symbols | `namedDeadlines`, `daysUntilYearDay` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: FWD-03 (Medium, open).
+## Findings raised here
+**FWD-03 resolved**: no `deliveryYearIndex === yearIndex` filter remains; all open/pending contracts are published with absolute ordinals.

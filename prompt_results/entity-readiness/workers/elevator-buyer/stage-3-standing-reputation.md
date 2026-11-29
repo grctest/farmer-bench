@@ -1,27 +1,28 @@
-# Stage 3 — Standing as the gating credential, and reputation
+# Stage 3: Standing as the gating credential, and reputation — Elevator buyer
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Bounded 0..100 score, default 50 | `src/farmbench/engine/reputation.ts:71,83-85,393-400` | source-verified |
-| `getBuyerStanding` no caller score | `src/farmbench/engine/buyer-standing.ts:81-126` | source-verified |
-| Buyer key read by settlement | `src/farmbench/tools/registry/advanced-systems.ts:612-623` | source-verified |
-| Standing priced in NAV | `src/farmbench/engine/scoring.ts:400-428` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Bounded persisted score | `reputation.ts#adjustReputation`/`recordSaleReputation`; `buyer-standing.ts#recordBuyerSale` writes under the canonical elevator key. | source-verified | pass |
+| No override | `buyer-standing.ts` derives score/band/multiplier only from state; sale tools ignore caller-supplied price/grade. | source-verified | pass |
+| NAV | Buyer standing affects prices/terms; selected standing reaches NAV through `scoring.ts:400-428`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `getReputationScore`/`counterpartyReputationMultipliers` read persisted score; `adjustReputation` is the only bounded writer.
-- `settle_negotiated_sale` checks `buyerStandingBlock` before sale; caller price/grade ignored (`ignoredArgs`).
-- NAV prices buyer/neighbour standing (`scoring.ts:400-428`), though `reputation.ts:7` header still claims otherwise (landlord LD-05 analogue).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Standing reported/bounded/persisted — yes. No caller injection — yes. Shifts price within published band — yes.
-
-## Findings raised here
-
-- None beyond `findings-and-fixes.md` (EL-01 identity).
+No caller can inject standing or override the buyer's price.

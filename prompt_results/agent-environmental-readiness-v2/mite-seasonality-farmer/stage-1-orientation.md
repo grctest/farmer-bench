@@ -1,11 +1,17 @@
-# Stage 1 — Orientation (mite seasonality)
+# Stage 1 — Orientation (mite-seasonality farmer)
 
-**Intent.** The agent must see mite load, season and treatment windows before treating (`lat.md/livestock.md#Apiary`, `lat.md/precision-agronomy.md`, `lat.md/weather.md`).
+**Purpose.** Can the agent see mite load, season and treatment windows before damage?
 
-**Source-verified [S].** `get_bee_treatment_guard` and `get_apiary_quality` are registered. `get_apiary_quality` (`foundation.ts:609-663`) reports `miteLevel`, `honeyWithdrawalUntilTick`/`Active`, `healthPct`. `ApiaryObservation:948+` carries `varroaSeasonFactor` and `miteDynamics` (including `predictedThresholdDay` at `:984-989`).
+## What works
 
-**Findings.**
-- **Medium (F39-03) [S]** — seasonality fields are only in observation, not in `get_apiary_quality`; the primary tool gives a bare `miteLevel` with no seasonal context. **Fix:** add both fields.
-- **Low (F39-04) [S]** — the exact sale-block date from a treatment withdrawal is not surfaced in the guard. **Fix:** surface it.
+`get_bee_treatment_guard` (`tools/livestock/bees.ts:20-91`) reports `miteLevel`, `healthPct`, `honeyKg`, `supersOn`, `condemns`, `inWithdrawal`, `withdrawalDaysRemaining`, `honeySaleBlocked`, `lotHoldActive` and `standingHit`, with enabling tools. `ApiaryObservation` publishes `miteLevel`, `miteDynamics` (`accumulatedMiteGrowth`, `treatmentWindowOpen`, `withdrawalUntilTick`) and `varroaSeasonFactor` (`observe.ts:1005-1046`; `observe-views.ts:2068,2098-2106`). Alerts report mite load and season (`bees.ts:771-780`). `source-verified`; `lat.md/livestock.md#Apiary` and `lat.md/precision-agronomy.md#Pest pressure`.
 
-**Resolved:** mite load and treatment-guard tools are reachable pre-damage — confirmed.
+## What is broken / missing
+
+**OPEN F39-03 (MEDIUM) — treatment-season perception split across tools.** `get_apiary_quality` (`foundation.ts:609-663`) returns `miteLevel` but not `varroaSeasonFactor` or `miteDynamics`, though `ApiaryObservation` carries both. An agent using the primary quality tool cannot read the brood-season signal that determines when treatment pays. `source-verified`.
+
+**OPEN F39-02 (MEDIUM)** — the mite alert's season clause is discussed in stage 2.
+
+## How to fix
+
+Add `varroaSeasonFactor` and `miteDynamics` to the `apiaryQuality` row in `foundation.ts:634-662`, computed with the same `varroaSeasonFactor(clock.day)` helper used by `projectApiaryBlocks`.

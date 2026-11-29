@@ -1,26 +1,30 @@
-# Stage 03 — Pricing and settlement math
+# Stage 3 — Pricing and settlement math — forward marketing contract
 
-Verify delivery/default pricing from state with published fallback factor. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Delivery and default settle from state-derived contract terms with the published 0.8 fallback; the readout defect is FWD-01. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Settlement symbol | specialty-contracts.ts:169-183 `contractSettlementCents`, re-exported at market-sale-paths.ts:98 | source-verified | live (specialty) |
-| Forward settlement | marketing-contracts.ts `signForwardContract` / `settleDueCollections` | source-verified | owner |
-| Fallback | timing-curves.ts:1036 `CONTRACT_FALLBACK_FACTOR=0.8`; `contractSettlementMode` at :1024-1062 | source-verified | published |
-| Attribution | prompt cites market-sale-paths.ts as owner; actual owner is marketing-contracts.ts | source-verified | FWD-04 informational |
+| `contractSettlementCents` live | source-verified | `specialty-contracts.ts:169-183` | present |
+| Fallback 0.8 on unsigned mode | source-verified | `timing-curves.ts:1036` | present |
+| Settlement uses contract crop basis | source-verified | `marketing-contracts.ts` | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: settle/cancel/roll tools
-- **Reachable**: due contract
-- **Executed**: settlement from persisted terms
-- **Effective**: buyer default haircut and fallback applied
-- **Observable**: settlement rows in read tool
-- **Settled / durable**: ledger balanced once
-- **Repeatable**: second settlement rejected
+| Gate | Trace |
+|---|---|
+| Public tool/action | `settle_forward_contract`, `get_contract_settlement` |
+| Exact schema | no caller settlement amount |
+| Registration / availability | markets domain |
+| Handler | computes from persisted lot/contract |
+| Engine mutation | cash/receivable posting once |
+| Scheduler/Night caller | delivery/settlement Night pass |
+| Persisted state / invariants | contract status, receivable stamp |
+| Observation / alert | settlement notices |
+| Ledger / NAV settlement | one balanced posting |
+| Exact source symbols | `contractSettlementCents`, `CONTRACT_FALLBACK_FACTOR` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional; citation drift is informational. Finding: FWD-04 (Low, informational, open).
+## Findings raised here
+None. FWD-01 concerns the readout, not settlement.

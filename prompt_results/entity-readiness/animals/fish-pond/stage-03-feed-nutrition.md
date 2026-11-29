@@ -1,29 +1,23 @@
-# Stage 3 — Feed and nutrition
+# Stage 3 — Feed and nutrition (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: 100¢/fingerling feed is charged once and drives the 120-day 1.5 lb growth; ration choice reaches weight at harvest; over/underfeeding degrades water/growth. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Feed 100¢/fingerling drives 1.5 lb gain over 120 days | `animal-enterprises.ts:47/:48` | source-verified |
-| Feed purchase/application mutates pond state, charged once | `animal-enterprises.ts:727` | source-verified |
-| Overfeed degrades water (`+0.2` shortage, `−3` health) | `animal-enterprises.ts:508-519` | source-verified |
-| Feed quality reaches weight at harvest | `animal-enterprises.ts:819-838` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Feed cost | `FISH_FEED_CENTS_PER_FINGERLING=100` charged at stock | source-verified | pass |
+| Growth target | `FISH_GROWTH_DAYS=120`, 1.5 lb/fingerling reference | source-verified | pass |
+| Ration → weight/water | `careForFishPond(ration)`, `advanceAquacultureNight` growth/stress | source-verified | pass |
+| Ledger reconciliation | `postLedgerEntry` once | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `stock_fish_pond` (feed charge); `care_for_fish_pond`/ration levers.
-- **Registration/availability:** pond tools require stocked pond + inventory.
-- **Handler:** `stockFishPond` charges `FINGERLING_COST_CENTS + FISH_FEED_CENTS_PER_FINGERLING` (`:727`); ration `plan`/`over`/`under` mutates health/shortage (`:501-519`).
-- **Engine mutation:** pond `ration`, health, growth; nightly growth factor `growthDays/FISH_GROWTH_DAYS` (`:819`).
-- **Scheduler/Night:** nightly via `advanceAquacultureNight` (`runTick`).
-- **Persisted state/invariants:** ration/health/growth; `state/invariants.ts:104`.
-- **Observation/alert:** growth-days-remaining and ration notices in `buildObservation`.
-- **Ledger/NAV:** feed cost once; harvested fish value in NAV.
-- **Exact symbols:** `FISH_FEED_CENTS_PER_FINGERLING` `animal-enterprises.ts:47`; `FISH_GROWTH_DAYS` `:48`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `stock_fish_pond`, `care_for_fish_pond` with `ration:'plan'|'under'|'over'`.
+- **Handler:** stock handler charges `FINGERLING + FEED` once; care stamps ration.
+- **Night:** growthDays advances only with real ticks; ration affects health/growth.
+- **Harvest:** weight reflects persisted growth, not caller label.
 
-## §3 checks
+## Findings / now-fixed
 
-Feed cost charged once and reconciles (pass). Feed quality reaches weight at harvest (pass). Overfeed/underfeed degrade state (pass). A feed action changing cash but not weight would be High; it does change weight at source.
+- No current finding; FP-03's `FISH_FEED` symbol naming note is doc-level.

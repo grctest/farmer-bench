@@ -1,62 +1,60 @@
-# Findings and fixes: Potatoes (`potato`)
+# Findings and fixes — Potatoes (`potato`)
 
-Severity rubric: Critical (core-loop blocker/state corruption/money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localised schema/document/helper drift).
-Every current finding is **source-verified** against the checked-out source; no finding depends on a runtime probe that was not run. Items previously reported but now fixed are listed at the end and are not counted as current findings.
+Severity rubric: **Critical**, **High**, **Medium**, **Low** as defined by the prompt. All current findings are **source-verified** against the current tree; the prior folder text is a `committed-artifact` used only to preserve IDs.
 
-## F-POT-01 - CONTRACT_GATED_CROPS is a price fallback, not a hard prerequisite
+## F-POT-01 — CONTRACT_GATED_CROPS is a price fallback, not a hard prerequisite
 
-**Severity**: High. **Evidence class**: source-verified.
+**Severity:** High. **Evidence class:** source-verified.
 
-**Evidence**: timing-curves.ts#CONTRACT_GATED_CROPS aliases CONTRACT_DISCOUNTED_CROPS; contractSettlementMode returns 'spot_fallback' and the source comment explicitly says 'no hard no-sale gate'. Potato is a member; the prompt asserts a signed buyer is a real prerequisite.
+**Evidence:** `CONTRACT_GATED_CROPS` is a backward alias of `CONTRACT_DISCOUNTED_CROPS` (timing-curves.ts:991,1016) and `contractSettlementMode` explicitly returns `spot_fallback` with the comment 'no hard no-sale gate' (:1027-1036). Potato is a member. The catalog also lists potato in `spot_elevator`, `direct_local`, `direct_csa` and `food_hub` (markets.json:3-88), so it is not contract/specialty-only as the prompt assumes.
 
-**Fix**: If a hard prerequisite is intended, add a fail-closed sale gate keyed on signed-buyer state; otherwise correct the prompt to priced-fallback semantics.
+**Exact fix:** If a hard prerequisite is intended, add a fail-closed sale gate keyed to signed-buyer state; otherwise correct the prompt and `lat.md/plan-prompts.md` to priced-fallback semantics.
 
-**Regression scenarios**:
+**Regression scenarios:**
 
-- Positive: a contracted potato lot earns the full band
-- Negative: an uncontracted lot takes the 0.8x fallback and cannot earn the premium
+- Positive: A contracted US No. 1 lot earns the full contract band.
+- Negative: An uncontracted lot takes the 0.8× fallback and never earns the contract premium.
 
-## F-POT-02 - Cure temperature bands disagree across catalog, prompt and implementation
+## F-POT-02 — Cure temperature bands disagree across catalog, prompt and code
 
-**Severity**: Medium. **Evidence class**: source-verified.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-**Evidence**: grain-handling.json potato handling_notes prescribes cure at 10-15 C and 95% RH for 10-14 days; the prompt states 13-16 C; crop-quality.ts#potatoCureOutcome derives curingDays from soil-temperature bands >25/>20/>=7 rather than a 13-16 C cure window.
+**Evidence:** Cure bands disagree: catalog handling notes say 10–15 °C at 95% RH for 10–14 days (grain-handling.json, potato handling_notes), the prompt says 13–16 °C, and `potatoCureOutcome` derives 5/8/14/21 curing days from soil-temperature bands >25/>20/≥7 °C (crop-quality.ts:135-142).
 
-**Fix**: Reconcile one published cure band and drive potatoCureOutcome.curingDays from it.
+**Exact fix:** Publish one cure band and drive `potatoCureOutcome.curingDays` from it.
 
-**Regression scenarios**:
+**Regression scenarios:**
 
-- Positive: a lot cured 12 days at 14 C reaches US No.1
-- Negative: a lot cured outside the published band loses storability
+- Positive: A 12-day cure at 14 °C reaches US No. 1 with 0.45–0.95 storability.
+- Negative: A lot cured outside the published band is graded down.
 
-## F-POT-03 - Pollination flag fs25_boosted is live but agronomically vestigial for a tuber crop
+## F-POT-03 — fs25_boosted pollination is a hidden multiplier for a tuber crop
 
-**Severity**: Medium. **Evidence class**: source-verified.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-**Evidence**: crops/potato.json#pollination_effect='fs25_boosted'; bees.ts#CROP_POLLINATION.potato=[0.5,0.5] with a live canonicalPollinationFactor caller in crop-completion.ts. There is no crop-scoped hive requirement surfaced as a potato decision.
+**Evidence:** `potato.json#pollination_effect = 'fs25_boosted'` and `bees.ts:518` maps potato to the boost; `canonicalPollinationFactor` is live at harvest (crop-completion-harvest.ts:1004,1047). But no potato hive-placement decision is surfaced — the boost is a hidden multiplier for a tuber crop, not an agent-facing capacity choice.
 
-**Fix**: Either gate the boost out for root/tuber crops or surface a genuine hive decision; otherwise mark it deprecated for potato in the catalog.
+**Exact fix:** Gate the boost out for root/tuber crops or surface a genuine hive decision; otherwise mark the flag deprecated for potato.
 
-**Regression scenarios**:
+**Regression scenarios:**
 
-- Positive: removing the hive seam does not change tuber yield
-- Negative: an enabled boost is reflected in a documented, observable decision
+- Positive: An arranged hive near a potato field is visible and changes a decision the agent can make.
+- Negative: Removing the hive seam leaves tuber yield and grade unchanged and the flag is documented as vestigial.
 
-## F-POT-04 - Crop-scoped machine and mandatory-plow gates not runtime-probed
+## F-POT-04 — Scoped-machine and mandatory-plow gates not runtime-probed
 
-**Severity**: Low. **Evidence class**: source-verified.
+**Severity:** Low. **Evidence class:** source-verified.
 
-**Evidence**: scheduler/machine-capability.ts#headerCoversCrop and crop-completion.ts#PLOW_REQUIRED_AFTER_CROPS include potato. No dispatcher probe of a generic planter refusal or next-season plow requirement was run.
+**Evidence:** Crop-scoped `potato_planter_4row`/`potato_harvester_2row` and the next-season plow are live (`scheduler/machine-capability.ts#headerCoversCrop`, `equipment.json:829,856`; `PLOW_REQUIRED_AFTER_CROPS` in crop-completion.ts:199-202), but no dispatcher probe of a generic-planer refusal or plow requirement was run.
 
-**Fix**: Run an authorised fixed-seed playthrough asserting generic planter refusal and a required next-season plow order.
+**Exact fix:** Run an authorised fixed-seed playthrough asserting generic planter refusal and the required next-season plow order.
 
-**Regression scenarios**:
+**Regression scenarios:**
 
-- Positive: potato_planter_4row is accepted and a generic planter is refused
-- Negative: the season after potato cannot plant until a plow order is completed
-
+- Positive: `potato_planter_4row` is accepted; a generic planter is refused at activation.
+- Negative: A season after potato cannot plant until the plow order completes.
 ## Now-fixed items (removed from the current finding count)
 
-- Crop-scoped potato_planter_4row / potato_harvester_2row and mandatory plow are registered in scheduler/machine-capability.ts#headerCoversCrop and crop-completion.ts#PLOW_REQUIRED_AFTER_CROPS.
-- potatoBlightPressure, potatoCureOutcome and advanceStoredCropQuality persist storability 0.45-0.95 with 1-12% loss per 30 days into graded lots.
-- `ware_potato` specialty programme resolves with cure/identity/grade gates; cwt units and a root profile with no test weight are live.
+- Crop-scoped `potato_planter_4row`/`potato_harvester_2row` and mandatory plow are live (`machine-capability.ts#headerCoversCrop`, `crop-completion.ts:199-202`).
+- `potatoBlightPressure`, `potatoCureOutcome`, `advanceStoredCropQuality` persist storability 0.45–0.95 with 1–12%/30 d loss into graded lots.
+- `ware_potato` specialty programme and root-profile no-test-weight path are live.

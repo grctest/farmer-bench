@@ -1,37 +1,40 @@
-# Stage 6 — Soil interaction
+# Stage 6 — Soil interaction (Variety-selection farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/observability.ts + w3-read-tools.ts; schema: read-only field id | source-verified |
-| Reachable | Partially functional | observe domain; * | source-verified |
-| Executed | Partially functional | soilClassYieldMultiplier, SOIL_CLASS_YIELD_MULT, compactionUplift, compactionYieldFactor, limeStalenessYieldFactor, stoneDamageProbability (engine/soil-grading.ts), yieldPotential/soilMemoryYieldFactor (engine/yield.ts); Night caller: Night yield settlement consumes persisted factors | source-verified |
-| Effective | Partially functional | Class ceiling separate from pH sufficiency; advisory vs live split | source-verified |
-| Observable and recoverable | Partially functional | fieldDecisionProjection; source symbols: tools/registry/observability.ts + w3-read-tools.ts | source-verified |
-| Settled and durable | Partially functional | Yield/grade at harvest; state/invariants: Field soil state persisted | source-verified |
-| Repeatable and economical | Partially functional | All named grading helpers exist; soil-class yield ceiling is a fixed multiplier distinct from pH sufficiency and lime staleness. source-verified. | source-verified |
+- **Public tool/action:** get_field_status, get_soil_report/get_soil_status (*)
+- **Registration / availability / phase:** Read-only; class ceiling separate from pH sufficiency
+- **Handler → engine mutation:** soil-grading.ts#soilClassYieldMultiplier#SOIL_CLASS_YIELD_MULT#compactionUplift#compactionYieldFactor#limeStalenessYieldFactor#stoneDamageProbability → yield.ts#yieldPotential#soilMemoryYieldFactor
+- **Scheduler / Night caller:** Night field passes update soil/compaction state
+- **Persisted state and invariants:** soil class and compaction persisted on field
+- **Observation / alert:** field/soil status disclose stress factors
+- **Ledger / NAV settlement:** no direct settlement at this stage; effects priced at harvest
+- **Exact source symbols:** engine/soil-grading.ts; engine/yield.ts#yieldPotential#soilMemoryYieldFactor
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_field_status (*), get_soil_report/get_soil_status (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | read-only field id | source-verified |
-| Registration entry (exactly one) | tools/registry/observability.ts + w3-read-tools.ts | source-verified |
-| Availability predicate | observe domain; * | source-verified |
-| Handler | soilClassYieldMultiplier, SOIL_CLASS_YIELD_MULT, compactionUplift, compactionYieldFactor, limeStalenessYieldFactor, stoneDamageProbability (engine/soil-grading.ts), yieldPotential/soilMemoryYieldFactor (engine/yield.ts) | source-verified |
-| Engine mutation | Class ceiling separate from pH sufficiency; advisory vs live split | source-verified |
-| Scheduler / Night caller | Night yield settlement consumes persisted factors | source-verified |
-| Persisted state and invariants | Field soil state persisted | source-verified |
-| Observation / alert | fieldDecisionProjection | source-verified |
-| Ledger / NAV settlement | Yield/grade at harvest | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-All named grading helpers exist; soil-class yield ceiling is a fixed multiplier distinct from pH sufficiency and lime staleness. source-verified.
+- **Exposed:** single soil read registrations.
+- **Reachable:** opening fields expose reads.
+- **Executed:** handlers read persisted soil truth.
+- **Effective:** class/stone/compaction factors affect establishment and yield.
+- **Observable and recoverable:** soil status discloses factors; enabling tools for amendments.
+- **Settled and durable:** no cash at read stage.
+- **Repeatable and economical:** repeatable; no season run.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

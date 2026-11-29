@@ -1,40 +1,41 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (weed-program farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**; runtime not re-probed.
 
 ## Scope
-`get_field_status`, `scout_field`, `scout_field_visit focus=weed`, `get_scouting_history`; seedbank, carryover, spray history, resistance, crop stage, scouting precision.
+`get_field_status`, `scout_field`, `scout_field_visit focus=weed`, `get_scouting_history`: seedbank, carryover, spray history, resistance, crop stage, scouting precision.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | observability/field-work/info tools registered once. | source-verified |
-| Reachable | phase `'*'` reads. | source-verified |
-| Executed | read-only projections + scouting writes. | source-verified |
-| Effective | seedbank projection now visible in status. | source-verified |
-| Observable/recoverable | alerts and enabling tools surfaced. | source-verified |
-| Settled/durable | no cash on reads. | source-verified |
-| Repeatable/economical | bounded history. | source-verified |
+| Exposed | Field/scouting/history reads registered once. | source-verified |
+| Reachable | Provider-visible under `registry.ts:741,715`. | source-verified |
+| Executed | Dispatcher `invokeTool:901` routes reads. | source-verified |
+| Effective | Seedbank projection wired to status (`observability.ts:427`); resistance via `fieldMoaResistance:300`. | source-verified |
+| Observable/recoverable | `buildObservation:2702` surfaces weed pressure and enabling tools. | source-verified |
+| Settled/durable | Read-only; seedbank persists in field state. | source-verified |
+| Repeatable/economical | Pure reads; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `get_field_status`, `scout_field`, `scout_field_visit focus=weed`, `get_scouting_history`.
-- **Handler:** `tools/registry/observability.ts#observabilityToolEntries:427`; `field-work.ts#fieldWorkToolEntries`.
-- **Engine mutation:** scouting records via `engine/scouting.ts`.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** bounded scouting history; `assertStateInvariants`.
-- **Observation/alert:** `buildObservation`.
-- **Ledger/NAV:** none for reads.
-- Exact symbols: src/farmbench/tools/registry/observability.ts:427; src/farmbench/engine/soil.ts#projectWeedSeedbank:1158; src/farmbench/engine/observe.ts#buildObservation.
+- **Tool/action/schema:** `get_field_status`, `scout_field`, `scout_field_visit(focus=weed)`, `get_scouting_history`.
+- **Registration/availability:** observability/field-work/info-economy entries; `TOOL_REGISTRY:579`.
+- **Handler:** field/status/scouting read handlers.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** seedbank advanced Nightly by `soil.ts#advanceWeedSeedbank:1135`.
+- **Persisted state/invariants:** field seedbank/carryover/history; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** none at read time.
+- **Exact symbols:** `src/farmbench/tools/registry/observability.ts:427`; `src/farmbench/engine/agronomy.ts:300`; `src/farmbench/engine/soil.ts:1135,1159`; `src/farmbench/engine/observe.ts:2702`.
 
 ## Positive path
-Read field status with a seedbank projection before planning a pass.
+Scout weed focus and open status; assert seedbank, carryover and resistance are visible before another pass.
 
 ## Negative / guard path
-Read a field with no scouting; assert empty history and enabling tool.
+Open status on an unscouted field; assert enabling tool `scout_field`/`scout_field_visit`.
 
 ## Findings raised in this stage
-L-41-3 fixed (projection caller now live).
+None. L-41-3 (seedbank projection) is fixed via the live status caller.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

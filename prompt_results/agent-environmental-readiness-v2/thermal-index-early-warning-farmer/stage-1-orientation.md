@@ -1,15 +1,32 @@
-# Stage 1 — Orientation (thermal early warning)
+# Stage 1 — Orientation
 
-## Intent
+Purpose: check the agent sees the indices at all. **Verdict: working**
 
-`lat.md/livestock-systems.md`, `lat.md/weather.md` and `lat.md/information-programs.md` intend that the agent sees daily weather, THI, wind-chill and danger thresholds at all.
+## Design intent
 
-## Verified implementation
+`lat.md/weather.md#Daily weather`:7; `lat.md/livestock-systems.md#Welfare and husbandry`:37.
 
-- `buildObservation` declares `thi`, `windChillC`, `heatDanger`, `coldDanger`, `thermalThreshold` (`engine/observe.ts:912-916`). `source-verified`.
-- `projectHerdBlocks` computes them from `weatherView` (`observe-views.ts:2147-2170`): `thi = heatStressIndex(tMax, rh)`, `windChillC = coldStressIndex(tMin, wind)`, `heatDanger = heatStressDanger(...)`, `coldDanger = stressIsDangerous(windChillC,'cold')`, `thermalThreshold = heatStressThresholdForHumidity(rh)`. `source-verified`.
-- A second projection in `get_herd_status` publishes `thermal: { thi, windChillC, heatDanger, coldDanger, heatThreshold, coldThreshold, shelterKind }` (`foundation.ts:430-454`). `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:1881-1900` computes `thi`/`windChillC` `[source-verified]`.
+- `observe.ts:952-953` declares index fields `[source-verified]`.
 
-**Works.** The agent sees the indices. The duplication is tracked as finding F2 (LOW).
+## Runtime probe
+
+- `heatStressIndex(32,50)=81`; `coldStressIndex(-14,6)=-23` `[runtime-probed]`.
+
+## What works
+
+Indices are live and seeded from daily weather.
+
+## What is broken or missing for an AI agent
+
+No dedicated read tool beyond observation (F4).
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+`[source-verified]` + `[runtime-probed]`.

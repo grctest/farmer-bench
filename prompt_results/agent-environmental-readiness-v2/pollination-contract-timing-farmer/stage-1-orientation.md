@@ -1,11 +1,15 @@
-# Stage 1 — Orientation (pollination-contract timing)
+# Stage 1 — Orientation (pollination-contract-timing farmer)
 
-**Intent.** The agent must see offer windows and crop bloom stages before accepting (`lat.md/livestock.md#Apiary`, `lat.md/events-markets.md`, `lat.md/crops.md`).
+**Purpose.** Can the agent see offer windows and crop bloom stages before accepting a rental?
 
-**Source-verified [S].** `manage_bees offers`, `inspect_contracts` and `get_field_status` are registered tools. Observation surfaces projected flowering day and contract windows (`registry-apiary-contracts.ts:133-157` basis text; `observe.ts` field stages). `ApiaryObservation` carries delivery/settlement basis including `bloomOverlapDays`.
+## What works
 
-**Findings.**
-- **Low (F38-04) [S]** — `get_apiary_quality` omits `bloomOverlapDays`/`deliveryBasis`, so the primary quality tool cannot confirm whether a rental overlaps bloom. **Fix:** add both fields.
-- **Medium (F38-03) [S]** — the offer window embedded in `offerId` can shift as GDD accrues, so the window the agent oriented on may go stale. **Fix:** stable offer identity.
+`manage_bees action:offers` returns GDD-projected windows with `settlementRisk` labels ("crop in bloom" / "projected bloom from …", `registry-apiary-contracts.ts:121-138,184-199`); `inspect_contracts` returns persisted contracts (`:227-233`). `get_field_status` exposes `cropStand.stage` and GDD; `ApiaryObservation.bloomOverlapDays`/`deliveryBasis` are published after delivery (`observe-views.ts:2107-2114`; `observe.ts:1030-1031`). Alerts advertise pollination offers in `profit-opportunities.ts:153`. `source-verified`; `lat.md/livestock.md#Pollination booking-fee fallback` and `lat.md/crops.md#Crop development`.
 
-**Resolved:** offer/contract/field-status tools are registered and bloom stages are observable.
+## What is broken / missing
+
+**OPEN F38-04 (LOW) — settlement basis omitted from `get_apiary_quality`.** `foundation.ts:634-662` lacks `bloomOverlapDays` and `deliveryBasis` that `ApiaryObservation` carries, so an agent using the primary quality tool cannot see how a contract actually settled. `source-verified`.
+
+## How to fix
+
+Add `bloomOverlapDays` and `deliveryBasis` to the `apiaryQuality` row from the matching `ApiaryPollinationContract` (the same lookup used in `projectApiaryBlocks`).

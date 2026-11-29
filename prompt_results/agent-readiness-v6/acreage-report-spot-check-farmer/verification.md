@@ -1,28 +1,34 @@
-# Verification — the acreage-report and spot-check farmer
+# Verification — acreage-report spot-check farmer audit (v6 re-run, 2026-11-29)
 
-## Audit parameters
+Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
 
-- **Seed:** 1 (recorded example seed; no probe executed). Committed reference covers seeds 1–3.
-- **Ruleset:** standard (default); `realism_v1` where a stage names it.
-- **Opening scenario:** canonical `survivalist-year` opening state; 365 days / 1,460 ticks, phases M/A/E/N.
-- **Horizon:** 365 days / one crop year, terminal phase N.
-- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. Behavioral claims are **source-verified**; reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
+## What was done
 
-## Method
+- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `information-programs.md`, `land-water.md`, `compliance-trade.md`, `crops.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
+- Source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `financeToolEntries`, `programsToolEntries`, `acreageReportKey`, `parseAcreageReportKey`, `filedAcreageFor`, `FSA_ENROLMENT_DEADLINE_DAY`, `FSA_ACREAGE_REPORT_DEADLINE_DAY`, `FSA_PAYMENT_DAY`, `FSA_CALIBRATED_RULES`, `fsaSignupOpen`, `fsaPlantedAcresForCrop`, `FSA_ACREAGE_SPOT_TOLERANCE_PCT`, `acreageSpotCheck`, `fsaPaymentReadout`, `programDocumentClosure`, `programDocumentClosureStatus`, `programDocFiledKey`, `programDocsClosedKey`, `filedProgramDocuments`, `normalizeProgramId`, `programStackingConflict`, `programStackingAllowed`, `fsaEligibility`, `plcPaymentCents`, `arcPaymentCents`, `postFsaArcPlc`, `fsaReceivableValuation`, `fsaNetPaymentCents`, `settlementSweepsNight`, `grantReceiptsNight`, `buildObservation`, `noticeEnablingTool`, `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun`, `assertStateInvariants` — **source-verified**. Confirmed no `assertProgramsState` and no `receivableHaircutPct` symbol; confirmed `get_fsa_payment` returns `acreageSpotCheck` at `finance.ts:1287`.
+- Counterfactual `v6-filing-accuracy-farmer` (`runner/lifecycle-drivers-environmental.ts:1668-1676`) and `CHANGELOG.md:16` — **committed-artifact**. Prior v6 folder used only as **historical** lead.
 
-Read the full prompt and the current non-test `lat.md/` design map (including `information-programs.md`, `land-water.md`, `compliance-trade.md`, `crops.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`) plus root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/farmbench`. Every cited symbol was checked for a definition and callers outside its defining file.
+## What was NOT done
 
-Current-source checks performed: dual FSA deadline authority and handler OR; programs-state invariant (absent); caller-supplied filed acres and payment-day check; receivable valuation/sequestration readout; stacking and document-closure helpers.
+- No `bun test`, full check chain, CLI command or scripted driver run.
+- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
+- No live model provider invoked.
+- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
 
-## Evidence classification
+## Evidence-class legend
 
-- **source-verified** — read directly in current `src/farmbench` during this audit.
-- **committed-artifact** — a dated repository artifact; dated evidence, not proof of today's runtime.
-- **historical** — a prior audit report used only as a lead.
-- **runtime-probed** — none in this audit.
+- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
+- **committed-artifact** — checked-in CHANGELOG/reference artifact (dated evidence).
+- **runtime-probed** — reserved; not used.
+- **historical** — prior report, used only as a lead.
 
-## Limitations
+## Finding-status changes versus the prior audit
 
-- Source-only analysis establishes defects, not runtime success or persona profitability.
-- No accurate-versus-sloppy-reporting persona A/B exists; seed-1 reference profitability does not establish this persona.
-- No finding for this persona was resolved by recent commits; all four remain open.
+| Prior finding | Status now | Evidence |
+|---|---|---|
+| A-01 deadline contradiction | still open | source-verified |
+| A-02 no program invariant | still open | source-verified |
+| A-03 no filing preview | still open; partial mitigation via read tool | source-verified (`finance.ts:1287`) |
+| A-04 haircut provenance | still open | source-verified |
+
+No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.

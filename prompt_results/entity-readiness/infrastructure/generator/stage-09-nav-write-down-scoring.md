@@ -1,16 +1,26 @@
-# Stage 09 — NAV, write-down and scoring (generator)
+# Stage 9 — NAV, write-down and scoring
 
-**Intent.** One authority prices the generator asset; cash/NAV post once and restore on repair.
+**Stage verdict:** Functional + asymmetry
+**Findings:** F-06, F-07
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Single authority | `infrastructureAssetNavValueCents` (35-48) consumed by `computeNav` 557 / detailed 725 | Pass |
-| Write-down source | `failed` set by Night/inspect, cleared by repair; weather owns structures bucket | Pass |
-| Spoilage reach | bin/silo-only, correctly not generator | Pass (N/A) |
-| Ledger | registration/repair/protection/fuel each one entry pair | Pass |
-| Divergent helper | `infrastructureAssetNavCents` uncalled | F-06 |
-| Opening asymmetry | register at 80 -> NAV ~80,000c vs cash -100,000c | F-07 |
+| Aggregator | `scoring.ts#collectRawSums` | source-verified |
+| Helper uncalled | `infrastructure-service.ts#infrastructureAssetNavCents` | source-verified |
 
-**Evidence matrix:** single aggregator [source-verified Pass]; failed write-down [source-verified Pass]; restore on repair [source-verified Pass]; uncalled helper [source-verified F-06]; opening gap [source-verified F-07].
+## Complete trace
 
-**Findings:** F-06 (Low), F-07 (Medium). **Regression:** + failure reduces NAV once, repair restores; - replay posts no second entry.
+- **Exposed:** detailed NAV bucket
+- **Reachable:** condition-derived
+- **Executed:** single write-down
+- **Effective:** failed generator reduces NAV
+- **Observable:** detailed NAV
+- **Settled:** once
+- **Repeatable:** duplicate rejected
+
+## Fix / next step
+
+Align helper and opening condition.

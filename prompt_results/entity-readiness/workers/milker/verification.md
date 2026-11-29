@@ -2,46 +2,32 @@
 
 ## Method
 
-Source-first audit of current `src/`: registry entries → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for a live caller. Design intent was read from `lat.md/*.md` (non-test), `README.md` and `CHANGELOG.md`; `plans/`/`deferred/` were not used for current status. `lat search` was unavailable (no LLM key), so direct reads and `lat locate`-style lookup were used.
+Source-first re-run: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → `buildObservation` → ledger/scoring → `assertStateInvariants`. Every named helper was checked for a live caller. Design intent came from direct reads of non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`; `plans/` and `deferred/` were not used for current status.
 
 ## Evidence classes
 
 - **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
-
-- **committed-artifact** — dated published artifact or NAV/ledger note; not proof of today's runtime behavior.
-
+- **committed-artifact** — dated published artifact; not proof of today's runtime behavior.
 - **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
-
-- **historical** — prior-audit claim retained only to mark it stale/resolved.
+- **source-only** — gap established from source; no runtime success claimed.
+- **historical** — prior claim retained only to mark it stale/resolved.
 
 ## Probe configuration
 
-Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain, or live model provider was run.
+Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain or live model provider was run.
 
-## Recently resolved / now-fixed items
+## Now-fixed / resolved items verified against current source
 
-- `SPECIALTY_FOR_OPERATION.milking='milker'` is now present — prior missing-mapping concern resolved. _[source-verified]_
-- Crew `rampDaysRemaining` now surfaces in `readiness.crew` observation. _[source-verified]_
-- Night recovery no longer blocked by ordinary day hours. _[source-verified]_
+- Prior missing `SPECIALTY_FOR_OPERATION.milking='milker'` concern — now present (`scheduler/index.ts:254`). _[source-verified]_
+- Prior 'buildObservation omits onboarding ramp' claim — fixed: `readiness.crew[].rampDaysRemaining` published (`observe-views.ts:1143`). _[source-verified]_
+- Prior 'any booked order hours suppress Night recovery' claim — partially fixed: `orderHours=0` at Night. _[source-verified]_
 
 ## Stale or absent citations checked
 
-- `src/farmbench/engine/labor-management.ts` (American spelling): **absent**; British `labour-management.ts` is the single live hiring authority (documentation drift retained).
-
-- Prior union-of-all-bands wage claim: **stale**; validation is per-role via `ROLE_WAGE_BAND` when the catalogue is in context.
-
-- Prior 'buildObservation omits ramp day' claim: **fixed**; `readiness.crew[].rampDaysRemaining` is published via `crewPayRampProjection`.
-
-- Soil-test latency is an `availableAt` read-gate, not a Night-resolved pending flag; this is documented rather than treated as a regression.
-
-- Night −12 recovery is no longer blocked by ordinary day order hours; it remains conditional on overtime, injury and night-work exposure.
-
-
-## Verified symbol coverage
-
-All symbols named in the prompt section 4 were located in current source and are cited in the stage evidence matrices. Claims of absence (American-spelling module, milker `SPECIALTY_FOR_OPERATION` mapping in the prior pack, stockperson work-order mapping, milker wage band, per-diem line) were verified as present/absent as stated in the findings.
-
+- `src/farmbench/engine/labor-management.ts` (American spelling) is absent; `src/farmbench/engine/labour-management.ts:22,514,717,776,792` is the single live hiring authority — kept as documentation drift, not deleted.
+- Prior union-of-all-bands wage claim: stale; pay is per hired role band via `settleWorkerPay`.
+- Committed reference NAV artifacts are dated evidence, not proof of today's source.
 
 ## Verdict basis
 
-Technical support: **Partially functional/strong — specialty mapping, cadence and SCC/temp/withdrawal gates are live; consolidated parlour observation, seam wording, recovery and settlement remain.**. Economic result: **Not established — source-only; no fixed-seed 365-day run.**. A source-only audit establishes defects and doc drift but cannot claim dispatcher success.
+Technical support is partially functional/strong; economic result is not established because no authorized fixed-seed run exists. A source-only audit establishes defects and doc drift but cannot claim dispatcher success.

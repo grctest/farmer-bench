@@ -1,35 +1,25 @@
 # Stage 5: Pricing, rate curves and reputation
 
-This document audits the **pricing, rate curves and reputation** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify the rate curve/ceiling, quote floor and 0.8–1.2 reputation factor on capacity only.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Rate curve | `contractorRate` `commercial-helpers.ts:16-29`, ceiling 2.5× at `:13`; `contractorQuotedRateCents` `contractor-capacity.ts:192-197` | source-verified |
-| Quote floor | `offeredRate >= quotedRatePerAcre` enforced on future bookings only (BELOW), `machinery.ts:2388-2406` | source-verified |
-| Reputation | `reputationAdjustedContractorCapacityPct` `contractor-capacity.ts:483-498` factor `0.8 + score/250`, capacity-only | source-verified |
-| Score source | `contractorContext` `machinery.ts:524-534` reads `getCounterpartyReputation(state,'contractor').score` | source-verified |
-| Rounding | `Math.round` `commercial-helpers.ts:27` (ROUND) | source-verified |
-
-## Gate assessment
-
-Gate failure(s): HL-BELOW, HL-ROUND, HL-PENALTY — see findings-and-fixes.md.
-
-**Stage verdict:** Partially functional
+`commercial-helpers.ts#contractorRate:16-29` returns `min(700×(1+1.5×booked²), 700×2.5=1750)`; `contractorQuotedRateCents:192-197` republishes it. `reputationAdjustedContractorCapacityPct:483-498` applies `0.8 + score/250` (0→0.8, 50→1.0, 100→1.2) and `bookContractor:369-379` caps it at physical free crew-days. `contractorContext` (`hire-contractor.ts:139-149`) derives score from `getCounterpartyReputation(state, 'contractor')`, never from a caller label; an above-quote offer is echoed and ignored (`:544-554`).
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Rate curve | `contractorRate` | source-verified |
-| Quote floor | `offeredRate >= quotedRatePerAcre` | source-verified |
-| Reputation | `reputationAdjustedContractorCapacityPct` | source-verified |
-| Score source | `contractorContext` | source-verified |
-| Rounding | `Math.round` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `BASE_RATE_CENTS:60-70`; `CONTRACTOR_RATE_CEILING_MULTIPLE=2.5` | 700¢ base and 1750¢ cap published | source-verified |
+| Reachable | `hire-contractor.ts:526-543` | Quote floor on future branch | source-verified |
+| Executed | `contractorRate:16-29` (700→1750) | Rate/ceiling used in quote | source-verified |
+| Effective | `reputationAdjustedContractorCapacityPct:483-498` | Reputation on capacity only | source-verified |
+| Observable and recoverable | `ignoredArgs` echo `:544-554` | Above-quote offer echoed/ignored | source-verified |
+| Settled and durable | `getCounterpartyReputation` at `:139-149` | Standing persisted | source-verified |
+| Repeatable and economical | next booking reads updated score | Second booking reads new score | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-HL-BELOW, HL-ROUND, HL-PENALTY
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

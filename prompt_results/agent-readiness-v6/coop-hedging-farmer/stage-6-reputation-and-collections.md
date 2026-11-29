@@ -1,18 +1,29 @@
 # Stage 6 — Reputation and collections
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_reputation`, `get_contract_settlement` and scheduled-collection reads resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Reputation tools gated by counterparty state; reads available to the agent. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `recordSaleReputation` and `recordDefaultReputation` are called by sale and settlement handlers; collections settle at Night. | src/farmbench/engine/reputation.ts#recordSaleReputation / #recordDefaultReputation | source-verified | Pass |
-| Effective | `reputationPriceMultiplier` and `reputationTermsMultiplier` are consumed by live sale paths, not just a readout. | src/farmbench/engine/reputation.ts#reputationTermsMultiplier | source-verified | Pass |
-| Observable / recoverable | `get_reputation` exposes scores; appeal enabling tool is published on buyer suspension. | src/farmbench/engine/buyer-standing.ts#buyerStandingBlock | source-verified | Pass |
-| Settled / durable | Receivables/cash post once; reputation state validated at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable sales cycle; persona economics not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `recordSaleReputation`/`recordDefaultReputation` feed multipliers consumed by live sale paths, not just a readout. | src/farmbench/engine/reputation.ts#reputationTermsMultiplier | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `get_reputation`, `get_contract_settlement`, scheduled-collection reads.
+- **Registration and availability predicate** — Counterparty-state registry gates.
+- **Handler** — Sale/default handlers record reputation; collections scheduled.
+- **Engine mutation / Night caller** — Collection items settle in Night passes.
+- **Persisted state and invariants** — Reputation state validated at commit.
+- **Observation/alert** — `get_reputation` exposes scores; appeals get enabling tools.
+- **Ledger/NAV settlement** — Receivable/cash post once.
+- **Exact source symbol / evidence class** — engine/reputation.ts, engine/buyer-standing.ts#buyerStandingBlock — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

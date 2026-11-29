@@ -1,39 +1,32 @@
-# Verification — NPC `npc-hansen`
+# Verification — NPC `npc-hansen` (shared market-arena entity)
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+This re-run re-derived every stage from current source. All verdicts are source-verified; no dispatcher, test-suite or model-provider run was performed.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## What was read (direct reads, current tree)
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
-- `lat.md/events-markets.md`
-- `lat.md/marketing-channels.md`
-- `lat.md/enterprise-economics.md`
-- `lat.md/agent-readiness.md`
-- `README.md`
-- `CHANGELOG.md`
-- `src/farmbench/engine/competitor-arena.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/systems.ts`
-- `src/farmbench/engine/facade.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/tools/registry/advanced-systems.ts`
-- `src/farmbench/tools/registry/logistics.ts`
-- `src/farmbench/catalog/data/competitors/competitors.json`
+## Symbol-level verification
 
-## What was verified
+| Claim checked | Current source result | Evidence class |
+| --- | --- | --- |
+| `competitorOpeningEconomics` | Seed-only derivation at `competitor-arena.ts:51-73`; no live farm-state read | source-verified |
+| `createCompetitorArenaState` | Called at run open (`facade.ts:164-172`) | source-verified |
+| `createCompetitorSystem` | Installed as tick system (`systems.ts:211-212`, `facade.ts:288-291`, `dispatcher.ts:459-463`) | source-verified |
+| `advanceCompetitorArenaState` | Exported, no production caller (`:287-295`) | source-verified |
+| `publicCompetitorRows` | Called by `advanced-systems.ts:2039` and `foundation.ts:727` | source-verified |
+| `competitorArenaSummary` | Called by both public market reads | source-verified |
+| `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` | Only read at `competitor-arena.ts:181-184`; absent from `scoring.ts` | source-verified |
+| `competitorQueueBuForDay` | Called at `logistics.ts:472,561,643,1233,1243` | source-verified |
+| `elevatorSlots` | `catalog.competitors[0]` only (`:110-113,134`) | source-verified |
+| `get_competitors` | Registered at `advancedSystemsToolEntries:2084`; always `OK` | source-verified |
+| `shareArenaCapacity` / `clearSharedMarket` / `relativeNavRanking` | No live caller outside `validity/competitors.ts` | source-verified |
+| prior dated reports | Commits dated before this re-run; consulted only for finding IDs | committed-artifact |
+| fixed-seed dispatcher behaviour | Not re-probed (no authorisation) | not re-probed |
 
-- `competitorOpeningEconomics` derives bounded NAV/standing/cash from catalog + seed with no caller input (**source-verified**)
-- `createCompetitorSystem` is installed in the systems pipeline and advances once per completed clock (**source-verified**)
-- `publicCompetitorRows` returns only persisted public competitor records (**source-verified**)
-- `elevatorSlots` writes real `bookedUnits` consumed by the delivery write path (**source-verified**)
-- a direct search of `scoring.ts` finds no arena or `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` reference (**source-verified**)
-- `SLOT_FULL` is emitted by `logistics.ts`, not by the `get_competitors` read (**source-verified**)
+## Resolved versus still reproducing
 
-## What was NOT verified
+- Prior arena-creation/tick/tool-exposure gaps: **resolved** and verified in current source (see README "Now-fixed items").
+- Every active finding in `findings-and-fixes.md` **still reproduces** against current symbols and line numbers; none was carried forward on dated evidence alone.
 
-No fixed-seed 365-day run or public-dispatcher probe was authorized; NPC NAV paths and slot full behavior are source-derived only. `npc-hansen` economics for any specific seed are not quantified here.
-
-## Resolved findings removed from the current finding set
-
-No recently fixed item was found for this entity: `competitor-arena.ts`, `scoring.ts` and the competitor tool entries are unchanged relative to the dated report, and all four findings remain source-verified against current symbols.
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

@@ -1,29 +1,24 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1 — Identity, catalog and acquisition (guardian dog, rerun3)
 
-**Verdict: Mostly functional** (GD-03: cap exists, not absent). Source-verified; runtime not re-probed.
+Verified current: `guardian_dog` is a 40000¢/head working animal with no products, capped at 4; cost is capital, never revenue. Verdict: mostly functional (GD-03).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `guardian_dog`/`Guardian dog`, 40000¢/head, working-animal classification, no product | `catalog/data/animals/animals.json`, `catalog/animals.ts:17` | source-verified |
-| 0–4 limit via `WORKING_DOG_CAP = 4` in housing + buy caps | `livestock-constants.ts:10/:58`, `registry-livestock-sales.ts:1323/:1478` | source-verified |
-| `buy_livestock` head-only schema; fifth dog refused with specific code | `registry-livestock-sales.ts:1403`, `:1472-1485` | source-verified |
-| Cost booked as capital/labour, never as revenue/saleable asset | `registry-livestock-sales.ts` ledger path, `livestock-sale-gate.ts:274` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Catalog id/cost/no products | `animals.json#guardian_dog` (`purchase_price_cents_per_head:40000`, `products:[]`, `units:'0-4 working dogs'`) | source-verified | pass |
+| Animal id set | `catalog/schemas.ts#ANIMAL_IDS` includes `'guardian_dog'` | source-verified | pass |
+| 4-dog cap | `livestock-constants.ts#HERD_HOUSING_CAPS.guardian_dog=WORKING_DOG_CAP=4`; `registry-livestock-sales.ts` buy-side | source-verified | GD-03 |
+| Working-animal flag persisted | `registry-livestock-sales.ts` buy handler persists working-animal identity and yard siting | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_livestock` with `speciesId`, `head`; `get_herd_status` publishes dog count.
-- **Registration/availability:** one livestock-domain entry; fifth purchase rejected before ledger.
-- **Handler:** `buyLivestock` checks species cap (`registry-livestock-sales.ts:1458-1485`), returns `WORKING_DOG_LIMIT_EXCEEDED` at `:1478`.
-- **Engine mutation:** `createLivestockSystem` creates stable herd ids; ledger debit livestock/equipment, credit cash.
-- **Scheduler/Night:** ticks via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** dog herd row; `state/invariants.ts:104`.
-- **Observation/alert:** herd status; no sale/asset value from a dog.
-- **Ledger/NAV:** 40000¢/head capital cost carried in NAV, never a receivable.
-- **Exact symbols:** `parseAnimalCatalog` `catalog/animals.ts:17`; `WORKING_DOG_CAP` `livestock-constants.ts:10`; `HERD_CAPACITY_CAPS` `registry-livestock-sales.ts:1323`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `buy_livestock(speciesId:'guardian_dog', head)`.
+- **Handler:** cap check returns `WORKING_DOG_LIMIT_EXCEEDED` for a 5th dog before ledger; posts equipment/cash once.
+- **Mutation/Night:** herd persisted with working-animal identity; `predation.ts#assignedGuardianReduction` reads it.
+- **Observation/settlement:** herd status in `buildObservation`; capital in NAV, never receivable.
 
-## §3 checks
+## Findings / now-fixed
 
-Distinct working-animal species and cost (pass). 0–4 limit enforced (GD-03: brief's "no cap" is stale). Cost never booked as revenue (pass).
+- GD-03 (Medium): cap of 4 exists; brief's "no cap" premise is stale.
+- Now-fixed: 40000¢/head booked as capital only; no saleable asset minted.

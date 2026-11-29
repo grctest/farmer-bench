@@ -1,50 +1,39 @@
-# Entity readiness — `skid_loader_forks` (Skid loader pallet forks)
-**Overall verdict: Partially functional.** Technical support: source-verified end to end with one Medium workflow gap and one Low observation drift. Economic viability: not evidenced by a per-entity fixed-seed path.
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed for this audit.
-## Evidence classes used here
+# Skid loader pallet forks — individual-entity readiness audit (re-run vs current source)
 
-- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
-- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
-- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
-- **historical** — prior report content; cannot establish current status.
+Entity: `skid_loader_forks` (1.2 m, 165,000¢ new / 82,500¢ used / 4,400¢ per month lease), distinct from base `skid_loader`. Re-audited 2026-11-28; every claimed gap re-derived from current `src/` and `lat.md/`.
 
-Source-derived arithmetic can prove an impossibility, but cannot prove that a dispatcher path succeeds.
-## Scope guardrails
+## Verdicts
+- **Overall: Partially functional.** Catalog identity/prices/lead, acquisition/configure, construct work, wear/service, observation, resale/NAV and guard paths are live. Four gaps remain: configure-before-bind fails closed, economics not evidenced, fuel attribution/rate drift, and the "material-handling" framing implies an operation the catalog does not expose.
+- **Technical support: Partial** — `equipment.json:493-518`, `EQUIPMENT_OPERATIONS construct`, used mint 58/2000 h, construct completion (`infrastructure-assets.ts:1190`), per-machine NAV are source-verified. Residual: FRK-02…05.
+- **Economic viability: Not verifiable from source-only.** No fixed-seed public-dispatcher probe was authorized and no per-attachment margin is published.
 
-Only `skid_loader_forks` and the `construct` work it enables are in scope. The base skid loader, structures and contractors are examined only where an attachment action depends on them. The three attachments are proven distinct by catalog id and machine record, never collapsed into a caller label.
-
-## Findings summary
-
-| ID | Severity | Finding |
-|---|---|---|
-| FRK-02 | Medium | Configure-before-bind workflow refused |
-| FRK-03 | Medium | Entity economics and repeatability not evidenced |
-| FRK-04 | Low | Fuel attribution and published-rate drift |
-| FRK-05 | Low | Prompt framing implies an operation the catalog does not expose |
-
-## Now-fixed items
-
-| ID | Prior severity | Finding |
-|---|---|---|
-| FRK-01 | was High | RESOLVED — attachment-specific construct gate unreachable from public tool |
-| FRK-DOC | was Low | RESOLVED — repair-quote basis documentation drift |
-
-## Stage index
-
-| # | Stage | Verdict | Findings |
+## Re-run finding status (do not inherit stale list)
+| ID | Severity | Status | Current-source basis |
 |---|---|---|---|
-| 01 | [Identity and catalog](stage-01-identity-catalog.md) | Functionally supported in source | none |
-| 02 | [Acquisition and distinctness](stage-02-acquisition-distinctness.md) | Functionally supported in source | none |
-| 03 | [Configuration and mount](stage-03-configuration-mount.md) | Partially functional | FRK-02 |
-| 04 | [Construction work enabled](stage-04-construction-work.md) | Functionally supported in source | none |
-| 05 | [Field conditions and wear](stage-05-field-conditions-wear.md) | Partially functional | FRK-04 |
-| 06 | [Service, repair and lay-up](stage-06-service-repair-layup.md) | Functionally supported in source | none |
-| 07 | [Observation and alerts](stage-07-observation-alerts.md) | Partially functional | FRK-04 |
-| 08 | [Resale and NAV](stage-08-resale-nav.md) | Functionally supported in source | none |
-| 09 | [Failure modes and recovery](stage-09-failure-modes-recovery.md) | Functionally supported in source | none |
-| 10 | [Profit, invariants and repeatability](stage-10-profit-invariants-repeatability.md) | Partially functional | FRK-03, FRK-05 |
+| FRK-01 | High | **RESOLVED** | `start_work_order` schema includes attachment selectors; enforced in `registry-work-orders.ts:320-332` / `machine-capability.ts:347-386`. |
+| FRK-02 | Medium | **OPEN** | `machinery-configure.ts:147-165` fails closed without explicit `operation` or live bound order. |
+| FRK-03 | Medium | **OPEN** | `README.md:3-5`; no seed-1 forks driver or per-attachment profit figure. |
+| FRK-04 | Low | **OPEN** | Loader fuel stamp returns `{}` (`registry/machinery.ts:157`); catalog fields null (`equipment.json:503,517`); 5 L/h fallback (`machinery-system.ts:106`); `pumpRateLPerHour: null` (`registry/machinery.ts:748`). |
+| FRK-05 | Low | **OPEN** | `equipment.json:493-518` publishes only `construct`; no material-handling operation or settlement. |
+| FRK-DOC | Low | **RESOLVED** | `lat.md/machinery-labor.md:15,61` now names both repair-quote bases. |
 
-## Artifacts
+**Open count: 4 (Medium 2, Low 2). Now-fixed: 2 (FRK-01, FRK-DOC).**
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, resolved items.
-- [verification.md](verification.md) — symbol-level verification and evidence classes.
+## Persona / evidence basis (all stages)
+| Item | Value |
+|---|---|
+| Seed | None executed. Runtime **not re-probed**. |
+| Ruleset | `standard` (default). |
+| Opening scenario | `standard`. |
+| Horizon | 365 days / 4 phases / 1460 ticks. |
+| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
+
+## Stage documents
+`stage-01-identity-catalog.md` · `stage-02-acquisition-distinctness.md` · `stage-03-configuration-mount.md` · `stage-04-construction-work.md` · `stage-05-field-conditions-wear.md` · `stage-06-service-repair-layup.md` · `stage-07-observation-alerts.md` · `stage-08-resale-nav.md` · `stage-09-failure-modes-recovery.md` · `stage-10-profit-invariants-repeatability.md`
+
+## Supporting documents
+- `findings-and-fixes.md` — open findings, exact fixes, regressions, now-fixed items.
+- `verification.md` — evidence matrix, evidence classes, non-probes, resolved-claim diff.
+
+## Scope guardrails observed
+No source, test, catalog, config, `lat.md/`, prompt or reference artifact was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe. Prior reports consulted only after current-source findings were formed.

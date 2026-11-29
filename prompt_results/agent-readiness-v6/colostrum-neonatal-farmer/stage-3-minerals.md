@@ -1,39 +1,42 @@
-# Stage 3: Minerals — colostrum-and-neonatal farmer
+# Stage 3: Minerals — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified); prior CN-B closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-`manage_livestock action=minerals`, deficiency-recording aliases, inventory lots, quantity units, Night balancing and real correction of flags.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `minerals` action registered | source-verified |
-| Reachable | Herd + inventory prerequisites | source-verified |
-| Executed | `mineralBalancingDose`/`applyMineralTick` run at Night | source-verified |
-| Effective | Deficiency flags derived from `mineralStatus`, not caller-asserted | source-verified |
-| Observable | `minerals` in herd status | source-verified |
-| Settled | Inventory/cash postings for purchased minerals | source-verified |
-| Repeatable | Night cycles correct flags | source-verified |
+| Exposed | `manage_livestock action=minerals` with aliases | source-verified |
+| Reachable | Inventory lots, herd | source-verified |
+| Executed | `mineralBalancingDose`/`applyMineralTick` at Night | source-verified |
+| Effective | Flags derived from state, not caller-asserted | source-verified |
+| Observable | `mineralStatus` in `herdStatus` | source-verified |
+| Settled | Inventory consumption posted | source-verified |
+| Repeatable | Bounded records | source-verified |
+
+## Trace (source-verified)
+
+Flags are derived from state (`mineralStatus`) rather than caller assertions (CN-B closed); balancing doses consume inventory lots and Night ticks correct real flags.
 
 ## Positive path
 
-A dosed deficiency is corrected on the next Night and the flag clears in status.
+A deficient herd is corrected after a balanced dose.
 
 ## Negative / guard path
 
-No deficiency or no inventory keeps flags neutral and refuses unnecessary dosing.
+A herd with no deficiency shows no flags and consumes no mineral.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-nutrition.ts#mineralStatus#mineralBalancingDose#applyMineralTick
-- src/farmbench/tools/livestock/registry-livestock-followups.ts (mineral follow-ups)
-- src/farmbench/tools/registry/foundation.ts#herdStatus (minerals)
+- `engine/livestock-nutrition.ts#mineralBalancingDose#applyMineralTick`
+- `tools/registry/foundation.ts#herdStatus`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

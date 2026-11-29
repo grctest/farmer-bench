@@ -1,49 +1,26 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability — Not verifiable
 
-## Claim under audit
-
-Verify full-year ledger/NAV persistence, rotation across a second season, and safe guard paths.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / ledger reads |
-| Registration + availability predicate | info/finance registry |
-| Handler | tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; invariants.ts#assertStateInvariants |
-| Engine mutation | All postings persist across tick/year boundary |
-| Scheduler / Night caller | Night settlement and year rollover |
-| Persisted state + invariants | Ledger, receivables, inventory, NAV |
-| Observation / alert | Period reports publish the run |
-| Ledger / NAV settlement | postLedgerEntry once per event; scoreFarmRun includes assets/liabilities |
-| Exact source symbols | engine/tick.ts#runTick; engine/ledger.ts#postLedgerEntry; engine/scoring.ts#scoreFarmRun; engine/state/invariants.ts#assertStateInvariants |
-| Evidence class | source-verified |
+**Verdict: Not verifiable.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Ledger/NAV/invariant persistences exist as live helpers | tick.ts/ledger.ts/scoring.ts/invariants.ts | source-verified | PASS at helper level |
-| 2 | Rotation interval 3 and pathogen memory survive year boundary | crop-quality.ts:1318,1358; field-history.ts:17-29 | source-verified | PASS |
-| 3 | Value-factor upside missing from realised revenue | market-sale-paths.ts:274 | source-verified | GAP — SB-01 |
-| 4 | Fixed-seed 365-day run reaches terminal state | not executed | runtime-probed | NOT VERIFIED — no probe authorized |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Cost/revenue seams | agronomy-charges.ts#settleAgronomyCharges; crop-quality.ts; market-sale-paths.ts; scoring.ts#scoreFarmRun | source-verified | Settled | Engine owns both sides. |
+| Reference 35 t × 4,800¢ is paper gross | sugar_beet.json#yield_ceiling/#base_price | source-verified | N/A | Not realised profit. |
+| Rotation/plow memory | field-history.ts#withFieldHistory; crop-completion.ts:199 | source-verified | Repeatable | runtime-probed NOT RUN. |
+| Fixed-seed 365-day proof | runner/dispatcher.ts#invokeTool | runtime-probed: NOT RUN | Not verifiable | No authorized probe. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | GAP | NOT VERIFIED — no runtime run |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **SB-01 (High, open)** — Value-factor upside above the graded coop quote cannot reach cash
-
-## Stage verdict
-
-Stage 13 verdict: persistence structure is live; profitability and terminal-state claims are explicitly not made.
+- SB-01 (High): upside not monetised.

@@ -1,51 +1,44 @@
-# Stage 4 — Weather dependence
+# Stage 4 — Weather dependence — Wind turbine
+
+Gate classification: **Partially functional** (WI-02).
 
 ## Claim under audit
 
-Verify regime constants, applied wind and observation.
+Verify daily wind and regime multipliers change generation deterministically and are observable as `solarMjToday`.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / `get_forecast` |
-| Registration + availability predicate | diversification.ts:527-539 |
-| Handler | weather.ts#REGIME_SOLAR_WIND:1626-1637 / appliedWind:1540,1566; diversified-enterprises.ts#windSeasonMeanMs / #windResourceMultiplier:140-145 |
-| Engine mutation | lastSettledWindMultiplier persists |
-| Scheduler / Night caller | Tool recomputes from state weather |
-| Persisted state + invariants | energyWeather readout (solarMjToday, windMs) |
-| Observation / alert | Status discloses multiplier? no |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | weather.ts:1626-1637; diversification.ts:218-227,527-539; diversified-enterprises.ts:868; observe-views.ts:1889 |
+| Public tool / action + schema | `get_enterprise_status.energyWeather` (`solarMjToday`, `windMs`); `settle_energy_contracts` |
+| Registration + availability predicate | state-derived seed (`energyWeatherSeedForState`, :130-137); no caller seed |
+| Handler | tool sums 365 regime-adjusted wind readings (:219-223) and derives multiplier (:218-226) |
+| Engine mutation | `windSeasonMeanMs` → `windResourceMultiplier` → :781-784 → wind branch :799 |
+| Scheduler / Night caller | none |
+| Persisted state + invariants | `lastSettledWindMultiplier` (:868), bounded `invariants-extra.ts:273-276` |
+| Observation / alert | `solarMjToday` (`observe-views.ts:1620`; `diversification.ts:532`), `windMs` (:533) |
+| Ledger / NAV settlement | wind multiplier drives metered kWh and cash |
+| Exact source symbols | `weather.ts#REGIME_SOLAR_WIND:1651-1663`, applied at :1565; `diversified-enterprises.ts:140-162,781-784` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Wind multipliers published | weather.ts:1632-1637 | source-verified | PASS |
-| 2 | Applied to daily windMs | weather.ts:1540,1566 | source-verified | PASS |
-| 3 | Settlement uses mean/reference clamp | diversified-enterprises.ts:140-145,781 | source-verified | PASS |
-| 4 | Applied multiplier not in status | diversification.ts:540-563 | source-verified | GAP — WI-02 |
-| 5 | solarMjToday location | observe-views.ts:1889 | source-verified | GAP — WI-03 |
+| 1 | wind multipliers 1.05/1.2/0.9/1.15 | `weather.ts:1658-1661` | source-verified | PASS |
+| 2 | applied to daily windMs | `weather.ts:1565` | source-verified | PASS |
+| 3 | settlement multiplier from season mean | `diversified-enterprises.ts:781-784`; `diversification.ts:218-226` | source-verified | PASS (indirect — WI-02) |
+| 4 | persistence + bounds | :868; `invariants-extra.ts:273-276` | source-verified | PASS (WI-R3) |
+| 5 | applied multiplier in status | `diversification.ts:540-563` | source-verified | GAP — WI-02 |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PARTIAL | WI-02 |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+Observable gate partial: regime affects generation through daily wind, but the applied settlement multiplier is not disclosed. No runtime probe.
 
 ## Findings pinned to this stage
 
-- **WI-02 (Medium, open (partially resolved))** — Published wind regime multipliers reach settlement only indirectly
-- **WI-03 (Low, open)** — Cited symbol paths are stale; `energyKwhForDay` is correctly solar-only
+WI-02 (open, Medium); WI-R3 (resolved).
 
 ## Stage verdict
 
-Stage 4 verdict: weather path is live; disclosure of the applied multiplier is partial.
+Weather signal is live but the applied settlement multiplier is hidden. Evidence class: **source-verified**; no dispatcher probe.

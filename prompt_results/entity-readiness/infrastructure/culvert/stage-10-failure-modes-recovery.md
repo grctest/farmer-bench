@@ -1,28 +1,19 @@
-# Stage 10 — Failure modes and recovery
+# Stage 10 — Failure modes and recovery (`culvert`)
 
-Enumerate guards and confirm non-destructive rejection with an actionable path. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Partially functional**. Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Overdue inspection | Night failure + due notice | source-verified | recover via inspect |
-| Failed asset | specific block code with enabling tool | source-verified | recover via repair |
-| Blocked field | `infrastructureFieldGate` names ids | source-verified | clear on repair |
-| Storm at cap | 40% storm / 15% flood cap present but unreachable for assets | source-verified | {pre}-01 |
-| Lien-blocked sale | `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` at sale outlets | source-verified | independent |
-| No mint | rejected repair posts no cash or condition | source-verified | safe |
+| Mode | Gate | Result |
+|---|---|---|
+| Overdue inspection | Night draw + repeated due notice | Partial (CUL-05) |
+| Failed asset | `INFRASTRUCTURE_FAILED*` + field block | Pass (CUL-04 limits disclosure) |
+| Blocked field work | structured gate with repair tool | Pass |
+| Lost drainage service | tiled fields only | Partial (CUL-07) |
+| Storm damage | no live caller | Fail (CUL-01) |
+| Flood exposure | live; protection refuses id | Partial (CUL-03) |
+| Duplicate repair | `NO_REPAIR_NEEDED`/`NO_CONSTRUCT_REMAINING` | Pass |
 
-## End-to-end trace
+**Complete trace**: the relevant public tools are inspect/repair/protect/status and work-order tools, each with M/A/E or `*` phase gates → all rejections are coded and non-destructive (`VALIDATION_ERROR`, `UNKNOWN_ID`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`, `UNKNOWN_ASSET`, `NO_FLOOD`) → successful recovery restores condition, failure flag and service derates; rejected repair mints neither condition nor cash because the helper no-ops when `applied === false` → Night failure/pauses/observation as in stages 3-8 → invariants validated at night close → NAV restored once on repair. Exact symbols: `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `infrastructureFieldGate`, `protectAssetsFromFlood`.
 
-- **Exposed**: rejection codes from tools and scheduler
-- **Reachable**: guards reachable except asset storm path
-- **Executed**: rejections are synchronous and non-destructive
-- **Effective**: no state change on rejection
-- **Observable**: codes name enabling tool
-- **Settled / durable**: ledger unchanged on rejection
-- **Repeatable**: retry after repair succeeds
-
-## Verdict
-
-Partially functional. Finding: CUL-01, CUL-02, CUL-04 (open).
+**Findings**: CUL-01, CUL-03, CUL-04, CUL-05, CUL-07 remain open.

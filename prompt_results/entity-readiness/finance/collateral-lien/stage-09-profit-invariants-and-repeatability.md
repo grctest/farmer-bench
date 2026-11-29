@@ -1,25 +1,30 @@
-# Stage 09 — Profit, invariants and repeatability
+# Stage 9 — Profit, invariants and repeatability — collateral and lien
 
-Reconcile a fixed-seed year and second year; separate technical support from economics. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Not evidenced**. Guard and marker durability are source-verified; no fixed-seed collateral-specific driver publishes borrowing-base or payoff cash continuity. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Ledger/NAV | postLedgerEntry; scoring.ts computeNav | source-verified | live |
-| Invariants | assertStateInvariants | source-verified | enforced |
-| Runtime | no fixed-seed run | not re-probed | unestablished |
+| Markers survive tick/year boundary | source-verified | applications persistence | present |
+| Balanced ledger, NAV guards | source-verified | `postLedgerEntry`, `assertStateInvariants` | present |
+| No collateral economics driver | source-verified | `runner/lifecycle-drivers*.ts` grep | gap |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: n/a
-- **Reachable**: n/a
-- **Executed**: source trace only
-- **Effective**: no runtime confirmation
-- **Observable**: collateral fields present
-- **Settled / durable**: source-verified only
-- **Repeatable**: **not verifiable**; technical partial, economics unestablished
+| Gate | Trace |
+|---|---|
+| Public tool/action | full-season replay (not run) |
+| Exact schema | n/a |
+| Registration / availability | n/a |
+| Handler | n/a |
+| Engine mutation | n/a |
+| Scheduler/Night caller | source-verified only |
+| Persisted state / invariants | ledger/NAV |
+| Observation / alert | n/a |
+| Ledger / NAV settlement | balanced by construction |
+| Exact source symbols | `postLedgerEntry`, `computeNav`, `assertStateInvariants` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Not verifiable at runtime. Finding: open findings above.
+## Findings raised here
+Economics-evidence gap; source-verified.

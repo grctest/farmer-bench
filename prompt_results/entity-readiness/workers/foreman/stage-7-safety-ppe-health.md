@@ -1,41 +1,37 @@
-# Stage 7: Safety, PPE and health
+# Stage 7 — Safety, PPE and health
 
-## Auditor stance
-
-Seed `farmbench-audit-049-foreman`, 365 days. **Stage verdict: Functional (FOR-03 Low).** Evidence: source-verified. Runtime not re-probed.
+Scope: verify injury can remove the foreman and delegated work stays queued rather than silently completing. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Injury roll | `rollInjury` private (`labor-system.ts:184`, caller `:941`) | source-verified | sets `WorkerState.injury` (FOR-03 citation drift) |
-| Availability gate | `workerAvailable` (`labor.ts:270-277`) | source-verified | injured worker dropped from schedule |
-| PPE/cert gates | `operatorQualifiedForOperation` (`scheduler/index.ts:372-377`), compliance notices | source-verified | spray certs required for hired spray; foreman blocklist still applies |
-| Fatigue interaction | `fatigueGainForHours` (`labor.ts:107-109`), injury draw | source-verified | fatigue accrues and feeds risk |
-| Queued recovery | `get_task_queue`/`delegate_work_order` | source-verified | injured foreman's delegated work stays queued for owner/another hand |
+| Injury roll | private `rollInjury` (`labor-system.ts:184`, live caller near `:941`) | source-verified | sets `WorkerState.injury` (FOR-03 citation drift) |
+| Availability gate | `workerAvailable` (`labor.ts:418-425`) | source-verified | injured worker dropped from schedule |
+| PPE/cert gate | `operatorQualifiedForOperation` (`scheduler/index.ts:372-377`) | source-verified | spray certs for hired operators; blocklist still applies |
+| Fatigue interaction | `fatigueGainForHours` (`labor.ts:136-141`), injury draw | source-verified | fatigue feeds risk |
+| Queued recovery | `get_task_queue`, `delegate_work_order` | source-verified | injured foreman's work reassignable |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | `rest_worker`/`rest_until_fit` and safety tools registered once; injury is seeded at Night. |
-| Reachable | Injured foreman cannot be bound via `workerAvailable`; no caller-forged injury value. |
-| Executed | Night injury roll → persisted `WorkerState.injury`; scheduler gate fails closed. |
-| Effective | Injured foreman does not silently complete work; queued work has an owner/other-hand reassignment path. |
-| Observable/recoverable | `get_worker_exposure` publishes injury/fatigue; recovery named by tools/alerts. |
-| Settled/durable | Injury state persists on `WorkerState` through Night. |
-| Repeatable/economical | Deterministic seeded injury draw; no run executed. |
+| Public tool/action + schema | `rest_worker`/`rest_until_fit`, safety tools |
+| Registration / availability | dispatcher/observe registries; injury seeded, not caller-forged |
+| Handler | Night injury roll → persisted `WorkerState.injury` |
+| Engine mutation | scheduler gate fails closed at bind and progress |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | injury state survives ticks |
+| Observation / alert | readiness view publishes injury/fatigue; recovery named |
+| Ledger/NAV settlement | comp claim posted to insurance/cash when covered |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
-
-`rollInjury` is module-private (`labor-system.ts:184`) with a live caller at `:941` — FOR-03 is a citation issue, not a dead mechanic. When injury is set, `workerAvailable` returns false (`labor.ts:273`) and `operatorQualifiedForOperation` re-checks availability at every progress tick (`scheduler/index.ts:293-294`), so an injured foreman's queued work does not silently complete.
-
-## Stage findings and fixes
+## Findings
 
 FOR-03 (Low). See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: a seeded injury sets `WorkerState.injury` and the foreman is dropped from `workerAvailable`.
-- Negative: a safe draw leaves no injury; an injured foreman's delegated work stays queued with a specific recovery tool.
+- Positive: seeded injury sets `WorkerState.injury` and drops the foreman from `workerAvailable`.
+- Negative: safe draw applies no injury; injured foreman's delegated work stays queued.
 - Probe status: **not run**.

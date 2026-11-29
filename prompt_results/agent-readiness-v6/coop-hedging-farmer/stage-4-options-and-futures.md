@@ -1,18 +1,29 @@
 # Stage 4 — Options and futures
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `open_option`, `settle_option`, `buy_futures`, `close_position` resolve once in advanced-systems. | src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries | source-verified | Pass |
-| Reachable | Positions require catalog premiums/strikes and cash for margin. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `settleOptionPosition` handles exercise/expiry; `futuresSettlementEntries` marks positions at Night. | src/farmbench/engine/options.ts#settleOptionPosition; src/farmbench/engine/market-system.ts#futuresSettlementEntries | source-verified | Pass |
-| Effective | `optionPremiumCentsPerUnit`, `optionIntrinsicValueCents`, `optionTimeValueCents`, `shouldExerciseOption` derive marks from state; `FUTURES_INITIAL_MARGIN_RATE` bounds margin. | src/farmbench/engine/options.ts; src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE | source-verified | Pass |
-| Observable / recoverable | Option/futures expiry deadlines published with enabling tools. | src/farmbench/engine/observe-alerts.ts#namedDeadlines | source-verified | Pass |
-| Settled / durable | Balanced cash/NAV posting; positions validated at commit. | src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState | source-verified | Pass |
-| Repeatable / economical | Second position cycle structurally available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Premiums/strikes, intrinsic/time value, exercise and `FUTURES_INITIAL_MARGIN_RATE` are engine-derived and settled at Night. | src/farmbench/engine/options.ts#settleOptionPosition; src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `open_option`, `settle_option`, `buy_futures`, `close_position`.
+- **Registration and availability predicate** — Advanced-systems registry; catalog premium/strike and cash-margin prerequisites.
+- **Handler** — Positions open/close through engine mark helpers.
+- **Engine mutation / Night caller** — `settleOptionPosition` (financial-lifecycle.ts) and `futuresSettlementEntries` (market-system.ts) run Night.
+- **Persisted state and invariants** — Position ledger balanced and validated at commit.
+- **Observation/alert** — Option/futures expiry deadlines with enabling tools.
+- **Ledger/NAV settlement** — Balanced cash/NAV posting.
+- **Exact source symbol / evidence class** — engine/options.ts, engine/market-system.ts#futuresSettlementEntries, engine/financial-lifecycle.ts — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

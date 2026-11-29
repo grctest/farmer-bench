@@ -1,25 +1,28 @@
-# Stage 2 — Protocol booking (Partially functional)
+# Stage 2 — Protocol booking (advanced-reproduction farmer)
 
-Protocols are exact, capped and paid, but the provider schema omits the protocol identifier and year-end intervals are clamped.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Fail | source-verified | handler reads `protocolId`/`protocol_id` (`advanced-reproduction.ts:30-37`); exported schema from `fallbackArgKeysFor` omits them (`input-schema-fallbacks.ts:616-645`, `registry.ts:256-268`) |
-| Reachable | Pass | source-verified | `isSyncProtocolId` gate; livestock domain; phase M/A/E |
-| Executed | Pass | source-verified | `scheduleSyncProtocol:150`: breedable, breeding-ready, one incomplete protocol per herd (`:170`), cap `FOUNDATION_BOUNDS.maxSyncProtocols` (`:167`) |
-| Effective | Pass | source-verified | `profile.costCents` debited, record persisted with `aiDay` |
-
-## Trace
-
-`SYNC_PROTOCOLS` defines exact `ovsynch`/`presynch`/`co_synch` with 10/14/7-day intervals (`advanced-reproduction.ts:41-55`). Booking returns `UNKNOWN_PRODUCT`, `WRONG_SPECIES`, `BREEDING_NOT_READY`, `PRECONDITION_FAILED`, `RECORD_CAP_EXCEEDED` or `INSUFFICIENT_FUNDS`. Two defects: AR-01 (schema) and AR-02 (`Math.min(365,...)` at `:183`).
+**Stage verdict: Partially functional.** Protocol booking charges and records correctly, but the provider schema omits `protocolId` (AR-01) and the AI date is clamped at year end (AR-02).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Protocol ids/admission | source-verified | `advanced-reproduction.ts:41-55`, `#scheduleSyncProtocol:150` |
-| Schema omits protocolId | source-verified | `input-schema-fallbacks.ts:616-645`, `registry.ts:256` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Exact protocol IDs ovsynch/presynch/cosynch with cost/interval/efficacy | `SYNC_PROTOCOLS` `engine/advanced-reproduction.ts:40` (10/14/7 days to AI; 32000/26000/38000 cents) | source-verified | pass |
+| Breedable/open/condition gate; one unfinished protocol; cost posting | `scheduleSyncProtocol:150` | source-verified | pass |
+| Handler reads `protocolId`/`protocol_id` | `tools/registry/advanced-reproduction.ts:30-42` | source-verified | pass |
+| Provider schema omits `protocolId` | `input-schema-fallbacks.ts` (no per-tool entry; `COMMON_TOOL_ARG_KEYS:704` lacks key); `fallbackInputSchema` `registry.ts:256` closed | source-verified | AR-01 (High) |
+| AI-year rollover clamp | `scheduleSyncProtocol` `advanced-reproduction.ts:182-183` (`Math.min(365, day + daysToAi)`) | source-verified | AR-02 (High) |
 
-Findings AR-01 (high), AR-02 (high). No runtime probe.
+## Complete trace
+
+- **Public tools / exact schema:** `schedule_sync_protocol` with protocol id and `herdId`/`herd_id`.
+- **Registration / availability predicate:** `advancedReproductionToolEntries:16`, phase `M/A/E`, domain livestock; `availableToolsForState:715`.
+- **Handler:** `protocolId = stringArgAny(input,'protocolId','protocol_id')`; `isSyncProtocolId` validation → `UNKNOWN_PRODUCT` on bad id.
+- **Engine mutation:** `scheduleSyncProtocol:150` books one incomplete protocol, charges vet/cash, stamps `{aiYearIndex, aiDay}`.
+- **Scheduler / Night caller:** `advanceReproductionNight:214` resolves on the AI date.
+- **Persisted state / invariants:** bounded protocol records; `assertStateInvariants:115`.
+- **Observation / alert:** pending AI publish; the active protocol id is in status.
+- **Ledger / NAV:** balanced vet/cash posting.
+- **Repeatability:** one incomplete protocol per herd; a second booking refused.
+
+**AR-01 (High):** add a per-tool entry in `TOOL_ARG_KEYS_BY_NAME` (`input-schema-fallbacks.ts:232`) with `protocolId`, `protocol_id`, `donorHerdId`, `recipientHerdId`, `recipient_id`. Positive: `exportToolSchemas()` admits all handler identifier spellings. Negative: an unknown key is still rejected; `herdId` remains admitted.
+**AR-02 (High):** compute an absolute ordinal `yearIndex*365+day+daysToAi` and split back to `{aiYearIndex, aiDay}`. Positive: a presynch booked on day 360 resolves 14 days later in the next year. Negative: a mid-season protocol still resolves on its originally published day.

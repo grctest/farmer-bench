@@ -1,12 +1,15 @@
-# Stage 5 — Settlement (pollination-contract timing)
+# Stage 5 — Settlement (pollination-contract-timing farmer)
 
-**Intent.** Aligned flowering should pay the full fee (`lat.md/livestock.md#Apiary`).
+**Purpose.** Does aligned flowering pay the full fee, and does settlement actually fire?
 
-**Source-verified [S].** `bees.ts:1455-1538` settles on night of `endDay`: `deliveredColonyIds` requires a seam field, a sensitive crop stand, flowering stage/GDD, `bloomOverlapDays > 0`, and live colony population/health. `feeFactor = (1-fallout.feeDockShare) × clamp(forageIndex, 0.4, 1) × coverage`; `settlementCents = feeCentsPerHive × fulfilledColonies × feeFactor` with safe-integer guard. Result records `settlementKind: 'delivery'`, `deliveryBasis` text and `settlementCents`.
+## What works
 
-**Runtime probe [R].** With all colonies delivered, clean forage and no fallout, `feeFactor = 1` → full per-hive fee; drought severity 0.8 cuts `forageScale` to 0.44.
+At contract `endDay` Night (`bees.ts:1459-1601`), `deliveredColonyIds` requires a seam field with a live stand (`stage !== 'failed'`), `pollinationSensitivity > 0`, `flowering` via `stageForGdd` and `bloomOverlapDays > 0`, plus a living colony (`:1468-1491`). `feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage` (`:1531-1536`), and `settlementCents = round(fee * fulfilledColonies * feeFactor)` (`:1538-1547`). Ledger posts cash/custom_work or contractor expense (`:1613-1650`), standing is credited on delivery (`:1654-1669`), and `deliveryBasis` records the exact basis (`:1559-1566`). `source-verified`; `lat.md/livestock.md#Pollination booking-fee fallback`.
 
-**Findings.**
-- **Low (F38-04) [S]** — the `deliveryBasis` string is in the contract result but not in `get_apiary_quality`. **Fix:** add to quality row.
+## What is broken / missing
 
-**Resolved:** settlement fires and pays out on real bloom overlap — confirmed live.
+No open finding. Settlement is a real state/ledger mutation.
+
+## How to fix
+
+No fix required.

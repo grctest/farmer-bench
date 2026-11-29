@@ -1,32 +1,33 @@
-# Stage — Failure modes and recovery (flower_seed_and_plugs)
+# Stage — Failure modes and recovery — Flower seed and plug SKUs — Fully functional
 
-Guards for unknown SKU, insufficient cash, stock cap/supplier constraint, deposit-without-delivery, cancellation, wrong-crop lot, no seed at plant order and license refusal are specific and non-destructive; no double-post or inventory mint on rejection found.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Insufficient inventory/cash | input-market.ts#requireSeedInventoryForPlantOrder; INSUFFICIENT_FUNDS | source-verified | present |
-| Identity/license | SEED_LICENSE_REQUIRED, LICENSE_REQUIRED | source-verified | present |
-| Rollback | #cancelInputOrder posts nothing | source-verified | present |
+| Unknown SKU / insufficient cash / stock cap specific | SV | `input-market.ts#placeInputOrder/#supplierConstrainedQuantity` | PASS |
+| Deposit without delivery / cancel recoverable | SV | `input-market.ts#cancelInputOrder` | PASS |
+| Wrong-crop lot / no seed at plant / license refusal specific | SV | `registry-work-order-planting.ts:872-914; varieties.ts:334` | PASS |
+| No mint/double-post/plant-without-seed path | SV | `input-market.ts#consumeSeedInventoryForPlantOrder` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input`, `plant_field`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Guard returns code without mutation.
-- **Engine mutation:** None on reject.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** No mint on reject.
-- **Observation:** Enabling tool disclosed.
-- **Ledger/NAV:** Nothing posted on reject.
+- **Tool**: All order, cancel, relicense and plant actions.
+- **Schema**: Aliases admitted; validation precedes mutation.
+- **Availability**: Guards are specific codes with enabling tools.
+- **Handler**: Each guard returns state unchanged (or a marker) with a specific code.
+- **Mutation**: Non-destructive on failure; retry uses the disclosed enabling tool.
+- **Night**: No orphaned in-transit orders after cancellation.
+- **State**: No phantom inventory minted.
+- **Observation**: Rejections disclose next enabling tool.
+- **Ledger**: No double-post on retry.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

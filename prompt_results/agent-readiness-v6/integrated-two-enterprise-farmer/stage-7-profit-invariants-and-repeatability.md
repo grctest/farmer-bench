@@ -1,48 +1,48 @@
 # Stage 7 — Profit, invariants and repeatability
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Not verifiable** (economics); technical support partially functional (F19-02).
 
 ## Scope
 
-Keep both domains valid through the year, reconcile combined NAV and shared costs, and repeat the seam cycle; a coexistence count is not proof that the cross-domain flow changed production or cash.
+Keep both domains valid through the year, reconcile combined NAV and shared costs, repeat the seam cycle; a coexistence count is not proof the cross-domain flow changed production or cash.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | source supports both domains' tools and settlement. | source-verified |
-| Reachable | Tools gated on real domain state. | source-verified |
-| Executed | Handlers/Night systems run. | source-verified |
-| Effective | `harvestPollination` reaches settled value; forage budget advisory (F19-02). | source-verified |
-| Observable/recoverable | `buildObservation` discloses both domains. | source-verified |
-| Settled/durable | `assertStateInvariants` across both domains at commit/tick. | source-verified |
-| Repeatable/economical | Second seam cycle proposed but not re-probed; combined margin not measured. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All two-domain tools registered. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Pass |
+| Reachable | Domains coexist and activate from state. | `active-domains.ts#activeDomains`; `state/types.ts#FarmState` | source-verified | Pass |
+| Executed | Handler→engine→ledger chains verified per stage. | `tick.ts#runTick`; `systems.ts#createStandardSystems` | source-verified | Pass |
+| Effective | Cross-domain flows real (pollination F19-01 fixed); forage budget advisory (F19-02). | `crop-completion-harvest.ts:1004-1047`; `forage.ts#forageAlerts` | source-verified | Partial |
+| Observable / recoverable | Observation covers both enterprises. | `engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Mixed-domain invariants asserted; no runtime confirmation. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second seam cycle structurally available; **no fixed-seed 365-day run**, so combined profitability not measured. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** both domains' work/sale tools.
-- **Registration and availability predicate:** Domain/capacity prerequisites.
-- **Handler:** Seam handlers mutate state and post ledger entries.
-- **Engine mutation:** Canonical `runTick` advances both domains in fixed system order.
-- **Scheduler / Night caller:** Canonical scheduler and Night systems.
-- **Persisted state and invariants:** `assertStateInvariants` holds for coexisting domains.
-- **Observation / alert:** `buildObservation` projects both domains.
-- **Ledger / NAV / settlement:** Combined NAV via `scoreFarmRun`; separate lot settlement.
+- **Public tool / action and schema:** see stages 1–6.
+- **Registration / availability predicate:** both domains active.
+- **Handler:** verified per stage.
+- **Engine mutation:** feed/pollination/manure/honey/sales mutations traced.
+- **Scheduler / Night caller:** canonical ordered systems with shared capacity.
+- **Persisted state / invariants:** mixed-domain invariants after mutation/tick.
+- **Observation / alert:** dual-domain observation.
+- **Ledger / NAV / settlement:** separate lot cash postings; combined NAV via `scoreFarmRun`.
 
-Exact source symbols: src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
+## Positive path (proposed, not executed)
 
-## Positive path
+Fixed-seed run of bees+crop: place hives, harvest crop with pollination factor, harvest/sell honey, assert both domains valid and positive combined NAV.
 
-Repeat the seam cycle; assert both domains remain valid, combined NAV reconciles and no duplicate posting.
+## Negative / guard path (proposed, not executed)
 
-## Negative / guard path
+Feed beyond budget and assert a specific warning (currently fails per F19-02); settle a lot twice and assert no duplicate cash.
 
-Feed beyond the forage budget; assert enforcement or disclosure (F19-02) with unchanged cash.
+## Findings touching this stage
 
-## Findings raised in this stage
-
-None; economic viability not verifiable from source alone. See `findings-and-fixes.md`.
+- **F19-02 (Medium)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no combined margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; no dispatcher run; terminal state/invariants/combined profitability **not runtime-probed**.

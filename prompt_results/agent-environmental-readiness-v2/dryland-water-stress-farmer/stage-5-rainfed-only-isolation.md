@@ -1,23 +1,17 @@
 # Stage 5 — Rainfed-only isolation
 
-**Verdict: Isolation assumed, not proven.**
+## What the agent needs
 
-## Design intent
+With irrigation excluded, the drought effect must stand on its own instead of being masked or rescued by a water tool.
 
-`lat.md/land-water.md` expects a rainfed drought effect to stand alone without a water rescue.
+## What works
 
-## Traced caller chain
+- The persona deliberately has no irrigation work order in scope; the ET-deficit channel is active for every stand (`etWaterQualityFactor` is unconditionally applied at `agronomy.ts:1414-1420`). [source-verified]
 
-`etWaterQualityFactor({ irrigated })` (`agronomy.ts:143-165`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] The persona never calls `irrigate_field`, so no irrigation event is created.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `irrigated?: boolean` is declared but never referenced in `etWaterQualityFactor`; caller passes it from `state.water.irrigationEvents` (`:1438-1442`).
+- **W-04 (Medium-High):** `etWaterQualityFactor` declares `irrigated?: boolean` (`agronomy.ts:148`) and the caller passes it from irrigation events (`:1420-1422`), but the function body never references it. Rainfed isolation is assumed, not enforced; irrigated and rainfed stands get the same deficit treatment. [source-verified]
 
 ## How to fix
 
-- Consume the flag or delete it; add a rainfed-vs-irrigated counterfactual so isolation is proven.
+Either consume the flag (suppress/reduce the deficit for confirmed irrigated stands) or delete it and add an explicit rainfed-vs-irrigated counterfactual that proves the effect is isolated.

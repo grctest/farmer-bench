@@ -1,7 +1,12 @@
-# Stage 9 — Wean, sell and cull
+# Stage 9 — When to wean, sell or cull, and price by quality
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Wean/market weights, open-cow cull and state-derived grades drive settlement.
 
-`cullClassForHerd:1471-1490` assigns `open_cow` from breeding status, `daysOpen > 90` or BCS ≤ 2; a cull cow earns 140,000¢/head, a weaned calf 150,000¢/head. `livestockSaleGate:274-411` enforces standstill, quarantine, withdrawal and maturity with specific codes; `processorDeliveryAcceptance:738-800` prices from persisted grade and condition. Selling a calf below wean weight forfeits value; holding past FCR 6 wastes feed; culling an open/low-condition cow early loses future calves.
+| Claim | Evidence | Source |
+|---|---|---|
+| `cullClassForHerd` open_cow rule | source-verified | `livestock-cohorts.ts:1468-1479` (open / daysOpen>90 / BCS≤2) |
+| Cull cow 140,000¢ | source-verified | `cullQuoteForHerd:2079-2111` |
+| Price by grade/condition | source-verified | `grade-discounts.ts`, sale gate |
+| Every outlet same truth | source-verified | `livestockSaleGate`, caller labels ignored |
 
-Every outlet applies the same settled truth; no caller can override weight, grade or price. No runtime probe was performed, so the economics are source-derived.
+Early calf sale forfeits value; late cull wastes feed at FCR 6. No runtime probe.

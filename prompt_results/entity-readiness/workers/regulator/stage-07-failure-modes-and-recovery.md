@@ -2,36 +2,34 @@
 
 ## Claim under audit
 
-Are missing-key, out-of-range standing, blocked sale, missed-lease-notice and caller-forged-band rejections specific, non-destructive and recoverable?
+Are a missing key, out-of-range standing, blocked sale, missed filing and caller-forged band specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
-| Artifact / symbol | Evidence class | Observation |
+| Failure | Evidence class | Observation |
 |---|---|---|
-| `reputation.ts#getCounterpartyReputation:141-149` | source-verified | missing key → neutral record, non-destructive |
-| `reputation.ts#clampScore:393-400` | source-verified | out-of-range/non-finite → clamped 0..100 / 50 |
-| `reputation.ts#adjustReputation:206-211` | source-verified | empty id → `TypeError`; non-finite delta → `RangeError` |
-| `buyer-standing.ts#buyerStandingBlock:129-136` | source-verified | blacklisted buyer → `BUYER_SUSPENDED` + `appeal_contract_default` |
-| `compliance.ts:354-364` | source-verified | penalty notice names requirement, days late and amount |
-| `reputation.ts:212-222` | source-verified | regulator negative-delta suppression branch (dead — R-01) |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| Missing key | source-verified | neutral 50 fallback in `getReputationScore` |
+| Out-of-range standing | source-verified | clamped in `adjustReputation:199-242` |
+| Blocked sale | source-verified | blacklist/risk gates in `getBuyerStanding:118-123` |
+| Missed filing | source-verified | notice + keyed violation (`compliance.ts:369`) |
+| Same-day repeat / forged band | source-verified | suppression seam unreachable (R-01); band derived from state |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Guard | input validation + clamp + structural blocks | n/a | returns unchanged state on rejection | n/a | invariants hold | specific `code`/notice + enabling tool | no unbalanced ledger | `reputation.ts:206-222`, `buyer-standing.ts:129-136` | source-verified |
-
-Caller-forged band is impossible: `getBuyerStanding` derives score/band/factors from persisted state; no sale tool accepts a regulator score. Missed lease notice is a landlord-seam concern (`landlordReputationKey`), out of regulator scope. The one unsafe guard is R-01 (repeated same-day hit), which is non-destructive to state integrity but over-penalizes.
+| Guard | clamped / forged inputs | state derivation | clean | n/a | no corruption | band | — | `reputation.ts:199-242` | source-verified |
+| Guard | missed filing | keyed violation | bounded hit | Night | marks persist | notice | price factor | `compliance.ts:369` | source-verified |
+| Gap | same-day repeat | reason/key mismatch | second hit | n/a | — | — | −8 | `reputation.ts:217-220` | source-verified (gap) |
 
 ## Verdict
 
-**Partially functional (source)** — guards are specific and non-destructive; R-01 remains. Runtime not re-probed.
+**Partially functional.** Rejection/clamp guards are clean; the dead suppression seam (**R-01**) remains. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: an empty counterparty id throws `TypeError` with no state change. Negative: a repeated same-day violation over-penalizes; test must fail after R-01 fix.
+Positive: a forged band/clamp input leaves state clean. Negative: after R-01, a second same-day violation does not double-hit.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

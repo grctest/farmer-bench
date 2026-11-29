@@ -1,23 +1,35 @@
 # Stage 1 — Orientation
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_coop_equity`, `get_reputation`, `get_shared_market`, `manage_markets`, `get_options`, `get_negotiation_status`, `get_profit_levers` resolve once across finance/markets/advanced groups. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Reads are phase `*`; `manage_markets calendar|bid` is gated by active market domain. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `invokeTool` validates/normalizes before handler; reads derive from persisted co-op/reputation/market state. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
-| Effective | `coopEquityValueCents` and `reputationPriceMultiplier` derive from state, not caller labels. | src/farmbench/engine/coop.ts#coopEquityValueCents; src/farmbench/engine/reputation.ts#reputationPriceMultiplier | source-verified | Pass |
-| Observable / recoverable | `buildObservation` publishes deadlines (co-op capital calls, option expiry, contract delivery) with enabling tools. | src/farmbench/engine/observe-alerts.ts#namedDeadlines | source-verified | Pass |
-| Settled / durable | Read-only stage. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable read surface; economics not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Co-op equity, reputation, market calendar/bid, options and negotiation state derive from persisted engine truth. | src/farmbench/engine/coop.ts#coopEquityValueCents; src/farmbench/engine/reputation.ts#reputationPriceMultiplier | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `get_coop_equity`, `get_reputation`, `get_shared_market`, `manage_markets action=calendar|bid`, `get_options`, `get_negotiation_status`, `get_profit_levers` — phase `*` reads/actions.
+- **Registration and availability predicate** — Market-domain registry entries; read tools gated by state presence.
+- **Handler** — Read handlers resolve contract catalogs, report days and current positions from persisted state.
+- **Engine mutation** — No mutation (orientation).
+- **Scheduler/Night caller** — Not applicable to reads.
+- **Persisted state and invariants** — State validated at commit by `assertStateInvariants`.
+- **Observation/alert** — `buildObservation` publishes opportunities/deadlines.
+- **Ledger/NAV settlement** — No posting.
+- **Exact source symbol / evidence class** — registry/finance.ts#financeToolEntries, registry/markets.ts#marketsToolEntries, registry/advanced-systems.ts#advancedSystemsToolEntries — source-verified
 
 ## Stage verdict
 
-Fully functional.
+Fully functional: orientation reads expose live co-op/position/market state.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

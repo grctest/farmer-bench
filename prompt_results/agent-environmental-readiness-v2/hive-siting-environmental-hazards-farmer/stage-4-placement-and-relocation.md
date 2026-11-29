@@ -1,12 +1,22 @@
-# Stage 4 — Placement and relocation (hive-siting hazards)
+# Stage 4 — Placement and relocation (hive-siting farmer)
 
-**Intent.** `manage_bees place`/`reposition` should move hives to a safer site with a real cost (`lat.md/compliance-trade.md`, `lat.md/community-welfare.md`).
+Verdict: **Broken on placement; relocation fixed** (`F41-02`).
 
-**Source-verified [S].** `manageBeesPlace:58-256` and `manageBeesReposition:1100-1264` compute `hiveMoveStress` (`bees.ts:459`) and `repositionCost` (`apiary-quality.ts:595`), update `placement`/`placementFactor`/`placementConfigured`, and charge cost via ledger (`:1216-1223`). `upsertApiarySeam` (`registry-apiary-upkeep.ts:96-111`) merges seam patches over prior state.
+## What works
 
-**Runtime probe / fix verification [S].** `manageBeesReposition` now sets `siteKind: site` in `targetSeam` (`:1140`) and result (`:1249`) — the older "hazardous siteKind survives relocation" claim is **fixed** for this path. `manageBeesPlace:180-187` still builds the seam patch without `siteKind`, so a prior hazardous `siteKind` survives a new placement; `bees.ts:980-987` then assesses stale hazard.
+- **[S]** `manageBeesReposition` (`tools/livestock/registry-livestock-bees-actions.ts:1100-1223`) sets `siteKind: site` in `targetSeam` (`:1136-1141`), charges a ledger-backed `repositionCost`, applies `hiveMoveStress`, and upserts the seam. The previously reported "hazard survives relocation" defect no longer reproduces.
+- **[S]** `hiveMoveStress` rewards briefed/night moves, and `manageBeesPlace` (`:107-124`) prices distance via `repositionCost` with an `INSUFFICIENT_FUNDS` guard.
+- **[S]** `upsertApiarySeam` (`registry-apiary-upkeep.ts:96-112`) bounds retained seams to 40 and requires an existing colony.
 
-**Findings.**
-- **Medium (F41-02, partially resolved) [S]** — narrow to `manageBeesPlace`: overwrite/clear `siteKind` to the new placement when no caller value is supplied. **Fix:** mirror the reposition fix in `manageBeesPlace`.
+## What is broken / missing for an AI agent
 
-**Resolved:** move cost and stress are real state mutations — confirmed live.
+- **[S]** **`F41-02`:** `manageBeesPlace` posts `placement: site` on the apiary row (`:168-179`) but builds its seam patch from `briefing.seam`/`seamFromPlan` without `siteKind` (`:180-187`), so `upsertApiarySeam` merges over any older `siteKind`. **[S]** `bees.ts:983-992` reads `seam.siteKind`, not `entry.placement` — the new placement's hazard is not applied.
+- **[S]** The public `site` argument only accepts three kinds (`bees.ts#isApiaryPlacement:171-175`), so a hazardous `stock_route`/`water_point` assessment can only be produced by separately supplying a `siteKind` briefing argument — an undocumented two-channel contract.
+
+## Fix
+
+Set/overwrite `siteKind` on every `manageBeesPlace` call (falling back to `site`) and share one site-kind validator between the tool and the assessment engine.
+
+## Evidence
+
+[S] `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:58-207,1100-1223`, `src/farmbench/tools/livestock/registry-apiary-upkeep.ts:96-112`, `src/farmbench/engine/bees.ts:983-992`.

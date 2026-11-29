@@ -1,28 +1,16 @@
-# Stage 1 — Orientation — mixed flower + oilseed farmer
+# Stage 1 — Orientation (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+The agent can distinguish a flower block from the oilseed sunflower block and see both price sets and the next enabling tool.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `get_fields`, `get_field_status`, `get_market_offers`, `get_observation` | `tools/registry/observability.ts#observabilityToolEntries` | single registrations | source-verified |
-| Reachable | crop distinction | `catalog/schemas.ts#CROP_IDS`, `#FLOWER_CROP_IDS`, `engine/flower-contract.ts#isFlowerCropId` | `cut_flowers`/`sunflower_flowers` vs oilseed `sunflower` | source-verified |
-| Reachable | both price sets | `catalog/data/markets/markets.json` (`florist_direct`, `oil_crush`) | bunch premium and lb oil prices | committed-artifact |
-| Reachable | ranking | `engine/varieties.ts#varietiesForCrop`, `#rankVarieties` | no flower variety rows (MX-04) | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| fields / stand status | `get_fields`, `get_field_status`, `observabilityToolEntries` | source-verified | supported |
+| variety ranking for both blocks | `get_variety_ranking`, `engine/varieties.ts#varietiesForCrop`/`rankVarieties` | source-verified | **MX-04 fixed** |
+| both price sets | `get_market_offers`, `engine/markets.ts` quote-unit overrides (bunch vs lb) | source-verified | supported |
+| consolidated observation / enabling tools | `engine/observe.ts#buildObservation`, `flowerEnterpriseObservation` | source-verified | supported |
 
-## Trace
+**Trace:** read-only registry entries → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; availability via `availableToolsForState`; dispatch via `invokeTool` + validation/normalization. No purchase or mutation required.
 
-- **Exposed / reachable:** flower block and oilseed block are distinguishable by id/unit; both price sets are visible.
-- **Executed:** dispatcher gating source-verified only.
-- **Effective:** crop identity is state-derived.
-- **Observable:** no flower-variety ranking.
-- **Settled / repeatable:** n/a to a read stage.
-
-## Gaps
-
-- AUD-01 (High) stale premise; MX-04 (Medium) no flower variety rows.
-
-## Verdict rationale
-
-Block and price discovery works; variety comparison for the flower block does not.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

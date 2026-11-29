@@ -1,27 +1,18 @@
-# Stage 5: logged actions
+# Stage 5: logged actions (verification-ready, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Agent-filed logs accept caller action/target text | `file_log_entry` | Forwards raw strings | `fileOperationsLog` appends entry | n/a | operations log | `get_records_status` | n/a | records.ts, operations-log.ts#fileOperationsLog | source-verified |
-| Automatic work-order logging is live | scheduler work-order completion | `withAutoRecordedWorkOrders` caller in scheduler | `recordCompletedWorkOrder` appends entry | scheduler | work-order id on entry | records coverage | n/a | operations-log.ts:109-156 | source-verified |
-| Deduplication and bounded retention | `file_log_entry` | id dedup by set | cap eviction | n/a | invariants | n/a | n/a | operations-log.ts:186-189 | source-verified |
-| Command execution log path has no live caller | n/a (engine helper) | `executeCommand` appends owner row but is unwired | no producer in practice | n/a | n/a | n/a | n/a | commands.ts:1-5,83-99 | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `file_log_entry`, `get_records_status` | `tools/registry/records.ts#recordsToolEntries`; `engine/operations-log.ts#fileOperationsLog` | M/A/E | source-verified |
+| Executed (auto) | `recordCompletedWorkOrder` | `engine/operations-log.ts:147`, called by `scheduler/index.ts:2090` | one deduplicated machine-filed row per order | source-verified |
+| Executed (manual) | caller `action`/`actor`/`target` | `tools/registry/records.ts:20-50` forwards to `fileOperationsLog`; `loggedActionsFor` returns raw action strings (`operations-log.ts:160-163`) | no `workOrderId` binding | source-verified |
+| Recoverable | `filedByAgent` semantics | manual rows `filedByAgent:true`; auto rows `false` | duplicate ids bounded | source-verified |
 
-## Complete source trace
+## Trace
 
-`file_log_entry` and `get_records_status` agree on the operations-log seam, and automatic work-order logging is live via the scheduler. Duplicate ids are rejected and retention is bounded. The command-execution path now appends an owner log row when invoked (V-03 partially closed) but has no caller, so command-only actions still produce no evidence. `loggedActionsFor` exposes raw action strings, which is why a caller can satisfy a record check without engine work (V-01).
+`file_log_entry` and `get_records_status` agree on a bounded, deduplicated log; automatic work-order logging is live through `recordCompletedWorkOrder` in the scheduler. `filedByAgent` distinguishes manual from machine-filed rows, and `recordsDue`/`operationsLogCoverage` report gaps. The exploitable seam is V-01 (High): `loggedActionsFor` returns raw `action` text and `evaluateVerificationCheck` matches it directly (`verification.ts:232,271,286`), so `loggedActionsFor` admits machine-filed and agent-filed records alike with no work-order binding. V-03 remains: `executeCommand` can append a correct non-agent row (`commands.ts:83-99`) but has no live caller.
 
-## Stage findings
-
-- V-01: raw action strings as check evidence.
-- V-03: command log path unwired (partially closed in source).
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [V-01](../findings-and-fixes.md#v-01--agent-filed-log-strings-can-satisfy-verification-record-checks), [V-03](../findings-and-fixes.md#v-03--command-execution-is-not-a-live-log-row-producer-partially-closed).

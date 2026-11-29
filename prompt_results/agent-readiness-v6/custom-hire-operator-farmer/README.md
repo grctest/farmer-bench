@@ -1,44 +1,47 @@
 # Custom-hire operator (selling field services) — agent readiness v6
 
-Current-source re-audit (batch 064). One overall verdict: **Partially functional**.
+Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
 
-Custom-work quoting/acceptance, contractor capacity/bookings, machinery/shop and standing helpers are wired to live Night callers in current source; prior no-caller and standing findings are remediated. Two source-verified defects remain: accepted field-service jobs hardcode the `till` operation even for harvest and spraying services, and the two custom-job tools depend on the shared common schema key set rather than explicit per-tool entries. No runtime success is claimed.
+Custom-work quoting/acceptance, contractor capacity, fleet/shop, ancillary income and standing are wired to live callers. A formerly High defect that forced every field-service job to till is now FIXED in current source; one Low schema-drift finding remains. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** `settleDueContractorBookings` runs in `labor-system.ts`; `acceptCustomJob` applies standing and creates a capacity-bound work order; revenue is consistently `netCents` in record, result and ledger. The service-to-operation mapping is still broken (F26-01).
+**Fully functional in current source.** `customJobFieldEffect` now keeps the service-derived operation (F26-01 fixed); `settleDueContractorBookings` has a live Night caller; `acceptCustomJob` records standing and a balanced ledger posting. Only the non-dedicated fallback schema (F26-02) remains (source-verified).
 
 ## Economic result
 
-**Not verifiable, with a wrong field effect.** Published rate/units, caps and liabilities are engine-derived and caller marks are rejected, but the delivered operation is hardcoded to tillage, so a harvest/spraying service does not produce its advertised field effect. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
+**Not verifiable, with one Low schema drift.** No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (committed-artifact).
 
 ## Scope
 
-Sold field work and hauling services, machinery, fuel, upkeep and standing only; crop marketing and livestock out of scope.
+Selling field work and hauling services to neighbours; no crop/livestock production depth except where a job needs a field or machine.
 
 ## Audit frame and evidence labels
 
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact**, **historical**; no claim is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact** and **historical**; no claim is **runtime-probed** (no dispatcher probe, test chain, or live model provider was authorized).
 
 ## Severity counts
 
-Critical 0, High 1, Medium 0, Low 1. Findings fixed since the prior audit: 0.
+Open findings — Critical 0, High 0, Medium 0, Low 1. Findings now fixed in current source: **F26-01**.
 
 ## Stage documents
 
 | Stage | Document | Verdict |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Capital | [stage-2-capital.md](stage-2-capital.md) | Fully functional |
-| 3 Booking | [stage-3-booking.md](stage-3-booking.md) | Partially functional |
-| 4 Delivery | [stage-4-delivery.md](stage-4-delivery.md) | Partially functional |
-| 5 Revenue | [stage-5-revenue.md](stage-5-revenue.md) | Fully functional |
-| 6 Standing | [stage-6-standing.md](stage-6-standing.md) | Fully functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
+| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional (Low) |
+| 2 | [stage-2-capital.md](stage-2-capital.md) | Fully functional |
+| 3 | [stage-3-booking.md](stage-3-booking.md) | Fully functional |
+| 4 | [stage-4-delivery.md](stage-4-delivery.md) | Fully functional (fixed) |
+| 5 | [stage-5-revenue.md](stage-5-revenue.md) | Fully functional |
+| 6 | [stage-6-standing.md](stage-6-standing.md) | Fully functional |
+| 7 | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
 
 ## Top open issues
 
-- **F26-01 (High):** `customJobFieldEffect` maps `custom_harvest -> combine_harvest` and `custom_spraying -> spraying`, passes the service into `contractorBookingWorkOrder` (which derives `harvest`/`spray`/`till` correctly), then overwrites the order with `operation: 'till'` unconditionally. Every accepted field-service job executes tillage.
-- **F26-02 (Low):** `quote_custom_job` and `accept_custom_job` have no per-tool fallback entries; `offerId`, `hours`, `completed`, `daysLate` validate only via `COMMON_TOOL_ARG_KEYS`.
+- **F26-02 (Low):** quote_custom_job/accept_custom_job lack dedicated fallback schema entries
+
+## Now-fixed items
+
+- **F26-01 (was High):** field-service work orders now keep the service-derived operation instead of forcing till
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,28 +1,16 @@
-# Stage 3 — No-spray / no-fert tending — minimum-input flower farmer
+# Stage 3 — No-spray / no-fert tending (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Withholding spray/fertilizer reaches generic quality state, but flower bloom heat stress has no calibrated rule.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `scout_field`, `spray_field`, `createSprayWorkOrder`, `createFertilizerWorkOrder` | `engine/agronomy.ts#createAgronomySystem`, `tools/registry-work-orders.ts` | generic spray/fert tools live; skipping them is allowed | source-verified |
-| Effective | pest pressure | `engine/agronomy.ts#fieldPestQuality` | quality accumulates from field/pest state | source-verified |
-| Effective | quality product | `engine/phenology.ts#dailyQualityProduct` | withheld inputs reduce `cumulativeQuality` | source-verified |
-| Effective | heat | `engine/crop-zones.ts#floweringHeatGroup` | no flower branch (AUD-02) | source-verified |
-| Observable | alerts | `engine/observe-alerts.ts#domainObservationAlerts` | generic stand alerts remain actionable | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| spray/fert work orders are skippable | `tools/registry-work-orders.ts#createSprayWorkOrder`, `createFertilizerWorkOrder` (no mandatory call) | source-verified | supported |
+| scouting / alerts actionable | `scout_field`, `domainObservationAlerts` (`engine/observe-alerts.ts`) | source-verified | supported |
+| withheld inputs degrade quality | `engine/agronomy.ts#fieldPestQuality`, `engine/phenology.ts#dailyQualityProduct` (generic weights) | source-verified | partial |
+| flower heat stress calibrated | `engine/crop-zones.ts#floweringHeatGroup`, `engine/timing-curves.ts#FLOWERING_HEAT_RULES` | source-verified | **AUD-02 (open)** |
 
-## Trace
+**Trace:** `createAgronomySystem` → per-tick quality accumulator → `dailyQualityProduct` → `flowerHarvestGrade` at cut. `floweringHeatGroup` returns `undefined` for `cut_flowers`/`sunflower_flowers`, so no flower heat-loss curve applies; withheld-input and weather stress reach grade only through generic quality weights. Observation still reports stand state and enabling tools.
 
-- **Exposed / reachable:** the agent can deliberately avoid spray/fert work orders.
-- **Executed:** `dailyQualityProduct` and pest quality are live per tick.
-- **Effective:** withheld inputs do change live quality that `flowerHarvestGrade` consumes; the dedicated heat gate is missing.
-- **Observable / recoverable:** generic alerts; no runtime replay.
-
-## Gaps
-
-- AUD-02 (Medium): flower heat pressure only via generic weights.
-
-## Verdict rationale
-
-Input withholding is consequential, not cosmetic, but the flower heat rule is absent.
+**Verdict: partial — AUD-02 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.

@@ -1,34 +1,28 @@
-# Stage 2 — Best And Worst Assignment And Working Conditions
+# Stage 2: Best and worst assignment and working conditions — Stockperson
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | duty tools once |
-| Reachable | PASS | care gate reachable |
-| Executed | PASS | care binds |
-| Effective | PARTIAL | missed check partly visible |
-| Observable/recoverable | PASS | skill/fatigue observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `SPECIALTY_FOR_CARE_TASK` maps vaccinate/deworm/foot_trim/vet/inspect/shear to stockperson | `src/farmbench/engine/workforce.ts:104-119` | source-verified |
-| `stockperson` has NO `SPECIALTY_FOR_OPERATION` entry — work orders do not require it | `src/farmbench/engine/scheduler/index.ts:234-254` | source-verified |
-| `CARE_TASKS`/`recordCareTask` persist chores; `daysSinceVet`/`daysSinceInspection`/`daysSinceShear` | `src/farmbench/engine/care.ts:19,231,236,262,368` | source-verified |
-| Fatigue/pay/injury on underlying worker | `src/farmbench/engine/labor.ts:112,169; src/farmbench/engine/labor-system.ts:184` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Skill floor | `workforce.ts:942-944` `SKILL_TOO_LOW`; `task-assignments.ts:458,835` refuse an unspecialized worker for stock chores. | source-verified | pass |
+| Quarantine/movement visibility | `observe-views.ts:2252-2259` overdue duty IDs and `:2222-2384` crew view expose missed chores; `src/farmbench/engine/care.ts` duty stamps (`health-withdrawal`, `growth`). | source-verified | pass |
+| Availability, fatigue & Night recovery | `src/farmbench/engine/labor.ts:144-164,289,418` `updateWorkerDay` / `workerAvailable`; `src/farmbench/engine/labor-system.ts:876-893,1020-1044` Night forces `orderHours=0` and applies −12 recovery to ordinary hands; skipped for overtime, injury and outstanding `nightWorkExposure` (+5/chore instead). | source-verified | partially fixed |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `SPECIALTY_FOR_CARE_TASK` 0.5 floor (src/farmbench/engine/workforce.ts:104-119). _[source-verified]_
-- **Engine mutation.** `updateWorkerDay` fatigue (src/farmbench/engine/labor.ts:112). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Health-sensitive chores require stockperson; plain work orders do not (SP-01).
+A skilled rested stockperson binds chores; a sub-0.5 or unassigned worker is refused rather than silently defaulted. Missed checks surface as overdue duties.

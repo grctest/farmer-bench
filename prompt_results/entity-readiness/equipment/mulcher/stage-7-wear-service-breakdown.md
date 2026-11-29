@@ -1,33 +1,40 @@
-# Stage 7: Wear, service and breakdown — Mulcher
+# Stage 7 — Wear, service and breakdown (Mulcher)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-Entity facts: `mulcher`, mulcher, tier T1, operation(s) `mulch + terminate_cover`, 75 hp tractor, 4.6 m, 8 ac/h (published acres_per_hour), 0 days (yard-immediate) lead, 1,200,000¢ new / 630,000¢ used / 27,000¢ lease.
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
+
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `repair_machine` exposes full/express/yard paths through `repairToolEntries` with an exact schema. | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | source-verified |
-| Reachable | Yard repair needs skill ≥ 0.5 and 4 crew-hours; a machine under repair is `outOfService` and cannot be bound. | `src/farmbench/engine/scheduler/machine-capability.ts:140-160` | source-verified |
-| Executed | `repairQuoteCents` applies 1.5× express, `repairPartsDelayDays` = 0 in stock / 5 peak / 2 otherwise, `repairDowntimeDays` = 2 or 4 minus express/yard. | `src/farmbench/engine/machinery.ts#repairQuoteCents:855-867,#repairPartsDelayDays:810-816,#repairDowntimeDays:824-852` | source-verified |
-| Effective | Repair restores condition through `repairMachine`→`withRecomputedResale`; `readyTickAfterDays` schedules return to service. | `src/farmbench/engine/machinery.ts#repairMachine:360-369,#readyTickAfterDays:923-931` | source-verified |
-| Observable/recoverable | A rejected quote consumes no parts or days; `completeReadyRepairs` clears downtime and posts `REPAIR_COMPLETED`. | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs:840-882` | source-verified |
-| Settled/durable | Quote and condition change post once through `postLedgerEntry`; no second cash charge across a tick. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
+- **Public tool / exact schema:** `get_machinery_status` (wear/hazard readouts) — schema condition, engineHours, hoursUntilService, breakdown alert
+- **Registration & availability predicate:** provider-visible status tool
+- **Handler:** `engine/machinery.ts#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`)
+- **Engine mutation:** `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` persists condition/hours
+- **Scheduler / Night caller:** Night `createMachinerySystem` rolls breakdown with combined cap 0.6 and posts alert
+- **Persisted state & invariants:** `machine.condition`, `machine.engineHours`, `lastServiceEngineHours`
+- **Observation / alert:** `breakdownHazard`/alert disclosed on live tick
+- **Ledger / NAV settlement:** `runScheduledMaintenance` debits 2% of machine value + 12,000¢
+- **Exact source symbols:** `machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineHoursUntilService`, `machinery-system.ts#runScheduledMaintenance`
+- **Entity-specific reality at this stage:** No entity-specific deviation re-verified at this stage; the shared machinery loop applies.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
+| Gate | Current-source determination | Evidence class |
 |---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
 
-## Findings in this stage
+## Findings open at this stage
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+No open finding is attributed to this stage on this re-run.
 
-## Recently fixed items relevant to this stage
+## Non-claims
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

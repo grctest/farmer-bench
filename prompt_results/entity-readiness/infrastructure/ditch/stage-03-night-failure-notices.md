@@ -1,26 +1,29 @@
-# Stage 03 — Night failure and notices
+# Stage 3 — Night failure and notices (`ditch`)
 
-Verify the Night risk model, automatic caller and specific notices, and check notice repetition. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict: **Partially functional** (failure itself live; due notice repeats nightly). Evidence: **source-verified**.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Night caller | automation.ts:385 `advanceInfrastructureNight(state, clock, seed)` | source-verified | live |
-| Night risk | infrastructure-assets.ts:1410 `min(0.9, ((100-condition)/100)*0.2 + overdueDays*0.002)` | source-verified | exact formula |
-| Notices | infrastructure-assets.ts:1457-1474 `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` | source-verified | emitted |
-| Notice id | `uniqueNoticeId(NOTICE-INFRA-...year-day-index)` at 1460 | source-verified | fresh daily id |
+| Gate | Current source symbol | Result |
+|---|---|---|
+| Exposed | No dedicated tool; Night system `automation.ts:22,385` | Pass (Night-only) |
+| Executed | `advanceInfrastructureNight` (infrastructure-assets.ts:1644-1746) | Pass |
+| Effective | Risk `min(0.9, ((100−c)/100)×0.2 + overdueDays×0.002)`; loss `max(0, c−15)` | Pass |
+| Observable | `INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_FAILED_DITCH`, `INFRASTRUCTURE_INSPECTION_DUE` notices | Partial (DIT-04, DIT-05) |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: Night system, not a public tool
-- **Reachable**: runs every Night for assets with `clock.day >= dueDay`
-- **Executed**: failure draw mutates `failed` and condition -15
-- **Effective**: failed asset blocks work and derates service
-- **Observable**: notices carry codes and enabling tool
-- **Settled / durable**: failure reduces NAV once
-- **Repeatable**: guard `lastInspectedYearIndex === clock.yearIndex` prevents re-failure that year
+- **Public tool/action + schema**: none (Night-only); agent observes via `get_observation`/`get_infrastructure_status`.
+- **Availability predicate**: runs whenever the seam exists and has assets (`infrastructure-assets.ts:1649-1650`).
+- **Handler**: N/A; engine Night pass.
+- **Engine mutation**: for uninspected overdue assets with a non-empty seed, seeded `machinery` draw `infrastructure-night:<year>:<id>`; on failure sets `failed`, `failedYearIndex`, `failedDay` and reduces `conditionPct` by 15 (floor 0).
+- **Scheduler/Night caller**: `automation.ts#runNightAutomations` line 385; one call per night tick.
+- **Persisted state/invariants**: `assertInfrastructureState` validates failure dates; `applyInfrastructureServiceDerates` propagates drainage factor changes on mutation.
+- **Observation/alert**: notice ids via `uniqueNoticeId`; failure notices carry `failedAssetIds` and `enablingTool:'repair_infrastructure_asset'` in state, but `buildObservation` derives enabling tools only from `NOTICE_TOOL_BY_CODE` (DIT-04). Due notices are re-emitted every night from day 90 (DIT-05).
+- **Ledger/NAV**: no direct cash posting; failed asset reduces NAV through `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (stage 9).
+- **Exact source symbols**: `advanceInfrastructureNight`, `infrastructureOverdueDays`, `uniqueNoticeId`, `infrastructureFailureCode`.
+- **Evidence class**: source-verified; runtime not re-probed.
 
-## Verdict
+## Findings
 
-Partially functional — failure itself is live; the due notice repeats nightly. Finding: INF-04 (Medium, open).
+DIT-04 (Medium, observation enabling tools), DIT-05 (Medium, repeated due notice). Both re-derived from current source; open.

@@ -2,38 +2,42 @@
 
 ## Stage verdict
 
-Fully functional (source-verified) as a gate; avoided-cost economics not measured.
+Fully functional
 
-## Scope
+## Scope and gates
 
-Verify sprays expire releases as advertised and that avoided REI, drift, resistance, coverage and fuel costs are real rather than narrative.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Spray tool and label-check reads are registrations | source-verified |
-| Reachable | Cash/certification prerequisites apply | source-verified |
-| Executed | `applySprayWorkOrder`, `reiEntryOutcome`, `checkApplicationLabel` are live callers | source-verified |
-| Effective | Spray works through label/REI gates; release records remain date-bounded | source-verified |
-| Observable | Label/rejection codes disclosed | source-verified |
-| Settled | Spray costs post to ledger | source-verified |
-| Repeatable | Recovery via specific rejection codes | source-verified |
+| Exposed | Spray work-order + label check registrations | source-verified |
+| Reachable | Product inventory, certifications, label gates | source-verified |
+| Executed | `applySprayWorkOrder` expires releases as advertised | source-verified |
+| Effective | REI/drift/resistance/coverage/fuel costs are real state variables | source-verified |
+| Observable | Rejection codes specific and non-destructive | source-verified |
+| Settled | Spray cash posted once via ledger | source-verified |
+| Repeatable | Guard paths fail safely | source-verified |
+
+## Trace (source-verified)
+
+A spray application clears active beneficial releases; avoided costs correspond to real REI, drift, resistance, coverage and fuel variables rather than narrative. Checked without measuring persona-level spend.
 
 ## Positive path
 
-A legal spray works; a skipped spray leaves beneficials active and avoids its posted cost.
+A spray-bound field shows releases cleared and applicable gates enforced.
 
 ## Negative / guard path
 
-Label violations and REI breaches are refused non-destructively. Avoided-cost magnitudes are traced but not measured for this persona (see stage 7).
+A refused label/pesticide check leaves releases and cash unchanged.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/crop-operations.ts#applySprayWorkOrder
-- src/farmbench/engine/crop-interventions.ts#reiEntryOutcome
-- src/farmbench/engine/application-constraints.ts#checkApplicationLabel
+- `engine/crop-operations.ts#applySprayWorkOrder`
+- `engine/crop-interventions.ts#reiEntryOutcome`
+- `engine/application-constraints.ts#checkApplicationLabel`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

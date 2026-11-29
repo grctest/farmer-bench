@@ -1,11 +1,15 @@
 # Stage 4 — Flood incident playbook response
 
-Emergency playbooks must be exposed and actually change state.
+Emergency playbooks must be exposed and change state.
 
-**Design intent:** `lat.md/runner-scripts.md` / `lat.md/environmental-systems.md#Environmental readiness integration` describe incident playbooks; `lat.md/tool-catalog.md` lists emergency work orders.
+## What works
+`INCIDENT_PLAYBOOKS.flood` (`src/farmbench/engine/emergency-response.ts:29-40`) defines flood actions; `replant_field` is an action id (`:138`), and `move_machinery`/`sandbag` set `floodSafe`/`floodProtected` on real assets (`:176-192`). `respond_to_incident` is a registered tool and posts costs and asset effects. Calendar events carry `EVENT_MAGNITUDES.flood` (`events-breadth.ts:26`).
 
-**What works (source-verified):** `INCIDENT_PLAYBOOKS.flood` (`emergency-response.ts:29-53`, action ids `move_machinery`, `sandbag`, `pump`) is reachable through the `respond_to_incident` tool (`tools/registry/emergency-response.ts:51`). `respondToIncident` (`emergency-response.ts:318-409`) validates preconditions, charges a state-derived cost (1.5× when escalated), posts a ledger entry, applies asset effects (`applyPlaybookAssetEffect`), marks the incident contained when complete, and reports `remainingActions`, `deadlineDay` and `lossPerDayCents`. Alerts surface playbook progress (`observe-views.ts:1408`, `observe.ts:1242`).
+## What is broken or missing for an agent
+`respondToIncident` does not itself restore a drowned stand; it protects assets and charges cost. Stand recovery still requires the ordinary `plant` work order, and there is no named `replant_field` mutation tool (a runtime tool-inventory probe confirmed absence).
 
-**No new finding:** the playbook is real state mutation, not a notice-only result. The major-flood magnitude gap (F-2) affects how severe the incident is, not whether the playbook works.
+## Fix
+Add a `replant_field` work-order alias gated on `stage:'failed'` or document the standard path (`findings-and-fixes.md#F5`).
 
-**Verdict:** playbook response is live and consequential.
+## Evidence
+[S] source-verified, [R] runtime-probed (tool inventory). `lat.md/environmental-systems#Environmental readiness integration` is the design basis.

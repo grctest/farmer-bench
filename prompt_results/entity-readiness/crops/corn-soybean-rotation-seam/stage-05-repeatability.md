@@ -1,49 +1,25 @@
-# Stage 5 — Repeatability
+# Stage 5 — Repeatability — Partially functional
 
-## Claim under audit
-
-Verify bounds, invariant checks and replay safety.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_crop` / harvest / invariants |
-| Registration + availability predicate | field-work + market registry |
-| Handler | field-history.ts:17-29; state/invariants.ts#assertStateInvariants; state/invariants-extra.ts |
-| Engine mutation | Field history and ledger postings persist |
-| Scheduler / Night caller | Night settlement + invariant checks |
-| Persisted state + invariants | History + ledger + inventory |
-| Observation / alert | Specific rejection codes |
-| Ledger / NAV settlement | postLedgerEntry once |
-| Exact source symbols | field-history.ts:17-29; invariants.ts / invariants-extra.ts |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Four-season bound holds | field-history.ts:27 | source-verified | PASS |
-| 2 | Invariants run at ticks | invariants.ts / invariants-extra.ts | source-verified | PASS |
-| 3 | Replay can duplicate a crop-year row | field-history.ts:55 vs call sites | source-verified | GAP — CS-03 |
-| 4 | Fixed-seed four-year run | not executed | runtime-probed | NOT VERIFIED |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Bounded four-season history supports repeat cycles | field-history.ts:17-29 | source-verified | Repeatable | Source-verified. |
+| Once-per-crop-year helper has no caller | field-history.ts:55-62 | source-verified | Executable | Production writes use `withFieldHistory`. |
+| Invariants hold on source paths | state/invariants.ts#assertStateInvariants | source-verified | Settled | runtime-probed NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | partial |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | CS-03 |
-| Repeatable and economical | GAP | NOT VERIFIED |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized/validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **CS-03 (Medium, open)** — Once-per-crop-year history dedupe helper has no external caller
-
-## Stage verdict
-
-Stage 5 verdict: repeatability is structurally supported but replay-deduped guard is unwired.
+- CS-03 (Medium): dedupe helper unused; replay can duplicate a crop-year row.

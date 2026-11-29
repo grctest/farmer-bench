@@ -1,19 +1,28 @@
-# Stage 1 — Orientation (drought–pasture failure)
+# Stage 1 — Orientation
 
-## Intent
+Purpose: check the agent sees drought, water demand, pasture and cover. **Verdict: partial**
 
-`lat.md/events-markets.md`, `lat.md/land-water.md` and `lat.md/nutrient-herd-detail.md` intend that the agent sees the drought declaration, water demand, pasture state and feed/water cover days before mortality.
+## Design intent
 
-## Verified implementation
+`lat.md/events-markets.md#Events`:25; `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
 
-- `buildObservation` declares `droughtForageFactor` (`engine/observe.ts:930`) and `projectHerdBlocks` publishes `droughtForageFactor: droughtForageFactor(droughtActiveForState(state, clock))` (`observe-views.ts:2259-2261`). `source-verified`.
-- Reserve cover is published as `coverDaysRemaining: forageCoverDays(state)` (`observe-views.ts:2276`) and via the herd-status path `reserveQualityReport` (`foundation.ts:264-273`). `source-verified`.
-- Drought event flags are resolved in the herd tick (`livestock.ts:354-370`). `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:1990-1991` publishes drought factor from `droughtActiveForState` `[source-verified]`.
+- `foundation.ts:531-533` uses regime-only `[source-verified]`.
 
-**Partial.** `get_herd_status` (`tools/registry/foundation.ts:531-533`) still computes `droughtForageFactor` from `state.climate?.regime?.kind === 'drought'` **only**, so under a declared drought event with a neutral regime it reports `1` ("no drought") while `buildObservation` reports the withered factor. That is finding **F1** (MEDIUM) here (also listed in the sales-logistics cross-projection finding).
+## What works
 
-## Fix
+The authoritative flag reaches observation and the tick.
 
-Replace the regime-only check in `foundation.ts:531` with `droughtActiveForState(state, state.clock)`, matching `observe-views.ts:2260`.
+## What is broken or missing for an AI agent
+
+A conflicting read tool can report no drought during a declared event.
+
+## How to fix
+
+See F1.
+
+## Evidence
+
+All `[source-verified]`.

@@ -1,22 +1,21 @@
 # Stage 7 — Profit — maintenance-shop farmer
 
-**Stage verdict: Not verifiable.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Not verifiable (source-only).** Evidence: **source-verified** for mechanism, **committed-artifact** for the reference baseline; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `scoreFarmRun` / NAV | read-only scoring | scoring.ts:968 | NAV over cash, receivables, inventory and machinery | year-boundary snapshots | nav breakdown tool | source-verified |
-| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no shop counterfactual | committed baseline | no evidence of uptime-per-dollar edge | committed-artifact |
+| Gate | Status | Evidence | Label |
+|---|---|---|---|
+| Settled and durable | source-supported | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Repeatable and economical | not verifiable | no fixed-seed 365-day dispatcher run executed | not re-probed |
+| Persona counterfactual | lane exists, proxy only | `validity/persona-lanes.ts:63,131,146` (`proxy:true`, `CF-PERSONA-LOT`, `end_phase`, 90 days); `lifecycle-drivers-environmental.ts:1746`; `scenario-library.ts:847` | source-verified + committed-artifact |
 
 ## Complete trace
 
-Parts, service, repair, fuel, labour and avoided breakdown loss can be reconciled in principle, but no fixed-seed lane varies maintenance discipline. Technical shop support does not establish this persona's economics. MSH-10 is raised here.
+Parts, service, repair, fuel, labour, downtime, avoided breakdown loss, resale basis, cash and NAV are wired through the ledger/scoring seam. The prior MSH-10 "no lane" gap is **RESOLVED**: a named `v6-maintenance-shop-farmer` lane is registered and runnable. That lane is an admitted proxy that prices a synthetic graded lot rather than scheduled-versus-reactive service, so it cannot establish persona profitability; the committed reference leaves all three published seeds unprofitable. No seed-1 or generic-reference profitability claim is made, and technical support is reported separately from economics.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **MSH-10 (High, design) — no persona counterfactual.**
+- **MSH-10 — RESOLVED** (named proxy lane now exists; economics still not priceable from source).
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

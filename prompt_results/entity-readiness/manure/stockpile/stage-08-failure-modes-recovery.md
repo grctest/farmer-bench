@@ -1,28 +1,17 @@
-# Stage 08 — Failure modes and recovery — Manure stockpile
+# Stage 08 — Failure modes and recovery
 
-Verdict: **Partially functional**. Entity: `stockpile`. All evidence below is **source-verified** against current `src/` unless noted.
+**Stage verdict:** Functional (**source-verified**).
 
-## Complete trace and evidence matrix
+| Guard | Source | Evidence |
+| --- | --- | --- |
+| Overflow fine once | overflow marks at `manure-storage.ts:514-549` | source-verified |
+| Missed collection / notice fine | `waste-system.ts#advanceWasteNightTick` | source-verified |
+| Dead-stock deadline | `deadStockDeadlineHours:239` | source-verified |
+| Setback / winter ban | `manure-application.ts:630,205` | source-verified |
+| Insufficient capacity / cash | `registerManureFacility` codes (`:348-365`) | source-verified |
+| Forged nutrient value | state-derived `apply_manure` only | source-verified |
+| Invariant cap drift | literals 12/12/24 | **M-05** — source-verified |
 
-| Gate | Current implementation (exact symbol) | Evidence |
-|---|---|---|
-| Overflow | Night sweep charges 8,000c for stockpile, emits dated `MANURE_OVERFLOW` and clamps level; next night's fill is measured from the stored herd snapshot, so no repeated charge on unchanged herd. | source-verified |
-| Missed collection | `advanceWasteNightTick` emits one `COLLECTION_MISSED` per year with `collect_waste`; non-destructive and marker-deduped. | source-verified |
-| Dead stock | `deadStockCompliance` is live in `livestock-husbandry.ts:1380,1448`; a Night fine exists only under realism_v1/seam (M-10). | source-verified |
-| Setback / winter | Both are 'free will with fines': committable, efficacy cut, violation recorded; no silent mint. | source-verified |
-| Spreader capacity | `haulsForYear` caps 24 hauls/year with `RECORD_CAP_EXCEEDED`; insufficient inventory returns `INSUFFICIENT_INVENTORY` with unchanged state. | source-verified |
-| Caller-forged nutrients | Registry derives nutrients from state and ignores caller nutrient keys (`tools/registry/manure.ts:180-195`). | source-verified |
-| Rollback | All rejection paths return the original `state` object; no ledger posting occurs before validation completes. | source-verified |
+**Trace:** each guard is specific and non-destructive; `fillKg` clamps negative deltas (`:416`).
 
-## Findings touching this stage
-
-- **M-06 (Low, open)** — Prompt identity premise is stale: facility, species and duty tables are distinct. Fix: In audit prompts and facing docs, name `MANURE_STORAGE_KINDS` as the sole pricing/capacity authority for stockpile, with `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` identified as separate species and duty tables.
-
-## Source anchors
-
-- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (stockpile: 8,000c fine, 0.4c/kg capacity)
-- `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` / `#haulManure` / `#applyFinishedCompost`
-- `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
-- `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState`; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState`
-
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+**Findings:** [M-05](../findings-and-fixes.md).

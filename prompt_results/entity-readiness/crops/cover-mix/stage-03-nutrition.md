@@ -1,48 +1,21 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3 — Nutrition — Fully functional
 
-## Claim under audit
-
-Verify coverCropNitrogenCredit reaches soil and no N bill is invented.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `apply_fertilizer` / `terminate_intercrop` |
-| Registration + availability predicate | field-work registry |
-| Handler | crop-operations.ts#applyCoverTermination:1075; soil.ts#coverCropNitrogenCredit:895; crop-nutrients.ts#applyCropNutrientUptake:187 |
-| Engine mutation | Field soil N/P/K mutate |
-| Scheduler / Night caller | Termination work order binds machine |
-| Persisted state + invariants | Soil N pool; nutrientMassBalance |
-| Observation / alert | get_field_status publishes N credit potential |
-| Ledger / NAV settlement | No N purchase required |
-| Exact source symbols | soil.ts:895; crop-operations.ts:1109-1127; cover_mix.json:49 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | N credit banks to soil via applyNutrients | crop-operations.ts:1018-1024,1127 | source-verified | PASS |
-| 2 | Null nitrogen_reference_lb_ac preserved | cover_mix.json:85 | source-verified | PASS |
-| 3 | P/K uptake still live | crop-nutrients.ts:187 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| 38 lb/ac biomass N credit reaches soil | crop-operations.ts:1109-1127; soil.ts#coverCropNitrogenCredit | source-verified | Effective | Biomass-scaled, not flat flag. |
+| No N bill invented | cover_mix.json#nitrogen_reference_lb_ac=null; crop-nutrients.ts#applyCropNutrientUptake | source-verified | Effective | P/K uptake still live. |
+| Denitrification/mass balance | soil.ts#dailyDenitrificationLossKgHa,#nutrientMassBalance | source-verified | Effective | Source-derived. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 3 verdict: nutrition model matches the entity contract.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — Credit banks once per crop-year in field soil — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

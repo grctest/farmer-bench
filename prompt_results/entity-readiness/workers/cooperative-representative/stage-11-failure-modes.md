@@ -1,28 +1,27 @@
-# Stage 11 — Failure modes
+# Stage 11: Failure modes — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Unpaid call defaults bounded | `src/farmbench/engine/coop-system.ts#applyCoopCallDefault` | source-verified |
-| Missed delivery lowers standing | `src/farmbench/tools/registry/community.ts:635-642` | source-verified |
-| Wrong entity rejected | `src/farmbench/tools/registry/community.ts:429-438` | source-verified |
-| Premium on non-conforming grain rejected | `src/farmbench/tools/registry/community.ts:451-487` | source-verified |
-| Authority default gap | `src/farmbench/tools/registry/community.ts:184-191` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Named failures | Unpaid call (`coop-system.ts:198-243`), missed delivery default (`:73`), standing collapse (`community.ts:461`), entity confusion (`COOP_NEIGHBOUR_ID` vs competitor catalog), premium on non-conforming grain (deliver gate). | source-verified | pass / gap |
+| Safe guards | Rejections return specific codes with no cash mint or duplicated equity. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Unpaid call → default penalty and equity write-down; missed delivery → standing debit; wrong counterparty → `WRONG_COUNTERPARTY`; unsafe lot → specific block code; all before mutation.
-- Guard paths fail safely: no cash mint (balanced ledger), no duplicated equity (`coop_equity` invariant), no silent standing reset (bounded deltas).
-- Authority omission is not safely rejected — CR-02.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Named failures real/consequential — yes. Guard paths fail safely — yes except authority (CR-02). Recovery via public tools — yes.
-
-## Findings raised here
-
-- CR-02 (Medium), CR-01 (Medium).
+Recovery is actionable through public tools; the premium-band and actingAs gaps remain.

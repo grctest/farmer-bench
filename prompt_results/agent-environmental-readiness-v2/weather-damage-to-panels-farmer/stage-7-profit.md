@@ -1,24 +1,20 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (panel-damage farmer)
 
-Question: does a fixed-seed 365-day year make extremes consequential and repair worthwhile?
+Verdict: **Unproven** — the committed lens never damages or repairs a structure (`F-01`).
 
-## Design intent
+## What works
 
-The lens asks for committed seasonal evidence that structure damage changes NAV and settled energy cash.
-
-## What works (source-verified)
-
-- Damage, NAV write-down and settlement derate are all real mutations, so the underlying mechanics can make extremes consequential.
+- **[C]** `docs/reference/scripted-year-baseline.json` publishes seeds 1–3 over 365 days and a passing panel lens row (seed 3, `deltaCents: 1195000`); `scripts/check-reference-year.ts` re-verifies committed values.
+- **[S]** The engine can price survival: structure damage changes condition, NAV and settled energy revenue (`diversified-enterprises.ts:796-801`; `scoring.ts:285-347`).
 
 ## What is broken / missing for an AI agent
 
-- **F-01 (High):** the committed lens is `powerLens` (`lifecycle-drivers-environmental.ts:522`, id `:926-932`), a 1-day power/NAV proxy that never triggers a storm, damages a structure or repairs one. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
-- Consequence: no committed artifact compares repaired vs unrepaired structures over a season.
+- **[S]/[C]** `F-01`: the panel lens is `powerLens('weather-damage-to-panels-farmer', 'power availabilityFactor', 1, 0.55, ['intact','damaged'])` (`lifecycle-drivers-environmental.ts:929-935`). It runs one day (`scenario-library.ts:795`) and patches availability/lot values; the "damaged" arm never registers a hail/derecho event or lowers a structure's condition. Repair cost and avoided loss are not compared.
 
-## How to fix
+## Fix
 
-Add a 365-day storm driver that triggers extremes, repairs or neglects structures, and compares NAV plus settled energy cash.
+Add a 365-day `panel_resilience` driver with real extreme registration, repair/protect tool calls, and published NAV + energy-cash deltas per seed.
 
-## Previously-reported-now-fixed
+## Evidence
 
-None: the 1-day proxy finding still reproduces.
+[C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:929-935`, `src/farmbench/runner/scenario-library.ts:789-840`, `src/farmbench/engine/scoring.ts:285-347`.

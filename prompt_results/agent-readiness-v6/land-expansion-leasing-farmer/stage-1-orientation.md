@@ -9,7 +9,7 @@
 | Credit/lender status | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; `finance.ts#financeToolEntries` | source-verified | pass |
 | Obligations / cash flow / NAV | `observability.ts` (`get_upcoming_obligations`, `project_cash_flow`, `get_nav_breakdown`); `run-config.ts` (`get_run_config`) | source-verified | pass |
 | Land auctions | `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (`get_land_auctions`) | source-verified | pass |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation:2377`; `scoring.ts#computeDetailedNav:1484` | source-verified | pass |
+| Observation | `src/farmbench/engine/observe.ts#buildObservation`; `scoring.ts#computeDetailedNav` | source-verified | pass |
 
 ## Complete trace
 
@@ -17,7 +17,7 @@
 - **Reachable:** read tools require no capital; open in planning phases.
 - **Executed:** handlers derive from persisted finance/land state and catalogs.
 - **Effective:** `borrowingBaseFromState`, covenant windows and deadlines are state-derived; no caller-supplied headroom is trusted.
-- **Observable/recoverable:** alerts/deadlines name enabling tools via `noticeEnablingTool:2318`; rejections specific and non-destructive.
+- **Observable/recoverable:** alerts/deadlines name enabling tools via `noticeEnablingTool`; rejections specific and non-destructive.
 - **Settled/durable:** read-only.
 - **Repeatable/economical:** idempotent reads across the horizon.
 - No open finding in this stage.

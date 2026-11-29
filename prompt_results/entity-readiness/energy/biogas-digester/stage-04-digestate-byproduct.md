@@ -1,33 +1,43 @@
-# Stage 04 — Digestate byproduct — biogas digester
+# Stage 04 — Digestate byproduct — Biogas digester
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Verify `DIGESTATE_PRODUCT_ID`, 10 kg/head and 2¢/kg produce a real integer inventory lot and `applyDigestate` consumes it into soil once.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `apply_digestate` (`diversification.ts`), `settle_biogas_revenue` mints the lot |
+| Registration + availability predicate | requires installed digester and positive lot (`NO_DIGESTATE_INPUT`+`settle_biogas_revenue`) |
+| Handler | `settleBiogasRevenue` mints `DIGESTATE-<id>-<year>` lot (:1052-1074); `applyDigestate` consumes (:1092-1200) |
+| Engine mutation | inventory debit + other_income credit at settlement (:1035-1051); fertilizer↔inventory at application (:1149-1168); soil N + residue update (:1169-1177) |
+| Scheduler / Night caller | tool-driven |
+| Persisted state + invariants | inventory quantity decremented via `consumeInventoryQuantity` (:1144-1148); `lastDigestateDay`/`lastDigestateYearIndex` (:1175-1176) |
+| Observation / alert | `digestateLots` in status (:591-595); `ALREADY_APPLIED`, `FIELD_IS_ENERGY_SITE`, `UNKNOWN_FIELD` codes |
+| Ledger / NAV settlement | two balanced postings; value prorated by consumed kg |
+| Exact source symbols | `diversified-enterprises.ts:287-289,1016-1017,1052-1074,1092-1200`; `byproductSaleGate:298-322` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: product ID `digestate`, 10 kg/head/season, 2¢/kg | `engine/diversified-enterprises.ts:287-289` |
-| source-verified: integer lot minted at settlement | `engine/diversified-enterprises.ts:1015-1017,1052,1065-1073` |
-| source-verified: `applyDigestate` consumes lot into soil once per field/day | `engine/diversified-enterprises.ts:1092-1201` |
-| source-verified: `NO_DIGESTATE_INPUT` names `settle_biogas_revenue` | `engine/diversified-enterprises.ts:1129-1135` |
-| source-verified: `byproductSaleGate` refuses digestate sale and names `apply_digestate` | `engine/diversified-enterprises.ts:298-322` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | product id `digestate` | :287 | source-verified | PASS |
+| 2 | 10 kg/head, 2¢/kg | :288-289,1016-1017 | source-verified | PASS |
+| 3 | real integer lot | :1065-1073 | source-verified | PASS |
+| 4 | consumed into soil once | :1110-1123,1144-1177 | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `apply_digestate` via `tools/registry/diversification.ts` (invoke near `:456`), with field ID resolved from state.
+All seven gates PASS in source. `byproductSaleGate` routes digestate to `apply_digestate` rather than a sale.
 
-**Registration/availability.** Phase `M/A/E`; handler requires an installed digester, a known field that is not an energy site, and an unspent digestate lot with positive quantity.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** `settleBiogasRevenue` computes `digestateKg = max(1, head × 10)` and `digestateValueCents = kg × 2`, mints lot `DIGESTATE-<digester>-<year>` with integer quantity and value, and debits inventory / credits other_income. `applyDigestate` finds the first positive lot, consumes `min(lot.quantity, max(1, round(acres)))` kg via `consumeInventoryQuantity`, debits fertilizer / credits inventory for the consumed share, and writes `soil` via `applyNutrients`, residue and `lastDigestateDay/YearIndex`. Duplicate same-day application returns `ALREADY_APPLIED`.
+None.
 
-**Scheduler/Night.** No separate Night mint; the lot is created synchronously by settlement and consumed synchronously by application.
+## Stage verdict
 
-**Persisted state/invariants.** Integer kg and cents; lot quantity monotonic downward; field stamps persist across ticks.
-
-**Observation/alert.** `digesterStatus.digestateLots` publishes lot ID, kg and value (`diversification.ts:572-595`); rejection data names the next tool.
-
-**Ledger/NAV/settlement.** Value is booked once to inventory at settlement and transferred to fertilizer at application — no double income.
-
-## Conclusion
-
-The byproduct is a real, integer, caller-proof lot consumed into persisted soil state. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Digestate is a real, caller-proof, once-applied byproduct. Evidence class: **source-verified**; no dispatcher probe.

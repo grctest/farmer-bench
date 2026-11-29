@@ -1,33 +1,44 @@
-# Stage 09 — Profit, invariants and repeatability — power export meter
+# Stage 09 — Profit, invariants and repeatability — Power export meter
 
-Gate classification: **Technical pass / economics not established**.
+Gate classification: **Technical PASS in source / economics Not established**.
+
+## Claim under audit
+
+Reconcile `metered kWh × 0.5 × 8¢` against posted cash; repeat a second year; confirm the power-continuity NAV bucket is neutral.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `settle_energy_contracts` → `sell_power_export`; `get_power_status` |
+| Registration + availability predicate | exposed once per canonical name (alias Low note F-PE-03) |
+| Handler | settlement :464-580; credit from energy settlement `diversified-enterprises.ts:838-883` |
+| Engine mutation | cash = `round(meter kWh × 8¢/kWh)`; meter reset; exported totals accumulate |
+| Scheduler / Night caller | `runTick` (`tick.ts:80`); `postLedgerEntry` (`ledger.ts:141`) |
+| Persisted state + invariants | `lastExportYearIndex`, sequences, `exportCreditTotalCents` persist; `assertStateInvariants` (`invariants.ts:115`) |
+| Observation / alert | status/observation read persisted meter |
+| Ledger / NAV settlement | balanced posting; availabilityFactor bucket documented neutral (no producer) |
+| Exact source symbols | `power-system.ts:441-461,464-580`; `diversified-enterprises.ts:280,816`; `scoring.ts:757,968` |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: meter and sequence persist across ticks/year | `engine/power-system.ts:369-410,545-584` |
-| source-verified: ledger/invariant/NAV chain survives boundary | `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts:757,1484`; `engine/state/invariants.ts` |
-| source-verified: fresh credit settles in-year; completed credit does not | `engine/power-system.ts:501-521` |
-| source-derived arithmetic: credit = kWh × 0.5 × 8¢ | `engine/diversified-enterprises.ts:816`; `engine/power-system.ts:48,459` |
-| source-verified: power-availability NAV factor neutral, no exporter producer | `engine/scoring.ts:913` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | revenue arithmetic | `power-system.ts:459,532-544` | source-verified | PASS |
+| 2 | posted cash equals quote | :532-544,551-554 | source-verified | PASS |
+| 3 | second-year meter history | `lastExportYearIndex` :569; sequences :571-572 | source-verified | PASS (code path) |
+| 4 | availabilityFactor bucket neutral | documented, no producer | source-verified | PASS |
+| 5 | fixed-seed 365-day run | none executed | runtime-probed | NOT PROBED |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `settle_energy_contracts` → `sell_power_export`/`settle_power_export`, repeated per season.
+Technical support PASS; Repeatable/economical not runtime-probed; economics not claimed.
 
-**Registration/availability.** Same gates each year; fresh metered credits produce a new sequence that is settleable even within the same year.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** Settlement consumes the balance, accumulates `exportedKwh` and `exportCreditTotalCents`, and stamps the year/day. A second season's settlement history persists in those fields; the meter starts empty and must be re-credited by a new site settlement.
+F-PE-03 (open, Low, dual provider-visible names). Economics explicitly not claimed.
 
-**Scheduler/Night.** Tick/ledger/NAV/invariant chain applies; no year reset of totals.
+## Stage verdict
 
-**Persisted state/invariants.** Integer kWh/cents; one posting per credit sequence.
-
-**Observation/alert.** Status and observation expose balance and credit; disclosure defects F-PE-01/F-PE-02 remain caveats.
-
-**Ledger/NAV/settlement.** Cash posts once per sequence; the optional availability factor contributes no export cash and is documented as neutral.
-
-## Conclusion
-
-Technical repeatability is supported by the sequence guard and persisted totals; economic viability is not established by source arithmetic alone and no fixed-seed season was probed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.
+Source supports a repeatable once-only export year; no fixed-seed run was executed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.

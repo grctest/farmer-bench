@@ -6,16 +6,16 @@
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
-| Weather factor | `src/farmbench/engine/transplants.ts#transplantWeatherFactor:198-203` returns 0.9 / 0.95 / 1 | source-verified | pass (helper) |
+| Weather factor | `src/farmbench/engine/transplants.ts#transplantWeatherFactor:198-203` returns 0.9/0.95/1 | source-verified | pass (helper) |
 | Only bonus scaled | `transplants.ts:235-242` multiplies `establishmentBonusPct * 100 * factor` into `field.transplantBonusPct` | source-verified | **F102-01** |
-| No health field | `TransplantBatchState` has no `healthPct`; grep found no health field in `transplants.ts` | source-verified | **F102-01** |
-| Stand population consumers | `src/farmbench/engine/crop-completion.ts#planterPopulationFactor` / `#yieldPopulationFactor` never read transplant health | source-verified | **F102-01** |
+| No health field | `TransplantBatchState:70-79` has no health field | source-verified | **F102-01** |
+| Stand population consumers | `crop-completion.ts#planterPopulationFactor:787`/`#yieldPopulationFactor:864` never read transplant health | source-verified | **F102-01** |
 
 ## Complete trace
 
-- **Exposed / reachable / executed:** raising and planting handlers are live; weather is consulted at `useTransplantBatch` time only.
-- **Effective:** a frost day reduces the bonus from at most 2.5% to 2.25% (0.9 × 2.5%); the crop's stand population and quality are unaffected. A weather-killed plug therefore becomes a full-value crop, contrary to the persona's core mechanic.
-- **Observable/recoverable:** the bonus is observable through field status; no failed-stand or reduced-health notice is emitted.
+- **Exposed / reachable / executed:** raising/planting handlers live; weather consulted at `useTransplantBatch` time only.
+- **Effective:** a frost day reduces the bonus from at most 2.5% to 2.25% (0.9 × 2.5%); stand population and quality unaffected. A weather-killed plug becomes a full-value crop, contrary to the persona's core mechanic (F102-01).
+- **Observable/recoverable:** bonus observable through field status; no failed-stand or reduced-health notice emitted.
 - **Settled/durable:** no health persisted; invariants cannot constrain it.
-- **Repeatable/economical:** a second cycle repeats the bonus-only effect; lost-batch risk is unpriced (F102-01).
+- **Repeatable/economical:** second cycle repeats bonus-only effect; lost-batch risk unpriced (F102-01).
 - **Finding link:** F102-01.

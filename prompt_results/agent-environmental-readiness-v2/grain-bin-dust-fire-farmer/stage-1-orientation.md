@@ -1,16 +1,20 @@
 # Stage 1 — Orientation
 
-**Verdict: works.** Bin moisture, temperature, dust-fire risk, advisory/loss flags and spoilage hours are observable with an enabling tool. **[source-verified]**
+Question: does the agent see bin moisture, temperature, dust-fire score and spoilage state?
 
-**Design intent.** `lat.md/environmental-systems.md#Worker safety` expects pre-entry safety information; `lat.md/crops.md` expects storage state to be visible.
+## Design intent
 
-**Current source trace.**
-- `bin-entry.ts#binSafetyStatus` (220-266) returns `binDustFireRisk`, `advisory` (risk > 40), `lossRisk` (risk > 60), `moisturePct`, `grainTemperatureC`, `relativeHumidityPct`, `wetHoldingHours`, `wetHoldingLimitHours`, `grade`, `enablingTool:'bin_entry'`.
-- `observe-views.ts` computes `mycotoxinRiskIndex` from persisted lot state (~587, 635, 665) and `binDustFireRisk` for the view (~1607); `observe.ts` types those fields (1156, 1416).
-- `tools/registry/operations.ts` imports `binDustFireRisk`, `recordBinEntry`, `binEntryAllowed` and dispatches the entry/status actions (~602-673). `get_bin_safety_status` and `bin_entry` have fallback schema keys. **[committed-artifact]**
+`lat.md/crops.md` and `lat.md/environmental-systems.md` define grain storage safety state and the bin-entry hazards.
 
-**Runtime probe.** `binDustFireRisk({moisturePct:20,wetHoldingHours:24},20,85) = 33.12` (below the 60 loss threshold); a hotter/wetter/longer-held lot saturates near 100. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Full safety picture before entry plus the enabling tool. Gap: `binSafetyStatus` takes grain temperature/RH as *arguments*, while `performBinEntry:182-189` prefers persisted `lot.grainTemperatureC`/`lot.grainHumidityPct`; the displayed and settled risks can differ. **[source-verified]**
+- `binSafetyStatus` (`bin-entry.ts:220-266`) publishes the bin dust-fire risk via `binDustFireRisk` (`:143`), grade and moisture; `observe-views.ts:1338` computes the risk index in the observation surface; `observe-alerts.ts:2280` maps `BIN_DUST_FIRE_LOSS` to the `get_bin_safety_status` enabling tool.
+- Lot moisture and grade are persisted and read at sale (`drying.ts#effectiveGradeForLot`, `:803`).
 
-**Fix (Low).** Share one persisted-lot air resolver between `binSafetyStatus` and `performBinEntry`.
+## What is broken / missing for an AI agent
+
+- Displayed temperature comes from caller arguments (`:222`) while a settled entry reads the persisted lot temperature (`:187`), so the score the agent sees can differ from the score actually charged (finding 3).
+
+## How to fix
+
+Resolve air conditions once from the persisted lot in both `binSafetyStatus` and `performBinEntry`.

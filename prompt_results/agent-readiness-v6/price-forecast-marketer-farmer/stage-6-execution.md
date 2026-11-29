@@ -1,19 +1,41 @@
-# Stage 6 — Execution — price-forecast marketer farmer
+# Stage 6 — Execution (price-forecast marketer farmer)
 
-**Stage verdict: Fully functional by source.**
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+## Scope
+`sell_spot`, `sign_marketing_contract`, `schedule_delivery`, `haul_load`, `settle_elevator`, direct channels: graded-lot quotes, caller-price rejection, delivery bookings/windows, receivables, collections, missed-window penalties, once-only settlement.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `sell_spot` | lotId, buyer, optional price args | markets registry (`markets-tool-sell-spot.ts`) | graded-lot quote via `spotQuoteForLot`/`settledLotPriceCents`; caller price cannot lift realization | cash/receivable and inventory post once | grade, price and ignored args reported | source-verified |
-| `sign_marketing_contract`, `schedule_delivery`, `haul_load`, `settle_elevator` | contract/delivery ids, quantities | markets + logistics registries | bookings/windows and elevator settlement persist; receivables on delivery | `applyDeliveryWindowMisses` / `settleDueForwardContracts` at Night | missed-window standing and penalties disclosed | source-verified |
-| direct channels | buyer/channel args | market channel registries | state-derived buyer standing and channel premium | cash/receivable at settlement | same grade gates as spot | source-verified |
+| Gate | Evidence in current source | Class |
+|---|---|---|
+| Exposed | Sale/delivery/contract actions registered once in markets/logistics/contracts registries. | source-verified |
+| Reachable | Graded lots and delivery windows required; enabling tools on rejection. | source-verified |
+| Executed | `spotQuoteForLot:721` → `settledLotPriceCents:205` is the authority at every outlet. | source-verified |
+| Effective | Advice price effect bounded by `ADVICE_SALE_PRICE_CAP_BPS:68` (consumed `markets-tool-sell-spot.ts:570`); caller price cannot lift realization. | source-verified |
+| Observable/recoverable | Market/status reads disclose quote, grade and buyer standing; non-destructive rejection. | source-verified |
+| Settled/durable | Receivables/cash post once; `applyDeliveryWindowMisses:743`; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Collection posts once; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
+- **Tool/action/schema:** `sell_spot`, `sign_marketing_contract`, `schedule_delivery`, `haul_load`, `settle_elevator`, direct-channel sales.
+- **Registration/availability:** `markets.ts#marketsToolEntries:223`, `logistics.ts`, contracts entries; `TOOL_REGISTRY:579`.
+- **Handler:** market/logistics/contract sale handlers.
+- **Engine mutation:** `markets.ts#spotQuoteForLot:721`, `#sellSpotLot:794`; `market-sale-paths.ts#settledLotPriceCents:205`; `market-system.ts#applyDeliveryWindowMisses:325,743`; `marketing-contracts.ts#settleDueForwardContracts:754`.
+- **Scheduler/Night caller:** Night delivery-window and contract settlement.
+- **Persisted state/invariants:** receivables/cash/inventory; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** `postLedgerEntry:141`; `scoreFarmRun:968`.
+- **Exact symbols:** as listed; `market-advice.ts:68,438`; `markets-tool-sell-spot.ts:570`.
 
-Every sale outlet prices through `settledLotPriceCents` (`engine/market-sale-paths.ts:205`), so caller prices, grades and transport claims cannot improve realization. Delivery windows, elevator settlement, forward collections and missed-window penalties have live Night callers (`applyDeliveryWindowMisses`, `settleDueForwardContracts`). Rejections do not partially consume inventory. No blocker at this stage.
+## Positive path
+Sell a graded lot at the quoted price; assert one cash posting and inventory removal.
+
+## Negative / guard path
+Pass a caller price above the authoritative quote; assert rejection/override to rule price. Caller-price rejection is fixed and re-verified.
+
+## Findings raised in this stage
+None. PFM-02 concerns forecast accuracy, not execution integrity.
+
+## Evidence caveat
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

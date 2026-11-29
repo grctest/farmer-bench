@@ -4,16 +4,17 @@ Question: is blowout evaluated each night in the agronomy loop, not just on dema
 
 ## Design intent
 
-`lat.md/weather.md` states tile hazards are resolved in `settleFieldWeatherAndSoil` with a weather-stream roll and a single notice.
+`lat.md/land-water.md` and `lat.md/season-workflows.md` place drainage events on the Night close of the four-phase clock.
 
 ## What works (source-verified)
 
-- `agronomy.ts:866` calls `settleFieldWeatherAndSoil` in the per-field loop; `agronomy-field-weather.ts:125-198` gates on tile installed/no pending repair, computes the storm probability, rolls `uniform(seed,'weather', yearIndex*365 + day, 'tile-blowout:<fieldId>', 0)`, applies the blowout, emits one `TILE_BLOWOUT` notice and queues `repair_tile`.
+- `agronomy.ts` calls `settleFieldWeatherAndSoil`; `agronomy-field-weather.ts:126-198` runs the blowout roll on each agronomy tick, emits one deduplicated `TILE_BLOWOUT` notice (`:156-169`) and queues a `repair_tile` work order with the engine-derived cost (`:182-195`). `repairPending` (`:131-137`) suppresses duplicate rolls while a repair is open.
 
 ## What is broken / missing for an AI agent
 
-- **F-05:** the roll is evaluated on every agronomy phase tick and deduped only by identical RNG-coordinate coincidence, not by an explicit once-per-day stamp; `yearsSinceInstall` is not passed so tile age is ignored.
+- **F-05:** the roll uses `uniform(seed,'weather', yearIndex*365 + day, 'tile-blowout:<fieldId>', 0)` (`:146-152`). Multiple agronomy ticks in the same day produce the *same* roll, so the event is gated by RNG-coordinate coincidence rather than a stamped once-per-day evaluation, and early ticks can bank a blowout before the day's weather is final.
+- `yearsSinceInstall` is not passed to `stormTileBlowoutProbability` (`:139-145`), so nightly risk ignores tile age.
 
 ## How to fix
 
-Add a `lastBlowoutEvaluatedDay` stamp for a true once-per-day roll and pass tile age.
+Stamp `lastBlowoutEvaluatedDay` on the drainage record, gate the roll on it, and pass `yearsSinceInstall`. Keep the existing notice dedup and `repairPending` guard.

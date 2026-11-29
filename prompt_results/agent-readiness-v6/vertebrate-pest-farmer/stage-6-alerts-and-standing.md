@@ -2,38 +2,41 @@
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-High-pressure alerts, stale observations, crop-damage complaints, Night complaint settlement and neighbour-standing effects.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `wildlifeAlerts` and `buildObservation` publish alerts with enabling tools | source-verified |
-| Reachable | Alert seams require field observations/controls | source-verified |
-| Executed | `wildlifeCropDamageComplaint` -> `recordNeighbourComplaint` -> `applyCommunityComplaintEvents` | source-verified |
-| Effective | Standing effects settle through community Night pass | source-verified |
-| Observable | Alerts carry `requires`/`enablingTool` | source-verified |
-| Settled | `postLedgerEntry`/Night settlement | source-verified |
-| Repeatable | Dated complaints and bounded records | source-verified |
+| Exposed | Alert + complaint registrations | source-verified |
+| Reachable | Seam enables alerts | source-verified |
+| Executed | `wildlifeAlerts` + community complaint settlement run at Night | source-verified |
+| Effective | High-pressure/stale alerts name enabling tools; neighbour standing affected | source-verified |
+| Observable | Alerts + deadlines in observation | source-verified |
+| Settled | Complaints settled at Night via community system | source-verified |
+| Repeatable | Alert ids bounded | source-verified |
+
+## Trace (source-verified)
+
+`wildlifeAlerts` publishes high-pressure/stale-observation alerts with enabling tools; crop-damage complaints feed `recordNeighbourComplaint`/`applyCommunityComplaintEvents` and Night settlement affects neighbour standing.
 
 ## Positive path
 
-A high-pressure stale observation yields an actionable alert naming the enabling tool and a complaint settles standing.
+A high-pressure field raises a named alert naming the install tool.
 
 ## Negative / guard path
 
-No seam yields no wildlife alerts; complaint gating uses published `COMMUNITY_COMPLAINT_KINDS`.
+A field without a seam emits no wildlife alert.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/wildlife.ts#wildlifeAlerts#wildlifeCropDamageComplaint#observedWildlifePressure
-- src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS#recordNeighbourComplaint#applyCommunityComplaintEvents
-- src/farmbench/engine/observe.ts#buildObservation
+- `engine/wildlife.ts#wildlifeAlerts#wildlifeCropDamageComplaint`
+- `engine/community.ts#COMMUNITY_COMPLAINT_KINDS#recordNeighbourComplaint#applyCommunityComplaintEvents`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

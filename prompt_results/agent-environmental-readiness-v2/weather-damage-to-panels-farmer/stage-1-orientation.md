@@ -1,21 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (panel-damage farmer)
 
-Question: does the agent see panel and structure condition at the outset?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/enterprise-economics.md` treats panels/buildings as NAV-bearing structures; `lat.md/weather.md` supplies storm signals.
-
-## What works (source-verified)
-
-- `get_field_status` / `get_enterprise_status` expose energy sites with `capacityKw`, `conditionFactor` and structure references (`diversification.ts:488-563`).
-- `observe.ts#buildObservation` publishes `structures[].condition`, `stormDamagePct`, `cause` and enabling tools (`observe.ts:1955-1963`).
+- **[S]** `get_field_status` and `get_enterprise_status` expose converted energy sites, `capacityKw`, `conditionFactor`, `stormDamagePct` and `cause` (`tools/registry/diversification.ts:550-563`, `observe-views.ts:1311-1316`).
+- **[S]** `lat.md/enterprise-economics.md#Diversified enterprises` documents that conversion records the site as a structure so NAV and liquidation haircuts apply; `lat.md/events-markets.md#Events` documents calibrated extremes and event staging.
 
 ## What is broken / missing for an AI agent
 
-- No `effectiveCapacityKw` after damage; the agent sees nameplate capacity and a bare condition factor, not derated output.
-- No per-structure blowout/fire history surfaced for prioritising repairs.
+- **[S]** `F-05`: no `effectiveCapacityKw` readout — the agent sees raw capacity and condition separately but cannot see post-damage capability.
+- **[S]** The hail swath intensity that hit a field is not published alongside structure damage (`F-02`), so the agent cannot connect a localized swath to a damaged panel.
 
-## How to fix
+## Fix
 
-Publish `effectiveCapacityKw`, `lastStormDamageDay`/`cause` and `repair_structure` enabling tool in the structure view.
+Publish `effectiveCapacityKw` and per-site swath intensity in the structure/energy views.
+
+## Evidence
+
+[S] `src/farmbench/tools/registry/diversification.ts:550-563`, `src/farmbench/engine/observe-views.ts:1311-1316`, `lat.md/enterprise-economics.md#Diversified enterprises`, `lat.md/events-markets.md#Events`.

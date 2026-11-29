@@ -1,38 +1,34 @@
-# Stage — Seed populations and planting rates (flower_seed_and_plugs)
+# Stage — Seed populations and planting rates — Flower seed and plug SKUs — Partially functional
 
-Population rows and per-unit rates are **now present** and resolve, but no flower variety rows exist and the population is not persisted into `createCropStand`.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Population bands | seed-populations.ts:168-177 (cut 30k–80k; sun-flower 12k–35k) | source-verified | present (fixed) |
-| Per-unit rates | cut_flowers.json 45,000 seeds/ac; sunflower_flowers.json 18,000 seeds/ac | source-verified | present |
-| Resolves | seedPopulationForCrop (224) returns planted/final (36,900 / 15,480) | source-verified | present |
-| Stand consumer | createCropStand (phenology.ts:352) has no population input | source-verified | absent |
-| Varieties | varieties.json 9 rows / 7 crops; engine 13 rows; flowers absent | source-verified | absent |
+| Population bands for both flower crops | SV | `catalog/seed-populations.ts:168-177` | PASS — 30k–80k and 12k–35k seeds/ac |
+| seeds/ac rates published in crop JSONs | SV | `catalog/data/crops/*flower*` | PASS — 45k and 18k seeds/ac |
+| Population reaches persisted stand | SV | `crop-completion.ts:883 is canola-only; phenology.ts:352 CropStandInput has populationFactor but no seeds/ac` | GAP — F-03 |
+| Flower varieties via varietiesForCrop/rankVarieties | SV | `catalog/data/varieties.json + engine/varieties.ts (no flower rows)` | GAP — F-02 |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_seed_population` read tool (w3-read-tools.ts:380).
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** `seedRateSeedsPerAcre` returns seeds/ac directly; band check at plant order (:796-806).
-- **Engine mutation:** No generic population persists into stand; canola-only `targetPlantsPerAcre`.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** Stand `populationFactor` only.
-- **Observation:** Read tool discloses band/planted/final.
-- **Ledger/NAV:** Seed expense once.
+- **Tool**: Plant work order; populationBand read in registry-work-order-planting.ts.
+- **Schema**: seedUnits (integer), populationFactor 0.2–1.5, varietyId admitted.
+- **Availability**: Band check rejects out-of-band effective seeds/ac with a specific code.
+- **Handler**: `seedPopulationForCrop` resolves catalog rates; `createCropStand` stores populationFactor.
+- **Mutation**: Stand persists populationFactor and targetPlantsPerAcre only for canola (crop-completion.ts:883).
+- **Night**: Crop completion computes final stand at harvest completion.
+- **State**: Flower population remains a catalog claim; no flower-specific persisted stand target.
+- **Observation**: Band check and popFactor are disclosed in the plant response.
+- **Ledger**: Seed cost priced from seedUnits and catalog price, not population band.
 
-## Related findings
+## Open findings for this stage
 
-- F-02 (no flower varieties); F-03 (population has no stand consumer).
+- `F-02` (see `findings-and-fixes.md`)
+- `F-03` (see `findings-and-fixes.md`)
 
-## Resolved / now-fixed since prior audit
+## Regression scenarios
 
-**Resolved / now-fixed (source-verified):** (1) flower **seed** SKUs exist — `seed-cut_flowers` and `seed-sunflower_flowers` (seed.json, counted this re-run) — so the prompt's premise 'no flower seed SKUs' is stale; (2) flower **population rows now exist** — `SEED_POPULATION_BANDS.cut_flowers` (30k–80k) and `.sunflower_flowers` (12k–35k) at seed-populations.ts:168-177, and both crop JSONs publish `seeds/ac` rates with final-stand fractions, so `seedPopulationForCrop` resolves for both. The 'no population rows' portion of stale F-03 is closed; the stand-consumer portion remains open. (3) Flower crops are admitted by `CROP_IDS`/`FLOWER_CROP_IDS` (schemas.ts:68). Plug SKUs and flower varieties are still absent.
-
-## Evidence class note
-
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

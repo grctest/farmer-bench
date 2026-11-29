@@ -1,48 +1,44 @@
-# Stage 1 — Identity and economics
+# Stage 1 — Identity and economics — Wind turbine
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify catalog constants, site cap and status exposure.
+Verify `wind` is a bounded, catalog-backed field-converted site with state-derived readouts.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `get_enterprise_status`, `get_power_status` |
-| Registration + availability predicate | diversification.ts:488; operations.ts:996 |
-| Handler | diversified-enterprises.ts#energyConversionQuote |
-| Engine mutation | Catalog read |
-| Scheduler / Night caller | None |
-| Persisted state + invariants | ENERGY_ECONOMICS :88; METER_PROFILES :99; MAX_ENERGY_SITES :255 |
-| Observation / alert | Status exposes state-derived values |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | diversified-enterprises.ts:87-99,255 |
+| Public tool / action + schema | `get_enterprise_status`, `get_power_status`; `convert_field_to_energy` schema with `technology` enum from `ENERGY_TECHNOLOGIES` |
+| Registration + availability predicate | one entry each, provider-visible |
+| Handler | `diversification.ts:497-615` builds `energyEconomics`/`energySiteStatus` |
+| Engine mutation | none (read-only) |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | site count ≤ 20 (`invariants-extra.ts:238`) |
+| Observation / alert | `energySiteStatus`, `energyWeather`, enabling tool disclosed |
+| Ledger / NAV settlement | constants feed payback/NAV readouts (:517-525) |
+| Exact source symbols | `diversified-enterprises.ts:77,88,99,255`; `diversification.ts:517-563` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Capital/revenue constants | diversified-enterprises.ts:88 | source-verified | PASS |
-| 2 | Meter profile 6 kW/acre, PR 0.35 | diversified-enterprises.ts:99 | source-verified | PASS |
-| 3 | Site cap 20 shared | diversified-enterprises.ts:255 | source-verified | PASS |
+| 1 | `wind` in technology union | `diversified-enterprises.ts:77` | source-verified | PASS |
+| 2 | 1,400,000/160,000 ¢/acre | `diversified-enterprises.ts:88` | source-verified | PASS |
+| 3 | 6 kW/acre, PR 0.35 | `diversified-enterprises.ts:99` | source-verified | PASS |
+| 4 | cap 20 | `diversified-enterprises.ts:255`; `invariants-extra.ts:238` | source-verified | PASS |
+| 5 | status state-derived | `diversification.ts:517-563` | source-verified | PASS |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+All seven gates PASS in source. No runtime probe.
 
 ## Findings pinned to this stage
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+None.
 
 ## Stage verdict
 
-Stage 1 verdict: identity and economics are live.
+`wind` identity, economics and caps are live. Evidence class: **source-verified**; no dispatcher probe.

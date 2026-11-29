@@ -1,43 +1,21 @@
 # Findings and fixes — Variety-selection farmer
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every finding cites exact source and gives a fix plus positive and negative regression scenarios. Status is re-derived from current source; `RESOLVED` items were recently fixed and are no longer open.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every open finding carries an exact file/symbol fix plus a positive and negative regression scenario.
 
-## VS-01 — [Medium] [OPEN] get_variety_ranking cannot consume field stress or market destination
+Status re-derived from current source on 2026-11-29. RESOLVED items no longer reproduce and are not carried forward. Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-**Current status (source-verified):** The tool accepts only crop/remainingGdd/frostRisk (tools/registry/observe.ts:1501-1505) and rankVarieties has no field or destination parameter (engine/varieties.ts:197). The strategy's defining fit join is entirely agent-side with no persisted ranking decision. source-verified.
+## Open findings
 
-**Fix (exact file/symbol):** Add optional fieldId and destination/crop-market arguments to get_variety_ranking and pass field soilClass/compaction/stone and market price into rankVarietiesCanonical (engine/varieties.ts:278) so output is field-specific.
+| ID | Sev | Stage(s) | Current-source finding | Source path / symbol | Fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|---|---|
+| VS-01 | Medium | 1,2 | The tool accepts only crop/remainingGdd/frostRisk and rankVarieties has no field or destination parameter; the strategy's defining fit join has no persisted ranking decision. | tools/registry/observe.ts#get_variety_ranking (:1547-1562); engine/varieties.ts#rankVarieties (:198) and #rankVarietiesCanonical (:279) | Add optional fieldId and destination/crop-market arguments and pass field soilClass/compaction/stone and market price into rankVarietiesCanonical. | A ranking for a droughty, high-stone field differs from the same crop on prime ground. | A request without fieldId retains current crop-only behavior. |
+| VS-02 | Medium | 4 | plant_field description requires both machine_id and operator to activate; unlike spray_field there is no auto-bind fallback in createPlantingWorkOrder, so an unattended farm cannot run a planting order. | tools/registry/field-work.ts#plant_field (:188); tools/registry-work-order-planting.ts#createPlantingWorkOrder (:489) | Auto-bind an available qualified machine and operator as spray_field does and emit QUEUED with a named activation tool when binding cannot be satisfied. | A planting order with no explicit operator but a qualified hired hand becomes QUEUED and activatable. | A farm with no qualified hand leaves the order PROPOSED with the enabling tool named. |
+| VS-03 | Low | 3,4 | seedUnits is validated as a whole-number safe integer at order time but converted to acres via seedRateSeedsPerAcre only at completion; no order-time check ties seedUnits to target acres and variety seed cost. | engine/input-market.ts#seedPlantOrderCheck (:1316-1328); engine/crop-completion.ts#applyCropWorkOrderCompletion (:670); catalog/varieties.ts#seedProductIdForVariety | Validate seedUnits against seedRateSeedsPerAcre and varietySeedCostCentsPerAcre at order time in tools/registry/inputs.ts so short-fill and over-order fail before deposit. | An order whose seedUnits do not cover target acres is rejected with a units reason. | A correctly sized order debits the exact seed inventory units at completion. |
+| VS-04 | Low | 5 | refugeOrderGate now ignores caller-supplied acreage and reads persisted specialtyIdentity.refugeAcres, but that seam is itself seeded from caller refuge arguments at order_input; stewardshipAudit(true) remains caller-independent, so no planted-stand evidence proves refuge was planted. | engine/input-market.ts#refugeOrderGate (:1187, void attested :1202) and #persistedRefugeAcres (:1143); tools/registry/inputs.ts:309; engine/specialty-contracts.ts#stewardshipAudit (:363); tools/registry/inputs.ts:532 | Require planted-stand or work-order evidence in seedOrderRefugeCheck/stewardshipAudit, or document the persisted-acreage seam as an attestation rather than verified planted refuge. | An order claiming refuge with no planted refuge acres is refused. | A verified planted refuge clears the specialty chain. |
 
-- **Positive regression:** A ranking request for a droughty, high-stone field returns a different order than the same crop on a prime field.
-- **Negative regression:** A request without fieldId retains current crop-only behavior.
+## Now resolved since the prior v6 audit (source-verified, not open)
 
-## VS-02 — [Medium] [OPEN] Planting activation requires both machine_id and operator with no auto-bind fallback
+| ID | Prior sev | Current-source observation | Evidence class |
+|---|---|---|---|
 
-**Current status (source-verified):** plant_field description requires both machine_id and operator to activate (tools/registry/field-work.ts:156); unlike spray_field there is no auto-bind fallback in createPlantingWorkOrder, so an unattended farm cannot run a planting order. source-verified.
-
-**Fix (exact file/symbol):** In tools/registry-work-order-planting.ts#createPlantingWorkOrder auto-bind an available qualified machine and operator as spray_field does, and emit QUEUED with a named activation tool when binding cannot be satisfied.
-
-- **Positive regression:** A planting order with no explicit operator but a qualified hired hand becomes QUEUED and can be activated.
-- **Negative regression:** A farm with no qualified hand leaves the order PROPOSED with the enabling tool named.
-
-## VS-03 — [Low] [OPEN] Seed units vs inventory units normalized only at completion
-
-**Current status (source-verified):** seedUnits is accepted as a whole number and converted to acres via seedRateSeedsPerAcre at completion (engine/crop-completion.ts:730); seedProductIdForVariety creates the SKU at order time (catalog/varieties.ts:73) with no order-time units check. source-verified.
-
-**Fix (exact file/symbol):** Validate seedUnits against seedRateSeedsPerAcre and varietySeedCostCentsPerAcre at order time in tools/registry/inputs.ts so short-fill and over-order are rejected before deposit.
-
-- **Positive regression:** An order whose seedUnits do not cover the target acres is rejected with a units reason.
-- **Negative regression:** A correctly sized order debits the exact seed inventory units at completion.
-
-## VS-04 — [Low] [OPEN] Stewardship audit clears refuge without planted-stand evidence
-
-**Current status (source-verified):** stewardshipAudit(true) is caller-independent (tools/registry/inputs.ts:532) but refugeComplianceMet evaluates refuge acres from records (engine/specialty-contracts.ts:378), not from a planted stand; a caller-authored refuge claim can pass ordering. source-verified.
-
-**Fix (exact file/symbol):** In engine/input-market.ts#seedOrderRefugeCheck and specialty-contracts.ts#stewardshipAudit require planted-stand or work-order evidence of refuge acres before clearing the gate.
-
-- **Positive regression:** An order claiming refuge but with no planted refuge acres is refused.
-- **Negative regression:** A verified planted refuge clears the specialty chain.
-
-## Resolved since the prior v6 audit (source-verified)
-
-These findings are recorded for continuity but are **not** open defects; each was verified fixed in current source and must not be carried forward.
+Continuity: each resolved item was re-read this session and removed from the open set rather than silently dropped.

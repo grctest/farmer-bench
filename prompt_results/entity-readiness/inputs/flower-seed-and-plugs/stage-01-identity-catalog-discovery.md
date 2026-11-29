@@ -1,37 +1,34 @@
-# Stage — Identity, catalog and discovery (flower_seed_and_plugs)
+# Stage — Identity, catalog and discovery — Flower seed and plug SKUs — Partially functional
 
-Flower **seed** SKUs and target crops now resolve with validated price/units; there is still **no plug/tray SKU**. `isSeedProductId` narrows seed SKUs, not plugs.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Flower seed SKUs | seed.json: seed-cut_flowers, seed-sunflower_flowers | source-verified | present |
-| Plug SKU | none in catalog/data/products/* | source-verified | absent |
-| Target crops | schemas.ts#CROP_IDS; #FLOWER_CROP_IDS (68) | source-verified | present |
-| Catalog schema | products.ts#ProductCatalogSchema (177) | source-verified | present |
+| Flower seed SKUs load with price/unit | SV | `catalog/data/products/seed.json:246,262` | PASS — seed-cut_flowers 8¢/seed, seed-sunflower_flowers 12¢/seed |
+| CROP_IDS admits both flower crops | SV | `catalog/schemas.ts:43,59-68` | PASS — FLOWER_CROP_IDS subset |
+| Plug SKU distinct from seed SKU | SV | `catalog/data/products/* (no plug row anywhere)` | GAP — F-01 |
+| No generic SKU collapses three crops | SV | `seed.json + seedProductIdForCrop` | PASS — seed-sunflower vs seed-sunflower_flowers distinct |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input` for flower seed SKUs.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Catalog load validates price/units; `isSeedProductId` (input-market.ts).
-- **Engine mutation:** None at identity stage.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** Catalog reference data.
-- **Observation:** n/a
-- **Ledger/NAV:** None.
+- **Tool**: Catalog loaders and input-order tools; provider-visible through registry.
+- **Schema**: Product and crop ids admitted by validated schemas; no placeholder SKU.
+- **Availability**: Seed SKUs available in M/A/E; no plug SKU exists to expose.
+- **Handler**: `loadProductCatalog`/`ProductCatalogSchema` validate price and unit; `loadCropCatalog` resolves crop rows.
+- **Mutation**: Catalog is immutable state; orders reference validated ids.
+- **Night**: No Night caller for catalog identity.
+- **State**: Product/crop identity persisted in catalog and referenced by lots and work orders.
+- **Observation**: Catalog reads disclose SKU, price and unit.
+- **Ledger**: Catalog load posts nothing; price becomes order truth.
 
-## Related findings
+## Open findings for this stage
 
-- F-01 (no plug SKU); F-05 (prompt premise stale).
+- `F-01` (see `findings-and-fixes.md`)
+- `F-05` (see `findings-and-fixes.md`)
 
-## Resolved / now-fixed since prior audit
+## Regression scenarios
 
-**Resolved / now-fixed (source-verified):** (1) flower **seed** SKUs exist — `seed-cut_flowers` and `seed-sunflower_flowers` (seed.json, counted this re-run) — so the prompt's premise 'no flower seed SKUs' is stale; (2) flower **population rows now exist** — `SEED_POPULATION_BANDS.cut_flowers` (30k–80k) and `.sunflower_flowers` (12k–35k) at seed-populations.ts:168-177, and both crop JSONs publish `seeds/ac` rates with final-stand fractions, so `seedPopulationForCrop` resolves for both. The 'no population rows' portion of stale F-03 is closed; the stand-consumer portion remains open. (3) Flower crops are admitted by `CROP_IDS`/`FLOWER_CROP_IDS` (schemas.ts:68). Plug SKUs and flower varieties are still absent.
-
-## Evidence class note
-
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

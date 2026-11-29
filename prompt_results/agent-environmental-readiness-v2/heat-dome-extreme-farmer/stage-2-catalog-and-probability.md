@@ -1,24 +1,20 @@
 # Stage 2 — Catalog and probability
 
-**Verdict: Catalogued and reachable in principle; dormant on the audit seed.**
+## What the agent needs
 
-## Design intent
+The dome must be catalogued with magnitude bands, and the seeded regime must draw it at the stated annual probability.
 
-`lat.md/validity.md#Calibration and performance` expects a catalogued dome with magnitude bands and annual probability.
+## What works
 
-## Traced caller chain
+- `CALIBRATED_EXTREMES` heat_dome entry (`calibrated-weather.ts:312-321`) with `cornPollinationLossPerDay: [0.05,0.1]`; `extremeAnnualProbability('heat_dome') = 1/6` (midpoint of return interval). [source-verified]
+- `extremeEnabled` (`calibrated-weather.ts:375-380`) gates by the enabled pack; `DEFAULT_ENABLED_EXTREME_PACK` enables all extremes. [source-verified]
+- `EVENT_MAGNITUDES` (`events-breadth.ts:15`) defines the dome magnitude band. [source-verified]
+- Docs: `lat.md/events-markets.md#Markets and risks#Event magnitude and breadth`, `lat.md/validity.md#Validity#Calibration and performance`. [source-verified]
 
-`CALIBRATED_EXTREMES` → `extremeEnabled`/`extremeAnnualProbability` → `heatDomeArmedForYear`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] `EVENT_MAGNITUDES` and severity table exist.
-- [runtime-probed] `extremeAnnualProbability("heat_dome")≈0.1667`; `heatDomeArmedForYear("1",0,[])=false`.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [runtime-probed] Seed 1 does not roll the dome, and weather never reaches the trigger temperature regardless.
+- No new break at the catalog layer. The published probability is real, but the seeded draw path is gated by an unreachable weather trigger (D-01). [source-verified][runtime-probed]
 
 ## How to fix
 
-- Expose a fixed-seed scenario/arming tool that injects the dome; assert an armed year and a fired event.
+Keep the catalog; make the trigger reachable or expose an arming scenario that respects the stated probability semantics.

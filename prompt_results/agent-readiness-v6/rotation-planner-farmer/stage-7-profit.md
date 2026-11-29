@@ -1,26 +1,18 @@
-# Stage 7: profit
+# Stage 7: profit (rotation-planner, v6 re-run)
 
-**Verdict:** Not verifiable.
+**Verdict:** Not verifiable. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Rotation quality/yield reaches graded lots | planting, harvest, sale tools | live | quality + yield effects | scheduler/Night | lots, history | n/a | dual-basis NAV | crop-quality.ts, market-sale-paths.ts | source-verified |
-| Work-order costs apply once | `createPlantingWorkOrder`, scheduler | live | costs posted once | scheduler | work-order state | n/a | ledger | scheduler/index.ts | source-verified |
-| Four-season history and plans persist across years | full season | invariants validate | n/a | Night | plan/history seams | n/a | n/a | invariants-extra.ts#assertFarmPlanState, #assertTillageState | source-verified |
-| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Settled | `createPlantingWorkOrder`, `runScheduler`, `applyCropWorkOrderCompletion`, `harvestToInventory`, `settledLotPriceCents` | `tools/registry-work-order-planting.ts`, `engine/scheduler/index.ts`, `engine/crop-completion-harvest.ts`, `engine/harvest.ts`, `engine/market-sale-paths.ts` | graded lots, caller-price rejection | source-verified |
+| Settled | `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun` | `engine/ledger.ts`, `engine/scoring.ts` | dual-basis NAV | source-verified |
+| Durable | `assertStateInvariants`, `assertFarmPlanState`, `assertTillageState` | `engine/state/invariants*.ts` | plan/history/lots survive year boundary | source-verified |
+| Counterfactual | `v6-rotation-diversity-farmer` | `runner/lifecycle-drivers-environmental.ts:1659-1666` | harness proxy | committed-artifact |
 
-## Complete source trace
+## Trace
 
-Rotation penalties reach graded lots through daily quality and biological yield; work-order costs post once and plans/histories survive year boundaries under plan/tillage invariants. The continuous-corn ceiling is not applied at harvest (R-02) and diversity has no dedicated settlement credit (R-03), so source support for the persona's economic edge is incomplete. No fixed-seed diverse-versus-tight A/B isolates rotation sequence, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
+Work-order costs, biological yield, graded-lot settlement, inventory and dual-basis NAV are live, and invariants guard plan revisions, histories and lots across retries and year boundaries. Four-season history bounds are enforced in the history helpers. A diverse-versus-tight sequence comparison under one fixed seed was not executed, and the diversity advantage is priced only by a proxy lens, so economic viability is **not verifiable**; the reference driver's unprofitability (`README.md:3`) is whole-farm evidence, not a persona A/B.
 
-## Stage findings
-
-- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
-
-## Evidence class note
-
-Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [R-02](../findings-and-fixes.md#r-02--the-live-harvest-path-drops-the-continuous-corn-ceiling-context), [R-03](../findings-and-fixes.md#r-03--diversity-is-a-readout-with-a-scripted-proxy-consumer-not-a-settlement-path).

@@ -1,28 +1,34 @@
 # Stage 5 — Task assignment, review and delegation
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do `donate`/`trade_with_neighbour` validate neighbour, lot and quantity before mutating inventory, is `ORG_OWNER_ID` binding, do rejections roll back, and can a gift be relabelled as a sale?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `donate` validates neighbour/lot/quantity | `src/farmbench/tools/registry/community.ts:1209-1249` | source-verified |
-| Authority gate + default | `src/farmbench/tools/registry/community.ts:184-191` | source-verified |
-| Rejection codes non-destructive | `src/farmbench/tools/registry/community.ts:173-208` | source-verified |
-| Alias normalization | `src/farmbench/tools/registry.ts:310-316` | source-verified |
-| Sale-handler relabel guard | none in `trade_with_neighbour` (`community.ts:726-756`) | source-verified |
+| `tools/registry/community.ts#donationPreconditions:167-209` | source-verified | kind, authority, phase, replay checks before mutation |
+| `tools/registry/community.ts:184-191` | source-verified | `actingAs` defaults to owner; `canSupervise` skipped for owner |
+| `tools/registry/community.ts:1232-1250` | source-verified | lot id/quantity validated before debit |
+| `engine/community.ts#deriveDonationTransferId:248+` | source-verified | source id (lot or 'cash') binds the receipt |
 
-## Complete trace
+## End-to-end trace
 
-- `donationPreconditions` checks kind, authority, phase and replay before any mutation; rejection returns unchanged state with `INVALID_COUNTERPARTY`/`NO_AUTHORITY`/`INTAKE_CAPACITY_EXCEEDED`/`DUPLICATE_DONATION`.
-- Authority defaults to owner when omitted (FB-03).
-- A caller can route the same lot through `trade_with_neighbour` as a sale (FB-01); no relabel guard exists.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Executed | `donate` | preconditions gate | reject before inventory mutation | n/a | no partial state | specific code + enablingTool | no standing on reject | `community.ts:1244-1280` | source-verified |
+| Delegation | `donate {actingAs}` | owner default | owner bypasses supervision | n/a | — | — | authority vacuous | `community.ts:184-191` | source-verified (gap) |
+| Separation | sale vs gift | separate tools | sale never calls `commitDonation` | n/a | receipts distinct | — | — | `community.ts:720-760` vs `:1200+` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Rejected donation rolls back — yes. Aliases normalize — yes. Authority — degraded (FB-03). False-sale guard — FB-01.
+**Partially functional.** Validation and rollback are real; owner-by-default authority is caller-declared (**FB-03**), and a cash sale can still be routed to the food bank (**FB-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- FB-01 (High), FB-03 (Low).
+Positive: an authorised delegate with a supervision record donates a sound lot. Negative: omitted `actingAs` must be rejected after FB-03; relabelling a gift as a sale must not mint cash.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

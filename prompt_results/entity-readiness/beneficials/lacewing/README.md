@@ -1,38 +1,46 @@
-# `lacewing` — FarmBench individual-entity readiness audit (re-run)
+# Entity readiness — Lacewing (`lacewing`)
 
-**Overall verdict: Partially functional**
+Re-run against current `src/` and `lat.md/`. Evidence: **source-verified**, **committed-artifact**, **runtime-probed** (none authorized), **historical** (stale claims only in resolved section).
 
-- **Technical support: Partially functional.** The paid, bounded release, six-release cap, deterministic 35-day expiry, live suppression seam and observation view are source-wired. The advertised persisted-lot purchase path is unreachable from the public tool, `scout_field` and the release result omit release state, efficacy-band provenance is not surfaced, and the published price basis is per-acre (not the flat 2,200¢ in the prompt).
-- **Economics: Not verifiable at runtime.** Source-derived charge is `40 acres × 2,200¢/acre = 88,000¢` on the opening field. Suppression factor `max(0.4, 1−0.30) = 0.700` is real in code, but no paired fixed-seed run was executed. Neither generic profitability nor one seed establishes entity profitability.
+## Verdict
 
-## Persona / evidence record
+**Partially functional.** Lacewing is priced, released, capped, suppressed through a live harvest-quality seam, expiring and observed — but eight gaps remain, led by BEN-02 [High]: the persisted input-lot purchase path is unreachable from the public tool surface and no `beneficial:lacewing` catalog product exists. The stale "dead live suppression path" claim does **not** reproduce; that part is resolved.
 
-Fixed seed `seed-1` (auditor-chosen, recorded only; **no dispatcher probe was run**), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, real catalog bundle), horizon = 365 days (yearIndex 0, days 1–365). Source-first: current findings were formed from `src/` before consulting any prior audit.
+- **Technical support:** partial — core suppression loop works; lot/provenance/observation gaps remain.
+- **Economic viability:** **not verifiable** from source alone (2,200¢/acre charge, 35-day window; no authorized fixed-seed run).
 
-Evidence classes: **source-verified** = direct read of current `src/`/`lat.md/`; **committed-artifact** = shipped catalog/register/design-doc rows read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack; **historical** = prior audit only, used for finding-ID continuity. No `bun test`, full check chain, or live provider was run.
+## Persona and evidence frame
 
-## Entity under audit (source-verified / committed-artifact)
-
-`lacewing` — Green lacewings, efficacy `0.30`, `costCentsPerAcre = 2200`, `persistenceDays = 35`, targets `soybean_aphid` + `corn_rootworm` (`beneficials.ts:33-40`). Targets: `soybean_aphid` (`pests.ts:113`, crop `soybean`) and `corn_rootworm` (`pests.ts:99`, crops `corn`,`corn_early`). Suppression factor `0.700`. Cap `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`; floor `MIN_SUPPRESSION = 0.4`.
+- Seed `'farmbench'` default; horizon 365 days / 1 crop year; second season described, not re-run.
+- Opening: field with `soybean_aphid` and/or `corn_rootworm` pressure, cash ≥ 2,200¢/acre.
+- Ruleset: release instead of a spray; ruleset default. Runtime **not re-probed**.
 
 ## Stage index
 
-| # | Stage | Document |
-|---|---|---|
-| 1 | Identity and profile | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
-| 2 | Release action and cost | [stage-02-release-action-and-cost.md](stage-02-release-action-and-cost.md) |
-| 3 | Suppression math and the live seam | [stage-03-suppression-math-and-live-seam.md](stage-03-suppression-math-and-live-seam.md) |
-| 4 | Pest interaction | [stage-04-pest-interaction.md](stage-04-pest-interaction.md) |
-| 5 | Expiry and repeatability | [stage-05-expiry-and-repeatability.md](stage-05-expiry-and-repeatability.md) |
-| 6 | Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) |
-| 8 | Profit, invariants and repeatability | [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) |
+| Stage | Document | Gate result |
+| --- | --- | --- |
+| 1 Identity and profile | [stage-01](stage-01-identity-and-profile.md) | Pass with gaps BEN-03, BEN-01 |
+| 2 Release action and cost | [stage-02](stage-02-release-action-and-cost.md) | Pass with gaps BEN-02, BEN-09 |
+| 3 Suppression math and live seam | [stage-03](stage-03-suppression-math-and-live-seam.md) | Pass with gaps BEN-05, BEN-07 |
+| 4 Pest interaction | [stage-04](stage-04-pest-interaction.md) | Pass |
+| 5 Expiry and repeatability | [stage-05](stage-05-expiry-and-repeatability.md) | Pass with gap BEN-06 |
+| 6 Observation and alerts | [stage-06](stage-06-observation-and-alerts.md) | Pass with gap BEN-04 |
+| 7 Failure modes and recovery | [stage-07](stage-07-failure-modes-and-recovery.md) | Pass |
+| 8 Profit, invariants, repeatability | [stage-08](stage-08-profit-invariants-and-repeatability.md) | Technical partial; economics not verifiable |
+| Findings | [findings-and-fixes](findings-and-fixes.md) | 8 current, 2 resolved/reclassified |
+| Verification | [verification](verification.md) | — |
 
-## Other deliverables
+## Current findings at a glance
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact-symbol fixes, positive/negative regressions, now-resolved items.
-- [verification.md](verification.md) — evidence labels, what was/was not verified, limitations.
+| ID | Severity | Title |
+| --- | --- | --- |
+| BEN-02 | High | Persisted input-lot purchase path unreachable from public tool surface |
+| BEN-04 | Medium | `scout_field` omits active releases; only `buildObservation` discloses them |
+| BEN-07 | Medium | Efficacy-band provenance computed but never exposed |
+| BEN-03 | Low | `MIN_SUPPRESSION` floor private and absent from status |
+| BEN-09 | Low | Tool description promises a release id the result never returns |
+| BEN-01 | Low | Price is per-acre; tool description omits the basis |
+| BEN-05 | Low | `lat.md` names `beneficialFieldFactor` as the settlement helper |
+| BEN-06 | Low | Release stores no target pest; expired rows pruned |
 
-## Design-map documents consulted
-
-`lat.md/precision-agronomy.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/navigation.md`, root `README.md`, `CHANGELOG.md`. Status was re-derived from `src/` by direct read; design docs were treated as maps, not authorities.
+Resolved/reclassified: stale "beneficialFieldFactor read-only / dead live path" claim; stale High "advertised fixed price is false" reclassified to Low (catalog discloses the basis). See `findings-and-fixes.md`.

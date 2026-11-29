@@ -1,40 +1,41 @@
-# Stage 4 — Review windows
+# Stage 4 — Review windows (lender-covenant farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`file_lender_package`, `get_lender_status`; recognized documents, duplicate filing, incomplete-package limit/spread effects, day boundaries, rollover decisions, frozen-line recovery.
+`file_lender_package`, `get_lender_status`: recognized documents, duplicate filing, incomplete-package limit/spread effects, day-1/30/275/306 boundaries, rollover decisions, frozen-line recovery.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | filing/status tools registered once. | source-verified |
-| Reachable | review-window/day gates. | source-verified |
-| Executed | package status written; rollover at Night. | source-verified |
-| Effective | limit/spread from package completeness. | source-verified |
-| Observable/recoverable | package gaps surfaced. | source-verified |
-| Settled/durable | package status persists. | source-verified |
-| Repeatable/economical | duplicate filing guarded; frozen-line recovery. | source-verified |
+| Exposed | `file_lender_package:501` registered once. | source-verified |
+| Reachable | Requires recognized documents in state. | source-verified |
+| Executed | `lenderPackageStatus:99` is the single read authority; `rolloverOperatingLine:952`. | source-verified |
+| Effective | Package completeness drives limit/spread and rollover; `operatingLineRollover:707`. | source-verified |
+| Observable/recoverable | Status discloses package gaps and enabling tool (`finance.ts:204`). | source-verified |
+| Settled/durable | Filing markers persist; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Duplicate filing uses persisted package status; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `file_lender_package`, `get_lender_status`.
-- **Handler:** `tools/registry/finance-filings.ts` / `finance.ts#get_lender`.
-- **Engine mutation:** `lender.ts#lenderPackageStatus:97` / `#operatingLineRollover` / `#rolloverOperatingLine`.
-- **Scheduler/Night caller:** `lending-night.ts#interestAccrualNight`.
-- **Persisted state/invariants:** filed-document markers.
-- **Observation/alert:** review-window notices.
-- **Ledger/NAV:** rate step-up once on incomplete package.
-- Exact symbols: src/farmbench/engine/lender.ts#lenderPackageStatus:97 / #operatingLineRollover / #rolloverOperatingLine; src/farmbench/engine/finance/lending-night.ts#interestAccrualNight.
+- **Tool/action/schema:** `file_lender_package(documents, ...)`, `get_lender_status`.
+- **Registration/availability:** `finance-credit.ts:501`; `finance.ts:1060`; `TOOL_REGISTRY:579`.
+- **Handler:** lender package handler.
+- **Engine mutation:** `lender.ts#lenderPackageStatus:99`, `#rolloverOperatingLine:952`, `#operatingLineRollover:707`.
+- **Scheduler/Night caller:** covenant day/deadline entries at `finance.ts:203-207`; Night `interestAccrualNight:64`.
+- **Persisted state/invariants:** filing/package markers; `assertStateInvariants:115`.
+- **Observation/alert:** `get_lender_status`; `buildObservation:2702`.
+- **Ledger/NAV:** spread/rate effects through finance settlement.
+- **Exact symbols:** `src/farmbench/engine/lender.ts:99,707,952`; `src/farmbench/tools/registry/finance-credit.ts:501`; `src/farmbench/engine/finance/lending-night.ts:64`.
 
 ## Positive path
-File a complete package inside the window; assert full line limit.
+File a complete package before review; assert line stays open and spread unchanged.
 
 ## Negative / guard path
-Miss the window; assert frozen line and spread step-up; recover by filing.
+Miss the review window; assert incomplete-package limit/spread effects and recovery enabling tool. L-43-4 re-verified fixed (single package-status path).
 
 ## Findings raised in this stage
-None. L-43-4 fixed (single `lenderPackageStatus` helper).
+None (L-43-4 fixed).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

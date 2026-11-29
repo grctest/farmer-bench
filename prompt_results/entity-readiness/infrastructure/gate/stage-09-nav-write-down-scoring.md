@@ -1,16 +1,9 @@
-# Stage 09 — NAV, write-down and scoring (gate)
+# Stage 9 — NAV, write-down and scoring (`gate`)
 
-**Intent.** One authority prices the gate and its failure; cash/NAV post once and restore on repair.
+**Verdict: Partially functional** (one dead pricer). Evidence **source-verified**; runtime not re-probed.
 
-| Gate | Current source | Result |
-|---|---|---|
-| Single authority | `infrastructureAssetNavValueCents` (scoring-nav-helpers.ts 35-48) consumed by `scoring.ts#computeNav` line 557 / detailed line 725 | Pass |
-| Write-down source | `failed` set by inspect/Night, cleared by repair; weather damage owns the structures bucket | Pass |
-| Spoilage reach | `FAILED_BIN_SPOILAGE_STEP=0.25` scoped to bin/silo (market-system.ts, storage.ts), correctly not gate | Pass (N/A) |
-| Ledger | Registration/repair/protection each one entry pair | Pass |
-| Divergent helper | `infrastructureAssetNavCents` (infrastructure-service.ts 299-305) uncalled | F-06 |
-| Opening asymmetry | register at 80 -> NAV ~80,000c vs cash -100,000c | F-07 |
+**Evidence matrix**: live pricer `scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48` called at `scoring.ts:557`: Pass. Single write-down condition × 100,000c minus one `repairCostCents` step when failed: Pass. Divergent helper `infrastructure-service.ts#infrastructureAssetNavCents:306-312`: Fail (GAT-07). Repair restores bucket: Pass.
 
-**Evidence matrix:** single aggregator [source-verified Pass]; failed write-down once [source-verified Pass]; restore on repair [source-verified Pass]; uncalled helper [source-verified F-06]; opening gap [source-verified F-07].
+**Complete trace**: read-only NAV tools → no mutation → scoring reads persisted assets at night close/terminal → `assertNavBreakdownReconciles`/`assertStateInvariants` validate → `get_nav_breakdown` publishes the signed bucket in both bases → cash/debt unaffected by the mark; failed asset reduces NAV once, repair restores it. The theft consequence is priced through realized theft loss (`theftNight`), not a second NAV bucket. Exact symbols: `infrastructureAssetNavValueCents`, `computeNav`, `computeDetailedNav`, `infrastructureAssetNavCents`, `scoring.ts:555-564,626,725`. Registration asymmetry is GAT-06.
 
-**Findings:** F-06 (Low), F-07 (Medium). **Regression:** + failure reduces NAV once, repair restores; - replay posts no second entry.
+**Finding**: GAT-07 (Low). Power bucket has no producer and is not credited.

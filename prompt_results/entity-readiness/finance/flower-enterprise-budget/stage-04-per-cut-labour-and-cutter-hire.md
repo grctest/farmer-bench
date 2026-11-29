@@ -1,26 +1,31 @@
-# Stage 04 — Per-cut labour and cutter hire
+# Stage 4 — Per-cut labour and cutter hire — flower budget
 
-Verify each cut books crew hours and machine hire once into the enterprise ledger. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. A bounded, idempotent per-cut labour posting helper now exists but has no caller; cutter hire and per-cut cost attribution to a budget remain absent. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Labour | labor-system.ts `dailyLaborCycle`, labor.ts `settleWorkerPay`/`ownerLaborCostCents` | source-verified | live generic |
-| Hire | equipment-acquisition.ts `leaseMachineCostCents` | source-verified | live |
-| Cut link | no cut-keyed hours/hire accumulator in flower-contract.ts | source-verified | absent |
-| Work order | cut consumes no attributed labour/hire cost | source-verified | FBE-04 |
+| `postFlowerCutLabour` helper live | source-verified | `engine/labor.ts:195-280` | present |
+| Helper has no callers | source-verified | grep excluding `labor.ts` | FBE-04 |
+| Generic labour/hire mechanics live | source-verified | `dailyLaborCycle`, `settleWorkerPay`, `leaseMachineCostCents` | present |
+| No per-cut hire cost line | source-verified | `flower-enterprise.ts#costCents:119` | FBE-04 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: scheduler/work-order and labour tools
-- **Reachable**: work order must bind resources
-- **Executed**: labour/hire costs post generically
-- **Effective**: cannot attribute to a cut for margin
-- **Observable**: hours visible but not by cut
-- **Settled / durable**: ledger posts once
-- **Repeatable**: unbound work order posts no cost
+| Gate | Trace |
+|---|---|
+| Public tool/action | no tool calls `postFlowerCutLabour` |
+| Exact schema | n/a — helper unwired |
+| Registration / availability | none |
+| Handler | helper validates employed worker, shift cap, hours per acre |
+| Engine mutation | posts `labor`/`accounts_payable` balanced pair and stores `flowerCutLabour` posting |
+| Scheduler/Night caller | none |
+| Persisted state / invariants | `extendedSystems.flowerCutLabour.postings`, key `cropId:year:cut` |
+| Observation / alert | none from helper |
+| Ledger / NAV settlement | one posting per cut when called |
+| Exact source symbols | `postFlowerCutLabour`, `flowerCutPostingKey`, `dailyLaborCycle` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional — the mechanic is live but not cut-attributed. Finding: FBE-04 (Medium).
+## Findings raised here
+FBE-04 revised (Medium, source-verified, open): wire `postFlowerCutLabour` from crop-completion/work-order binding and add per-cut hire cost; helper alone is not a loop.

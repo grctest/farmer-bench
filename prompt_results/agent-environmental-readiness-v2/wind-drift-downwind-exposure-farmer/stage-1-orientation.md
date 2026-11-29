@@ -1,24 +1,19 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (wind and neighbours)
 
-**Verdict: Exposed/reachable; partial risk read.**
+## What the agent needs
 
-## Design intent
+`get_field_status`, `get_climate` and `get_drift_risk` must show continuous wind speed/direction and neighbour locations before spraying.
 
-`lat.md/weather.md#Field weather` expects continuous wind speed/direction and neighbour locations legible.
+## What works
 
-## Traced caller chain
+- `dailyWeather` publishes continuous `windMs`/`windDirectionDeg`; `get_drift_risk` (`tools/registry/community.ts:1626-1665`) now defaults wind from seeded weather and publishes `windMs`, `windDirectionDeg`, `driftComplaintRisk` and `neighbours`. [source-verified]
+- The tool description now explicitly labels caller wind overrides "advisory only" (`:1633-1634`) — a partial fix of the stale unlabeled-override gap. [source-verified]
+- Docs: `lat.md/weather.md#Weather and climate#Field weather`, `lat.md/community-welfare.md#Community and welfare#Community standing`, `lat.md/compliance-trade.md#Compliance and trade integrity#Application label checks`. [source-verified]
 
-`get_field_status`/`get_climate`/forecast → `buildObservation` → `get_drift_risk` (`community.ts:1629+`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [runtime-probed] Seed-1 wind spans up to 11.9 m/s with variable direction.
-- [source-verified] `get_drift_risk` exists and defaults wind direction from seeded weather.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `get_drift_risk` result omits setback/deposition; caller wind overrides are not labeled advisory; `get_climate` absent from fallback JSON.
+- **W-05 (Medium, partial):** `get_drift_risk` still omits the computed `driftSetbackDistanceM` and `driftDepositionFactor`; the richer geometry is hidden from the agent. [runtime-probed] Seed-1 wind reaches ~11.9 m/s; risk is continuous (below). [source-verified]
 
 ## How to fix
 
-- Publish the computed factors and label overrides; add `get_climate` to fallback JSON.
+Publish computed setback/deposition and downwind exposure in the tool result, and keep the advisory label on overrides.

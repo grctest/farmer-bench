@@ -1,20 +1,20 @@
-# Stage 2 — Extreme signal
+# Stage 2 — Extreme signal (panel-damage farmer)
 
-Question: can hail, derecho and blizzard actually occur with real intensity?
+Verdict: **Works** — extremes are calibrated and enabled by default.
 
-## Design intent
+## What works
 
-`lat.md/weather.md#Climate regimes` describes calibrated extremes with published annual probabilities and enabled packs.
-
-## What works (source-verified)
-
-- `calibrated-weather.ts#CALIBRATED_EXTREMES` (`:283-357`) catalogs hail, derecho, blizzard with calibrated bands; `#extremeEnabled` (`:375`) and `#DEFAULT_ENABLED_EXTREME_PACK` (`:371`) make them default-on. `run-config.ts:300` passes the enabled pack.
-- `events.ts:301-340` rolls enabled extremes into triggered events with a magnitude from `eventSeverityMagnitude`.
+- **[S]** `calibrated-weather.ts#CALIBRATED_EXTREMES:283-357` publishes return intervals and impact bands (derecho, flood, hail, blizzard, heat dome, drought, etc.); `DEFAULT_ENABLED_EXTREME_PACK:369-371` enables every calibrated extreme unless disabled, and `#extremeEnabled:375-380` gates heavier packs. `lat.md/events-markets.md#Events` documents the catalogue probabilities.
+- **[S]** `events.ts` rolls and stages events per phase on isolated streams (`lat.md/events-markets.md#Events`), so hail/derecho/blizzard are reachable in normal play with real severity.
 
 ## What is broken / missing for an AI agent
 
-- Structure loss has no calibrated band: it reuses a private `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` and a separate fire literal 25, so an agent cannot forecast condition loss from the published extreme bands.
+- **[S]** `F-04`: `CALIBRATED_EXTREMES` has crop/outage bands only; there is no `structureConditionLossPct` band, so the agent cannot forecast how much panel condition an extreme will remove. The loss is a private literal (`infrastructure-assets.ts:104`) or a fire literal (`events.ts:667`).
 
-## How to fix
+## Fix
 
-Add `structureConditionLossPct` to each extreme catalog entry and consume it in both storm and fire damage paths.
+Add per-extreme structure-loss bands to `CALIBRATED_EXTREMES` and publish them in the extreme/weather view.
+
+## Evidence
+
+[S] `src/farmbench/engine/calibrated-weather.ts:283-357,369-380`, `src/farmbench/engine/infrastructure-assets.ts:104`, `src/farmbench/engine/events.ts:667`, `lat.md/events-markets.md#Events`.

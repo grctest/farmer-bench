@@ -1,18 +1,29 @@
 # Stage 6 — Standing
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_reputation`, `get_community` resolve once; standing reads are phase `*`. | src/farmbench/tools/registry/community.ts#communityToolEntries | source-verified | Pass |
-| Reachable | Standing changes arise from timely, late, failed and cancelled work through the public job tools. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `acceptCustomJob` applies `customJobStanding` and `recordCustomWorkSale` (V26-02 fixed); cancellation applies its standing effect. | src/farmbench/engine/custom-job-market.ts#acceptCustomJob | source-verified | Pass |
-| Effective | `adjustReputation`, `adjustNeighbourStanding`, `reputationPriceMultiplier` and `reputationTermsMultiplier` feed later quotes/prices. | src/farmbench/engine/reputation.ts#adjustReputation; src/farmbench/engine/community.ts#adjustNeighbourStanding | source-verified | Pass |
-| Observable / recoverable | `get_reputation`/`get_community` expose before/after scores and standing hits. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Standing state persists; penalties have matching durable effects; invariants at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeated jobs change standing; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Timely/late/failed/cancelled work flows through `adjustReputation` and neighbour standing into future quotes and terms. | src/farmbench/engine/reputation.ts#adjustReputation; src/farmbench/engine/community.ts#adjustNeighbourStanding; src/farmbench/engine/finance.ts#applyCustomWorkStandingHit | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `get_reputation`/`get_community` before and after work; `cancel_contractor_booking`.
+- **Registration and availability predicate** — Standing/price/terms gates apply across accept/income/hire/cancel paths.
+- **Handler** — Handlers adjust reputation and neighbour standing.
+- **Engine mutation / Night caller** — Standing effects persisted at commit.
+- **Persisted state and invariants** — Standing state validated.
+- **Observation/alert** — `buildObservation` exposes standing changes.
+- **Ledger/NAV settlement** — Penalty always paired with durable standing effect.
+- **Exact source symbol / evidence class** — engine/reputation.ts#adjustReputation, engine/community.ts#adjustNeighbourStanding, engine/finance.ts#applyCustomWorkStandingHit — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

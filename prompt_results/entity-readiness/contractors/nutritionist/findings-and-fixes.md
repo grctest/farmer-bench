@@ -1,61 +1,93 @@
 # Findings and fixes — Nutritionist (re-run 2026-11-28)
 
-Source-first re-audit. Every gap was re-verified against current `src/`; resolved items are marked **NOW-FIXED**. Severity rubric as in the prompt.
+Source-first re-audit. Every gap was re-verified against current `src/`; resolved items are labelled **NOW-FIXED** and are not open findings.
+Severity rubric as in the prompt.
+
+**Audit persona (recorded once, used for every stage).** Fixed seed `farmbench` (handler fallback; no dispatcher or model run was made); ruleset `standard`; shipped opening farm with the relevant herd/cash seam; horizon 365 days / 1,460 ticks / four phases. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report), **runtime-probed** (none — no probe was authorized), **historical** (superseded). No `bun test`, check chain or live provider was run.
 
 | ID | Severity | Status |
 |---|---|---|
 | S-01 | Medium | OPEN |
-| S-02 | Medium | OPEN |
+| S-02 | Medium | NOW-FIXED |
 | S-03 | Medium | OPEN |
 | S-04 | Medium | OPEN |
 | NUT-05 | Medium | OPEN |
 
-## S-01 — `request_consultation` is an alias, not a provider-visible schema entry (Medium, OPEN)
+---
 
-**Evidence:** `src/farmbench/tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES:29-31` maps `request_consultation -> manage_consultation`; `findTool` resolves it (`registry.ts:674-676`), but `providerVisibleTools` returns only registered tools (`:736-738`) and `exportToolSchemas` projects that list (`:802-822`), exposing `manage_consultation` only. **source-verified.**
+## S-01 — Medium: request_consultation is an alias, not a provider-visible schema entry
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` — register the documented name as a provider-visible entry, or update the docs/prompt to the canonical `manage_consultation action=request`.
+**Status:** OPEN. **Evidence class:** source-verified.
 
-**Positive regression scenario:** A provider listing schemas sees the documented `request_consultation` name.
+**Where.** tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES:29-31 maps request_consultation -> manage_consultation; findTool resolves it (registry.ts:675-677), but providerVisibleTools (registry.ts:741-743) and exportToolSchemas (:807-820) project nonPlaceholderTools() — only manage_consultation is exposed.
 
-**Negative regression scenario:** A provider listing schemas cannot find the documented name and must discover the alias.
+**Impact.** A provider listing schemas cannot find the documented request_consultation name and must discover the canonical manage_consultation action=request form, though direct calls by the documented name still route correctly through findTool.
 
-## S-02 — booking standing is granted at request time but not reversed on cancellation (Medium, OPEN)
+**Fix (exact file/symbol).** Register the documented name as a provider-visible entry, or update docs/prompt to the canonical manage_consultation action=request.
 
-**Evidence:** `requestConsultation` applies `+1` to persisted standing for vet/agronomist/cropConsultant/nutritionist (`consultation.ts:466-498`). `advanceConsultationNight` now applies a settlement delta of `-1` for `seek_second_opinion` and `+1` otherwise (`:642-667`) — partial improvement — but `cancelConsultation` (`:1300-1355`) deletes the record with no matching `-1`, so a book+cancel cycle ratchets standing. **source-verified.**
+- **Positive regression:** A provider listing schemas sees the documented request_consultation name.
+- **Negative regression:** A provider listing schemas cannot find the documented name and must discover the alias.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#cancelConsultation` — mirror the booking delta with a single `-1` for the same counterparty keys when the cancelled record had granted it.
+---
 
-**Positive regression scenario:** Cancel-before-reply leaves standing at its pre-booking value.
+## S-02 — Medium: booking standing reversal on cancellation is now implemented
 
-**Negative regression scenario:** Repeated book+cancel cycles raise standing without a delivered consultation.
+**Status:** NOW-FIXED. **Evidence class:** source-verified.
 
-## S-03 — ready replies emit a notice but no advisory alert naming the next tool for most specialists (Medium, OPEN)
+**Where.** consultation.ts#cancelConsultation:1350-1384 applies -1 for vet, -1 for agronomist (and -1 for cropConsultant), and -1 for nutritionist, mirroring the +1 granted at request (:466-498); settlement applies -1 for seek_second_opinion and +1 otherwise (:642-667).
 
-**Evidence:** `src/farmbench/engine/consultation.ts#consultationAlerts` emits ready-advice alerts only for `agronomist`/`crop` (`:1251-1271`) and expiry alerts for `union_rep` (`:1272-1289`); pending alerts call `consultEnablingTool` on an unresolved record, returning the status tool (`:1234-1250, 1001-1016`). `CONSULT_REPLY_READY` is posted at `:630-639`. **source-verified.**
+**Impact.** The stale 'book+cancel ratchets standing' finding no longer reproduces for the tracked specialists.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#consultationAlerts` and `#consultEnablingTool` — emit a resolved-reply alert for every specialist whose reply is fresh, using the persisted suggestion to name the next enabling tool.
+**Fix (exact file/symbol).** No source change required. Keep the reversal deltas paired with the request-time grants.
 
-**Positive regression scenario:** A resolved vet/nutritionist/accountant/lawyer reply appears in observation with its suggestion and next tool.
+- **Positive regression:** Cancel-before-reply leaves standing at its pre-booking value.
+- **Negative regression:** Repeated book+cancel cycles raise standing (would be a regression).
 
-**Negative regression scenario:** The agent sees only a generic notice plus a status call and must re-open status to learn the suggestion.
+---
 
-## S-04 — cancellation refunds only accountant and union-rep; other specialists forfeit silently (Medium, OPEN)
+## S-03 — Medium: ready replies emit a notice but no advisory alert naming the next tool for most specialists
 
-**Evidence:** `src/farmbench/engine/consultation.ts#cancelConsultation` sets `refundable = (accountant || union_rep) && costCents > 0` (`:1312-1315`); other specialists delete the record with no ledger reversal (`:1335-1349`). The policy is now published in the tool description (`tools/registry/consultation.ts:138`), which mitigates disclosure but still leaves no forfeiture receipt. **source-verified.**
+**Status:** OPEN. **Evidence class:** source-verified.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#cancelConsultation` — make the refund policy explicit and published per specialist and post a documented forfeiture entry (or refund) for every specialist.
+**Where.** consultation.ts#consultationAlerts emits resolved-advice alerts only for agronomist/crop (:1251-1271) and expiry alerts for union_rep (:1272-1289); pending alerts call consultEnablingTool on an unresolved record (:1234-1250). CONSULT_REPLY_READY is posted at :630-639 and mapped at observe-alerts.ts:2297.
 
-**Positive regression scenario:** A cancelled vet/lawyer/agronomist/nutritionist consult has a visible, balanced fee outcome.
+**Impact.** For vet, nutritionist, accountant, lawyer and other specialists the agent sees only a generic ready notice plus a status prompt and must re-open status to learn the suggestion and next tool.
 
-**Negative regression scenario:** The fee debit remains with no receipt, record or explanation of the forfeiture.
+**Fix (exact file/symbol).** Emit a resolved-reply alert for every specialist whose reply is fresh, using the persisted suggestion to name the next enabling tool via consultEnablingTool.
 
-## NUT-05 — declared conflict does not gate ration application (Medium, OPEN)
+- **Positive regression:** A resolved vet/nutritionist/accountant/lawyer reply appears in observation with its suggestion and next tool.
+- **Negative regression:** The agent sees only a generic notice plus a status call.
 
-**Evidence:** `src/farmbench/engine/consultation.ts#applyNutritionistAdvice` requires only `confidence >= 0.6` and `change_plan|treat` (`:760-763`); there is no `conflictNoted`/second-opinion gate. A real copper safety gate is present and live (`:797-823` via `assessCopperRisk`), so unsafe-mineral advice is blocked. **source-verified.**
+---
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#applyNutritionistAdvice` and `#advanceConsultationNight` — require a cleared non-conflicted second opinion (or explicit acknowledgement) before a conflicted reply can move feed inventory.
+## S-04 — Medium: cancellation refunds only accountant and union-rep; other specialists forfeit silently
 
-**Positive regression scenario:** A conflicted nutrition answer is verified before it changes ration/feed state.
+**Status:** OPEN. **Evidence class:** source-verified.
 
-**Negative regression scenario:** A conflicted answer moves inventory while only displaying a disclosure label.
+**Where.** consultation.ts#cancelConsultation:1312-1315 sets refundable = (accountant || union_rep) && costCents > 0; other specialists delete the record with no ledger reversal (:1335-1349). The policy is published in the tool description, which mitigates disclosure but still leaves no forfeiture receipt.
+
+**Impact.** A cancelled vet/agronomist/nutritionist consult keeps the fee debit with no balanced receipt or explicit forfeiture posting, even though standing is now reversed (S-02).
+
+**Fix (exact file/symbol).** Make the refund policy explicit and published per specialist and post a documented forfeiture entry (or refund) for every specialist.
+
+- **Positive regression:** A cancelled consult has a visible, balanced fee outcome.
+- **Negative regression:** The fee debit remains with no receipt, record or explanation of the forfeiture.
+
+---
+
+## NUT-05 — Medium: declared conflict does not gate ration application (copper gate is live)
+
+**Status:** OPEN. **Evidence class:** source-verified.
+
+**Where.** consultation.ts#applyNutritionistAdvice:760-763 requires only confidence >= 0.6 and change_plan|treat; there is no conflictNoted/second-opinion gate. A real copper safety gate is live at :797-823 via assessCopperRisk.
+
+**Impact.** A conflicted nutritionist answer can move feed inventory on the strength of a disclosure label alone; unsafe mineral advice is nevertheless blocked by the copper check.
+
+**Fix (exact file/symbol).** Require a cleared non-conflicted second opinion (or explicit acknowledgement) before a conflicted reply can move feed inventory; retain the copper gate.
+
+- **Positive regression:** A conflicted nutrition answer is verified before it changes ration/feed state.
+- **Negative regression:** A conflicted answer moves inventory while only displaying a disclosure label.
+
+---
+
+No source, test, catalog, configuration or `lat.md/` file was modified during this audit.

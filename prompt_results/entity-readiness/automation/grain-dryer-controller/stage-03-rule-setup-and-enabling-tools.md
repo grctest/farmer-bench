@@ -1,26 +1,17 @@
 # Stage 3 — Rule setup and enabling tools (`grain_dryer_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| set_automation rule kinds include the five published + set_milking | state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS | source-verified | pass |
-| assetForRule matches ruleKind `overnight_work_continuation` | automation-assets.ts#assetForRule | source-verified | pass |
-| unbound rule → no_execution_seam + AUTOMATION_RULE_ADVISORY | automation.ts#runNightAutomations (lines 531-545) | source-verified | pass |
-| assetId binding validated against profile ruleKind | operations.ts#set_automation (lines 431-460) | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Rule kinds include `overnight_work_continuation` | `advanced-systems-state.ts#AUTOMATION_RULE_KINDS` (370–377) | source-verified |
+| `set_automation` validates `assetId` against profile `ruleKind` | `operations.ts#set_automation` (436–465) | source-verified |
+| Asset resolves by rule kind | `automation-assets.ts#assetForRule` (294–309), `#boundAssetIdsForRules` (318–335) | source-verified |
 
 ## Complete trace
 
-- **Public tool:** `set_automation` with `ruleType`/`rule_type`/`kind`, `fieldId`, `herdId`, `assetId`, `triggerPct`, `amount`, `cancel`/`enabled`. Generated closed schema admits all of these keys. [source-verified]
-- **Binding:** `assetForRule` requires `AUTOMATION_ASSET_PROFILES[asset.kind].ruleKind === rule.kind` (`overnight_work_continuation`), condition > 0, optional exact `assetId`, and target/linked-id compatibility. [source-verified]
-- **Advisory:** a rule with no serviced asset records `no_execution_seam` and emits `AUTOMATION_RULE_ADVISORY` naming `buy_automation` as the enabling tool; no state mutation. [source-verified]
-- **Recovery:** a rejected binding returns VALIDATION_ERROR / UNKNOWN_ID with the original state. [source-verified]
+`set_automation` accepts `ruleType`/`rule_type`/`kind`; unknown → `VALIDATION_ERROR` with `allowed`. An optional `assetId` must match `AUTOMATION_ASSET_PROFILES[asset.kind].ruleKind === 'overnight_work_continuation'`; unknown id → `UNKNOWN_ID`, conflicting enabled rule → `VALIDATION_ERROR`. Persisted rule carries field/herd/asset scope. `assetForRule` selects the serviced controller; `boundAssetIdsForRules` binds it (this kind is not skipped, unlike `irrigation_timer`). An unbound rule emits `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` naming `buy_automation` (`automation.ts:531–545`). Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

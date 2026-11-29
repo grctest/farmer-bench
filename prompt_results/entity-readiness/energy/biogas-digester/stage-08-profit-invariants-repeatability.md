@@ -1,33 +1,44 @@
-# Stage 08 — Profit, invariants and repeatability — biogas digester
+# Stage 08 — Profit, invariants and repeatability — Biogas digester
 
-Gate classification: **Technical pass / economics not established**.
+Gate classification: **Technical PASS in source / economics Not established**.
+
+## Claim under audit
+
+Reconcile a year through 2,000,000¢ capital, 1,000,000¢ flat revenue and digestate value; repeat a second year; verify invariants.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `build_digester` → `settle_biogas_revenue` → `apply_digestate`; `get_enterprise_status` |
+| Registration + availability predicate | exposed once, state-derived gates |
+| Handler | build :908-996; settlement :999-1089; digestate :1092-1200 |
+| Engine mutation | capital −2,000,000¢; flat +1,000,000¢; digestate `head × 10 × 2¢` into inventory then soil |
+| Scheduler / Night caller | `runTick` (`tick.ts:80`); `postLedgerEntry` (`ledger.ts:141`) |
+| Persisted state + invariants | `lastSettledYearIndex` (:1082-1085), `lastDigestateYearIndex` (:1176); `assertStateInvariants` (`invariants.ts:115`), `invariants-extra.ts:291` |
+| Observation / alert | status/observation read persisted truth |
+| Ledger / NAV settlement | balanced postings; `computeNav` (`scoring.ts:757`), `scoreFarmRun` (:968) |
+| Exact source symbols | `diversified-enterprises.ts:283-284,899-905,908-1200` |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: year stamp persists (`lastSettledYearIndex`) | `engine/diversified-enterprises.ts:1084` |
-| source-verified: cash from ledger, invariant pass on tick/year boundary | `engine/tick.ts#runTick`; `engine/state/invariants.ts` |
-| source-verified: NAV delta single-counted | `engine/scoring.ts:757,1484`; `diversified-enterprises.ts:899` |
-| source-derived arithmetic: year one −2,000,000¢ capital + 1,000,000¢ flat + 2,000¢ digestate at 100 head | `engine/diversified-enterprises.ts:283-289,940-960,1015-1017` |
-| not re-probed: 365-day fixed-seed dispatcher run | none |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | capital + flat revenue arithmetic | :283-284,952-955,1018-1034 | source-verified | PASS |
+| 2 | digestate value | :1016-1017,1052-1074 | source-verified | PASS |
+| 3 | second-year settlement persistence | `lastSettledYearIndex` :1082-1085 | source-verified | PASS (code path) |
+| 4 | invariants survive | `tick.ts:80`; `invariants.ts:115` | source-verified | PASS |
+| 5 | fixed-seed 365-day run | none executed | runtime-probed | NOT PROBED |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** Build → settle → apply, repeated per season; `get_enterprise_status` and `get_observation` for reconciliation.
+Technical support PASS; Repeatable/economical not runtime-probed; economics not claimed.
 
-**Registration/availability.** Single-build guard and per-year settlement stamp make a second season require a new settlement call, not a second build.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** Year-two settlement is accepted because `lastSettledYearIndex !== clock.yearIndex`; a new digestate lot is minted with a year-qualified ID; prior settlement history is retained in the digester record.
+None. Economics explicitly not claimed.
 
-**Scheduler/Night.** Tick/ledger/NAV/invariant chain exists; no year-boundary reset of the digester record.
+## Stage verdict
 
-**Persisted state/invariants.** Condition, year stamps, lot IDs and cash balances persist; no duplicate posting path found.
-
-**Observation/alert.** Status reports `lastSettledYearIndex`, `settlementDueDay`, lots and enabling tool; the observation mislabel (F-BG-01) remains a disclosure caveat.
-
-**Ledger/NAV/settlement.** Cash posts once per event; NAV delta counted once; decommission liability absent (F-BG-02).
-
-## Conclusion
-
-Technical repeatability is supported by single-build and per-year guards; economic viability is not established by source arithmetic alone and no runtime season was probed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.
+Source supports a repeatable invariant-safe digester year; no fixed-seed run was executed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.

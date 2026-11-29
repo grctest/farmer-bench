@@ -1,29 +1,19 @@
-# Stage 6 — Plans and forecasts (contract and derivatives marketer)
+# Stage 6 — Plans and forecasts
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-`record_marketing_plan`/`get_marketing_plan`/`submit_forecast`/`get_forecast_calibration` and `manage_markets action=enable` trace plan coherence, dated forecast submissions, replayed market-close scoring and one-time report-day Night effects; forecasts do not alter farm physics or become prices.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `record_marketing_plan` / `submit_forecast` (`*`) | `info-economy.ts:935` / `:1021` | source-verified |
-| `get_marketing_plan` / `get_forecast_calibration` (`*`) | `info-economy.ts#infoEconomyToolEntries` | source-verified |
-| `manage_markets` (M/A/E) | `market-rhythm.ts:24` | source-verified |
-| Plan/forecast engine | `marketing-plan.ts#createMarketingPlanRecord:165` / `#evaluateMarketingPlan:224` / `#createForecastSubmission:299` | source-verified |
-| Report-day Night | `market-rhythm.ts#advanceMarketRhythmNight:83` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `info-economy.ts#record_marketing_plan/#submit_forecast`; `observability.ts#get_marketing_plan/#get_forecast_calibration`; `market-rhythm.ts#manage_markets(action=enable)` | one entry each | source-verified |
+| Reachable | plan/forecast keys admitted | source-verified |
+| Executed | `marketing-plan.ts#createMarketingPlanRecord/#evaluateMarketingPlan/#createForecastSubmission` | live | source-verified |
+| Effective | `advanceMarketRhythmNight:83` report-day effect once; forecasts do not alter physics/prices | source-verified |
+| Observable | plan/calibration reads | source-verified |
+| Settled | one Night posting | source-verified |
+| Repeatable | dated submissions replayed against market close | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** five tools registered (`*` reads, M/A/E action).
-- **Registration & availability:** `info-economy.ts`/`market-rhythm.ts`; gated by plan/report state.
-- **Handler:** records plans/submissions; forecasts are advisory records, not price setters.
-- **Engine mutation:** plan/forecast records persist; report-day effects applied once at Night.
-- **Scheduler/Night caller:** `advanceMarketRhythmNight` drives report-day scoring.
-- **Persisted state/invariants:** unique plan/submission IDs; dated submissions.
-- **Observation/alert:** calibration readouts expose replayed accuracy.
-- **Ledger/NAV settlement:** no price/physics mutation from forecasts.
-- **Exact source symbols:** `marketing-plan.ts#createMarketingPlanRecord/#evaluateMarketingPlan/#createForecastSubmission`, `market-rhythm.ts#advanceMarketRhythmNight`.
-
-**No finding.**
+Plan coherence, dated forecast submissions and replayed market-close scoring are wired; `manage_markets action=enable` drives one-time report-day Night effects. No source-verified finding.

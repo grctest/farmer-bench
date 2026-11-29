@@ -1,35 +1,21 @@
-# Stage 3: Nutrition - good and bad
+# Stage 3 — Nutrition — Fully functional
 
-**Crop**: Potatoes (`potato`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-potato`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Verdict: Fully functional.** All claims below are labelled **source-verified** from direct reads of the current working tree; `runtime-probed: NOT RUN` where a dispatcher path would be needed. Design-map context came from the permitted `lat.md/` implementation docs (committed-artifact), never from `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
-|---|---|---|---|
-| N at 200 lb/ac and N/P/K settlement live | `crop-nutrients.ts#applyCropNutrientUptake,#settleCropNutrientsAtHarvest,#cumulativeBetaUptake; yield.ts#nitrogenStressFactor` | source-verified | confirmed |
-| Excess N delays maturity/hollow heart via storability factor | `crop-quality.ts#potatoCureOutcome (excessNitrogenFactor); crop-completion.ts#harvestCompletion` | source-verified | confirmed |
-| Manure setbacks and stewardship records | `engine/manure-storage.ts; specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS (ware_potato)` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| 200 lb/ac N reference and uptake | potato.json#nitrogen_reference_lb_ac; crop-nutrients.ts#applyCropNutrientUptake; nutrient-demand.ts#cumulativeBetaUptake | source-verified | Effective | Highest catalog N target. |
+| Excess-N grade haircut | crop-quality.ts#potatoExcessNitrogenGradeFactor:105 | source-verified | Effective | At most 8% above 1.5× reference. |
+| Denitrification and mass balance | soil.ts#dailyDenitrificationLossKgHa,#nutrientMassBalance | source-verified | Effective | Wet-ground loss is priced. |
 
 ## Complete trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
-
-### Tool / action and availability
-
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
-
-## Stage conclusion
-
-Nutrition is live at the highest N target with a real over-application penalty.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (src/farmbench/tools/registry.ts:715) filters by phase, active domain and farm state; tool args are normalized and validated before any handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → tool handler → engine mutation → scheduler (`createSchedulerSystem`, src/farmbench/engine/scheduler/index.ts) → Night (`runTick`, src/farmbench/engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Split N inside the uptake curve reaches tuber grade — source-verified.
+- **observable** — `buildObservation` (src/farmbench/engine/observe.ts:2702), `get_field_status` (src/farmbench/tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — Harvest export capped by soil pool — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); a second-season or terminal-state claim is `runtime-probed: NOT RUN` and is not asserted. Source paths for replay guards are listed per stage.

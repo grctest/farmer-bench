@@ -1,28 +1,28 @@
-# Stage 10 — Interaction with the elevator, buyer and neighbour co-op state
+# Stage 10: Interaction with the elevator, buyer and neighbour co-op state — Cooperative representative
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Co-op delivery uses `buildSettlementTicket` | `src/farmbench/tools/registry/community.ts:572-577` | source-verified |
-| Shared graded quote `spotQuoteForLot` | `src/farmbench/tools/registry/community.ts:526` | source-verified |
-| `buyerStandingBlock` shared with other outlets | `src/farmbench/engine/buyer-standing.ts:129-136` | source-verified |
-| Co-op neighbour and channel share standing | `src/farmbench/tools/registry/community.ts:680-685` | source-verified |
-| `npc-prairie` distinct | `src/farmbench/engine/negotiation.ts:39`; `competitors.json:32` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Shared settlement truth | `elevator.ts#buildSettlementTicket` and `buyer-standing.ts#getBuyerStanding` grade/price every outlet; co-op uses the same persisted grade/moisture truth. | source-verified | pass |
+| Shared standing | `COOP_NEIGHBOUR_ID` neighbour state and `coop_contract` buyer standing are mirrored (`community.ts:680-685,461-484`). | source-verified | pass |
+| Competitor isolation | `npc-prairie` does not receive member terms; it is a catalog competitor with no co-op membership. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Co-op and spot-elevator outlets both use the graded quote and settlement-ticket math; no caller-supplied premium bypasses grade truth (`ignoredArgs` at `:423-428`).
-- Buyer standing and blacklist are shared authorities (`buyer-standing.ts`), so `npc-prairie` does not inherit member terms.
-- Co-op neighbour standing is mirrored after delivery; generic `trade_with_neighbour` can still bypass the channel (NB-01).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- No grade/dockage bypass — yes. Shared standing — yes. Competitor separation — yes.
-
-## Findings raised here
-
-- NB-01 (Medium).
+No outlet pays a caller-supplied premium.

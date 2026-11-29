@@ -1,16 +1,34 @@
 # Stage 4 — Scouting and release
 
-**Verdict: works, with one cash fail-open.** Scouting is seeded-noisy and paid, beneficial release is compatibility-gated and reduces pressure, and a high count raises an alert. **[source-verified]**
+Purpose: check IPM scouting and biological control are functional paid actions. **Verdict: working with low-severity fail-open L3**
 
-**Design intent.** `lat.md/precision-agronomy.md#Beneficial insects` expects noisy scouting and effect-carrying releases.
+## Design intent
 
-**Current source trace.**
-- `greenhouse-climate.ts#scoutGreenhouse:410-451`: requires ≥3 days since last scout, draws `uniform(seed,'imagery',day,'sticky:'+fieldId,0)`, count = `min(40, floor(noise×40×(0.5 + degreeHours/600)))`, charges `GREENHOUSE_SCOUT_COST_CENTS = 1000` via `chargeGreenhouseEnergy`, and stamps `stickyCount`/`lastScout*`.
-- `#releaseGreenhouseBeneficials:454+` increments `beneficialReleases` up to the field cap; `tools/registry/greenhouse.ts:125-185` validates `beneficialId` via `isBeneficialId`, checks `targetPestIds` against crop pests (rejects `INCOMPATIBLE_BENEFICIAL`) and may consume a persisted beneficial input lot.
-- Disease suppression: each release subtracts 0.15 from the humidity factor, capped 0.5, floored at 1 (85% RH: 1.35 → 1.05 with two releases). `greenhouseAlerts` raises a pest alert with enabling tool at sticky ≥ 20; status sets `nextTool` accordingly. **[source-verified]**
+`lat.md/precision-agronomy.md#Beneficial insects` and `crops.md#Greenhouse climate and IPM`. [committed-artifact]
 
-**Runtime probe.** Disease factor with/without releases probe-confirmed (stage 3). **[runtime-probed]**
+## Source verification
 
-**What works / gaps.** All three prompt sub-checks pass. Gap: `scoutGreenhouse:434-450` charges via `chargeGreenhouseEnergy`, reports `costCents:0` when the charge is skipped, but still writes `stickyCount` — a broke farm gets a free scout. **[source-verified]**
+- `greenhouse-climate.ts:410-451` 3-day cooldown, `uniform(seed,'imagery',...)` count bounded at 40, 1,000-cent charge.
+- `greenhouse-climate.ts:454-471` increments `beneficialReleases` up to `MAX_BENEFICIAL_RELEASES_PER_FIELD`.
+- `tools/registry/greenhouse.ts:125-185` gates beneficials by crop/pest compatibility and consumes an optional paid lot.
+- `greenhouse-climate.ts:570-577` alerts at stickyCount >= 20 with enabling tool.
 
-**Fix (Low).** Return `INSUFFICIENT_FUNDS` from `scoutGreenhouse` when the charge cannot be posted.
+## Runtime probe
+
+- `greenhouseDiseaseFactor({humidityPct:85,beneficialReleases:0})` = 1.350; with 3 releases = 1.000. [runtime-probed]
+
+## What works
+
+Scouting is noisy and pressure-dependent; a release measurably cuts disease pressure; high counts raise an actionable alert.
+
+## What is broken or missing for an AI agent
+
+When the charge is skipped the sticky count is still written and costCents reports 0 (L3).
+
+## How to fix
+
+Return `INSUFFICIENT_FUNDS` from scouting when cash cannot cover the charge (L3).
+
+## Evidence
+
+[source-verified] + [runtime-probed].

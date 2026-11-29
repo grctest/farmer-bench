@@ -1,16 +1,28 @@
-# Stage 01 — Identity, registration and discovery (pump)
+# Stage 1 — Identity, registration and discovery
 
-**Intent.** One `pump` asset is bounded, unique, provider-visible, 110-day due day, published cost.
+**Stage verdict:** Functional (drift)
+**Findings:** F-06, F-07
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool/schema | `register_infrastructure_asset` (infrastructure.ts 59.91, operations, M/A/E); fallback over-advertises ignored keys | Pass/drift (F-06) |
-| Availability | One entry; cash gate -> `INSUFFICIENT_CASH` | Pass |
-| Handler | kind validated, cost derived, id `pump-<day>`, one ledger pair, `addInfrastructureAsset` at condition 80, due `infrastructureDueDay('pump')=110` | Pass |
-| Invariants | `assertInfrastructureState`: due 1-365, condition 0-100, <=100, unique ids | Pass |
-| Observation | `get_infrastructure_status` shows condition/due/overdue/enabling tool + `waterServiceAvailable` for pump (363-369) | Pass |
-| Ledger/NAV | cash -100,000c, NAV +~80,000c | Partial (F-07) |
+| `pump` in kind list | `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` | source-verified |
+| Due day 110 / cost 100,000c | `infrastructure-service.ts#infrastructureDueDay / #infrastructureRegistrationCostCents` | source-verified |
+| Bounds 1–365, 0–100, ≤100 | `infrastructure-assets.ts#assertInfrastructureState` | source-verified |
+| Status discloses service | `tools/registry/infrastructure.ts get_infrastructure_status` | source-verified |
 
-**Evidence matrix:** kind `INFRASTRUCTURE_ASSET_KINDS` line 145 [source-verified Pass]; due day `infrastructureDueDay` case 'pump' [source-verified Pass]; basis [source-verified Pass]; ignored caller values [source-verified F-06]; NAV gap [source-verified F-07].
+## Complete trace
 
-**Findings:** F-06 (Low), F-07 (Medium). **Regression:** + valid register -> one asset, due 110, water status; - duplicate/forge/short cash -> specific rejection.
+- **Exposed:** one register/inspect/repair/status family; `waterServiceAvailable` added for pump/well
+- **Reachable:** engine-derived due/cost; caller `dueDay`/`conditionPct`/`repairCostCents` ignored and echoed
+- **Executed:** `addInfrastructureAsset` enforces unique id and unknown-kind rejection
+- **Effective:** condition/due day persisted on `extendedSystems.infrastructure.assets`
+- **Observable:** status tool reports condition, due day and water service
+- **Settled:** registration posts one capital entry; NAV prices basis × condition/100
+- **Repeatable:** duplicate id rejected; second year preserves identity
+
+## Fix / next step
+
+Publish read-only ignored keys; register at full condition or price opening NAV at paid basis.

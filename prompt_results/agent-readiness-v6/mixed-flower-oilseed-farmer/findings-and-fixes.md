@@ -1,38 +1,28 @@
 # Findings and fixes — The mixed flower + oilseed sunflower farmer
 
-Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`**; horizon **365 days / 1460 ticks**. No probe or live provider (no authorization) — runtime **not runtime-probed**. Labels: **source-verified**, **committed-artifact**, **historical**. Economics separate and **not verifiable** from source. No fix applied during this audit.
+Re-run against current source on 2026-11-29. Control: seed **1** (recorded, not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, horizon **365 days / 1460 ticks**; runtime **not runtime-probed**. Labels: source-verified / committed-artifact / historical. Economics reported separately and not verifiable from source. No fix applied during this audit.
 
 ## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-- **AUD-03 — FIXED.** `sell_direct` calls `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359-370`). Do not re-report.
-- Prompt premise (no flower crop id / no stem-bunch unit) is false in current source — see AUD-01. (HI-04 flower transplants fixed in the sibling folder; not central here.)
+- **MX-04 — FIXED.** `catalog/data/varieties/varieties.json:95-127` now has `cut_flowers_mixed_early/full` and `sunflower_flowers_ornamental_early/tall` rows served by `engine/varieties.ts#varietiesForCrop`/`rankVarieties` (`:190,198`). Named flower varieties can be ranked against oilseed varieties.
+- **MX-05 — FIXED.** `applyFlowerHarvestCompletion` mints `FL-${order.id}` (`engine/crop-completion.ts:1306`), disjoint from the oilseed `L-${order.id}` prefix (`crop-completion-harvest.ts:1081`). Separation also uses `productId`, `unit:'bunch'` and `handlingClass` via `flower-contract.ts#isFlowerLot` (`:74`).
+- **MX-06 — FIXED.** `flower_cull` channel (`markets.json:108-122`) accepts cull bunches; `oil_crush` buys only oilseed `sunflower` in pounds.
+- **AUD-03 — FIXED.** `buyerStandingBlock(state, channelId)` before pricing (`market-channels.ts:359`).
 
-## AUD-01 — High — stale premise, not a source defect
+## AUD-02 — Medium — flowering heat rule has no flower branch (still reproduces)
 
-**source-verified.** `FLOWER_CROP_IDS = ['cut_flowers','sunflower_flowers']` (`catalog/schemas.ts:68`); oilseed `sunflower` remains a distinct canonical id with a `lb` price (`catalog/data/crops/sunflower.json`, **committed-artifact**). `flower-contract.ts#isFlowerCropId` rejects `sunflower`. `CHANGELOG.md:7` records the flower addition. Prior reports are **historical**.
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1343-1377`) includes oilseed `sunflower` but no ornamental flower; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595-653`) has no flower key. Heat stress on the flower block is only generically weighted, while the oilseed block has its calibrated rule — an asymmetry in the mixed farm.
 
-**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` (out of scope here). **Positive:** source scan resolves both flower ids and the oilseed id. **Negative:** pre-flower commit resolves none.
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive regression:** a hot flower block grades below a cool control while the oilseed rule still applies. **Negative:** both flower controls grade identically.
 
-## AUD-02 — Medium — flowering heat rule has no flower branch
+## MX-07 — Low — no dedicated flower NAV line (new)
 
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) and `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) have no flower branch/key; sunflower (oilseed) is present, ornamental flowers are not. Heat reaches both blocks only through generic weights.
+**source-verified.** `engine/state/nav.ts`, `engine/scoring.ts#scoreFarmRun` and `engine/scoring-nav-helpers.ts#lotNavLines` have no flower/bunch NAV bucket; flower lots are valued through the generic `inventory` bucket. Per-enterprise margin is available only as an observation view (`engine/flower-enterprise.ts#flowerEnterpriseBudget`, `:72`), not as a separately reportable NAV line, so the two enterprises cannot be read apart on the balance sheet.
 
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive:** hot bloom lowers flower grade/price vs cool control. **Negative:** unchanged.
+**Fix (exact symbol):** add a flower NAV line in `src/farmbench/engine/scoring.ts#lotNavLines`/NAV assembly keyed on `flower-contract.ts#isFlowerLot`. **Positive regression:** a mixed run reports non-zero flower and oilseed NAV lines that sum to total inventory. **Negative:** only one generic inventory line is reported.
 
-## MX-04 — Medium — no flower variety rows for the two blocks
+## AUD-01 — Low — stale prompt premise (not a source defect)
 
-**source-verified.** `catalog/data/varieties/varieties.json` has no `cut_flowers`/`sunflower_flowers` rows, so `get_variety_ranking` (`engine/varieties.ts#varietiesForCrop`, `#rankVarieties`) cannot compare named flower varieties against oilseed varieties. Florist identity instead falls back to the seed SKU (`tools/registry/markets-specialty.ts#deriveIdentityRecord`).
+**source-verified / committed-artifact.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), distinct oilseed `sunflower` id with `lb` price (`catalog/data/crops/sunflower.json`), `flower-contract.ts#isFlowerCropId` (`:67`), and `CHANGELOG.md:7` confirm both enterprises. Prior reports are **historical** leads only.
 
-**Fix (exact symbol):** add flower variety rows in `catalog/data/varieties/varieties.json` and confirm `engine/varieties.ts#varietiesForCrop` serves them, or document the seed-SKU fallback in `lat.md/flowers.md`. **Positive:** a named flower variety appears in `get_variety_ranking` and persists on a flower lot. **Negative:** empty flower ranking while oilseed returns rows.
-
-## MX-05 — Low — no distinct flower lot-id namespace
-
-**source-verified.** `applyFlowerHarvestCompletion` (`engine/crop-completion.ts:1367`) mints `L-${order.id}`, the same prefix oilseed lots use (`crop-completion.ts:2204`). Separation relies on `productId`, `unit` (`FLOWER_SALE_UNIT='bunch'`) and `handlingClass` (`flower-contract.ts#isFlowerLot`), not on disjoint id namespaces.
-
-**Fix (exact symbol):** prefix flower lot ids in `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` and add a namespace assertion in `engine/state/invariants-extra.ts#assertHistoryAndGradedLots`. **Positive:** flower/oilseed lot ids are disjoint and cross-namespace sale rejected. **Negative:** a flower lot can be offered to an oilseed channel, rejected only by unit gate.
-
-## MX-06 — High — no cull outlet for flower rejects
-
-**source-verified.** No channel in `markets.json` accepts `cull` grade; `oil_crush` buys only oilseed `sunflower` in pounds, so a bunch cannot enter by alias. `lat.md/flowers.md:43,47` advertises a nonexistent `flower_cull` channel.
-
-**Fix (exact symbol):** add a `flower_cull` bunch-denominated channel in `catalog/data/markets/markets.json`. **Positive:** cull bunch sells once. **Negative:** cull bunch rejected (current behavior).
+**Fix (exact symbol):** regenerate the premise of the scenario prompt (out of scope here); keep `lat.md/flowers.md` as the map. **Positive:** source scan resolves both flower ids and the oilseed id. **Negative:** pre-flower commit resolves none.

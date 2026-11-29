@@ -1,36 +1,53 @@
-# FarmBench individual-entity audit — `flower_seed_and_plugs`
+# Entity-readiness re-run — Flower seed and plug SKUs
 
-**Entity under audit.** flower_seed_and_plugs. Narrow scope; other systems in scope only where a direct dependency exists.
+**Overall verdict: Partially functional.** Entity: `flower_seed_and_plugs` — Flower seed and plug SKUs — catalog identity, populations, ordering, lot identity and seed expense. Technical support and economic viability are reported separately below.
 
-**Bottom line (source-verified).** Flower seed SKUs, target crops and population rows now exist (prompt premise partly stale), and ordering/lot/identity/settlement are live. Gaps: no plug/tray SKU, no flower varieties, no persisted stand population, and no flower-specific saved-seed rule.
+## Evidence and persona
 
-## Persona / evidence policy
+- Seed: 1 (published regression seed; not re-probed this run); ruleset: standard (default whole-field); opening: catalog opening state, yearIndex 0, day 1 (engine/clock.ts:77); horizon: 365 days / 1 season; second season considered by source traversal only.
+- Evidence: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was **not re-probed**.
+- No source, test, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.
 
-Fixed seed **1001** (analytical frame), ruleset `standard`, opening canonical, horizon 365 days / one crop year; second-season comparison analytic only. No claim that seed 1 or a scripted reference proves the entity.
-- Source-first: current `src/` read directly; no `plans/`/`deferred/`, no `bun test`, check chain or live provider.
-- Labels: **source-verified** (current `src/`), **committed-artifact** (dated reference only), **runtime-probed** (none — no operator authorization), **historical** (prior reports, never proof).
-- No runtime success claimed; source-only can establish a defect or impossibility, not dispatcher success.
+## Technical support
 
-## Verdicts
+Source traversal confirms the two flower seed SKUs and crop ids, published population bands, ordering/quote/lead/deposit, delivery and seed-lot creation, the crop-bound planting identity gate, bunch-basis seed expense with single posting, observation/enabling tools and invariant coverage are present with live callers. Residual catalog and stand-consumer gaps are listed below.
 
-- **Overall: Partially functional.**
-- **Technical support: source-supported.**
-- **Economic results: not verifiable (source-only).**
+## Economic viability
+
+Not established for these SKUs. The committed whole-farm reference (`docs/reference/scripted-year-baseline.json`, CA) is not a flower-input counterfactual, and no fixed-seed dispatcher probe was re-run. Technical support is not a profitability claim.
 
 ## Stage index
 
-| Stage | Document | Bottom line |
-|---|---|---|
-| Identity, catalog and discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Flower **seed** SKUs and target crops now resolve with validated price/units; there is still **no plug/tray SKU** |
-| Seed populations and planting rates | [stage-02-seed-populations-planting-rates.md](stage-02-seed-populations-planting-rates.md) | Population rows and per-unit rates are **now present** and resolve, but no flower variety rows exist and the population … |
-| Ordering, quote, lead time and deposit | [stage-03-ordering-quote-lead-deposit.md](stage-03-ordering-quote-lead-deposit.md) | Ordering from source truth is live: `supplierQuotedUnitPriceCents`, `macroAdjustedUnitPriceCents`, `bulkDiscountCents`, … |
-| Inventory, delivery and lot creation | [stage-04-inventory-delivery-lot-creation.md](stage-04-inventory-delivery-lot-creation.md) | `mintOrderedSeedLot` creates a uniquely identified lot with persisted quantity, crop identity and price; cancellation ro… |
-| Planting identity: no cross-crop alias | [stage-05-planting-identity-no-cross-crop-alias.md](stage-05-planting-identity-no-cross-crop-alias.md) | `requireSeedInventoryForPlantOrder` binds a lot to the requested crop; `isSeedProductId`, `refugeOrderGate` and `relicen… |
-| Seed expense and the enterprise budget | [stage-06-seed-expense-enterprise-budget.md](stage-06-seed-expense-enterprise-budget.md) | `seedCostCentsPerAcre`, `cropEconomicIndicators`, `provenanceGaps` and `grossRevenueCentsPerAcre` derive expense/revenue… |
-| Saved seed and relicensing | [stage-07-saved-seed-and-relicensing.md](stage-07-saved-seed-and-relicensing.md) | `SAVED_SEED_PRICE_SHARE=0.3` and `relicenseSeedLot` are live, and the generic `LICENSE_REQUIRED`/`SEED_LICENSE_REQUIRED`… |
-| Observation and the enabling tool | [stage-08-observation-and-enabling-tool.md](stage-08-observation-and-enabling-tool.md) | `buildObservation` and `availableToolsForState` disclose on-order/inventory seed, lead time and crop identity; the plant… |
-| Failure modes and recovery | [stage-09-failure-modes-and-recovery.md](stage-09-failure-modes-and-recovery.md) | Guards for unknown SKU, insufficient cash, stock cap/supplier constraint, deposit-without-delivery, cancellation, wrong-… |
-| Profit, invariants and repeatability | [stage-10-profit-invariants-repeatability.md](stage-10-profit-invariants-repeatability.md) | Lot identity, inventory and seed expense persist across ticks/years; bunch-basis revenue is distinct from bushels |
+| Stage | Verdict |
+|---|---|
+| [Identity, catalog and discovery](stage-01-identity-catalog-discovery.md) | Partially functional |
+| [Seed populations and planting rates](stage-02-seed-populations-planting-rates.md) | Partially functional |
+| [Ordering, quote, lead time and deposit](stage-03-ordering-quote-lead-deposit.md) | Fully functional |
+| [Inventory, delivery and lot creation](stage-04-inventory-delivery-lot-creation.md) | Fully functional |
+| [Planting identity: no cross-crop alias](stage-05-planting-identity-no-cross-crop-alias.md) | Fully functional |
+| [Seed expense and enterprise budget](stage-06-seed-expense-enterprise-budget.md) | Fully functional |
+| [Saved seed and relicensing](stage-07-saved-seed-and-relicensing.md) | Partially functional |
+| [Observation and enabling tool](stage-08-observation-and-enabling-tool.md) | Fully functional |
+| [Failure modes and recovery](stage-09-failure-modes-and-recovery.md) | Fully functional |
+| [Profit, invariants and repeatability](stage-10-profit-invariants-repeatability.md) | Partially functional |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regression pairs, resolved items.
-- [verification.md](verification.md) — symbol/live-caller table, evidence classes, non-claims.
+## Findings (High 2, Medium 2, Low 1)
+
+- F-01 [High] — No plug SKU / plug-tray unit
+- F-02 [High] — No flower variety rows
+- F-03 [Medium] — Flower population has no persisted stand consumer
+- F-04 [Medium] — No flower-specific saved-seed / identity rule
+- F-05 [Low] — Prompt premise is stale
+
+Full evidence, exact fixes and regression pairs: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Now-fixed since the dated audit
+
+- FIXED — Flower seed SKUs and crop ids are present
+- FIXED — Flower population bands are present
+- FIXED — Planting identity prevents cross-crop aliasing
+- FIXED — Ordering, deposit, delivery, lot creation and single seed-expense posting are live
+
+## Verification
+
+See [verification.md](verification.md) for method, persona record, evidence classes and the explicit no-runtime-reprobe statement.

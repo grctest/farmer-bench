@@ -1,29 +1,28 @@
-# Stage 10 — Interaction with land, finance and events
+# Stage 10: Interaction with land, finance and events — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Lease binds parcel/field | `src/farmbench/engine/lease-engine.ts:159-229` | source-verified |
-| Lease audit allows one active lease per parcel/field | `src/farmbench/engine/state/invariants.ts:1147-1163` | source-verified |
-| Renewal on notice day mutates persisted lease | `src/farmbench/engine/lease-engine.ts:1189+` | source-verified |
-| Land events seed from catalog | `src/farmbench/catalog/data/events/events.json`, `engine/events.ts` | source-verified |
-| Crop-share output sale via settlement channel | `src/farmbench/engine/lease-engine.ts:1023+`, `engine/market-sale-paths.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Real field binding | `lease-engine.ts` binds leases to parcels; field availability and set-asides reflect the lease. | source-verified | pass |
+| Events | `events.ts` landlord events (renewal offers, rent calls, clawbacks) mutate persisted state. | source-verified | pass |
+| No grade bypass | Crop-share output reaches sale only through normal graded channels. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Lease references `parcelId` and optional `pastureFieldId`; `assertStateInvariants` rejects duplicate active parcel/field leases (`invariants.ts:1147-1163`).
-- Night renewal/notice flow writes new term state (`lease-engine.ts:1189+`, `leases.ts:1463+`).
-- Events mutate persisted state via `applyCommunityComplaintEvents` analogue and Night systems; crop-share settlement uses graded price gates (`market-sale-paths.ts#settledLotPriceCents`).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Lease binds real field — yes. Set-asides/conservation persist — yes. Events mutate state — yes.
-- No lease path bypasses grade/price gates — sale path is the shared graded one.
-
-## Findings raised here
-
-- LD-03 (Medium) (conservation breach consequence).
+Land, finance and event state all reflect the lease.

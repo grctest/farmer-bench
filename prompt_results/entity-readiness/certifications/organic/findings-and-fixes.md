@@ -1,44 +1,56 @@
 # Findings and fixes — `organic` (re-run, source-verified)
 
-Severity definitions as in the prompt. Re-derived from current `src/`; prior report used only for ID continuity.
+Severity definitions as in the prompt. All findings re-derived from current `src/`; prior reports used only for finding-ID continuity. Reachability: UNREACHABLE in 365 days: transition_years 3 → certifiedAt = start+1,095 days; disclosed by CONFIRM_REQUIRED and reachableThisRun:false. Not a defect under this prompt.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
 | ID | Severity | Finding |
 |---|---|---|
-| CER-01 | High | `buildObservation` reports bare-counter `recordsComplete` contradicting the sale gate |
-| CER-02 | Medium | Advertised flat 18% premium prorated by enrolled acres / sale units |
+| CER-01 | High | Observation bare-counter `recordsComplete` contradicts the sale gate |
+| CER-02 | Medium | Advertised flat premium is prorated by enrolled acres / sale units |
 | CER-05 | Medium | Evidence-free record call increments a counter and returns OK |
 | CER-03 | Low | Engine header comment still says certifications never block a sale |
-| CER-04 | Low (resolved) | `get_programs` omits certifications, but `get_certifications` exposes them |
-| CER-06 | Low (resolved) | `ORGANIC_TRANSITIONAL_DEFINITION` shadowing — deduped by helper, catalog is authority |
 
-### CER-01 — Observation `recordsComplete` contradicts sale gate (High)
-- **Evidence:** `observe-views.ts:922-925` `recordsComplete = application.recordCount >= (definition?.annual_record_requirement ?? 0)`; sale gate `certifications.ts#certificationRecordsComplete:443-474` requires dated per-year evidence. View reaches `buildObservation().sales.credentials` (`observe-views.ts:1008`, `observe.ts:2538`). **Class:** source-verified.
-- **Fix:** call `certificationRecordsComplete(application, definition, clock)` in `observe-views.ts` sales view (needs catalog definition + clock, both in scope).
-- **Positive:** observation and sale gate agree with evidence-free counters reported false. **Negative:** a bare counter with no dated records never reports completion.
+---
 
-### CER-02 — Premium prorated (Medium)
-- **Evidence:** `certifications.ts#certificationPremiumPct:258-263` scales by `min(1, acres/saleUnits)`; every sale handler supplies `saleUnits`; only `markets.ts:645` returns `prorationBasis`. **Class:** source-verified.
-- **Fix:** publish `enrolledAcres`, `saleUnits`, `prorationBasis` in every sale result, or pay the published flat premium when the agent supplies no `saleUnits`.
-- **Positive:** sale result states the effective rate and basis. **Negative:** a caller-supplied premium never overrides the engine-derived rate.
+### CER-01 — High
+- **Evidence:** `observe-views.ts#salesView:642-666` computes `recordsComplete = application.recordCount >= (definition?.annual_record_requirement ?? 0)` at 650-651 and derives `enablingTool` from it at 662-664; the authoritative gate `certifications.ts#certificationRecordsComplete:443-474` requires dated, corroborated records for every certified year. Emitted by `buildSalesObservationSlices` (`observe-views.ts:320,732`) into `buildObservation` (`observe.ts:2888,3293`).
+- **Class:** source-verified.
+- **Fix:** In `observe-views.ts#salesView`, call `certificationRecordsComplete(application, definition, clock)` (definition and clock are already in scope) and use it for `recordsComplete` and `enablingTool`.
+- **Positive:** Observation and `get_certifications` agree: a bare-count application reports `recordsComplete:false`.
+- **Negative:** A certified application with no dated evidence never reports complete and earns 0% premium at sale.
 
-### CER-05 — Evidence-free record posts OK (Medium)
-- **Evidence:** `certification.ts:254-263,294-326`; `certifications.ts#recordCertificationPractice:737-772` increments `recordCount` when `evidence === undefined`. **Class:** source-verified.
-- **Fix:** require evidence in `log_certification_record` (return `VALIDATION_ERROR` when absent) or stop incrementing `recordCount` without a filed record.
-- **Positive:** a record call with field/herd/kind/day/year persists a dated record. **Negative:** a call without evidence returns `VALIDATION_ERROR` and no counter change.
 
-### CER-03 — Header comment (Low)
-- **Evidence:** `certifications.ts:5` "Nothing here blocks a sale" while `resolveCertificationSale:1006-1013` withholds premium. **Class:** source-verified.
-- **Fix:** reword to "no sale is blocked; the premium is withheld and fraud is priced". **Positive:** comment matches behavior. **Negative:** n/a (doc-only).
+### CER-02 — Medium
+- **Evidence:** `certifications.ts#certificationPremiumPct:258-263` scales by `min(1, application.acres / saleUnits)`; every sale caller supplies `saleUnits` (`markets.ts:637`, `market-channels.ts:922`, `markets-tool-sell-spot.ts:336`, `markets-specialty.ts:1710`, `logistics.ts:1708`, `livestock/registry-livestock-sales.ts:717`); only `markets.ts:665` publishes `prorationBasis`.
+- **Class:** source-verified.
+- **Fix:** Publish `enrolledAcres`, `saleUnits` and `prorationBasis` from `CertificationSaleOutcome` in every sale result, or pay the published flat rate when no saleUnits are supplied.
+- **Positive:** The sale result states the effective rate and its basis.
+- **Negative:** A caller-supplied premium argument never overrides the engine-derived rate.
 
-### CER-04 — `get_programs` exposure (Low, resolved)
-- **Evidence:** `observe.ts#get_programs:1217-...` returns FSA/CRP only; `get_certifications:340-439` exposes all catalog programs including `organic`. **Class:** source-verified.
-- **Fix:** none required for agent capability; optionally cross-link `get_certifications` from `get_programs` description. **Positive:** agent finds organic terms via `get_certifications`. **Negative:** n/a.
 
-### CER-06 — Transitional definition shadowing (Low, resolved)
-- **Evidence:** `certificationsWithTransitional:164-173` appends `ORGANIC_TRANSITIONAL_DEFINITION` only when the id is absent; catalog already carries `organic_transitional` (`certifications.json:34-61`), so no duplicate. **Class:** source-verified + committed-artifact.
-- **Fix:** none; keep catalog as authority. **Positive:** exactly one organic_transitional definition. **Negative:** n/a.
+### CER-05 — Medium
+- **Evidence:** `log_certification_record` accepts input with no fieldId/herdId/kind (`certification.ts:254-263`) and still calls `recordCertificationPractice` (`certifications.ts:737-772`), which increments `recordCount` at 758-760 while filing no dated record; success data still reports the authoritative `recordsComplete` (`certification.ts:306-313`).
+- **Class:** source-verified.
+- **Fix:** Return `VALIDATION_ERROR` when evidence is absent, or stop incrementing `recordCount` when no dated record is filed.
+- **Positive:** A record with field/herd, kind, day and yearIndex persists and can satisfy the gate.
+- **Negative:** An evidence-free call returns `VALIDATION_ERROR` with no counter/record change.
 
-## Now-resolved / reclassified
-- **Organic 18% premium cannot fire in 365 days — reclassified as honest design:** `certificationUnreachableThisRun`, `CONFIRM_REQUIRED`, and `reachableThisRun:false` disclose it (source-verified). Not a defect under this prompt's terms.
-- **CER-04 and CER-06 — resolved:** see above. No commit in the audited window changed these files; resolution is source-verified current behavior.
-- No source/test/config/catalog/`lat.md/`/golden artifact modified.
+
+### CER-03 — Low
+- **Evidence:** `certifications.ts:5-9` says "Nothing here blocks a sale"; `resolveCertificationSale:1006-1029` withholds the premium and posts `CERTIFICATION_PREMIUM_WITHHELD`, and `auditCertificationsNight:592-694` suspends and fines.
+- **Class:** source-verified.
+- **Fix:** Reword the header to "no sale is blocked; the premium is withheld and fraud is priced".
+- **Positive:** Comment matches behavior.
+- **Negative:** n/a — documentation-only.
+
+
+## Now-resolved / reclassified (do not report as current findings)
+
+- **CER-04 — resolved.** `get_programs` (`tools/registry/observe.ts:1270-1295`) returns FSA/CRP data only; `get_certifications` (`tools/registry/certification.ts:340-439`) exposes all six programs with terms, status, record duty and enabling tool, so no capability is lost. **source-verified**.
+- **CER-06 — resolved.** `certificationsWithTransitional:163-173` appends `ORGANIC_TRANSITIONAL_DEFINITION` only when the catalog id is absent; the catalog already carries the row (`certifications.json:33-61`), so there is exactly one definition and no shadow registration. **source-verified + committed-artifact**.
+- **`recordCertificationPractice`, `certificationAuditFires`, `suspendCertification` and `certificationRecordsComplete` are live, not advisory.** Callers: `certification.ts:294-313`, `certifications.ts:630-635,985-990,660,252-257`; nightly audit at `finance/lending-night.ts:130-142`. **source-verified**.
+- **FSA/CRP boundary out of scope but live.** `fsaEligibility:168`, `arcPaymentCents:241`, `crpEnrollmentEffects:513`, `allocateExtendedPrograms:463` and `postFsaArcPlc:1219` (called at `lending-night.ts:127`) are program-prompt concerns; no certification finding is based on them. **source-verified**.
+- **Organic 18% premium "cannot fire in 365 days" — resolved as honest design, not a defect.** `certificationUnreachableThisRun:175-181`, `CONFIRM_REQUIRED` (`certification.ts:122-142`) and `get_certifications.reachableThisRun:false` (`certification.ts:366-369`) disclose it. **source-verified**.
+
+No source, test, configuration, catalog, `lat.md/`, prompt or golden/reference artifact was modified.

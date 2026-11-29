@@ -1,6 +1,6 @@
-# Stage 4 — Heated troughs: does `installTroughHeater` mutate water state?
+# Stage 4 — Heated troughs
 
-Purpose: verify heater actions really protect water. **Verdict: yes, but two writers can disagree.**
+Purpose: verify heater actions are reachable and mutate state rather than only warn. **Verdict: partial**
 
 ## Design intent
 
@@ -8,22 +8,22 @@ Purpose: verify heater actions really protect water. **Verdict: yes, but two wri
 
 ## Source verification
 
-- `installTroughHeater` (`water-operations.ts:397-429`) charges cost and appends to `extendedSystems.waterOps.heatedTroughs` `[source-verified]`.
-- The tool wrapper (`tools/registry/water-operations.ts:100-125`) additionally writes `herd.waterQuality.heated` and `frozenFraction: 0` (M3) `[source-verified]`.
-- Reads use `waterQuality.heated` (`foundation.ts:439`, `observe-views.ts:2144-2146`); tick uses both (`livestock-tick.ts:886`) `[source-verified]`.
+- `water-operations.ts:397-429` `installTroughHeater` writes `heatedTroughs` `[source-verified]`.
+- `tools/registry/water-operations.ts:98-125` heater action also writes `waterQuality.heated`/`frozenFraction` `[source-verified]`.
+- `livestock-husbandry.ts:685-695` `effectiveWaterHeated` unifies readers `[source-verified]`.
 
 ## What works
 
-Installing a heater genuinely prevents freezing in settlement and is visible in reads after the tool call.
+The heater is a paid, reachable tool that disables freeze in settlement.
 
 ## What is broken or missing for an AI agent
 
-- **M3:** any path that writes `heatedTroughs` without the wrapper (or vice versa) makes the read disagree with settlement `[source-verified]`.
+Two writers plus at least one raw reader (`foundation.ts:315`) can drift.
 
 ## How to fix
 
-Make the engine helper the single writer of both fields; derive a shared `effectiveWaterHeated`. See `findings-and-fixes.md` M3.
+See M3.
 
 ## Evidence
 
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+All `[source-verified]`.

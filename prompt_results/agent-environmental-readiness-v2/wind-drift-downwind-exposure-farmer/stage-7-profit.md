@@ -1,24 +1,21 @@
 # Stage 7 — Profit
 
-**Verdict: Not demonstrated: drift cosmetic to published economics.**
+## What the agent needs
 
-## Design intent
+A fixed-seed 365-day year must reward wind-smart timing and punish drift damage to standing.
 
-`lat.md/validity.md` expects wind-smart timing to be rewarded.
+## What works
 
-## Traced caller chain
+- A paired counterfactual is published: `wind-drift-downwind-exposure-farmer` seed 3, metric `nav`, delta **142479**, `pass:true` (`docs/reference/scripted-year-baseline.json`). [committed-artifact]
 
-`soilLens("wind-drift-downwind-exposure-farmer", "soil.organicMatterPct + N", …)` → NAV delta.
+## What is broken or missing
 
-## What works (evidence)
-
-- [committed-artifact] Lens counterfactual passes (deltaCents 142,479) on a fertility response.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [committed-artifact] Seeds 1/2/3 all `profitable:false`.
-- [source-verified] `soilLens` patches N/P/K/OM (`runner/lifecycle-drivers-environmental.ts:771-777`).
+- **W-02 (High):** the delta is a fertility proxy — `soilLens('wind-drift-downwind-exposure-farmer','soil.organicMatterPct + N',FERTILE,DEPLETED,['sheltered','wind-drifted'])` (`lifecycle-drivers-environmental.ts:774-780`), identical to the nutrient/dryland soil lenses. Seeds 1/2/3 all `profitable:false`. [committed-artifact][source-verified]
 
 ## How to fix
 
-- Drift-specific counterfactual and NAV band; seed floor.
+Drift-specific counterfactual (hold/proceed on a windy day) with an NAV band and a profitable seed.
+
+## Previously reported — now resolved / partial
+
+`get_drift_risk` now defaults wind direction/speed from seeded `dailyWeather` rather than a hardcoded 225° (`community.ts:1638-1645`) [S]; caller wind overrides now explicitly labeled advisory (`:1633-1634`) — partial W-05 fix [S]; `driftDepositionFactor`/`driftSetbackDistanceM` continuous and consumed by settlement (`crop-interventions.ts:265-321`) [S][R]; `driftComplaintRisk` continuous and complaints mutate standing (`community.ts:571-609`, `crop-interventions.ts:327`) [S][R].

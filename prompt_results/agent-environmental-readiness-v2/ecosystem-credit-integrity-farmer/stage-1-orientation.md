@@ -1,16 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: works.** Enrolled enterprises, credit balances, verification status and NAV treatment are observable with enabling tools. **[source-verified]**
+Question: does the agent see enrolled enterprises, credit balances, verification and NAV treatment?
 
-**Design intent.** `lat.md/marketing-channels.md#Ecosystem markets` expects enrollment/verification status to be readable; `lat.md/validity.md` expects settled vs off-balance-sheet value to be distinguished.
+## Design intent
 
-**Current source trace.**
-- `tools/registry/advanced-systems.ts` registers `enroll_ecosystem_market` (~1385), `verify_ecosystem_credits` (~1514) and `settle_ecosystem_credits` (~1596); `tools/registry/programs.ts` adds a season-enrollment option and `cancel_ecosystem_enrollment`. All have fallback schema keys. **[committed-artifact]**
-- `tools/registry/advanced-systems.ts:250` reports `ecosystemNavCents(record, program)` per record; `engine/scoring.ts:154` computes catalog value via `ecosystemCreditsNavCents(state, programs)`.
-- `tools/registry/observability.ts` exposes `nav.ecosystemCredits ?? nav.ecosystemCreditsNavCents ?? 0`. **[source-verified]**
+`lat.md/marketing-channels.md` and `lat.md/validity.md` define ecosystem credit channels and what the simulation settles.
 
-**Runtime probe.** Not run for stateful observation; accrual/NAV helpers probed in stages 3 and 6. **[source-verified]**
+## What works (source-verified)
 
-**What works / gaps.** Status and NAV are exposed. Gap: the read path exposes a NAV number but not the underlying `status`, `creditsIssued`, `note:'credits settled'`, term-end dates or settlement quote that determine whether it is book value or cash. **[source-verified]**
+- `tools/registry/advanced-systems.ts:243` publishes an ecosystem status tool covering enrolment, verification, credits and NAV; `ecosystem-markets.ts#ecosystemCreditsNavCents:391-409` computes the NAV component; `observe` surfaces credit state with enabling tools.
 
-**Fix (Low).** Include `status`, `creditsIssued`, `note`, `endsYearIndex/endsDay` and `settlementQuoteCents` in the ecosystem status view.
+## What is broken / missing for an AI agent
+
+- No orientation blocker remains. Two enrollment paths look alike in status (finding 2), and the NAV component is gated by a free-text note (finding 3).
+
+## How to fix
+
+Add a `programKind` discriminator and a typed settlement stamp; keep the status surface.

@@ -1,30 +1,19 @@
-# Stage 1 — Orientation (elevator-matrix farmer)
+# Stage 1 — Orientation
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-Lot moisture/grade, buyer alternatives, net revenue, queue state, freight and next enabling tools are visible before hauling.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_elevator_matrix` (`*`) | `logistics.ts#get_elevator_matrix:757` | source-verified |
-| `get_storage_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
-| `get_field_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
-| `get_inventory` (`*`) | `observe.ts#observeToolEntries` | source-verified |
-| `get_profit_levers` (`*`) | `profit-levers.ts` | source-verified |
-| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/*`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `logistics.ts#get_elevator_matrix:757`; `observability.ts#get_storage_status`; `field-work.ts#get_field_status`; `inputs.ts#get_inventory`; `profit-levers.ts#get_profit_levers` | one entry each, phase `*` | source-verified |
+| Reachable | `registry.ts#availableToolsForState` | no hidden prerequisite | source-verified |
+| Executed | `dispatcher.ts:1291` → handlers | lot/field keys admitted | source-verified |
+| Effective | `engine/elevator.ts#elevatorBuyerAlternatives` | buyer alternatives/net revenue | source-verified |
+| Observable | `engine/observe.ts#buildObservation` | queue/freight/next-tool visible | source-verified |
+| Settled | read-only | n/a | source-verified |
+| Repeatable | read-only | n/a | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** five read tools, `phase:'*'`, single-registered provider-visible.
-- **Registration & availability:** owners listed above; no phase lock.
-- **Handler:** read-only; `get_elevator_matrix` calls internal `rankHaulDestinations` (`logistics.ts:798`) and engine alternatives (`elevator.ts:585`).
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** n/a for reads.
-- **Persisted state/invariants:** reads lots, storage, fields; no write.
-- **Observation/alert:** `buildObservation` surfaces queue/freight and enabling tools.
-- **Ledger/NAV settlement:** none (read-only).
-- **Exact source symbols:** `logistics.ts#get_elevator_matrix`, `elevator.ts#elevatorBuyerAlternatives`, `observability.ts#observabilityToolEntries`.
-
-**No finding.** Note the prompt's doc map cites `tool-catalog.md` sections; registrations are source-verified as above.
+Read tools expose lot moisture/grade, buyer alternatives, queue state, freight and enabling tools. `get_elevator_matrix` uses engine basis/premium (`logistics.ts:494-495`) rather than caller marks. No finding.

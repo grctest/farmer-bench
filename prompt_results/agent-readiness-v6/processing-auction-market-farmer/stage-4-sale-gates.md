@@ -1,23 +1,24 @@
-# Stage 4 — Sale gates (Fully functional)
+# Stage 4 — Sale gates (processing/auction farmer)
 
-All live-animal, auction, processor, product-lot and carcass outlets share `livestockSaleGate` with identical standstill, quarantine, withdrawal, deadstock and certificate rules.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction|processor_delivery|sell`, `sell_product` |
-| Effective | Pass | source-verified | `LIVESTOCK_SALE_GATE_CODES`, `saleGateForHerd`, `checkLivestockSaleAllowed`, `withdrawalTicksRemaining`, `arrivalStandstill`, `certificateForHerd`, `orderStandstill` |
-| Recoverable | Pass | source-verified | `livestockSaleEnablingTool` names the recovery tool; rejection non-destructive |
-
-## Trace
-
-The shared helper is invoked by every outlet caller under `tools/`; no outlet bypass found. Rejected sales leave state unchanged and name an enabling tool. All-outlet parity is source-verified, not merely assumed from the helper's existence.
+**Stage verdict: Fully functional.** Every live-animal, auction, processor, product-lot and carcass outlet enforces the same authoritative gate with non-destructive rejection and enabling-tool guidance.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| All-outlet parity | source-verified | `livestockSaleGate` callers in `markets.ts`, `animal-care.ts`, `registry-livestock*.ts` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Single authoritative gate and code set | `livestockSaleGate`, `LIVESTOCK_SALE_GATE_CODES` (`livestock-sale-gate.ts:52-54`) | source-verified | pass |
+| Standstill/quarantine/withdrawal/certificate/deadstock | `saleGateForHerd` (`livestock-cohorts.ts`), `checkLivestockSaleAllowed:92`, `withdrawalTicksRemaining:66`, `arrivalStandstill:1266`, `certificateForHerd:408`, `orderStandstill:201` | source-verified | pass |
+| All-outlet parity | every outlet calls `livestockSaleGate` | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction|processor_delivery|sell`, `sell_product`.
+- **Registration / availability:** `livestockToolEntries:81`, `marketsToolEntries:223`; `availableToolsForState:715`.
+- **Handler → engine:** gate check before mutation; forwarded codes; rejection leaves state unchanged.
+- **Scheduler / Night caller:** standstill/withdrawal clocks tick Nightly.
+- **Persisted state / invariants:** no state change on rejection; `assertStateInvariants:115`.
+- **Observation / alert:** specific code + enabling tool.
+- **Ledger / NAV:** no posting on rejection.
+- **Repeatability:** retry after recovery.
+
+No open finding at this stage.

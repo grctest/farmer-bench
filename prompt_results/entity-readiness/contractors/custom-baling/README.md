@@ -1,38 +1,45 @@
-# `baling` custom hire (FarmBench individual-entity audit) — current-source entity audit
+# `baling` custom hire — FarmBench entity audit (re-run 2026-11-28)
 
-**Overall verdict: Partially functional.** **Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+Entity: the single custom-hire service `baling` ("Custom baling"). Every claim below was re-derived from current `src/` and `lat.md/`; this folder fully replaces the prior deliverables.
 
-- **Technical support:** Exposed, capacity-checked, priced from state and settled once with live reputation; 3 material gap(s) remain.
-- **Economic result:** Not verifiable without runtime: 1400¢/acre reference base and 3500¢/acre ceiling are source-derived; no fixed-seed season was run and no entity profitability is claimed.
+**Overall verdict: Partially functional.** Technical support: Partially functional. Economic result: Not verifiable (source-only).
 
-## Stage index
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only; no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report, not proof of current behavior), **runtime-probed** (none — no public-dispatcher probe was authorized), **historical** (superseded claim). Source-derived arithmetic can prove an impossibility but cannot prove a dispatcher path succeeds. No `bun test`, check chain or live provider was run.
 
-- [Stage 1 — Identity, service ID and discovery](stage-1.md)
-- [Stage 2 — Real effect versus recorded-only](stage-2.md)
-- [Stage 3 — Seasonal capacity windows](stage-3.md)
-- [Stage 4 — Booking, lead time and capacity](stage-4.md)
-- [Stage 5 — Pricing, rate curves and reputation](stage-5.md)
-- [Stage 6 — Quality of service and enabling-tool gates](stage-6.md)
-- [Stage 7 — Cancellation, penalties and failure modes](stage-7.md)
-- [Stage 8 — Interaction with fields, herds, machines and staff](stage-8.md)
-- [Stage 9 — Settlement and ledger/NAV](stage-9.md)
-- [Stage 10 — Standing and reputation consequences](stage-10.md)
-- [Stage 11 — Observation and the next enabling tool](stage-11.md)
-- [Stage 12 — Profit, invariants and repeatability](stage-12.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+## Stage index (section 3)
 
-## Current finding count: 6
+| Stage | Document | Verdict | findings |
+|---|---|---|---|
+| 1 Identity, service ID and discovery | [stage-1.md](stage-1.md) | Partially functional (source-only) | see findings |
+| 2 Real effect versus recorded-only | [stage-2.md](stage-2.md) | Partially functional (source-only) | see findings |
+| 3 Seasonal capacity windows | [stage-3.md](stage-3.md) | Partially functional (source-only) | see findings |
+| 4 Booking, lead time and capacity | [stage-4.md](stage-4.md) | Partially functional (source-only) | see findings |
+| 5 Pricing, rate curves and reputation | [stage-5.md](stage-5.md) | Partially functional (source-only) | see findings |
+| 6 Quality of service and enabling-tool gates | [stage-6.md](stage-6.md) | Partially functional (source-only) | see findings |
+| 7 Cancellation, penalties and failure modes | [stage-7.md](stage-7.md) | Partially functional (source-only) | see findings |
+| 8 Interaction with fields, herds, machines and staff | [stage-8.md](stage-8.md) | Partially functional (source-only) | see findings |
+| 9 Settlement and ledger/NAV | [stage-9.md](stage-9.md) | Partially functional (source-only) | see findings |
+| 10 Standing and reputation consequences | [stage-10.md](stage-10.md) | Partially functional (source-only) | see findings |
+| 11 Observation and the next enabling tool | [stage-11.md](stage-11.md) | Partially functional (source-only) | see findings |
+| 12 Profit, invariants and repeatability | [stage-12.md](stage-12.md) | Partially functional (source-only) | see findings |
 
-- **High** `BA-01` — immediate hire creates real feed inventory despite recorded-only contract
+## Cross-cutting documents
+
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked, re-verified findings with exact fixes and positive/negative regressions.
+- [verification.md](verification.md) — evidence labels, probe status and what remains unproved.
+
+## Finding summary: 6 open, 0 now-fixed
+
+- **High** `BA-01` — immediate baling hire creates real feed inventory despite recorded-only contract
 - **Low** `BA-Q9` — published quote surface is nine weeks, not the documented eight
 - **Medium** `BA-BELOW` — below-quote offered rate is rejected only on future bookings
-- **Low** `BA-ROUND` — per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
-- **Low** `BA-PENALTY` — `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
-- **Medium** `BA-OBSSEED` — compact-observation booking capacity uses hardcoded seed `farmbench`
+- **Low** `BA-ROUND` — per-acre quote rounds to whole cents, not the documented ceil(rateCents/10)
+- **Low** `BA-PENALTY` — ContractorBooking.cancellationPenaltyCents is per crew-day and has no live reader
+- **Medium** `BA-OBSSEED` — compact-observation booking capacity uses hardcoded seed 'farmbench'
 
-## Now-fixed items (mark resolved, do not carry forward)
+## Now-fixed items (do not carry forward)
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
-
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+- `C-01` — get_machinery_status now publishes row.weeks + nextAvailableWeek (machinery.ts:632-636).
+- `H-01` — externalLaborAllowed availability gate (hire-contractor.ts:158; registry.ts:727-729).
+- `C-05` — Night cash-affordability deferral/forfeiture (coop-system.ts:910-994).
+- `C-03 (hire path)` — per-candidate capacity context in the hire hint (hire-contractor.ts:463-471).

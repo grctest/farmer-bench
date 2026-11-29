@@ -1,14 +1,28 @@
-# Stage 4 — Pasture failure (drought–pasture failure)
+# Stage 4 — Pasture failure
 
-## Intent
+Purpose: verify withering pasture is real. **Verdict: working**
 
-`lat.md/land-water.md` and `lat.md/community-welfare.md` intend a withering feed supply when drought is declared outside the growing season.
+## Design intent
 
-## Verified implementation
+`lat.md/land-water.md#Water operations`:87.
 
-- `isPastureGrowingSeason(cropYearDay)` and `paddockGrowthKgHa` (`engine/grazing.ts:133,151`) gate growth; drought multiplies it by `droughtForageFactor` (`:172`), which is 0.1 under drought (`grazing.ts:111`). `source-verified`.
-- The nightly tick consumes `isPastureGrowingSeason` (`livestock-tick.ts:988`) and `livestock.ts:421,470` feeds drought-scaled pasture into herd supply and a seasonal notice. `source-verified`.
+## Source verification
 
-## Verdict
+- `grazing.ts:133` `isPastureGrowingSeason`; `:151` `paddockGrowthKgHa` `[source-verified]`.
+- `grazing.ts:111,172` `droughtForageFactor` discount `[source-verified]`.
 
-**Works.** Pasture failure is a real state mutation in the feed-supply path, not a cosmetic notice.
+## What works
+
+Feed supply genuinely falls under drought.
+
+## What is broken or missing for an AI agent
+
+None at the mechanic level.
+
+## How to fix
+
+None required.
+
+## Evidence
+
+All `[source-verified]`.

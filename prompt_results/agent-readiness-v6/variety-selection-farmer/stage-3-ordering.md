@@ -1,42 +1,40 @@
-# Stage 3 — Ordering
+# Stage 3 — Ordering (Variety-selection farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 3. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/inputs.ts#inputsToolEntries; schema: seed product/item, quantity/qty, variety/varietyId, refuge args | source-verified |
-| Reachable | Partially functional | inputs domain; M/A/E | source-verified |
-| Executed | Partially functional | placeInputOrder, seedOrderDepositCents, seedOrderRefugeCheck, supplierOrderFill, relicenseSeedLot (engine/input-market.ts); Night caller: Delivery tick via Night | source-verified |
-| Effective | Partially functional | Next-morning delivery, deposit, refuge gate, variety stock window, supplier shock/strike, stock caps, COD; pendingInputs | source-verified |
-| Observable and recoverable | Partially functional | Observed opportunities/deadlines; source symbols: tools/registry/inputs.ts#inputsToolEntries | source-verified |
-| Settled and durable | Partially functional | Deposit/refund ledger; state/invariants: pendingInputs + lot seam persisted | source-verified |
-| Repeatable and economical | Partially functional | seedProductIdForVariety creates the SKU at order time (catalog/varieties.ts:73); seed-unit coverage vs seedRateSeedsPerAcre/varietySeedCostCentsPerAcre is checked only at completion, not order time (VS-03). Refuge gate uses saved-trait flag without planted-stand evidence (VS-04). source-verified. | source-verified |
+- **Public tool/action:** order_input (M/A/E) with seed product/item, quantity/qty, variety/varietyId, refuge arguments
+- **Registration / availability / phase:** Next-morning delivery, deposit, refuge gate, stock caps, supplier shocks
+- **Handler → engine mutation:** inputs.ts order_input → input-market.ts#placeInputOrder#seedOrderDepositCents#refugeOrderGate#supplierOrderFill
+- **Scheduler / Night caller:** Delivery tick posts scheduled input; supplier shock/strike seeded
+- **Persisted state and invariants:** scheduled delivery with deposit and persisted specialtyIdentity
+- **Observation / alert:** refuge gate echoes ignoredArgs on caller attestation
+- **Ledger / NAV settlement:** deposit/refund and fill priced from catalog/state; no caller economics
+- **Exact source symbols:** tools/registry/inputs.ts#inputsToolEntries; engine/input-market.ts#placeInputOrder#seedOrderRefugeCheck#supplierOrderFill
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | order_input (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | seed product/item, quantity/qty, variety/varietyId, refuge args | source-verified |
-| Registration entry (exactly one) | tools/registry/inputs.ts#inputsToolEntries | source-verified |
-| Availability predicate | inputs domain; M/A/E | source-verified |
-| Handler | placeInputOrder, seedOrderDepositCents, seedOrderRefugeCheck, supplierOrderFill, relicenseSeedLot (engine/input-market.ts) | source-verified |
-| Engine mutation | Next-morning delivery, deposit, refuge gate, variety stock window, supplier shock/strike, stock caps, COD; pendingInputs | source-verified |
-| Scheduler / Night caller | Delivery tick via Night | source-verified |
-| Persisted state and invariants | pendingInputs + lot seam persisted | source-verified |
-| Observation / alert | Observed opportunities/deadlines | source-verified |
-| Ledger / NAV settlement | Deposit/refund ledger | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-seedProductIdForVariety creates the SKU at order time (catalog/varieties.ts:73); seed-unit coverage vs seedRateSeedsPerAcre/varietySeedCostCentsPerAcre is checked only at completion, not order time (VS-03). Refuge gate uses saved-trait flag without planted-stand evidence (VS-04). source-verified.
+- **Exposed:** single order_input registration with aliases.
+- **Reachable:** cash/inventory prerequisites apply.
+- **Executed:** handler calls real engine order mutation.
+- **Effective:** deposit/refuge/short-fill change persisted state.
+- **Observable and recoverable:** rejection codes specific; enabling tool order_input.
+- **Settled and durable:** deposit posts once; refund on cancel.
+- **Repeatable and economical:** repeatable cycles; guard paths reject bad units (source-derived).
 
 ## Findings touching this stage
 
-- **VS-03 [Low, OPEN]** — Seed units vs inventory units normalized only at completion
-- **VS-04 [Low, OPEN]** — Stewardship audit clears refuge without planted-stand evidence
+- **VS-03 [Low]** Seed units vs inventory units normalized only at completion — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

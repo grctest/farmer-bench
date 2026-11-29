@@ -6,17 +6,15 @@
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
-| Purchase tool / age default | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock:1505-1560` (`feedlotPurchaseAgeDays`, `WEAN_MIN_AGE_DAYS['feedlot']`) | source-verified | pass |
-| Opening weight | `livestock-sales.ts#FEEDLOT_PURCHASE_WEIGHT_KG` used at :1547 | source-verified | pass |
-| Species canonicalization | `livestock-sales.ts#canonicalSpeciesId:1360` maps feedlot aliases | source-verified | pass |
+| Purchase tool / age default | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (feedlot purchase age, `WEAN_MIN_AGE_DAYS`) | source-verified | pass |
+| Opening weight | `src/farmbench/engine/livestock-growth.ts#FEEDLOT_PURCHASE_WEIGHT_KG:45` = 380 | source-verified | pass |
+| Species canonicalization | `registry-livestock-sales.ts#canonicalSpeciesId` maps feedlot aliases | source-verified | pass |
 
 ## Complete trace
 
-- **Exposed:** `buy_livestock` registered once with schema admitting species/count/age; aliases normalize.
-- **Reachable:** requires cash and a valid seller; no hidden state gate.
-- **Executed:** handler creates a herd with derived birth date and opening weight; ledger posts the purchase.
-- **Effective:** age/weight are state-derived, not caller-forged; no heavy-animal mint path found.
+- **Exposed / reachable:** `buy_livestock` registered once with species/count/age schema; requires cash and valid seller.
+- **Executed:** handler creates a herd with derived birth date and opening weight; ledger posts purchase.
+- **Effective:** age/weight state-derived, not caller-forged; no heavy-animal mint path found.
 - **Observable/recoverable:** herd status exposes age/weight; rejections non-destructive.
-- **Settled/durable:** purchase posts once; invariants bound herd ids/head.
-- **Repeatable/economical:** a second batch works; this is the wave-1 fix now verified.
+- **Settled/durable / repeatable:** purchase posts once; invariants bound herd ids/head; second batch works (wave-1 fix).
 - No open finding in this stage.

@@ -1,25 +1,17 @@
-# Stage 8 — Observation, durability and profit — flower-zone specialist
+# Stage 8 — Observation, durability, profit (source-verified, `realism_v1`)
 
-Verdict: **Not verifiable**. Evidence: **source-verified** for mechanics; economics **not verifiable**. Audit control: seed 1 (recorded, not executed), `standard` (zones require `realism_v1`), `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`** (zone claims qualified as `realism_v1`-gated), scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Zone alerts, ledger/NAV, and invariants persist after Night and a year boundary.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Observable | zone alerts | `engine/zone-observability.ts#buildZoneAlerts`, `engine/observe-alerts.ts#domainObservationAlerts` | generic only; no flower cut/grade/vase line | source-verified |
-| Settled | ledger / NAV | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/nav.ts#detailedNavSync` | flower lots in generic inventory bucket | source-verified |
-| Durable | invariants | `engine/state/invariants.ts#assertStateInvariants` | generic guards, no runtime replay | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| zone alerts | `engine/zone-observability.ts#buildZoneAlerts`, `observe-alerts.ts#domainObservationAlerts` | source-verified | **ZO-05 fixed** |
+| consolidated observation | `engine/observe.ts#buildObservation` | source-verified | supported |
+| ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `state/nav.ts#detailedNavSync` | source-verified | supported |
+| invariants | `assertStateInvariants`, `assertHistoryAndGradedLots` | source-verified | supported |
+| zone reachability under control | `realism_v1` gate | source-verified | **ZO-04 (open)** |
 
-## Trace
+**Trace:** cuts → zone alerts → ledger/NAV → Night/year settlement → invariants. Technical support **partial** (ZO-04 reachability, AUD-02 calibration). Economic viability **not verifiable** from source and reported separately.
 
-- Per-zone labor/revenue reconciliation would derive from zone-scoped lots and generic ledger lines; no dedicated zone flower NAV line.
-- Year boundary and invariant survival are source-verified only — no fixed-seed run.
-- No profitability claim.
-
-## Gaps
-
-- ZO-05 (Medium) observation; ZO-06 (High) cull outlet; no runtime probe.
-
-## Verdict rationale
-
-Zone observation and profit reporting are incomplete in source and cannot be validated at runtime here.
+**Verdict: partial (technical); economic verdict not verifiable.**

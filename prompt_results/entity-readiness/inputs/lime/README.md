@@ -1,27 +1,41 @@
-# Entity readiness audit — lime (`lime`, soil amendment)
+# Entity readiness audit — lime (`lime`)
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional** — catalog identity, purchase/inventory, state-derived pH response with incorporation lag, `phQualityFactor` effect on yield, and observation/settlement are source-verified. The prompt's premise that lime is "the only catalog soil amendment" is false (five amendments exist), its unit conversion is unresolved, fallback schemas over-advertise ignored keys, and entity economics are not established by source. Economic viability: **Not verifiable** — no fixed-seed 365-day dispatcher run was executed.
+**Partially functional.** Technical support: **Partially functional**. Economic viability: **Not verifiable; no fixed-seed 365-day dispatcher run**.
 
-The audited question is whether ONE lime input is simulated end to end. Current source implements `order_input -> placeInputOrder -> start_work_order (lime) -> applyLimeWorkOrder -> soil pH -> phQualityFactor -> yield/NAV`, including a surface-only 30% credit with pending incorporation taken on a later tillage pass (the documented lag).
+Lime identity, purchase, rate-bound application and pH→quality channel are live. Three findings remain; two stale fertilizer findings were removed as inapplicable.
 
 ## Persona and evidence basis
 
-Fixed seed/ruleset/scenario/horizon: seed `'farmbench'` default; ruleset `standard`; opening scenario has cash and a soil pH below neutral; horizon 365 days. The persona checks inventory/price, applies lime in the right window/rate, verifies the pH change and measures the result. **No dispatcher probe, `bun test`, live provider or check chain was run** (no authorization). Current claims are **source-verified**; prior packs **historical/committed-artifact**; nothing **runtime-probed**.
+Fixed seed: `farmbench` (the `automation.ts` default used by `runNightAutomations`); ruleset: `standard`; opening scenario: canonical opening state; horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live provider or check chain was run** (no operator authorization). Design-doc reads (`lat.md/*.md`, `README.md`, `CHANGELOG.md`) and direct `src/` reads dated 2026-11-28 are **source-verified**; prior audit packs are **historical/committed-artifact**; nothing is **runtime-probed**. Source-derived arithmetic can prove a defect or impossibility, never dispatcher success or entity profitability.
 
-- Catalog: `soil_amendment.json#lime` — one of five soil amendments (`lime`, `compost`, `biochar`, `mycorrhizal_inoculant`, `seed_treatment`); `base_price.unit = 't'` with note "intended ton conversion is unresolved".
-- Application: `applyLime` (`soil.ts` 672-684) shifts pH toward 6.8 by `min(1, tonsPerAcre/2)`; `phQualityFactor` (690-697) 1 in [6,7], down to 0.7 at pH 5/8.
-- Rate bound (live): `createLimeWorkOrder` (`registry-work-order-lime.ts` 57-60) rejects `tonsPerAcre > 10` with `VALIDATION_ERROR`.
+pH response is state-derived with a live incorporation lag: a surface pass credits ~30% now (`registry-work-order-lime.ts` 181-182, `crop-operations.ts` 435-438) and a later tillage pass takes full credit (`crop-operations.ts` 1468+); no caller can supply a free pH label.
 
 ## Stage index
 
-1. [01 Identity/catalog](stage-01-identity-catalog.md) · 2. [02 Purchase/inventory](stage-02-purchase-inventory.md) · 3. [03 Application mechanics](stage-03-application-mechanics.md) · 4. [04 Best/worst use](stage-04-best-worst-use.md) · 5. [05 Enterprise effect](stage-05-enterprise-effect.md) · 6. [06 Observation/alerts](stage-06-observation-alerts.md) · 7. [07 Failure/recovery](stage-07-failure-recovery.md) · 8. [08 Profit/repeatability](stage-08-profit-repeatability.md) · [Findings](findings-and-fixes.md) · [Verification](verification.md)
+[Stage 1 — Identity and catalog](stage-01-identity-catalog.md) · [Stage 2 — Purchase and inventory](stage-02-purchase-inventory.md) · [Stage 3 — Application mechanics](stage-03-application-mechanics.md) · [Stage 4 — Best and worst use](stage-04-best-worst-use.md) · [Stage 5 — Interaction with the enterprise](stage-05-enterprise-effect.md) · [Stage 6 — Observation and alerts](stage-06-observation-alerts.md) · [Stage 7 — Failure modes and recovery](stage-07-failure-recovery.md) · [Stage 08 — Profit, invariants and repeatability](stage-08-profit-repeatability.md) · [Findings](findings-and-fixes.md) · [Verification](verification.md)
+
+## Gate summary
+
+| Gate | Result | Basis (source-verified) |
+|---|---|---|
+| Exposed | Pass | one registry entry; catalog-backed identity |
+| Reachable | Pass | cash/inventory/phase gates |
+| Executed | Partial | handlers live |
+| Effective | Partial | pH/yield channel live |
+| Observable/recoverable | Pass | status + specific rejection codes |
+| Settled/durable | Pass | one posting; state survives tick |
+| Repeatable/economical | Not verifiable | no runtime season |
 
 ## Ranked findings
 
-- **F-L0 [Medium]** "only catalog soil amendment" premise is stale; lime's ton conversion unresolved
-- **F-I5 [Medium]** economic viability not established by source
+- **F-L0 [Medium]** "only catalog soil amendment" premise is stale; lime unit unresolved
+- **F-I5 [Medium]** economic viability not established
 - **F-I4 [Low]** fallback schemas over-advertise ignored arguments
 
-**Now-fixed/removed items:** two stale findings were removed as not applicable on current source — **F-I2 (no rate ceiling)** is false for lime: `createLimeWorkOrder` enforces a 10 t/ac ceiling (`registry-work-order-lime.ts` 57-60), while the stale pack had copied the fertilizer work-order path; **F-I1 (expiry caller label)** is fertilizer-specific and does not apply to a soil amendment. Neither was a recent source change; both were misapplied findings. No genuine prior finding was fixed by recent source changes. Confirmed-positive: incorporation lag is live (surface pass 30% now, remainder credited on a later tillage pass — `crop-operations.ts` 435-438, 1468+).
+## Now-fixed items (no longer reproduce on current source)
+
+None — no prior finding was resolved by a current-source fix.
+
+**Count:** 3 active finding(s); 0 resolved since the prior pack.

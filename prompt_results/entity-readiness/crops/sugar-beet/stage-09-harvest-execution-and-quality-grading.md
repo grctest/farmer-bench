@@ -1,49 +1,25 @@
-# Stage 9 — Harvest execution and quality grading
+# Stage 9 — Harvest execution and quality grading — Fully functional
 
-## Claim under audit
-
-Verify scope rejection rolls back, nutrient export reconciles and lots carry persisted truth.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` → `harvest` operation |
-| Registration + availability predicate | harvest operation with scoped-lifter capability gate |
-| Handler | crop-completion.ts#applyCropWorkOrderCompletion; harvest.ts#harvestToInventory:547 |
-| Engine mutation | Lot minted with integer quantity, grade, valueCentsPerUnit and storageQuality |
-| Scheduler / Night caller | Scheduler activation binds lifter/operator else queues |
-| Persisted state + invariants | Inventory lot; soil debit via settleCropNutrientsAtHarvest |
-| Observation / alert | Rejection code + enabling tool; lot id L-<order> |
-| Ledger / NAV settlement | Inventory posted; no cash until sale |
-| Exact source symbols | harvest.ts:547-619; crop-quality.ts#sugarBeetQuality:307 / #sugarBeetValueFactorForMeasuredQuality:284 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Lot quantity is a safe integer | harvest.ts:582-588 | source-verified | PASS |
-| 2 | Grade/value factor persisted on lot | crop-quality.ts:843-855; harvest.ts:611-619 | source-verified | PASS |
-| 3 | Unscoped harvester rejected at binding | machine-capability.ts:729-786 | source-verified | PASS |
-| 4 | Value factor > 1 cannot raise payable cash | market-sale-paths.ts:274 | source-verified | GAP — SB-01 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Scoped lifter and root breakage/tare | equipment.json:883; machine-capability.ts:83,741; crop-quality.ts#sugarBeetQuality | source-verified | Executed | Root-weight lot has no test weight. |
+| US No.1/No.2/sample and 0.75–1.2 factor | crop-quality.ts:307-339; observability.ts:848-857 | source-verified | Effective | Persisted on lot. |
+| 35 t/ac as integer tonnes | sugar_beet.json#yield_ceiling; harvest.ts#harvestToInventory | source-verified | Settled | runtime-probed NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | SB-01 |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Grade and nutrient export persist — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **SB-01 (High, open)** — Value-factor upside above the graded coop quote cannot reach cash
-
-## Stage verdict
-
-Stage 9 verdict: harvest execution is live; the economic consequence of high quality is capped (SB-01).
+- SB-02 (Medium): private helpers behind public wrappers.

@@ -1,34 +1,28 @@
-# Stage 9 — Milker Duties And Interactions With Herd Milk And Machines
+# Stage 9: Milker duties and interactions with herd, milk and machines — Milker
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | herd/milk tools once |
-| Reachable | PASS | milking gate reachable |
-| Executed | PASS | milk/tank changes |
-| Effective | PARTIAL | parlour capacity partly modelled |
-| Observable/recoverable | PARTIAL | health gates in herd views |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `dailyMilkKg` 2 or 3 milkings/day, frequency factor 1.15 at 3; `missedMilkingFactor` 15%/miss | `src/farmbench/engine/dairy-operations.ts:62-85` | source-verified |
-| Bulk-tank temp dynamics, `tankDumpShare`, `bulkTankServiceable`, SCC price adjustment | `src/farmbench/engine/dairy-operations.ts:110-339,568` | source-verified |
-| `milkingOutcome` blocks sale on WITHDRAWAL/TEMPERATURE/SCC and dumps milk | `src/farmbench/engine/dairy-operations.ts:458-515` | source-verified |
-| `mastitisSccUplift`, somatic cell count gate (default sccLimit 400) | `src/farmbench/engine/dairy-operations.ts:499-523,477` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Real parlour state | `src/farmbench/engine/dairy-operations.ts:62-84,458-515` daily yield, tank temp, SCC and withdrawal drive saleability; `src/farmbench/engine/care.ts:123-132` milking chore carries 1 h and a `wages` account. | source-verified | pass |
+| Parlor capacity & robot | `scheduler/capacity.ts:246-268` requires a serviceable parlor or `set_milking` robot; `src/farmbench/engine/automation-effects.ts:243` robot stamps no milk lot (collect still needs gates). | source-verified | pass |
+| Observation & next enabling tool | `src/farmbench/engine/observe-views.ts:2222-2384` crew view publishes specialty, skill, fatigue, morale, performance, cert attempts/nextAttemptDay, duty status, `parlorQualified`, `noShowProb`, hours and `enablingTool`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** Yield, tank temperature, SCC/withdrawal gates (src/farmbench/engine/dairy-operations.ts:62-515). _[source-verified]_
-- **Observation / alert.** No consolidated parlour view (MK-02). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Milking reaches real milk/health state; consolidated parlour observation is MK-02.
+Duties reach milk/health state; the agent sees per-herd tank temp and withdrawal but not a consolidated parlour-crew view with milkings done.

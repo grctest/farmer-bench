@@ -1,34 +1,21 @@
-# Stage 5 — Operation, capacity, buffers and refuelling (skid loader)
+# Stage 05 — Operation, capacity, buffers and refuelling — Skid loader
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Refuel | source-verified | `refuel` (`machinery-logistics.ts:487+`) draws from the 2000 L yard tank with 5 L reserve; pricing at `fuel-pricing.ts:4-43`. |
-| Integer economics | source-verified | Litres and cents are integers; no caller-controlled price reaches the quote. |
+| 5 L/h from 70 L tank; refuel from 2,000 L yard, 5 L reserve | `catalog/data/equipment.json`; `machinery-logistics.ts#refuelToolEntry:487` | source-verified |
+| 120¢/L + 15¢/L; 2%@500, 5%@1,000; elevator +20¢/L | `machinery.ts#dieselQuoteCentsPerL:1152`; `fuel-pricing.ts:4-42` | source-verified |
+| Fuel-out gates job with `enablingTool: refuel` | `scheduler/machine-capability.ts:245-280` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `refuel`, construct activation.
+- **Registration/availability:** single refuel entry; loader tank stamped.
+- **Handler:** refuel debits yard tank + ledger; hours burn at 5 L/h.
+- **Engine mutation:** `fuelBurnAgainstReserve` blocks at 5 L.
+- **Scheduler/Night:** tank draw `machinery-system.ts:328-426`.
+- **Persisted state/invariants:** integer litres/cents; no caller price.
+- **Observation/alert:** `FUEL_RESERVE_LOW` with enabling tool.
+- **Ledger/NAV:** one yard diesel posting.
+- **Evidence class:** source-verified.

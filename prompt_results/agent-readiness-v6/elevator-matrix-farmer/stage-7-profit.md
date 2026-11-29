@@ -1,21 +1,19 @@
-# Stage 7 — Profit (elevator-matrix farmer)
+# Stage 7 — Profit
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
+**Verdict:** Not verifiable. **Evidence:** source-verified + committed-artifact. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source / evidence | Evidence class |
-|---|---|---|
-| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
-| Net-of-haul economics | `elevator.ts#destinationRealizedPriceCents:1148`, `logistics.ts#rankHaulDestinations:435`, `market-sale-paths.ts#settledLotPriceCents:205` | source-verified |
-| Scoring / invariants | `scoring.ts#computeNav/#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` | source-verified |
-| Fixed-seed 365-day persona probe | Not executed | not re-probed |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `scoring.ts#computeNav/#scoreFarmRun` | live | source-verified |
+| Reachable | no seeded haul-season run | not re-probed |
+| Executed | n/a | not re-probed |
+| Effective | net-of-haul price, delay/wet/dockage/miss postings source-supported | source-verified |
+| Observable | `buildObservation` | source-verified |
+| Settled | ledger/inventory/NAV helpers live | source-verified |
+| Repeatable / economical | **Not verifiable**; reference unprofitable seeds 1–3 | committed-artifact |
 
 ## Complete trace
 
-- **Technical support:** source-supported. Destination ranking, freight, grade/moisture dockage, reputation terms and missed-window penalties reach real postings; the prior reputation dead-helper gap is fixed. Only V30-02 (verified absence of a public ranking tool) remains, and it is not a capability loss.
-- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run; committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona profitability.
-- **Repeatability:** a second load cannot be confirmed without a probe; guard/rejection paths source-supported.
-- **Terminal state:** terminal ledger, inventory, NAV and invariants source-present but not runtime-probed.
-
-**Conclusion:** Technical support partially functional (one verified-absence note); persona economics not verifiable. No claim of seed-1 or reference profitability.
+Technical support for the delivery loop is source-supported end to end. Economic result: **Not verifiable from source alone** — no fixed-seed 365-day elevator-matrix run was executed, and the committed reference (root README, **committed-artifact**) is unprofitable on seeds 1–3 and does not establish persona profitability.

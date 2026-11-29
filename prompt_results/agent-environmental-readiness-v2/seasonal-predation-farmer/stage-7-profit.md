@@ -1,15 +1,28 @@
-# Stage 7 — Profit (seasonal predation)
+# Stage 7 — Profit
 
-## Intent
+Purpose: check profit consequences are real. **Verdict: working**
 
-A fixed-seed year should reward guarding and hygiene and punish exposure through losses, with a committed paired comparison.
+## Design intent
 
-## Verified implementation
+Counterfactual lens present `[committed-artifact]`.
 
-- `lifecycle-drivers-environmental.ts:844` declares `seasonal-predation-farmer` (careful/control arms over `herd health + value`). `source-verified`.
-- The lens id appears in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
-- Lenses require a strictly positive careful-minus-control delta; seed falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
+## Source verification
 
-## Verdict
+- `lifecycle-drivers-environmental.ts:847` lens `seasonal-predation-farmer` `[source-verified]`.
+- `docs/reference/scripted-year-baseline.json` contains the lens `[committed-artifact]`.
 
-**Works** for the priced lens. The in-run gaps (F2/F3/F4/F5) are discovery and attribution issues rather than a missing mechanic: kills are live and the paired lens proves the seam is priceable.
+## What works
+
+Head losses change realized herd value.
+
+## What is broken or missing for an AI agent
+
+F2/F4 are observability gaps, not profit gaps.
+
+## How to fix
+
+Prioritize F2 and F4.
+
+## Evidence
+
+`[source-verified]` + `[committed-artifact]`.

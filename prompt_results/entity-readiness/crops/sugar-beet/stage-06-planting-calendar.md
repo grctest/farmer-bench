@@ -1,49 +1,26 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6 — Planting calendar — Partially functional
 
-## Claim under audit
-
-Check plantingDateYieldFactor, calibrated soil-temp gate, finalPlantingCoverage and the 0.7 void factor are live.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_crop` / `start_work_order` |
-| Registration + availability predicate | planting registry; work-order planting registry |
-| Handler | timing-curves.ts#plantingDateYieldFactor:165 / #soilTemperatureGate / #finalPlantingCoverage:969 |
-| Engine mutation | Stand plantedDay/initialQuality and field history mutate |
-| Scheduler / Night caller | Planting work order binds planter/seed |
-| Persisted state + invariants | Field history row; FINAL_PLANTING_VOID_FACTOR = 0.7 (:982) |
-| Observation / alert | get_field_status publishes planting date and gate result |
-| Ledger / NAV settlement | Seed cost posts to ledger |
-| Exact source symbols | timing-curves.ts:128-158 (sugar_beet slope), :914, :931-940, :982; field-history.ts#withFieldHistory:17 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | 4 °C seedbed gate is published with the Mar/Apr window | sugar_beet.json:11-43; timing-curves.ts#soilTemperatureGate | source-verified | PASS |
-| 2 | Day 130 deadline and 0.7 factor live | timing-curves.ts:914,982 | source-verified | PASS |
-| 3 | Replant work order rebinds seed/labour/machine | registry-work-order-planting.ts | source-verified | PASS |
-| 4 | Day 130 is RMA-insured | RMA_CROP_PROFILES calibrated-finance.ts:135-175 | source-verified | GAP — SB-04 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Mar 25–Apr 30 window and Apr 1–20 optimum | sugar_beet.json#planting | source-verified | Observable | Published by guide. |
+| 4 °C gate in both slope tables | timing-curves.ts#PLANTING_SLOPES.sugar_beet,#CALIBRATED_PLANTING_WINDOWS.sugar_beet:381 | source-verified | Executed | Consistent. |
+| Day 130 deadline is non-RMA | timing-curves.ts:906-908; calibrated-finance.ts#RMA_CROP_PROFILES | source-verified | Effective | No sugar-beet policy. |
+| Void factor 0.7 | timing-curves.ts#FINAL_PLANTING_VOID_FACTOR | source-verified | Effective | Advisory for this crop. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | PARTIAL | partial |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Late planting is committable but voids coverage signal — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **SB-04 (Low, open)** — Published final planting day 130 is non-RMA, not an insurance deadline
-
-## Stage verdict
-
-Stage 6 verdict: the calendar itself is live; the insurance framing in the prompt is stale (SB-04).
+- SB-04 (Low): day-130 deadline is not an RMA deadline.

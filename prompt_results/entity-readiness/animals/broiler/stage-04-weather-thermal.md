@@ -1,7 +1,12 @@
 # Stage 4 — Weather and thermal conditions
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Heat reaches intake, gain, mortality and final carcass weight; observation warns of heat.
 
-Daily temperature/humidity feed `heatIntakeFactor` at `livestock-tick.ts:236-237`; above 32 °C intake falls and gain follows through `advanceHerdForTick`/`advanceHerdDetail`, with mortality from `settleMortality`. Forward alert: `observe-alerts.ts:1773-1798` emits `broiler:heat_window:<herd>` for a forecast ≥32 °C within three days, with the enabling `manage_livestock action:microclimate` and `manage_water_ops` tools. Brooder cold risk is a separate stamped state (`species-husbandry.ts:216-224,568-574`).
+| Claim | Evidence | Source |
+|---|---|---|
+| `weatherForRunDay` → `runWx` | source-verified | `livestock.ts:377,496` |
+| `heatIntakeFactor` consumed at tick | source-verified | `livestock-tick.ts:236-239` |
+| Heat alert + enabling tool | source-verified | `observe-alerts.ts:1784-1788` |
+| Thermal stress → sale weight | source-verified | weight/condition state consumed by `livestockSaleGate` |
 
-Thermal stress carries through to final live weight because `weightAtAgeKg`/gain is intake-driven, not a cosmetic label; sale grades from persisted weight and health (`livestock-processing.ts#meatChickenGrade` / `#processorDeliveryAcceptance`). No dispatcher probe was run, so this is a source-derived conclusion.
+Broilers are heat-sensitive in source (`heatIntakeFactor` slides from 32 °C to 0.7 at 38 °C, `livestock-ration.ts:787-815`). No runtime probe.

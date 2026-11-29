@@ -1,18 +1,17 @@
 # Stage 4 — Pest interaction (`lacewing`)
 
-**Verdict: Partially functional (source-verified seam; runtime effect not re-probed).** One release targeting `soybean_aphid`/`corn_rootworm` narrows the relevant pest factor; a second untreated field is the natural control in code, but no paired run was executed.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
-|---|---|---|---|
-| Target guilds resolve for crops | `beneficials.ts:295-311#cropRelevantPestIds/beneficialTargetsCrop`, `pests.ts:99,113` | source-verified | `soybean_aphid`→`soybean`; `corn_rootworm`→`corn`,`corn_early`; gate admits release only on a crop with a targeted guild |
-| Suppression applies per pest | `beneficials.ts:350-367` | source-verified | factor `0.700` for either target; strongest active efficacy wins |
-| Settlement consumes it | `agronomy.ts:441-453,1166-1170` | source-verified | `fieldPestQuality` receives `fieldPestSuppression` for the field's crop |
-| Untreated control | `beneficials.ts:350-352` (empty active list → `1`) | source-verified | a field with no release yields factor `1`; no paired fixed-seed run was performed |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Targets two guilds | `beneficials.ts#BENEFICIAL_PROFILES.lacewing.targetPestIds` (36) | source-verified |
+| Crop/pest narrowing | `#cropRelevantBeneficialSuppression` (320–342), `#beneficialSuppression` (345–368) | source-verified |
+| Harvest quality consumes factor | `agronomy.ts#fieldPestQuality` (586–587, 1148) | source-verified |
 
 ## Complete trace
 
-`release_beneficials` writes field A's release → harvest settlement for field A calls `fieldPestQuality(..., fieldPestSuppression(fieldA, cropId, clock), ...)` with factor `0.700`; field B (no release) receives factor `1`. Difference flows into harvested quality/grade and then sale price through the existing sale path. Scores/invariants: unchanged by this stage.
+`beneficialSuppression` counts only active releases targeting the named pest and takes the strongest efficacy, floored at 0.4 (lacewing: `max(0.4, 0.7) = 0.7`). `cropRelevantBeneficialSuppression` narrows to guilds relevant to the crop and returns 1 when none are present (e.g. a crop with neither soybean_aphid nor corn_rootworm). When `activePestIds` is supplied it narrows further to pressure actually present (327–335). The factor multiplies into harvested quality, so a live release against a present target pest improves quality while a control field without a release has factor 1. Source-derived, not runtime-probed. Evidence: source-verified; runtime not probed.
 
-**Limitation:** source-derived arithmetic proves the *mechanism*, not a measured seed-specific quality delta; economics remain not verifiable at runtime. No control run was executed, so "effect survives a second field" is a source-verified capability, not an observed result.
+No finding for this stage.

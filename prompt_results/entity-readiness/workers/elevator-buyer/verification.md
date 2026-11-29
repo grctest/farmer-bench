@@ -1,31 +1,33 @@
-# Verification — Elevator/buyer staff (source-first re-audit)
+# Verification — Elevator buyer
+
+## Method
+
+Source-first re-run: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → `buildObservation` → ledger/scoring → `assertStateInvariants`. Every named helper was checked for a live caller. Design intent came from direct reads of non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`; `plans/` and `deferred/` were not used for current status.
 
 ## Evidence classes
 
-- **source-verified**: direct reads of current `src/farmbench` with exact symbols/lines; used for all findings and stage claims.
-- **committed-artifact / historical**: prior 2026-11-27 reports; not proof of current behavior.
-- **runtime-probed**: NOT USED. No dispatcher run, seed run, `bun test`, or live model. No economic result claimed.
+- **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
+- **committed-artifact** — dated published artifact; not proof of today's runtime behavior.
+- **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
+- **source-only** — gap established from source; no runtime success claimed.
+- **historical** — prior claim retained only to mark it stale/resolved.
 
-## Symbols read and resolved
+## Probe configuration
 
-- `engine/elevator.ts#ELEVATOR_OPERATING_HOURS_PER_DAY#ELEVATOR_HANDLING_CENTS_PER_BU#buyerDispositionForMoisture#elevatorMoistureDisposition#buildSettlementTicket#elevatorSettlementTicketId#applyReputationTermsToSettlement`
-- `engine/reputation.ts#COUNTERPARTY.elevator#elevatorStaff`; `engine/buyer-standing.ts#buyerStandingKey#getBuyerStanding#buyerStandingBlock#recordBuyerSale`
-- `engine/negotiation.ts#counterpartyKind` (`buyer` at `:41-49`); `tools/registry/advanced-systems.ts#open_negotiation` (`:372-377`)
-- `engine/competitor-arena.ts#elevatorSlots` (`:104-137`), `#competitorBookedUnits`, `#publicCompetitorRows`; `tools/registry/foundation.ts:168` (`get_elevator_slots`)
-- `tools/registry/logistics.ts#deliverySlotsForDest#OUT_OF_HOURS#ALREADY_SETTLED`; `catalog/data/markets/markets.json:5-26,33-47`
-- `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants` (duplicate ticket `:553-584`)
-- `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#availableToolsForState`
+Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain or live model provider was run.
 
-## Stale, absent or contradicted claims
+## Now-fixed / resolved items verified against current source
 
-- EL-01/02/03/04 re-verified present; none fixed.
-- Confirmed correct: `COUNTERPARTY.elevator`/`elevator-staff` keys are live; `neg-buyer-standard` catalog values match prompt (4 rounds, 1.5%/1%, 20%, 10%, 5 days); ticket handling/shrink/dockage/grade math is authoritative; `get_elevator_slots` is registered provider-visible.
-- No runtime probe; no economic viability inferred.
+- Prior 'no named buyer contact key' claim — RESOLVED at key level: `COUNTERPARTY.elevatorStaff='elevator-staff'` with `buyer_contact_id` on spot_elevator and one standing authority (`buyer-standing.ts`). The remaining gap is the missing catalog row (EL-01). _[source-verified]_
+- Prior 'no buyer-standing price effect' claim — resolved: `buyer-standing.ts#getBuyerStanding` is consumed by every priced outlet. _[source-verified]_
+- Prior 'no replay guard' claim — resolved: `ALREADY_SETTLED` + duplicate-ticket invariant. _[source-verified]_
 
-## Findings register
+## Stale or absent citations checked
 
-- EL-01 (Medium), EL-02 (Medium), EL-03 (Low), EL-04 (Low). **Now-fixed items: none.**
+- `src/farmbench/engine/labor-management.ts` (American spelling) is absent; `src/farmbench/engine/labour-management.ts:22,514,717,776,792` is the single live hiring authority — kept as documentation drift, not deleted.
+- Prompt's 'no named buyer person ID' premise — still true at catalog level; retained as EL-01, not removed.
+- Committed reference artifacts are dated evidence only.
 
-## Commands deliberately not run
+## Verdict basis
 
-`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization).
+Technical support partially functional/strong; economic result not established without an authorized seeded run. The buyer key is now named but the catalogued person remains absent.

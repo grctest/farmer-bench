@@ -2,10 +2,14 @@
 
 Stones must damage work and dock harvest quality.
 
-**Design intent:** `lat.md/enterprise-economics.md#Varieties and soil grading` lists stones as a grading drag; `lat.md/tool-catalog.md#Field and animals` lists work orders.
+## What works
+`stoneDamageProbability` and `stoneBruiseDockagePct` (`src/farmbench/engine/soil-grading.ts:240-246`) drive equipment damage and quality loss; `crop-completion-harvest.ts:226-259` charges stone repair cost/time and `:612-628` applies dockage via `stoneQualityFactor` (`soil-grading.ts:459`). Observation publishes `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct` and `stoneAfterPick`/`stoneBruiseRiskAfterPickPct` (runtime probe). `stone_pick` is handled at `tools/registry-work-orders.ts:351`.
 
-**What works (source-verified):** `stoneDamageProbability` and `stoneQualityFactor` (`soil-grading.ts`) are applied through `soilGradingQualityFactor` (`:459`), which reaches harvest settlement at `crop-completion.ts:1742`; `field.stoneLoad` is read in observation (`observe.ts:2389`), and `stone_pick` is a work-order operation that reduces it (`registry-work-orders.ts:351`).
+## What is broken or missing for an agent
+There is no dedicated `pick_stones` tool; stone removal is a generic work-order operation. The agent sees the after-pick risk fields but must discover the operation from the work-order surface.
 
-**What is broken (source-verified, Low):** there is no dedicated `pick_stones`/`stone_pick` tool — only the generic work-order operation (`registry-work-orders.ts:351`). The old L-1 observation/ceiling part is resolved; the tool-alias part is not (F-4). **Fix:** add a `pick_stones` alias tool or document `start_work_order{operation:'stone_pick'}` in `lat.md/tool-catalog.md`.
+## Fix
+Add a `pick_stones` alias tool or document the operation in `lat.md/tool-catalog.md#Field and animals` (`findings-and-fixes.md#F4`).
 
-**Verdict:** stone damage and dockage are real; picking is reachable only generically.
+## Evidence
+[S] source-verified, [R] runtime-probed.

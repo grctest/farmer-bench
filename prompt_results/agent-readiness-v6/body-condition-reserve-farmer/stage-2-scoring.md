@@ -1,39 +1,42 @@
-# Stage 2: Scoring — body-condition and reserve farmer
+# Stage 2: Scoring — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-Body-condition derivation and bounded history per species/detail level; trend starts from real scores and updates on Night.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Condition score and trend in herd status | source-verified |
-| Reachable | Herd detail seam | source-verified |
-| Executed | `bodyConditionScore`/`conditionScoreFromHealth` compute score; Night updates history | source-verified |
-| Effective | Weight-based vs health-derived condition per species; bounded history | source-verified |
-| Observable | `bcsTrend` published | source-verified |
-| Settled | Persisted in herd state | source-verified |
-| Repeatable | Night updates deterministic | source-verified |
+| Exposed | BCS + `bcsTrend` helpers | source-verified |
+| Reachable | Species/detail prerequisites | source-verified |
+| Executed | Weight-based vs health-derived condition | source-verified |
+| Effective | Bounded history starts from real scores; Night updates | source-verified |
+| Observable | Trend in status/observation | source-verified |
+| Settled | Condition feeds welfare | source-verified |
+| Repeatable | History bounded | source-verified |
+
+## Trace (source-verified)
+
+`bodyConditionScore`/`bcsTrend` derive bounded history per species/detail level; weight-based condition vs health-derived (`conditionScoreFromHealth`) is distinguished and published through `herdStatus`.
 
 ## Positive path
 
-A weight-based species reports a real BCS whose trend moves with Night condition changes.
+A trend is computed from persisted scores and updated at Night.
 
 ## Negative / guard path
 
-Health-derived species fall back to `conditionScoreFromHealth`; empty history yields a neutral trend.
+No condition data yields no fabricated trend.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-depth.ts#bodyConditionScore#bcsTrend
-- src/farmbench/engine/livestock-reserves.ts#conditionScoreFromHealth
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
+- `engine/livestock-depth.ts#bodyConditionScore#bcsTrend`
+- `engine/livestock-reserves.ts#conditionScoreFromHealth`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

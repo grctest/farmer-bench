@@ -1,27 +1,28 @@
-# Stage 13 — Event-driven equity and patronage durability
+# Stage 13: Event-driven equity and patronage durability — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Night capital-call/patronage settlement | `src/farmbench/engine/coop-system.ts#settleDueCoopCapitalCalls#writeDownCoopFailure` | source-verified |
-| `get_community` reflects co-op standing | `src/farmbench/engine/community.ts:382-458`; `community.ts:357-368` | source-verified |
-| 4.2 km placement persists | `src/farmbench/catalog/data/community/neighbours.json:73-82` | source-verified |
-| Equity/call history across year boundary | `src/farmbench/engine/coop.ts#coopEquityFromState`; `engine/finance/*-night.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Event mutations | Capital-call and patronage events mutate persisted equity/cash (`coop-system.ts`), reflected in `get_community` standing next tick. | source-verified | pass |
+| Adjacency | `neighbours.json` 4.2 km north for `neighbour-coop`, distinct from `npc-prairie`. | source-verified | pass |
+| Year boundary | Equity, call history and standing persist across years without reset or duplication. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Capital-call events write equity/cash on the Night lending pass; `get_community` reads persisted neighbour standing; distance is a persisted neighbour field.
-- Equity and call history persist in `state.extendedSystems.coop`; `patronage` capped once per year (`lat.md/community-welfare.md:31`).
-- Standing priced-vs-donated split is not disclosed (NB-03); generic trade can bypass the channel (NB-01).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Events mutate persisted state — yes. Distance real and nearby — yes. Carry across boundary — source supports.
-
-## Findings raised here
-
-- NB-01 (Medium), NB-03 (Low).
+Equity and call history carry across the year boundary.

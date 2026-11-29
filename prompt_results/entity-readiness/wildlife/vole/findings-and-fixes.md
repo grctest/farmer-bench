@@ -1,78 +1,55 @@
-# Vole pressure — findings and fixes (re-verified 2026-11-28)
+# Findings and fixes — Vole pressure (re-verified 2026-11-28)
 
-Scope: only `vole` and its controls. Claims re-derived from current source at HEAD `b22a8a34`; evidence **source-verified** unless stated. No dispatcher probe was run. Severity follows the prompt rubric.
+Scope: only `vole` and its controls. Claims re-derived from **current source** at HEAD `b170effb`; evidence is `source-verified` unless a row says otherwise. No dispatcher probe was run. Severity follows the prompt rubric. Five prior findings no longer reproduce and are listed as resolved.
 
-## WLD-vole-09 — High — OPEN — `enforcePayback` absent from both tool schemas
+## Open findings
 
-**Current source:** install handler reads `input['enforcePayback']` and forwards `{ requireEconomicPayback: ... }` (`tools/registry/wildlife.ts:122`, commit `d65e9624`, 2026-11-28 — **committed-artifact**). The tool has no hand-written schema, so `TOOL_REGISTRY` assigns closed generated `inputSchema`/`validationInputSchema` (`tools/registry.ts:587-630`). `install_wildlife_control` per-tool keys in `tools/input-schema-fallbacks.json` include `controlId`/`control_id`/`fieldId`/`field_id` but not `enforcePayback`; `all` and `CROSSFIX_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts:82-97`) omit it. `validateToolArgs` (`runner/tool-validation.ts:54`) rejects the flag before the handler.
-**Fix:** add `enforcePayback` to `TOOL_ARG_KEYS_BY_NAME.install_wildlife_control` (or `CROSSFIX_HANDLER_ARG_KEYS`) and `BOOLEAN_TOOL_ARGS` in `src/farmbench/tools/input-schema-fallbacks.ts`; regenerate `tools/input-schema-fallbacks.json`.
-**Positive regression:** enforced below-threshold install returns `BELOW_ECONOMIC_THRESHOLD` with unchanged cash/ledger.
-**Negative regression:** enforced above-threshold install posts cost once and returns `economicPayback: true`.
+### WLD-vole-02 — High — OPEN — seasonal-pressure formula is stale in the prompt
 
-## WLD-vole-02 — High — OPEN — stale seasonal-pressure formula
+**Current source:** `wildlife.ts:197-224` computes `values[id] = round(uniform(seed,'wildlife',day,phase,index) × seasonal × 100)/100` with `seasonal = max(0, 1 − |day − peakDay|/spreadDays)` (`:220`). A comment at `:218-219` explicitly rejects a 0.25 baseline; `lat.md/precision-agronomy.md:69-71` documents the same triangular band "with no out-of-season baseline". The prompt's `0.25 + 0.75×…` form is not implemented anywhere.
+**Fix:** correct the prompt text (and any derived cheat sheets) to the triangular-band form; do not change the engine.
+**Positive regression:** fixed-seed planted host field at day 30 yields the seeded draw rounded to 2 dp.
+**Negative regression:** day ≥150 or non-host crop yields exactly 0, matching the design doc.
 
-**Current source:** `wildlife.ts:216-222` = `round(uniform(seed,'wildlife',day,phase,index) × max(0,1−|day−30|/120) × 100)/100`; host gating at `:202,212-215`; comment at `:218-219` rejects a 0.25 baseline. `lat.md/precision-agronomy.md:69-71` documents this.
-**Fix:** correct prompt/docs; do not change the engine.
-**Positive regression:** planted host field at day 30 yields the seeded draw rounded to 2 dp.
-**Negative regression:** outside the band the species value is 0 and the scout publishes zeros.
+### WLD-vole-01 — Medium — OPEN — stale damage cap
 
-## WLD-vole-05 — Medium — PARTIALLY FIXED — payback advisory by default
+**Current source:** `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (`wildlife.ts:147`), justified at `:143-146` as just under the 0.185 sum of per-species bands; `lat.md/precision-agronomy.md:71` publishes 0.18. The prompt says 0.4.
+**Fix:** update the prompt to 0.18 (or recalibrate per-species damage with a documented change).
+**Positive regression:** stacked pressure floors the factor at 0.82.
+**Negative regression:** no factor below 0.82 is producible from the published bands.
 
-**Current source:** `requireEconomicPayback` opt-in (`wildlife.ts:562-565`), enforced only when true (`:607-609`), result carries `economicPaybackAdvisoryOnly` (`:658`). Dispatcher now forwards the flag (`tools/registry/wildlife.ts:122`, commit `d65e9624`), resolving the prior "never set" claim; default remains advisory and flag is schema-blocked (WLD-vole-09).
-**Fix:** after the schema fix, default enforcement on in the public handler or surface a prominent advisory notice.
-**Positive regression:** enforced below-threshold install refuses with unchanged cash/ledger.
-**Negative regression:** unenforced below-threshold install posts cost and reports advisory-only.
+### WLD-vole-06 — Low — OPEN — observation caps are module constants, not state-derived
 
-## WLD-vole-01 — Medium — OPEN — stale damage cap
+**Current source:** `MAX_WILDLIFE_CONTROLS_PER_FIELD = 4` (`:132`), `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12` (`:135`), `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30` (`:141`) are module constants; state contributes only the clock-based age filter (`:489-505`, `:717-724`).
+**Fix:** reword the prompt to "module-bounded with state age filtering".
+**Positive regression:** age-filtered observations never exceed 12.
+**Negative regression:** a 13th fresh scouting record returns `RECORD_CAP_EXCEEDED`.
 
-**Current source:** `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (`wildlife.ts:147`, per-species sum 0.185); prompt says 0.4.
-**Fix:** update prompt/docs to 0.18 or recalibrate with documented per-species change.
-**Positive regression:** stacked pressure floors factor at 0.82.
-**Negative regression:** no factor below 0.82 producible.
+### WLD-vole-10 — Low — OPEN — display-name drift
 
-## WLD-vole-03 — Medium — OPEN — two economic thresholds
+**Current source:** `WILDLIFE_PROFILES.vole.name` is `'Voles'` (`wildlife.ts:60`), not the prompt's `'Vole'`. Numeric identity (peak 30, spread 120, window 0–365, 0.05/animal-day) matches.
+**Fix:** align the prompt's display label with the catalog.
+**Positive regression:** observation/alerts print the catalog name for the species.
+**Negative regression:** no hidden alias maps `Vole` to a different profile.
 
-**Current source:** damage path 10-day exposure + cheapest control (`wildlife.ts:386,445-455`) → vole ≈ 0.045 (`1400/(100000×0.5×0.62)`). Decision path `min(120,365)=120` exposure (`:319-337`) → rodent_control `1400/(100000×1×0.62)=0.0226 → 0.023`, published by tools (`tools/registry/wildlife.ts:179-193,654-657`).
-**Fix:** share one exposure authority between both call sites.
-**Positive regression:** status threshold equals the pressure where damage first applies.
-**Negative regression:** no band remains where the tool says "payback" but damage is zero.
+## Resolved since the prior audit (verified against current source)
 
-## WLD-vole-04 — Medium — OPEN — per-acre benefit vs acre-scaled cost
-
-**Current source:** install charges `field.acres × costCentsPerAcre` (`wildlife.ts:593-596`); decision reports `netBenefitCentsPerAcre` (`:338-342`, echoed `:654-657`).
-**Fix:** scale decision loss/benefit by acres in the tool result or label advisory with a total companion.
-**Positive regression:** 40-acre install reports total benefit comparable to 40× cost.
-**Negative regression:** large-field install no longer shows positive advisory while total cost exceeds avoided loss.
-
-## WLD-vole-06 — Low — OPEN — observation caps are module constants
-
-**Current source:** 12 (`:135`), 30 days (`:141`), 4 controls (`:132`) are module constants; state only adds age filtering (`:684-688,465-480`).
-**Fix:** reword prompt to "module-bounded with state-age filtering".
-**Positive regression:** age-filtered records never exceed 12.
-**Negative regression:** 13th fresh record returns `RECORD_CAP_EXCEEDED`.
-
-## WLD-vole-08 — Low — OPEN — all-zero scout opens the damage seam
-
-**Current source:** `recordWildlifeObservation` always creates the seam (`:698-705`) even for all-zero values; damage still gated by planted stand/window (`:435-442,412-424`).
-**Fix:** skip seam creation on all-zero observations or document the opt-in.
-**Positive regression:** scout on planted host field activates damage.
-**Negative regression:** scout on fallow/out-of-season ground leaves no seam.
+| Prior ID | Prior claim | Current resolution | Evidence |
+|---|---|---|---|
+| WLD-vole-09 (High) | `enforcePayback` read by handler but rejected by both exported schemas | **Resolved.** `tools/registry/wildlife.ts:111-117` declares `inputSchema: schemaWithExtraArgs('install_wildlife_control','field_work',{advisoryOnly:{type:'boolean'}})`; `fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS`, which include `advisoryOnly` and `enforcePayback` (`input-schema-fallbacks.ts:707-708`); `BOOLEAN_TOOL_ARGS` types both (`:935,973`); `TOOL_REGISTRY` uses the declared schema directly (`registry.ts:591-607`); `validateToolArgs` reads `validationInputSchema ?? inputSchema` (`tool-validation.ts:59`). | source-verified (committed-artifact: earlier fix commits are dated evidence only) |
+| WLD-vole-05 (Medium) | payback advisory by default | **Resolved.** `tools/registry/wildlife.ts:125-131` passes `requireEconomicPayback: input['advisoryOnly'] !== true`; `wildlife.ts:633-635` refuses `BELOW_ECONOMIC_THRESHOLD` by default. `economicPaybackAdvisoryOnly` is now true only when the caller opts out (`:691`). | source-verified |
+| WLD-vole-03 (Medium) | damage path used 10-day exposure, decision path 120-day exposure | **Resolved.** `wildlifeExposureDaysForSpecies` (`:299-306`) and `economicThresholdForSpecies` (`:310-327`) are the single authority; both the damage floor (`:480`) and `wildlifeTreatmentDecision` (`:364-369`) call them. Vole floor ≈ `1400/(100000×1×0.62) = 0.023` on both paths. | source-verified |
+| WLD-vole-04 (Medium) | per-acre benefit reported while cost is acre-scaled | **Resolved.** `wildlifeTreatmentDecision` returns `preventableLossCents`/`netBenefitCents` scaled by acres (`:344-345,381-388`); install echoes them (`:684-689`); status echoes them (`tools/registry/wildlife.ts:196-197,227-228`). | source-verified |
+| WLD-vole-08 (Low) | all-zero scout created the damage seam | **Resolved.** `recordWildlifeObservation` returns `{ok:true, state}` unchanged when the field has no seam and every value is 0 (`:725-730`). | source-verified |
 
 ## Finding inventory
 
 | ID | Severity | Status |
 |---|---|---|
-| WLD-vole-09 | High | OPEN — schema gap blocks enforcement flag |
 | WLD-vole-02 | High | OPEN — prompt formula stale |
-| WLD-vole-05 | Medium | PARTIALLY FIXED — dispatcher forwards flag; default advisory |
-| WLD-vole-01 | Medium | OPEN — stale 0.4 cap |
-| WLD-vole-03 | Medium | OPEN — divergent thresholds |
-| WLD-vole-04 | Medium | OPEN — unit mismatch |
+| WLD-vole-01 | Medium | OPEN — prompt cap stale |
 | WLD-vole-06 | Low | OPEN — cap wording drift |
-| WLD-vole-08 | Low | OPEN — all-zero seam side effect |
+| WLD-vole-10 | Low | OPEN — display-name drift |
+| WLD-vole-03/04/05/08/09 | — | RESOLVED in current source (see above) |
 
-## Previously reported, now resolved
-
-| Prior ID | Prior claim | Resolution | Evidence |
-|---|---|---|---|
-| WLD-vole-05 (High) | dispatcher never sets `requireEconomicPayback`, so payback can never be enforced | **Partially fixed**: handler now forwards `enforcePayback` | commit `d65e9624` (2026-11-28), `tools/registry/wildlife.ts:122` — committed-artifact; residual gaps re-rated WLD-vole-05/WLD-vole-09 |
+No source defect blocks the vole core loop. Technical support is source-verified; economic viability remains unproven because no fixed-seed run was authorized.

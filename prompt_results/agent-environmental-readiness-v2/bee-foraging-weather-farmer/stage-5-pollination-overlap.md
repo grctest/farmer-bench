@@ -1,18 +1,29 @@
-# Stage 5 — Pollination overlap (bee foraging weather)
+# Stage 5 — Pollination overlap
 
-## Intent
+Purpose: check bad forage weather reduces pollination efficacy. **Verdict: mostly works**
 
-`lat.md/precision-agronomy.md` intends `pollinationForageWeather` to reduce pollination efficacy on active contracts.
+## Design intent
 
-## Verified implementation
+`lat.md/precision-agronomy.md#Pest pressure`:41.
 
-- The **live** path is `agronomy-field-weather.ts#canonicalPollinationFactor` (`:8-28`), which combines `bees.ts#forageWeatherFactor` and `pollinationFactor`; called from `agronomy.ts:901` and `crop-completion.ts:2127`. `source-verified`.
-- `pollinationFactor` (`bees.ts:574-599`) multiplies coverage by clamped `forageWeather`, so bad weather cuts realized service. `source-verified`.
+## Source verification
 
-## Verdict
+- `agronomy-field-weather.ts:8-28` `canonicalPollinationFactor` `[source-verified]`.
+- `agronomy.ts:878`, `crop-completion-harvest.ts:1004` callers `[source-verified]`.
+- `agronomy.ts:194` `pollinationForageWeather` has no live caller `[source-verified]`.
 
-**Partial.** The prompt-cited `pollinationForageWeather` (`agronomy.ts:195-209`) is **dead**: its only live-looking caller is in the stale duplicate `agronomy.ts.new:737`. Finding **F1** (MEDIUM) — the mechanic works, but the documented helper name is a dead end for code readers/agents following the symbol.
+## What works
 
-## Fix
+Pollination efficacy is weather-reduced and reaches settlement.
 
-Re-export `pollinationForageWeather` as an alias of `forageWeatherFactor` (or delete it) and remove `agronomy.ts.new`; update `lat.md/weather.md` if the name is cited there.
+## What is broken or missing for an AI agent
+
+Prompt-cited helper is dead; stale duplicate file remains.
+
+## How to fix
+
+See F1 and F5.
+
+## Evidence
+
+All `[source-verified]`.

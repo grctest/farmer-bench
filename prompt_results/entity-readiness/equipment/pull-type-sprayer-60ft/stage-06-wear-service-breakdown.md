@@ -1,33 +1,32 @@
 # Stage 6: Wear, service and breakdown — Pull-type sprayer (60 ft)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+**Stage verdict: Partially functional (source-only).** No fixed-seed dispatcher probe was authorised; runtime behaviour is **not re-probed**. All engine/tool claims below are **source-verified**; catalog figures are **committed-artifact + source-verified**.
 
-Entity facts: `sprayer_pull_60ft`, sprayer, tier T1, operation(s) `spray`, 75 hp tractor, 18.3 m boom, 7 ac/h (published acres_per_hour), 7 days lead, 2,200,000¢ new / 1,155,000¢ used / 49,500¢ lease.
+## Entity loop evidence
 
-## Complete trace
-
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `get_machinery_status` publishes condition, hours, `hoursUntilService`, odometer and `dueInKm`. | `src/farmbench/tools/registry/machinery.ts:755-771` | source-verified |
-| Reachable | `machineServiceOverdue` fires at 100 h or 500 km; `SERVICE_DUE` notice names `schedule_maintenance`. | `src/farmbench/engine/machinery.ts#machineServiceOverdue:603-611; src/farmbench/engine/machinery-system.ts:1782-1796` | source-verified |
-| Executed | Night `createMachinerySystem` maps active orders to machines, computes `breakdownHazard` = min(.25, .01 + .15·((100-condition)/100)·min(1,h/10)), adds neglect/cold uplift, caps combined at 0.6, and rolls the seeded breakdown. | `src/farmbench/engine/machinery.ts#breakdownHazard:266-276; src/farmbench/engine/machinery-system.ts:372-413` | source-verified |
-| Effective | `applyMachineWear` adds min(5, hours × wearFactor × 0.1 × `weatherWearMultiplier`); `machineWorkRateFactor` is 1 at ≥70, 0.8–0.9 at 40–69 and 0 below 40, reducing real acres. | `src/farmbench/engine/machinery.ts#applyMachineWear:232-255,#machineWorkRateFactor:286-293` | source-verified |
-| Observable/recoverable | Breakdown sets `outOfService`, `readyTick`, `partsStatus`, pauses the order and posts notices; repair is the enabling tool. | `src/farmbench/engine/machinery-system.ts:398-412,456-470` | source-verified |
-| Settled/durable | `runScheduledMaintenance` debits 2% of value + 12,000¢ once, restores condition and resets hour/odometer clocks; insufficient cash defers without partial posting. | `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance:1765-1880` | source-verified |
+Wear/hazard/service/condition-to-work-rate live (`machinery.ts:232-293`; `machinery-system.ts:372-428,1765-1880`).
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
-|---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Gate | Surface / trace | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` | `tools/registry.ts:579-635,741,807` | source-verified |
+| Reachable | `availableToolsForState`, tier/power/cash/capacity gates | `tools/registry.ts:715`; `equipment-acquisition.ts:38-51`; `registry-work-orders.ts:627-767` | source-verified |
+| Executed | dispatcher validation/normalization → handler → engine → Night | `runner/dispatcher.ts:901,1290-1291`; `machinery-system.ts:218-529` | source-verified |
+| Effective | persisted field/milk/crop/asset state consumed by settlement | `crop-operations.ts`; `crop-completion.ts`; `dairy-operations.ts`; `forage.ts` | source-verified |
+| Observable / recoverable | status/observation/notices/enabling tools | `tools/registry/machinery.ts:609-789`; `observe.ts:1278-1329`; `observe-alerts.ts:2319` | source-verified |
+| Settled / durable | `postLedgerEntry`, `scoreFarmRun`, invariants | `ledger.ts:141`; `scoring.ts:968`; `state/invariants.ts:115` | source-verified |
+| Repeatable / economical | second-year persistence; guard paths | `tick.ts:80`; `machinery-system.ts:524-529`; `state/invariants-extra.ts:1829` | source-verified (runtime not re-probed) |
 
-## Findings in this stage
+## Complete trace
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+Public tool/action → registration/availability → handler → engine mutation → scheduler/Night → state/invariants → observation/alert → ledger/NAV:
 
-## Recently fixed items relevant to this stage
+- **Tool/action:** spray family; exact schemas are assembled by `TOOL_REGISTRY` (`tools/registry.ts:579-635`) with alias normalization in `normalizeToolArgKeys` (`tools/registry-types.ts:357`) and validation in `runner/dispatcher.ts:1290-1291`.
+- **Handler/mutation:** Wear/hazard/service/condition-to-work-rate live (`machinery.ts:232-293`; `machinery-system.ts:372-428,1765-1880`).
+- **Scheduler/Night:** `createMachinerySystem` (`machinery-system.ts:218-529`) plus domain Night systems (`livestock-tick.ts`, `forage.ts`); lay-up, cold soak, maintenance and lease return run only on `clock.phase === 'night'` (`:520-529`).
+- **Persistence/settlement:** `sprayer_pull_60ft` assets persist in `state.machinery.machines`; cash/receivables post once through `postLedgerEntry` (`ledger.ts:141`) and NAV through `scoreFarmRun` (`scoring.ts:549,968`); `assertStateInvariants` (`state/invariants.ts:115`) and `assertTillageSystem` (`state/invariants-extra.ts:1829`) hold across ticks.
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+## Stage findings
+
+See `findings-and-fixes.md` for the ranked open list; the findings touching this stage are cross-referenced there by ID. No claim of runtime success is made.

@@ -1,33 +1,32 @@
 # Stage 3: Best and worst field conditions — Baler + hay equipment
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+**Stage verdict: Partially functional (source-only).** No fixed-seed dispatcher probe was authorised; runtime behaviour is **not re-probed**. All engine/tool claims below are **source-verified**; catalog figures are **committed-artifact + source-verified**.
 
-Entity facts: `baler_hay_equipment`, baler, tier T1, operation(s) `bale_straw + bale_forage`, 75 hp tractor, 1.5 m, width-derived (acres_per_hour null), 7 days lead, 3,500,000¢ new / 1,837,500¢ used / 78,750¢ lease.
+## Entity loop evidence
 
-## Complete trace
-
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `get_field_status`/observation publish soil temperature, moisture and `trafficabilityReason` before an order is committed. | `src/farmbench/tools/registry/observability.ts; src/farmbench/engine/soil.ts#soilTrafficabilityReason` | source-verified |
-| Reachable | Trafficability/work-window gate at order creation; forced work needs a disclosed `trafficOverride`. | `src/farmbench/tools/registry-work-orders.ts:415-430; src/farmbench/engine/soil.ts#isTrafficable:630` | source-verified |
-| Executed | `workWeatherContext` derives water fraction/temperature/override from persisted field + weather for the tick's wear/fuel pass; a field that freezes mid-order is paused (`FROZEN_GROUND`). | `src/farmbench/engine/machinery-system.ts#workWeatherContext:114-157,#createMachinerySystem:234-266,492-503` | source-verified |
-| Effective | `weatherWearMultiplier` = mud ×2.5, frozen ×1.6, forced ×1.5 (product); cold-season `wearFactor` 2 vs 0.5 in mild conditions. | `src/farmbench/engine/machinery.ts#weatherWearMultiplier:152-175; src/farmbench/engine/machinery-system.ts:387` | source-verified |
-| Observable/recoverable | `FROZEN_GROUND`, `MACHINE_GROUNDED` notices name `get_field_status`/`repair_machine`; no partial wear is charged on a paused order. | `src/farmbench/engine/machinery-system.ts:492-515` | source-verified |
-| Settled/durable | Wear is written through `withRecomputedResale`; condition/hours persist across ticks. | `src/farmbench/engine/machinery.ts#applyMachineWear:232-255` | source-verified |
+Wet/muddy field and rain gates live; frozen-pause and mud ×2.5/frozen ×1.6/forced ×1.5 wear live (`machinery.ts:152-175`; `machinery-system.ts:257-266`); windrow moisture and forecast disclosed by `manage_forage`/`get_field_status`.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
-|---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Gate | Surface / trace | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` | `tools/registry.ts:579-635,741,807` | source-verified |
+| Reachable | `availableToolsForState`, tier/power/cash/capacity gates | `tools/registry.ts:715`; `equipment-acquisition.ts:38-51`; `registry-work-orders.ts:627-767` | source-verified |
+| Executed | dispatcher validation/normalization → handler → engine → Night | `runner/dispatcher.ts:901,1290-1291`; `machinery-system.ts:218-529` | source-verified |
+| Effective | persisted field/milk/crop/asset state consumed by settlement | `crop-operations.ts`; `crop-completion.ts`; `dairy-operations.ts`; `forage.ts` | source-verified |
+| Observable / recoverable | status/observation/notices/enabling tools | `tools/registry/machinery.ts:609-789`; `observe.ts:1278-1329`; `observe-alerts.ts:2319` | source-verified |
+| Settled / durable | `postLedgerEntry`, `scoreFarmRun`, invariants | `ledger.ts:141`; `scoring.ts:968`; `state/invariants.ts:115` | source-verified |
+| Repeatable / economical | second-year persistence; guard paths | `tick.ts:80`; `machinery-system.ts:524-529`; `state/invariants-extra.ts:1829` | source-verified (runtime not re-probed) |
 
-## Findings in this stage
+## Complete trace
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+Public tool/action → registration/availability → handler → engine mutation → scheduler/Night → state/invariants → observation/alert → ledger/NAV:
 
-## Recently fixed items relevant to this stage
+- **Tool/action:** bale_straw/bale_forage family; exact schemas are assembled by `TOOL_REGISTRY` (`tools/registry.ts:579-635`) with alias normalization in `normalizeToolArgKeys` (`tools/registry-types.ts:357`) and validation in `runner/dispatcher.ts:1290-1291`.
+- **Handler/mutation:** Wet/muddy field and rain gates live; frozen-pause and mud ×2.5/frozen ×1.6/forced ×1.5 wear live (`machinery.ts:152-175`; `machinery-system.ts:257-266`); windrow moisture and forecast disclosed by `manage_forage`/`get_field_status`.
+- **Scheduler/Night:** `createMachinerySystem` (`machinery-system.ts:218-529`) plus domain Night systems (`livestock-tick.ts`, `forage.ts`); lay-up, cold soak, maintenance and lease return run only on `clock.phase === 'night'` (`:520-529`).
+- **Persistence/settlement:** `baler_hay_equipment` assets persist in `state.machinery.machines`; cash/receivables post once through `postLedgerEntry` (`ledger.ts:141`) and NAV through `scoreFarmRun` (`scoring.ts:549,968`); `assertStateInvariants` (`state/invariants.ts:115`) and `assertTillageSystem` (`state/invariants-extra.ts:1829`) hold across ticks.
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+## Stage findings
+
+See `findings-and-fixes.md` for the ranked open list; the findings touching this stage are cross-referenced there by ID. No claim of runtime success is made.

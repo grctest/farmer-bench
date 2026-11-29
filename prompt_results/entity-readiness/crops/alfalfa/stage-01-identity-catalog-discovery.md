@@ -1,49 +1,26 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — Fully functional
 
-## Claim under audit
-
-Verify catalog ID, display name, per-cut basis, null N fields and specialty membership.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | catalog/crops.ts#loadCropCatalog / #findCropDefinition |
-| Engine mutation | Catalog read only |
-| Scheduler / Night caller | None |
-| Persisted state + invariants | Catalog row; CROP_IDS schemas.ts:57 |
-| Observation / alert | get_crop_guide publishes window/stages |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | catalog/data/crops/alfalfa.json:1-85; catalog/schemas.ts:57; seed-populations.ts:69,106 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | CROP_IDS and row present | schemas.ts:57; alfalfa.json:1-85 | source-verified | PASS |
-| 2 | per_cut 5/30 °C, 1,000 °C-days | alfalfa.json:4-9 | source-verified | PASS |
-| 3 | N credit and N reference both null | alfalfa.json:44,84 | source-verified | PASS |
-| 4 | harvest months [5,6,8,9] published | alfalfa.json:36-39 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| `alfalfa` resolvable and CROP_IDS member | catalog/crops.ts#loadCropCatalog; schemas.ts:43-61 | source-verified | Exposed | Guide exposes row. |
+| Per-cut GDD, null N fields, 0.5 stand | alfalfa.json#gdd/#nitrogen_credit_lb_ac/#nitrogen_reference_lb_ac/#planting | source-verified | Reachable | 17.5 lb/ac and 25 L/ha. |
+| SPECIALTY_CROP_IDS membership | catalog/crops.ts:218 | source-verified | Effective | Specialty programme access. |
+| Hay handling profile | grain-handling.json#alfalfa | source-verified | Observable | 20–30/14–16/15–18/22%. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Catalog magnitudes are engine-authoritative — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 1 verdict: identity is fully resolvable; no gap.
+- AF-02 (Medium): prompt price is stale.

@@ -1,4 +1,4 @@
-# Verification — soybean
+# Verification — Soybeans
 
 | Scope | Verdict | Basis |
 |---|---|---|
@@ -10,27 +10,28 @@
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | distinct row/SKU, flags and one entry per tool |
+| Exposed | Pass | distinct row/SKU, flags and single tool entries |
 | Reachable | Pass | standard phase/capacity/cash gates |
 | Executed | Pass | work orders bind resources and mutate stand/soil |
-| Effective | Partial | legume credit, +2% rotation, Ky and sale live; storage flag not propagated (SB-01) |
-| Observable + recoverable | Pass | flowering/pollination and stress published in field status |
+| Effective | Pass | legume credit, +2% rotation, Ky, shatter and sale live; storage flag now propagated |
+| Observable + recoverable | Pass | flowering/pollination, stress and drydown published in field status |
 | Settled + durable | Pass | graded lot, receivable and NAV survive ticks |
 | Repeatable + economical | Not verifiable | no soybean-only A/B; advisory helper and low provenance (SB-02/03) |
 
 ## Symbols opened and callers searched
 
-Opened: catalog/crops.ts, schemas.ts, seed-populations.ts, soybean.json, varieties.ts, specialty-contracts.ts, phenology.ts, timing-curves.ts, yield.ts, crop-nutrients.ts, nutrient-demand.ts, crop-zones.ts, crop-quality.ts, harvest.ts, harvest-moisture.ts, calibrated-weather.ts, drying.ts, storage-logistics.ts, market-sale-paths.ts, tick.ts, scoring.ts, invariants*.ts, observability.ts
+Opened: catalog/crops.ts, schemas.ts, seed-populations.ts, crop JSON, grain-handling.json, varieties.ts, specialty-contracts.ts, phenology.ts, timing-curves.ts, yield.ts, crop-nutrients.ts, nutrient-demand.ts, crop-zones.ts, crop-quality.ts, harvest.ts, harvest-moisture.ts, calibrated-weather.ts, drying.ts, storage-logistics.ts, market-sale-paths.ts, elevator.ts, grade-discounts.ts, tick.ts, market-system.ts, scoring.ts, ledger.ts, state/invariants.ts, clock.ts, tools/registry/*.ts
 
-Callers searched: isStorageSensitiveCrop, legumeNCreditForCrop, refinedRotationQualityFactor, rotationPathogenPressure, soybeanShatterBushelsPerAcre, soybeanEmcMoisturePct, settledLotPriceCents, waterStressFactor (no caller)
+Callers searched: isStorageSensitiveCrop, legumeNCreditForCrop, refinedRotationQualityFactor, rotationPathogenPressure, settledLotPriceCents, contractSettlementMode, etDeficitYieldFactor, grainMoistureBandsForCrop, grainTestWeightBand, harvestGrade, headerCoversCrop, waterStressFactor (no caller), lodgingLossFactor (no production caller)
 
-## Now-fixed items
+## Now-fixed / resolved items
 
-- The prompt's `MULCH_BONUS_CROPS` caution is **resolved**: corn, corn_early, soybean and winter_wheat are in the set (`timing-curves.ts:1066-1075`) and it is consumed at `crop-completion.ts:894`.
-- Earlier caller-controlled sale pricing is **fixed**: every outlet calls `settledLotPriceCents` (`market-sale-paths.ts:205`).
-- Proposed-order seed charging with no bound machine/operator is **fixed**: `maybeActivateCropWorkOrder` binds or queues and `isBoundWorkOrder` gates seed consumption.
-- The prompt's caution about `MULCH_BONUS_CROPS` is **resolved**: soybean is included (`timing-curves.ts:1072`) and consumed (`crop-completion.ts:894`).
-- The 40 lb/ac legume credit and +2% rotation quality are **consumed by live code** (`crop-completion.ts:1679-1692`, `crop-quality.ts#refinedRotationQualityFactor`), not merely catalog text.
+- SB-01 **RESOLVED**: storage_sensitive mirror now covers soybean (`STORAGE_SENSITIVE_CROP_IDS` lists barley/canola/corn/corn_early/dry_bean/oats/sorghum/soybean/sunflower/winter_wheat (`catalog/crops.ts:250-261`) with a load-time flag/mirror assertion (`crops.ts:133-140`); `isStorageSensitiveCrop` is consumed by `crop-quality.ts#grainGradeAfterStorageDays` (`:1198,:1224,:1863-1872`) and `market-system.ts` (`:129`).)
+- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
+- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
+- The prompt's `MULCH_BONUS_CROPS` caution is resolved: the set is in `timing-curves.ts:1066-1075` and consumed at `crop-completion.ts:834`.
+- The 40 lb/ac legume N credit and +2% rotation quality are consumed by live code: `crop-completion-harvest.ts:558` and `crop-quality.ts#refinedRotationQualityFactor` (`:582`) via `agronomy.ts:1503`; canola-only exclusion at `crop-quality.ts:571-578`.
+- The 0.5 bu/ac soybean shatter rule is live in `calibrated-weather.ts#soybeanShatterBushelsPerAcre:471-479` consumed at `crop-completion-harvest.ts:533`; calibrated drydown/EMC is in `calibrated-weather.ts:404-417`.
 
 ## What was NOT verified
 

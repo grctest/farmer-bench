@@ -1,26 +1,28 @@
-# Stage 13 — Slot and ticket durability across ticks
+# Stage 13: Slot and ticket durability across ticks — Elevator buyer
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `farmBookedUnits` preserved across refresh | `src/farmbench/engine/competitor-arena.ts:130-133,218-223` | source-verified |
-| Ticket-id replay invariant | `src/farmbench/engine/state/invariants.ts:553-584` | source-verified |
-| `neg-buyer-standard` 4 rounds/1.5%/1%/20%/10%/5d | `src/farmbench/catalog/data/negotiation/profiles.json:20-32` | source-verified |
-| Expiry published, no reopen | `advanced-systems-negotiation.ts:8-43`; `engine/negotiation.ts:380-385` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Persistence | `competitor-arena.ts:118-135` slots survive daily refresh and year boundary; `state/invariants.ts:644-674` rejects duplicate ticket ids. | source-verified | pass |
+| Negotiation boundary | `neg-buyer-standard` 4 rounds/1.5%-1%/20%/10%/5-day published via `get_negotiation_status`; offers after expiry return `EXPIRED`. | source-verified | pass |
+| Reopen gap | No public reopen for an expired buyer session (same as LD-04). | source-verified | open gap |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Slots and farm reservations persist across ticks/year boundary via `elevatorSlots` and `state.scheduled`; ticket replay blocked by id and invariant.
-- Buyer negotiation status publishes `expiresYearIndex/expiresDay/maxRounds/relationshipScore/factor`; lapsed sessions cannot be reopened (landlord LD-04 analogue).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Slots/tickets durable — yes. Second payment rejected — yes. Negotiation boundary published — yes. Recoverable when missed — only via fresh session.
-
-## Findings raised here
-
-- EL-04 (Low), LD-04 analogue (no reopen; recorded in landlord folder).
+Slots/tickets are durable; an expired negotiation has no in-place reopen.

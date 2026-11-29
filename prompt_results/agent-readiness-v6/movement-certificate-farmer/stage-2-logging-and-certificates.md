@@ -1,25 +1,25 @@
-# Stage 2 — Logging and certificates (Fully functional)
+# Stage 2 — Logging and certificates (movement-certificate farmer)
 
-`manage_livestock action=movement` and its aliases issue the permit and append a bounded, paginated movement record with caller forgery ignored.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | aliases `movement_permit`/`movement_paperwork` (`registry-livestock-followups.ts:1367-1368`); action documented in `livestock.ts:90` |
-| Executed | Pass | source-verified | `issueMovementCertificate` (`livestock-movements.ts:224`), `appendHerdMovement:133`, count/scope parsing (`followups.ts:151-163`) |
-| Effective | Pass | source-verified | certificate minted from persisted history; `certificateId` caller label ignored (`followups.ts:149-150`) |
-| Durable | Pass | source-verified | `movementPage`/`HERD_MOVEMENT_CAP` paging; earliest purchase row retained |
-
-## Trace
-
-Aliases `toPremisesId`/`destinationPremisesId`, `counterpartyId`/`buyerId`, integer `head`/`headCount`, optional `certificateId`, `note`, `unreported` are handled. `unreported:true` is a guarded violation path, not a bypass. MV-03 resolved.
+**Stage verdict: Fully functional.** `manage_livestock action=movement` issues the permit and appends the record; aliases, integer head scope, destinations, counterparties and retention paging are live.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Permit + record written | source-verified | `livestock-movements.ts#issueMovementCertificate:224`, `#appendHerdMovement:133` |
-| Caller certificate ignored | source-verified | `registry-livestock-followups.ts:149-150` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Movement action + permit/paperwork aliases | `manageLivestockFollowups:76` (`registry-livestock-followups.ts`), aliases `:1367-1373` | source-verified | pass |
+| Append/certificate issue/cap | `appendHerdMovement:109`, `issueMovementCertificate:238`, `HERD_MOVEMENT_CAP:39` (`livestock-movements.ts`) | source-verified | pass |
+| Caller clear flags / certificateId ignored | `IGNORED_MOVEMENT_CLEAR_FLAGS:68`, `ignoredMovementArgs:81`; handler ignore `followups.ts:149-150` | source-verified | pass (resolves MV-03) |
+| Earliest purchase row retained on rollover | `appendHerdMovement:147,160` | source-verified | pass (refutes prior drift) |
 
-Finding MV-03 resolved. No runtime probe.
+## Complete trace
+
+- **Public tools / exact schema:** `manage_livestock action=movement` with `herdId`, integer `head`/`headCount`, `toPremisesId`/`destinationPremisesId`, `counterpartyId`/`buyerId`, optional `certificateId`, `note`, `unreported`.
+- **Registration / availability predicate:** `livestockToolEntries:81`; `availableToolsForState:715`; standstill gate in `issueMovementCertificate:238`.
+- **Handler → engine:** `appendHerdMovement:109` appends under cap; `issueMovementCertificate:238` issues permit.
+- **Scheduler / Night caller:** Night standstill/evasion clock (`movementEvasionFromHerd:453`).
+- **Persisted state / invariants:** movement rows with high-water ids; `assertLivestock`.
+- **Observation / alert:** movement/certificate readouts.
+- **Ledger / NAV:** no fee; sale gates use certificate.
+- **Repeatability:** cap rollover retains earliest purchase row.
+
+No open finding at this stage.

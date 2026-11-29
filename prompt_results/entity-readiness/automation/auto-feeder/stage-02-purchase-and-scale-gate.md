@@ -1,29 +1,23 @@
-# Stage 2 — Purchase and scale gate
+# Stage 2 — Purchase and scale gate (auto feeder, rerun3)
 
-**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
+Verified current: `buyAutomationAsset` rejects `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` and duplicates, mints `AUTO-ASSET-<n>`, posts equipment/cash once. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `buyAutomationAsset` rejects `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | `engine/automation-assets.ts`, `tools/registry/operations.ts#buyAutomationAsset` | source-verified |
-| Mints `AUTO-ASSET-<n>`, posts equipment/cash once | `automation-assets.ts` | source-verified |
-| Min 40 head from real herd/field state; failed purchase posts nothing | `scaleFor` `automation-assets.ts`, purchase handler | source-verified |
-| `installGenerator` called where applicable | `automation-assets.ts` / `power-system.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Scale/cap/funds gates | `automation-assets.ts#buyAutomationAsset` (`:162-170`) | source-verified | pass |
+| Duplicate guard | `ALREADY_INSTALLED` (`:154-161`) | source-verified | pass |
+| Id mint | `AUTO-ASSET-${assets.length+1}` (`:172`) | source-verified | pass |
+| Single posting | `postLedgerEntry` equipment debit/cash credit once (`:179-195`) | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_automation` (kind, linkedHerdId) in operations domain.
-- **Registration/availability:** provider-visible; requires cash + scale.
-- **Handler:** `buyAutomationAsset` checks scale (`scaleFor`), asset cap (20), funds; mints id; posts ledger; optional generator install.
-- **Engine mutation:** asset record added; cash debited once.
-- **Scheduler/Night:** asset becomes eligible for Night rule execution after binding.
-- **Persisted state/invariants:** asset record/id uniqueness; `state/invariants.ts:104`.
-- **Observation/alert:** purchase result + next enabling tool (`set_automation`, `service_automation`).
-- **Ledger/NAV:** single equipment/cash posting; capital in NAV once.
-- **Exact symbols:** `buyAutomationAsset` `automation-assets.ts`, tool `operations.ts`; `scaleFor` `automation-assets.ts`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `buy_automation(assetKind:'auto_feeder', linkedId?)`.
+- **Handler:** all gates before posting; generator install only for generator kind.
+- **Ledger/NAV:** cash debited once; equipment NAV once.
+- **Rejection:** specific codes, no posting on failure.
 
-## §3 checks
+## Findings / now-fixed
 
-Three rejection codes specific/non-destructive (pass). Id minted and ledger once (pass). Scale from persisted state (pass). Failed purchase posts nothing (pass at source).
+- No current finding at this stage.

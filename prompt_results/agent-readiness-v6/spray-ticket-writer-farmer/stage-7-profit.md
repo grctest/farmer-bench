@@ -1,26 +1,18 @@
-# Stage 7: profit
+# Stage 7: profit (spray-ticket writer, v6 re-run)
 
-**Verdict:** Not verifiable.
+**Verdict:** Not verifiable from source. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Ticket-driven costs and crop effects reach sale lots | `spray_field`, harvest, `sell_spot`, `settle_elevator` | standard sale gates | residue/quality gates at every outlet | harvest/Night | lots, residue state | alerts | dual-basis NAV | market-sale-paths.ts, scoring.ts | source-verified |
-| Completeness vs blank changes cash | `spray_field` | drift multiplier differences | priced at settlement | n/a | n/a | n/a | factor delta | sprayTicketDriftMultiplier | source-verified |
-| Breached vs stopped passes differ | `spray_field` | breach priced only at completion | charge posts once | Night | violation seam | notice | ledger | priceSprayStopBreach | source-verified |
-| Year-boundary persistence and persona profit | full season | no persona-pure A/B exists | n/a | Night passes | invariants | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Settled | `postLedgerEntry`, `accountBalanceCents` | `engine/ledger.ts` | ticket costs and rebook debits post once | source-verified |
+| Settled | `scoreFarmRun`, `environmentalQualityBreakdown` | `engine/scoring.ts` | NAV counts drift/complaint effects once | source-verified |
+| Durable | `assertStateInvariants`, `assertSprayerHygieneState` | `engine/state/invariants.ts`, `invariants-extra.ts` | survive tick/phase/year | source-verified |
+| Counterfactual | `v6-spray-ticket-strict-mode-farmer` | `runner/lifecycle-drivers-environmental.ts:1639-1648` (`proxyLens`, 60_000 vs 0 via `traceabilityCreditCents`) | harness proxy, not a game gate | committed-artifact |
 
-## Complete source trace
+## Trace
 
-Ticket completeness changes the priced drift factor and breach charges post through the ledger, so a complete-versus-blank or breached-versus-stopped comparison is mechanically representable. Sale outlets enforce residue/quality gates and NAV counts effects once. However, no fixed-seed persona-pure A/B isolates ticket quality, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial (pricing is live, proactive stop is not); economic viability is **not verifiable** from a source-only audit.
+Ticket-driven costs and crop effects reach harvest lots, residue/quality sale gates, `sell_spot`/`settle_elevator`, ledger balances and dual-basis NAV through the live paths in stages 2–6; `assertStateInvariants` and `assertSprayerHygieneState` guard retries and year boundaries. **Comparability:** the strict-ticket advantage is priced only by the `proxyLens` in the counterfactual harness, not by a public dispatcher gate, so a source-only audit cannot claim this persona is profitable. The published reference driver is unprofitable on seeds 1–3 (`README.md:3`; `docs/reference/scripted-year-baseline.json`) and is a whole-farm regression, not a ticket-discipline A/B (**committed-artifact**). Economic viability is therefore **not verifiable**; technical support is partial (T-01–T-04).
 
-## Stage findings
-
-- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
-
-## Evidence class note
-
-Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [T-01](../findings-and-fixes.md#t-01--blank-and-vague-tickets-receive-the-same-booking-path-as-complete-tickets), [T-02](../findings-and-fixes.md#t-02--stop-breach-consequences-are-discovered-at-completion-rather-than-before-execution).

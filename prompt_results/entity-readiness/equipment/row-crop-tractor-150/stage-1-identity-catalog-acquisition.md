@@ -5,13 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: T2/150 hp/14 L per h/250 L/7-day lead/`transport_machine`; 7M/3.675M/157.5k | `catalog/data/equipment.json` |
-| source-verified: catalog load, operations union, validation | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `#validateMachine:213` |
-| source-verified: status tool, T2 certification gate | `tools/registry/machinery.ts:694`; `engine/equipment-acquisition.ts#machineTierAllowedFor:38-50` |
-| source-verified: used mint 58/2,000 h, delivery stamp | `tools/registry/machinery.ts:938,1204-1205` |
-| source-verified: starting fleet condition 55/5,800 h/3,800,000¢ | `catalog/data/equipment.json#starting_fleet` |
+| --- | --- |
+| source-verified: catalog `row_crop_tractor_150` T2/150 hp/14 L/h/250 L/7-day/`transport_machine` | `catalog/data/equipment.json:32-55` |
+| source-verified: catalog load + operations union + validation | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `:189,213` |
+| source-verified: status tool | `tools/registry/machinery.ts#machineryToolEntries:605,609` |
+| source-verified: prices 7,000,000/3,675,000/157,500¢; used mint 58 / 2,000 h | `equipment.json:49-51`; `equipment-acquisition.ts:53,107`; `machinery.ts:512` |
+| source-verified: 7-day lead delays availability; T2 certification gate | `equipment.json:55`; `equipment-acquisition.ts#machineTierAllowedFor:38` |
 
-## Trace
+## Full implementation trace
 
-`buy_machine`/`get_machinery_status`/`sell_machine` are single provider-visible entries (`tools/registry/machinery.ts#machineryToolEntries`). One registry row is authoritative; T2 requires saved `equipment_training` (or `operatorQualifiedTiers`), checked from state, never a caller argument. `buyMachine` adds the asset and records basis; the handler charges 7,000,000¢/3,675,000¢/157,500¢ from the catalog, stamps a 7-day delivery, and mints used at condition 58 / 2,000 h. Cash and NAV post once; delivery is gated by `machineDelivered` and late leases repossessed at Night. Status publishes condition/hours and cold-start risk. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `buy_machine`, `get_machinery_status`, `sell_machine` (`machinery.ts#machineryToolEntries:605`).
+
+**Registration/availability.** One entry per name; T2 requires `operatorQualifiedTiers` containing `T2` (`equipment-acquisition.ts:38-50`), so acquisition depends on certification, cash and the 7-day delivery queue.
+
+**Handler → engine mutation.** `buyMachine` (`equipment-acquisition.ts:53`) charges from catalog, stamps `availableDay` from the 7-day lead, mints a used unit at 58 / 2,000 h (`machinery.ts:512`), records purchase basis and recomputes cash once.
+
+**Scheduler/Night.** `machineDelivered` gates work until the lead elapses; leases repossess at expiry.
+
+**Persisted state/invariants.** Condition, hours, basis, tank, delivery stamps; invariants bound them (`invariants.ts:115`).
+
+**Observation/alert.** `get_machinery_status` publishes condition/hours/cold-start risk.
+
+**Ledger/NAV/settlement.** Acquisition posts equipment↔cash once; NAV reads state-derived resale basis (`scoring.ts:968`).
+
+## Conclusion
+
+T2 identity, three prices, 7-day lead and certification gate are state-derived and live. Evidence class: **source-verified**; no dispatcher probe.

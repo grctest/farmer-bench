@@ -1,7 +1,15 @@
-# Stage 4 — Forced treatment (mite seasonality)
+# Stage 4 — Forced treatment (mite-seasonality farmer)
 
-**Intent.** Treating with honey on the hive should condemn lots and dock standing (`lat.md/livestock.md#Apiary`, `lat.md/community-welfare.md`).
+**Purpose.** Does treating with honey on the hive condemn lots and dock standing?
 
-**Source-verified [S].** `forcedTreatmentCondemnsLot(supersOn)` (`operational-rule-helpers.ts:94`) returns `supersOn`; `forcedTreatmentCondemnsLot`-driven honey loss at `:45-49` returns `storedHoneyKg` when supers are on. `forcedTreatmentStandingHit():53` returns `FORCED_TREATMENT_STANDING_HIT`. `beekeeperFallout`/standing paths apply the dock.
+## What works
 
-**Findings.** No open finding at this stage — forced-treatment condemnation and standing hit are live and calibrated, confirmed this run (previously reported resolved; verified).
+`forcedTreatmentCondemnsLot(supersOn) === true` when supers are on (`operational-rule-helpers.ts:94-96`; runtime probe true), and `forcedTreatmentStandingHit() = 5` (`:39,53-55`; probe 5). `manageBeesTreat` with `force: true` and honey present zeroes `colony.honeyKg`, sets `chemicalResidueViolation`, books a balanced shrinkage/loss at catalog honey value and subtracts 5 from buyer standing (`registry-livestock-bees-actions.ts:578-625`), with the guard previewing `condemns` and `standingHit` (`tools/livestock/bees.ts:55,83`). `source-verified` + `runtime-probed`; `lat.md/compliance-trade.md#Food safety`.
+
+## What is broken / missing
+
+No open finding. Condemnation is a real settlement, not a notice.
+
+## How to fix
+
+No fix required.

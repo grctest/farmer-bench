@@ -1,48 +1,25 @@
-# Stage 7 — Growth and monitoring
+# Stage 7 — Growth and monitoring — Fully functional
 
-## Claim under audit
-
-Verify stand advance, stand age and grade observation across years.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | phenology.ts#advanceStandDayWithClimate; crop-quality.ts#alfalfaStandAgeFactor:534 |
-| Engine mutation | Stand gddAccrued/stage/cumulativeQuality mutate |
-| Scheduler / Night caller | Night tick advances stand |
-| Persisted state + invariants | Stand plantingYear; alfalfaStandAgeFactor |
-| Observation / alert | get_field_status publishes age/stage/stress |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | phenology.ts; crop-quality.ts:534-537,857-879; crop-zones.ts:144 (1,000) |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Per-cut stand advance uses 1,000 GDD | crop-zones.ts:144 | source-verified | PASS |
-| 2 | Stand-age factor is live | crop-quality.ts:534,550; :1623 | source-verified | PASS |
-| 3 | Published decay rate is 8%, source uses 12% | crop-quality.ts:536 vs prompt | source-verified | GAP — AF-01 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Stand advance and daily quality | phenology.ts#createCropStand,#gddForDay,#stageForGdd,#dailyQualityProduct | source-verified | Executed | Per-cut cycle. |
+| Stand age factor read by decision path | crop-quality.ts#alfalfaStandAgeFactor:534; observability.ts:866-882 | source-verified | Effective | Field status publishes factor. |
+| Forage stage and cut index | observability.ts:872-880 | source-verified | Observable | Agent sees cut count. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | AF-01 |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — Population, stand age, stage per cut and next tool published — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **AF-01 (Medium, open)** — Stand-age decay is 12%/year in source, 8%/year in the prompt
-
-## Stage verdict
-
-Stage 7 verdict: perennial stand persistence is live; magnitude drift is AF-01.
+- AF-01 (Medium): the published factor magnitude is 12%, not 8%.

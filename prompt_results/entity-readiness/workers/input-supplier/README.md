@@ -1,35 +1,39 @@
-# Input supplier counterparty — audit index
+# Input supplier counterparty — agentic readiness (source-first re-audit)
 
-**Overall verdict: Partially functional (source-verified).** Technical support: partial — input-supplier standing is now a real, priced, once-per-order writable relationship, but a single global key cannot attribute outcomes to a specific catalog supplier. Economics: **not verifiable** — no runtime probe was authorized.
+**Overall verdict: Partially functional.** Technical support: mostly functional (per-supplier standing is now live and priced; one stale documentation comment remains). Economic viability: not verifiable from source alone.
 
-**Audit frame:** seed `farmbench-audit-052` (fixed), ruleset `standard`, opening `buildStartingState(catalog)` default opening, day 1 morning, horizon 365 days / 1460 phase ticks. No `bun test`, check chain, live provider or dispatcher probe. Runtime behavior is **not re-probed**.
+## Recorded context
 
-## Stage documents
+- Seed: `b041-reaudit` (fixed; no public-dispatcher probe authorized).
+- Ruleset: shipped catalog (`reputation.ts`, `input-market.ts`, `input-supplier-standing.ts`).
+- Opening scenario: day 1 morning from `buildStartingState(catalog)`; agent places input orders, checks availability/quote from standing, settles/cancels and re-reads the supplier score.
+- Horizon: 365-day crop year / 1460 phase ticks; second-year paths source-only.
+- Evidence: **source-verified** direct reads of current `src/`; runtime **not re-probed**; prior reports **historical**/**committed-artifact** leads only.
 
-- [Stage 1 — Identity and catalog](stage-01-identity-and-catalog.md)
-- [Stage 2 — Discovery and interaction](stage-02-discovery-and-interaction.md)
-- [Stage 3 — Standing and effect](stage-03-standing-and-effect.md)
-- [Stage 4 — Spatial and setback interaction](stage-04-spatial-and-setback-interaction.md)
-- [Stage 5 — Reputation consequences](stage-05-reputation-consequences.md)
-- [Stage 6 — Observation and alerts](stage-06-observation-and-alerts.md)
-- [Stage 7 — Failure modes and recovery](stage-07-failure-modes-and-recovery.md)
-- [Stage 8 — Profit, invariants and repeatability](stage-08-profit-invariants-and-repeatability.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification ledger](verification.md)
+## Stage index
 
-## Top current findings
-
-| ID | Severity | Finding |
+| Stage | File | Verdict |
 |---|---|---|
-| I-01 | High | One global `COUNTERPARTY.inputSupplier` key prices and credits every product supplier, so outcomes cannot be attributed to a specific supplier |
-| I-02 | Low | Stale availability comment claims a neutral 0.9 factor; the code uses `score/100` (0.5 at neutral) for availability and 1.0 for price |
+| 1 Identity and catalog | `stage-01-identity-and-catalog.md` | Mostly functional |
+| 2 Discovery and interaction | `stage-02-discovery-and-interaction.md` | Fully functional |
+| 3 Standing and effect | `stage-03-standing-and-effect.md` | Mostly functional |
+| 4 Spatial and setback interaction | `stage-04-spatial-and-setback-interaction.md` | Mostly functional |
+| 5 Reputation consequences | `stage-05-reputation-consequences.md` | Mostly functional |
+| 6 Observation and alerts | `stage-06-observation-and-alerts.md` | Mostly functional |
+| 7 Failure modes and recovery | `stage-07-failure-modes-and-recovery.md` | Mostly functional |
+| 8 Profit, invariants and repeatability | `stage-08-profit-invariants-and-repeatability.md` | Not verifiable (source-only) |
 
-## Now-fixed since the prior (stale) audit
+## Open findings
 
-- **Standing is now priced and writable, not hard-coded:** `input-market.ts#inputAvailability` scales fillable units by the persisted score (`supplierStandingFactor = score/100`, `:622-628`); `reputationServiceFeeMultiplier` is applied to the quote (`:624-625`, `:737`); `reputation.ts#recordInputSupplierStanding` is the single writer. [source-verified]
-- **One credit per settled order / one dock per cancellation:** `input-supplier-standing.ts#withSupplierSettlementStanding` (marker `input_supplier_settled:<orderId>`, `:12-51`) is called at `input-market.ts:915`; cancellation docking is at `input-market.ts:392-411` with an `input_supplier_cancelled:` marker. [source-verified]
-- **Neutral price factor is 1.0** (`reputationServiceFeeMultiplier(50) = 2 − 1.0 = 1.0`), so untouched catalog quotes are unchanged. [source-verified, arithmetic]
+| ID | Severity | Summary |
+|---|---|---|
+| I-02 | Low | Stale comment at `input-market.ts:622-623` claims a 0.9 neutral availability factor; code uses 0.5 and a 1.0 service fee |
 
-## Evidence labels
+## Now-fixed items
 
-`source-verified` = read directly from current `src/`; `committed-artifact` = dated doc evidence; `runtime-probed` = none here; `historical` = stale report lead only. No runtime-success claim is made.
+- **I-01 (was High, "one global supplier key cannot represent multiple input suppliers") — RESOLVED [source-verified].** `reputation.ts#inputSupplierReputationKey:309-313`, `#getInputSupplierReputationScore:315-324` and `#recordInputSupplierStanding:333-363` now resolve per-supplier keys (`input_supplier:<id>`). They are live at `input-market.ts:624-625` (availability + price), `input-market.ts:400-405` (cancellation dock) and `input-supplier-standing.ts:34-39` (settlement credit). Two suppliers can hold independent standing; the literal single-global-key gap no longer reproduces. Residual caveat: `recordInputSupplierStanding` also mirrors the delta onto the global key (`reputation.ts:356-362`), so id-less suppliers (global fallback at `:320-322`) still inherit deltas from id'd suppliers — documented, not a separate finding.
+- **Availability no longer hard-coded full 1.0** [source-verified] — `input-market.ts#inputAvailability` consumes the persisted score (`:626`, `:631`).
+- **Quote priced by standing** [source-verified] — `reputationServiceFeeMultiplier` applied at `input-market.ts:627-628,737`.
+- **Standing writable once per settled order, docked once on cancellation** [source-verified] — `input-supplier-standing.ts#withSupplierSettlementStanding:24-53` (called `:918`) and `input-market.ts:392-413`.
+
+See `findings-and-fixes.md` and `verification.md`.

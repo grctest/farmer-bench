@@ -1,26 +1,17 @@
-# Stage 2 — Peak hiring — flower seasonal-labor farmer
+# Stage 2 — Peak hiring (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Peak hiring draws from a state-derived candidate pool with a peak premium and one-time hiring cost.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `hire_worker` | `tools/registry/labor.ts#laborToolEntries`, `engine/labour-management.ts#hireWorker` | single registration | source-verified |
-| Effective | peak demand | `seasonalCrewDemand`, `isPeakHirePhase`, `hireSurgeMultiplier`, `hireMarketPoolSize` | peak premiums and candidate depth live | source-verified |
-| Effective | hiring cost / ramp | `hiringCostCents`, `engine/labour-ramp.ts#onboardingHoursFactorForWorker`, `ONBOARDING_PEAK_PHASES` | one-time hire charge and onboarding hours | source-verified |
-| Reachable | rejection rollback | `hireWorker` guards | invalid candidate rejected without partial roster | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| hire action | `hire_worker`, `engine/labour-management.ts#hireWorker` | source-verified | supported |
+| seasonal demand / peak phase | `seasonalCrewDemand`, `isPeakHirePhase` | source-verified | supported |
+| pool size / surge / cost | `hireMarketPoolSize`, `hireSurgeMultiplier`, `hiringCostCents` | source-verified | supported |
+| onboarding ramp | `engine/labour-ramp.ts#onboardingHoursFactorForWorker`, `ONBOARDING_PEAK_PHASES` | source-verified | supported |
+| rejection rollback | `hireWorker` returns `{ok:false}` before state change | source-verified | supported |
 
-## Trace
+**Trace:** `hire_worker` → state-derived market pool → candidate identity/skill band → hiring cost ledger → worker record → observation. Guard paths (unknown candidate, over-capacity) reject non-destructively.
 
-- **Exposed / reachable:** peak hiring is available from the hire market.
-- **Executed / effective:** peak premiums, skill bands and onboarding hours are live.
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- None specific to hiring; no flower-cut binding until stage 3.
-
-## Verdict rationale
-
-Peak hiring is source-complete; "functional" is qualified as source-only.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

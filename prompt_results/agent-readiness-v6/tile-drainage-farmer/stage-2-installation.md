@@ -2,39 +2,41 @@
 
 ## Stage verdict
 
-Fully functional (source-verified); prior TD-01 closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-`install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash gates, catalog-derived cost, ledger posting, registry `*` phase vs dispatcher mutation locks.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `install_tile` entry in field-work registry | source-verified |
-| Schema | `fieldId`/`field_id`; design args validated against `TILE_DESIGN_BOUNDS` | source-verified |
-| Reachable | Frozen-ground and cash gates | source-verified |
-| Executed | Handler posts ledger and calls `installTile` | source-verified |
-| Effective | Persists `field.drainage` with bounded spacing/depth/coefficient | source-verified |
-| Observable | Drainage status and observation reflect installation | source-verified |
-| Settled | Catalog-derived cost debited once | source-verified |
-| Repeatable | Repeat install guarded | source-verified |
+| Exposed | Single `install_tile` with `fieldId`/`field_id` aliases | source-verified |
+| Reachable | Frozen-ground + cash gates, `*` registry phase vs dispatcher mutation lock | source-verified |
+| Executed | Dispatcher routes to handler posting catalog-derived cost | source-verified |
+| Effective | Persisted drainage record via `installTile` | source-verified |
+| Observable | Cost/design disclosed | source-verified |
+| Settled | Double-entry ledger | source-verified |
+| Repeatable | Unique design; bounds validated | source-verified |
+
+## Trace (source-verified)
+
+`installTile` persists a bounded design validated against `TILE_DESIGN_BOUNDS`; cost is catalog-derived and posted once. Guard paths (frozen ground, insufficient cash) fail safely.
 
 ## Positive path
 
-On unfrozen ground with cash, a bounded tile design is installed, posted and visible.
+A bounded tile design charges once and persists drainage state.
 
 ## Negative / guard path
 
-Out-of-bounds design, frozen ground or insufficient cash returns specific codes with unchanged state.
+An out-of-bounds design or frozen ground is refused without charge.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries (install_tile, lines 1008-1086)
-- src/farmbench/engine/tile-drainage.ts#TILE_DESIGN_BOUNDS#installTile
-- src/farmbench/engine/ledger.ts#postLedgerEntry
+- `engine/tile-drainage.ts#installTile#TILE_DESIGN_BOUNDS`
+- `tools/registry/field-work.ts#fieldWorkToolEntries`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

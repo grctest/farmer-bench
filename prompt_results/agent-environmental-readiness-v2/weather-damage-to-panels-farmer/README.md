@@ -1,51 +1,35 @@
-# Weather-damage-to-panels farmer — agentic readiness audit (v2, re-run)
+# Weather-damage-to-panels farmer — agent readiness (re-run vs current source)
 
-## Verdict
+Verdict: **PARTIAL — storms, hail and fire change structure condition and NAV, but field-local swath intensity never reaches panels and repair economics are unproven.** 5 open findings (1 High, 1 Medium-High, 2 Medium, 1 Low). All claims re-verified against current source.
 
-**Largely functional with two concrete wiring gaps; the profit lens remains a 1-day proxy.** Calibrated extremes (derecho/hail/blizzard) occur and `createEventSystem` routes storm-damage ids through `applyStructureWeatherDamage`, cutting structure condition and resale value and writing a NAV haircut; energy settlement derates by that condition. Still broken: (1) the fire branch writes `condition` directly, bypassing the canonical resale-basis write; (2) hail swath geometry is crop-local only — panels take event-wide severity; (3) the committed profit lens is a 1-day power proxy, not a structure-damage season.
+Scope: survival of hail, derecho and blizzard without losing panel/building value. The agent tracks calibrated extremes, assesses swaths and structure damage, and protects or repairs assets; crop agronomy, livestock and energy pricing are out of scope except where a structure decision changes them. Fixed seed, public tools, no live provider.
 
-Evidence labels: **source-verified** (direct reads this pass), **runtime-probed** (read-only Node TS-strip calls), **committed-artifact** (committed catalog/config values). No live provider; nothing outside this folder modified.
+Evidence key: **[S]** source-verified, **[R]** runtime-probed, **[C]** committed-artifact.
 
-## Lens
+## Design intent (docs read this pass)
 
-Extreme weather damaging structures only: do hail, derecho and blizzard reach panel/building condition and NAV, or are they advisory? Out of scope: crop yield depth, livestock, energy pricing except where structure condition changes them.
+- `lat.md/weather.md#Field weather` — calibrated extremes, hail swaths, drift; `lat.md/enterprise-economics.md#Diversified enterprises` — energy structures as NAV assets; `lat.md/events-markets.md#Events` — event registration and calibrated packs; `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — structure/event tools and fallbacks.
 
-## Key design docs (read first)
+## Stage index
 
-`lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/events-markets.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+| # | Stage | Verdict | Doc |
+|---|-------|---------|-----|
+| 1 | Orientation | Works | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Extreme signal | Works | [stage-2-extreme-signal.md](stage-2-extreme-signal.md) |
+| 3 | Hail swath | Crops only (`F-02`) | [stage-3-hail-swath.md](stage-3-hail-swath.md) |
+| 4 | Event registration | Partial (`F-03`) | [stage-4-event-registration.md](stage-4-event-registration.md) |
+| 5 | Structure entry | Works with gap (`F-05`) | [stage-5-structure-entry.md](stage-5-structure-entry.md) |
+| 6 | NAV haircut | Works | [stage-6-nav-haircut.md](stage-6-nav-haircut.md) |
+| 7 | Profit | Unproven (`F-01`) | [stage-7-profit.md](stage-7-profit.md) |
 
-## Key source symbols (source-verified)
+## Headline findings
 
-- `calibrated-weather.ts#CALIBRATED_EXTREMES` (`:283`), `#extremeEnabled` (`:375`), `#DEFAULT_ENABLED_EXTREME_PACK` (`:371`).
-- `weather.ts#hailSwathIntensity` (`:1273`), `#hailDamageForField` (`:1318`).
-- `events.ts#createEventSystem` (`:290`), storm ids (`:66-76`), fire branch (`:472-531`), storm damage call (`:609-623`).
-- `infrastructure-assets.ts#applyStructureWeatherDamage` (`:751`), `#MAX_STORM_STRUCTURE_DAMAGE_PCT` (`:101`), `#applyMachineStormDamage` (`:874`).
-- `machinery.ts#applyStructureConditionWrite` (`:433`).
-- `diversified-enterprises.ts#convertFieldToEnergy` (`:559`), `#energyCapacityFactor` (`:120`), settlement derate (`:796`).
-- `scoring.ts#structureWriteDownCents` (`:285`), `#environmentalQualityBreakdown` (`:339`).
-- `observe.ts#buildObservation` structure view (`:1955-1963`).
-- `runner/lifecycle-drivers-environmental.ts#powerLens` (`:522`), lens id (`:926-932`); `scenario-library.ts:791` (`days = 1`).
+1. **High `F-01`** — committed panel lens is a 1-day power proxy, not a storm/structure season.
+2. **Medium-High `F-02`** — calibrated hail swath damages crops but not the field's panels; events damage all structures event-wide.
+3. **Medium `F-03`** — fire structure damage bypasses the canonical resale-basis write used by storm/flood.
 
-## Stage documents
+Full list and fixes: [findings-and-fixes.md](findings-and-fixes.md).
 
-1. [Orientation](stage-1-orientation.md) · 2. [Extreme signal](stage-2-extreme-signal.md) · 3. [Hail swath](stage-3-hail-swath.md) · 4. [Event registration](stage-4-event-registration.md) · 5. [Structure entry](stage-5-structure-entry.md) · 6. [NAV haircut](stage-6-nav-haircut.md) · 7. [Profit](stage-7-profit.md)
+## Now fixed / no longer reproducing
 
-## What works (source-verified)
-
-- Extremes are catalog-backed and default-enabled; storm ids damage structures and machines with real condition/resale writes and notices.
-- Damaged energy structures derate settled kWh (`diversified-enterprises.ts:796`); status publishes condition and `conditionFactor`.
-- `buildObservation` publishes `structures[].condition`, `stormDamagePct`, `cause`, NAV write-down and an enabling tool.
-
-## What is broken / missing for an AI agent
-
-1. **High** — profit lens is a 1-day power proxy (`lifecycle-drivers-environmental.ts:926-932`; `scenario-library.ts:791`).
-2. **Medium-High** — hail swath reaches crops but not panels/structures (`events.ts:609-623`).
-3. **Medium** — fire damage bypasses the canonical valuation write (`events.ts:523-531`).
-4. **Medium** — no calibrated structure-damage severity band (private `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` plus a separate fire literal 25).
-5. **Low** — no effective-capacity readout for damaged energy sites.
-
-## Previously-reported items that no longer reproduce
-
-None: every prior finding still reproduces against current source.
-
-Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+None. All five prior findings still reproduce in current source (line numbers and moved paths updated).

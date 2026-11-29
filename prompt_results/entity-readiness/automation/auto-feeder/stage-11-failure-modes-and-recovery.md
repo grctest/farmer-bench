@@ -1,30 +1,24 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11 — Failure modes and recovery (auto feeder, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. AF-03 affects failure reporting only.
+Verified current: scale-not-met, cap-exceeded, insufficient cash, duplicate, unbound/advisory rule, no power, worn condition, failed Night execution and no-feed all produce specific non-destructive rejections with an actionable path; no failed automation mints inventory or cash. Verdict: mostly functional (AF-03 log flag).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Scale-not-met / cap-exceeded / insufficient cash rejected specifically | `automation-assets.ts`, purchase handler | source-verified |
-| Unbound/advisory rule honest notice | `automation.ts:531-545` | source-verified |
-| No power → `power_unavailable`; worn-out → skip | `automation.ts:547-572` | source-verified |
-| Failed Night execution mints no inventory/cash | `automation-effects.ts`, `automation.ts` | source-verified |
-| `applied` may misreport a no-op as applied | `automation.ts:579/:623` (AF-03) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Purchase failures | `buyAutomationAsset` codes | source-verified | pass |
+| Duplicate failure | `ALREADY_INSTALLED` | source-verified | pass |
+| Advisory/unbound | `no_execution_seam`, `no_enabled_rule` | source-verified | pass |
+| No power / worn | `power_unavailable`, `assetForRule` condition filter | source-verified | pass |
+| No-feed | `AUTOMATION_NO_FEED` note, no draw | source-verified | pass; AF-03 |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`.
-- **Registration/availability:** each failure path reachable by a correct agent.
-- **Handler:** specific rejection codes; no state/cash on failure; advisory/power notices with enabling tools.
-- **Engine mutation:** none on failure; wear only on real execution.
-- **Scheduler/Night:** failure logged in execution log (AF-03 may mark applied).
-- **Persisted state/invariants:** execution log; `state/invariants.ts:104`.
-- **Observation/alert:** actionable recovery path disclosed.
-- **Ledger/NAV:** no cash/inventory mint on failure.
-- **Exact symbols:** `buyAutomationAsset` `automation-assets.ts`; `runNightAutomations` `automation.ts`; `applied` `:579`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** failing buy/service/set/Night paths.
+- **Handler:** all gates before posting; notices name enabling tools.
+- **Recovery:** feed inventory, service, refuel, bind rule; no destructive side effects.
 
-## §3 checks
+## Findings / now-fixed
 
-All rejection codes specific/non-destructive (pass). Actionable path present (pass). No mint on failure (pass). `applied` misreport (AF-03) is a reporting gap.
+- AF-03 carried here: a no-feed night can be logged `applied:true` despite no work.
+- Now-fixed: no failed automation mints inventory or cash at source.

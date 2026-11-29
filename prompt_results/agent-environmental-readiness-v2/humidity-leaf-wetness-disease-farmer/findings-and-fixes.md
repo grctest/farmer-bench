@@ -1,62 +1,56 @@
 # Findings and fixes — humidity / leaf-wetness disease farmer
 
-Source-first v2 re-audit against the **current** source. `[source-verified]` = current-tree file/symbol evidence; `[runtime-probed]` = probes executed with Node 26 type-stripping (no `bun`); `[committed-artifact]` = checked-in reference file. No live provider; no source/`lat.md/`/golden/reference changes. Findings that no longer reproduce are explicitly marked **RESOLVED** in the last section.
+Source-first v2 re-audit against the **current** tree. Labels: **[source-verified]** = direct current-source read; **[runtime-probed]** = Node 26 type-stripping probe; **[committed-artifact]** = checked-in reference/runner config. No live provider; no source, `lat.md/`, prompt or golden changes. Every stale finding was re-checked; items that no longer reproduce are in "Now resolved".
 
 ## Summary table
 
 | ID | Severity | Finding | Status | Stages |
 |---|---|---|---|---|
-| Y-01 | **High** | Post-loss perception | OPEN | 1,4,5 |
-| Y-02 | **High** | Proxy profit | OPEN | 7 |
-| Y-04 | **Medium-High** | Regime-blind perception | OPEN | 2,6 |
-| Y-05 | **Medium** | Profile-gated effect | OPEN | 3,4 |
-| Y-06 | **Medium** | Same-day wetness | OPEN | 3 |
-| Y-07 | **Medium** | Coarse greenhouse control | OPEN | 6 |
+| Y-01 | High | Pressure is post-settlement, not a pre-loss forecast | OPEN (narrowed) | 1,4,5 |
+| Y-02 | High | Profit uses fixed proxy counterfactual | OPEN | 7 |
+| Y-04 | Medium-High | Greenhouse RH is regime-blind | OPEN (narrowed) | 2,6 |
+| Y-05 | Medium | Wetness effect is disease-profile-gated and threshold invisible | OPEN | 3,4 |
+| Y-06 | Medium | Leaf wetness is single-day only | OPEN | 3 |
+| Y-07 | Medium | Coarse greenhouse control, no pressure forecast | OPEN | 6 |
 
-## Y-01 — High — Post-loss perception (OPEN)
+## Y-01 — High — Post-loss pressure (OPEN, narrowed)
 
-- **Evidence [source-verified]:** `agronomy.ts:1172-1179` applies the disease debit and `:1471-1473` writes `infectionPressure` in the same tick; `FieldObservation` has no forecast pressure or threshold; no `infectionPressureForecast`/`economicThreshold` in `src/**`.
-- **Why it blocks:** Scouting/treatment cannot precede the loss.
-- **Fix:** Add `infectionPressureForecast`, `economicThreshold`, `sprayRecommendation` from `forecastWeatherWithConfidence`, PEST_PROFILES and `diseaseWindowSprayValue` with `enablingTool: scout_field`.
+- **Evidence [source-verified]:** `agronomy.ts:1453-1454` writes `infectionPressure` in the debit tick; `pestEpidemiologyAdvice` (`tools/registry/field-work-advisory.ts:151-159`) derives pressure from `stand.infectionPressure ?? 1-quality`; no `infectionPressureForecast` symbol in `src/**`.
+- **Narrowed:** the prior claim "no `economicThreshold` in `src/**`" is **resolved** — `scout_field` now publishes `epidemiology.economicThreshold` via `field-work.ts:622-628`.
+- **Fix:** add a forecast branch to `pestEpidemiologyAdvice` using `forecastWeatherWithConfidence` + `PEST_PROFILES`, published as `infectionPressureForecast` with `enablingTool: 'scout_field'`.
 
 ## Y-02 — High — Proxy profit (OPEN)
 
-- **Evidence [committed-artifact]:** Seeds 1/2/3 all `profitable:false`; `cropLens("humidity-leaf-wetness-disease-farmer", …, 160, 65, …)` (`runner/lifecycle-drivers-environmental.ts:778-784`).
-- **Why it blocks:** No fixed-seed reward for wetness-aware control.
-- **Fix:** Real treated-vs-neglected counterfactual and seed floor.
+- **Evidence [committed-artifact]:** `cropLens('humidity-leaf-wetness-disease-farmer', …, 160, 65, …)` in `runner/lifecycle-drivers-environmental.ts:781-786`; helper at `:444-453`.
+- **Fix:** paired seed-1 runs toggling only scouting/spray timing; assert positive net benefit for the careful arm.
 
-## Y-04 — Medium-High — Regime-blind perception (OPEN)
+## Y-04 — Medium-High — Regime-blind greenhouse humidity (OPEN, narrowed)
 
-- **Evidence [source-verified]:** `observe-views.ts:1480-1489` uses `dailyWeather`; `greenhouse-climate.ts:224` uses `dailyWeather`; agronomy live weather is `weatherForRunDay`.
-- **Why it blocks:** Observation humidity can diverge from the disease authority.
-- **Fix:** Use `weatherForRunDay` in both perception paths.
+- **Evidence [source-verified]:** `greenhouse-climate.ts:224,258,281,349` uses `dailyWeather`; settlement weather in agronomy is `weatherForRunDay`.
+- **Narrowed:** the observation side is **resolved** — `observe-views.ts:2144` now uses `weatherForRunDay({ seed, climate, yearIndex, day })` with `dailyWeather` only as a try/catch fallback (`:2152`).
+- **Fix:** thread `state.climate`/`yearIndex` into `greenhouseDiseaseFactorForDay` and its callers.
 
-## Y-05 — Medium — Profile-gated effect (OPEN)
+## Y-05 — Medium — Profile gate and hidden threshold (OPEN)
 
-- **Evidence [source-verified]:** `crop-zones.ts:1486-1495` requires a `kind === disease` profile; thresholds 10–16 h not in `FieldObservation`. Corn/soybean now settle via `crop-completion.ts:2050-2064`, but unprofiled crops still get zero pressure.
-- **Why it blocks:** Wetness is not universal and the threshold is invisible.
-- **Fix:** Publish threshold/adequacy; add profiles for remaining crops if wetness should be universal.
+- **Evidence [source-verified]:** `crop-zones.ts:1496-1500` requires `candidateProfile?.kind === 'disease'`; `leafWetnessThresholdHours` is not in `FieldObservation` (`observe-views.ts:1786-1791`).
+- **Fix:** publish the threshold/adequacy flag; add disease profiles for remaining crops if wetness should be universal.
 
 ## Y-06 — Medium — Same-day wetness (OPEN)
 
-- **Evidence [source-verified]:** `pests.ts#leafWetnessHours:473-497` uses only current-day rain and tMin; no carry-over. [runtime-probed] seed-1 mean ≈8.2 h, max 24 h.
-- **Why it blocks:** Multi-day canopy duration is not modelled.
-- **Fix:** Add bounded consecutive-wet-day integration with a named band test.
+- **Evidence [source-verified]:** `pests.ts#leafWetnessHours:473-498` uses only current-day rain and tMin; **[runtime-probed]** seed-1 max 24 h.
+- **Fix:** bounded consecutive-wet-day integration with a named band test.
 
 ## Y-07 — Medium — Coarse greenhouse control (OPEN)
 
-- **Evidence [source-verified]:** `greenhouse-climate.ts:215-235` fixed exchange 0.35 vent / 0.12 otherwise; three modes; no greenhouse pressure forecast in observation.
-- **Why it blocks:** Covered-crop humidity cannot be finely managed or forecast.
-- **Fix:** Add an optional bounded vent rate and a `greenhouseDiseaseRisk` read.
-## Previously reported — now resolved (verified in current source)
+- **Evidence [source-verified]:** `greenhouse-climate.ts:225` fixed exchange `0.35`/`0.12`, three modes; no `greenhouseDiseaseRisk` in observations.
+- **Fix:** optional bounded vent rate plus a `greenhouseDiseaseRisk` read.
 
-- Y-03 (previously "diseaseSeverityYieldFactor has no production caller") is **RESOLVED / does not reproduce**: the current source calls it at `crop-completion.ts:2060` (corn/soybean humidity infection) and `:2075` (dry-bean sclerotinia), applying a bounded loss and a grade downgrade. The stale claim was factually incorrect against current source.
-- `relativeHumidityForDay` is non-neutral and variable (`weather.ts:413-444`; runtime-probed 46.5–86.8%).
-- `greenhouseDiseaseFactorForDay` blends live outside RH by mode and `greenhouseSettlementDiseaseFactor` is called by agronomy (`greenhouse-climate.ts:215-270`, `agronomy.ts:1174-1178`).
-- `targetHumidityPct` is settable and expressible in the generated schema; `leafWetnessHours`/`infectionPressure` are observed.
+## Now resolved (verified in current source)
+
+- **Y-03** (`diseaseSeverityYieldFactor` had no production caller) — resolved; still called from `crop-completion.ts` for corn/soybean humidity infection and dry-bean sclerotinia.
+- **Y-01, Y-04 partial fixes** as described above: `economicThreshold`/epidemiology surfaced by `scout_field`; observation weather now regime-aware.
+- `relativeHumidityForDay` is non-neutral/variable (`weather.ts:416-444`; runtime-probed 46.6–86.8%) and `greenhouseSettlementDiseaseFactor` is consumed by agronomy — not findings.
 
 ## Recommended fix order
 
-1. Y-01 — pre-loss forecast/threshold and real counterfactual with seed floor (Y-02).
-2. Y-04 — regime-aware perception.
-3. Y-05, Y-06, Y-07 — profile/threshold exposure, multi-day wetness, greenhouse control.
+1. Y-01 + Y-02 (forecast before loss and real counterfactual), 2. Y-04/Y-05/Y-07, 3. Y-06.

@@ -1,28 +1,18 @@
-# Stage 4 — Hand cutting — minimum-input flower farmer
+# Stage 4 — Hand cutting (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Repeat cuts are gated to the bloom window, mint unique lots, and now carry a real per-cut labour charge.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `harvest_field` | `engine/crop-completion.ts#applyFlowerHarvestCompletion` | flower cut settlement live | source-verified |
-| Executed | hand capacity | `engine/labor-system.ts#createLaborSystem`, `#dailyLaborCycle` | generic owner-hour/capacity system; no per-cut charge (MI-04) | source-verified |
-| Effective | skill/fatigue | `engine/workforce.ts#workerSkillFactor`, `crop-completion.ts:1363` | skill/fatigue change lot value but post no labour cost | source-verified |
-| Effective | unique lots | `crop-completion.ts:1367` `L-${order.id}` | one distinct lot per cut | source-verified |
-| Observable | exposure | `engine/owner-exposure.ts#ownerExposureHazard` | generic owner hazard; no flower-cut binding | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| hand-cut gate/window | `engine/phenology.ts#flowerStandHarvestReady`, `flowerCutCycleForYear`; `tools/registry-work-order-harvest.ts:126-133` | source-verified | supported |
+| unique lot id per cut | `engine/crop-completion.ts:1306` `id: FL-${order.id}` (namespaced, not `L-`) | source-verified | supported |
+| per-cut labour charge | `engine/crop-completion.ts:1359-1399` — `Flower cut labour` ledger debit `labor` / credit `cash` | source-verified | **MI-04 fixed** |
+| owner hours / fatigue / skill | `workerSkillFactor` (`engine/workforce.ts:1114`) divides labour cost and scales lot value | source-verified | supported |
+| scheduler/Night execution | `engine/scheduler/index.ts#runScheduler` → `applyCropWorkOrderCompletion` | source-verified | supported |
+| labour capacity | `createLaborSystem`/`dailyLaborCycle`, `handHarvestLabourRequirementForCrop` (`scheduler/capacity.ts:122`) | source-verified | supported |
 
-## Trace
+**Trace:** `harvest_field` work order → `registry-work-order-harvest.ts` gate → `invokeTool` → `crop-completion-harvest.ts:360` → `applyFlowerHarvestCompletion` → positive `bunch` lot, field history, ledger labour line, NAV inventory. Idempotency: cut window/cycle count prevents re-cutting an exhausted stand. `assertHistoryAndGradedLots` holds after tick.
 
-- **Exposed / reachable:** cut work orders bind resources via the scheduler.
-- **Executed / effective:** each cut mints a unique lot and is re-gated by the cut window.
-- **Settled:** no per-cut labour ledger line; saved input spend and hand-cut cost are not reconciled (MI-04).
-- **Repeatable:** cuts reuse the same function; no runtime replay.
-
-## Gaps
-
-- MI-04 (Medium): add a per-cut cost basis.
-
-## Verdict rationale
-
-Hand cutting technically works; the missing per-cut cost basis prevents the min/max cost claim from being verified.
+**Verdict: supported (MI-04 resolved; no open finding).** Economics not verifiable from source.

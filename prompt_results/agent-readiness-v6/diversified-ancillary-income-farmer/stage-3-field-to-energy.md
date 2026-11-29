@@ -1,48 +1,48 @@
 # Stage 3 — Field-to-energy
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export` or `settle_power_export`; field eligibility, capital/structure/NAV, crop-development exclusion, weather-derived revenue, once-per-year settlement, decommissioning liability and canonical export tool vs alias.
+`convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`/`settle_power_export`; field eligibility, capital/structure/NAV, crop-development exclusion, weather-derived revenue, once-per-year settlement, decommissioning liability, canonical export tool.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | conversion/settlement/export tools registered once each (canonical + alias). | source-verified |
-| Reachable | Eligible field; capital and structure prerequisites. | source-verified |
-| Executed | `convertFieldToEnergy`/`settleEnergyContracts`/`settlePowerExport` mutate state. | source-verified |
-| Effective | Caller-independent `powerExportQuoteCents`; meter truth; annual idempotency. | source-verified |
-| Observable/recoverable | `get_power_status` discloses sites and contracts. | source-verified |
-| Settled/durable | Capital/contract postings once; decommission liability recorded. | source-verified |
-| Repeatable/economical | One canonical export settlement; alias shares the same engine (no double settlement). | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Three registrations; `settle_power_export` is documented alias of canonical `sell_power_export`. | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:250-352`; description at 250 | source-verified | Pass |
+| Reachable | Field eligibility and capital gate; energy use blocks crop development. | `diversified-enterprises.ts#convertFieldToEnergy`; `agronomy.ts#createAgronomySystem` | source-verified | Pass |
+| Executed | Conversion posts capital/structure and sets field `energyUse`; settlement posts cash from meter truth. | `diversified-enterprises.ts#convertFieldToEnergy` / `#settleEnergyContracts`; `power-system.ts#settlePowerExport` | source-verified | Pass |
+| Effective | `powerExportQuoteCents` from state meter/weather; caller price/quantity echoed in `ignoredArgs`. | `power-system.ts#powerExportQuoteCents`; `diversification.ts:254-352` | source-verified | Pass |
+| Observable / recoverable | `ALREADY_SETTLED` and decommission liability disclosed. | `diversified-enterprises.ts#settleEnergyContracts`; `diversifiedDecommissionLiabilityCents:397` | source-verified | Pass |
+| Settled / durable | Once-per-year settlement; structure and liability in NAV. | `diversification.ts:682-746`; `land-enterprises.ts#landEnterpriseNavBucket` | source-verified | Pass |
+| Repeatable / economical | Second-year settlement structurally available; revenue economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`/`settle_power_export`.
-- **Registration and availability predicate:** `diversificationToolEntries`; field eligibility.
-- **Handler:** `convertFieldToEnergy` posts capital and structure; `settleEnergyContracts`/`settlePowerExport` settle annual revenue.
-- **Engine mutation:** Energy site and field energy use persist; crop development excluded.
-- **Scheduler / Night caller:** Annual settlement tools; finance Night sweeps.
-- **Persisted state and invariants:** `assertDiversifiedState`; structure/NAV buckets.
-- **Observation / alert:** `get_power_status` with site/contract readouts.
-- **Ledger / NAV / settlement:** Weather-derived revenue state-based; decommission liability recorded.
-
-Exact source symbols: src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy / #settleEnergyContracts; src/farmbench/engine/power-system.ts#settlePowerExport / #powerExportQuoteCents; src/farmbench/engine/agronomy.ts#createAgronomySystem.
+- **Public tool / action and schema:** three named tools; alias pair confirmed single settlement path.
+- **Registration / availability predicate:** owned/eligible field; capital.
+- **Handler:** conversion and settlement call engine functions.
+- **Engine mutation:** field energyUse, structure, cash/ledger persisted.
+- **Scheduler / Night caller:** none (manual settlement tools); no double settlement via alias.
+- **Persisted state / invariants:** unique site/structure ids.
+- **Observation / alert:** enabling tools and settlement notices.
+- **Ledger / NAV / settlement:** cash posted once; decommission liability recorded.
 
 ## Positive path
 
-Convert an eligible field and settle the annual power contract once; assert capital, revenue and decommission liability in NAV.
+Convert an eligible field, settle annual contract once, sell metered export; assert no duplicate settlement and correct NAV.
 
 ## Negative / guard path
 
-Convert a field already in crop development; assert specific rejection with unchanged state.
+Settle twice or supply caller price; assert `ALREADY_SETTLED` / `ignoredArgs` with unchanged cash.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

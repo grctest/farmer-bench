@@ -1,43 +1,48 @@
 # Findings and fixes — livestock heat load
 
-Severity: **H** = agent can make decisions from false heat data, **M** = partial/inconsistent mitigation, **L** = polish. All 5 current findings are `[source-verified]`; no runtime probe was performed. One previously reported finding is **resolved**.
+Severity: **H** = decisions from false heat data, **M** = partial/inconsistent mitigation, **L** = polish. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All stale findings re-checked; the breeding-weather item is resolved.
 
-## H1 — `get_herd_status` is regime-blind while the tick is regime-aware
+## Summary table
 
-**Evidence** `[source-verified]`: `tools/registry/foundation.ts:219-225` computes weather with `dailyWeather(context?.seed ?? state.configId, state.clock.day)`; the nightly tick uses `weatherForRunDay({ climate: state.climate, ... })` (`engine/livestock.ts:377-386`), and `buildObservation` also uses `weatherForRunDay` (`observe-views.ts:2413-2421`). No `herdWeatherFor` helper exists. Under a heat regime (+2.5 °C) the tool can report a safe thermal status while the tick applies heat bands.
+| ID | Severity | Finding | Status | Stages |
+|---|---|---|---|---|
+| H1 | High | `get_herd_status` regime-blind while tick/observation are regime-aware | OPEN | 1,3,6,7 |
+| M2 | Medium | Heat/cold notices can be silently truncated | OPEN | 4,6 |
+| M3 | Medium | Shelter intake recovery is dairy/sheep-only | OPEN | 4,7 |
+| M4 | Medium | Two divergent heat-intake computations per tick | OPEN | 3 |
+| L6 | Low | Heat thresholds are unsynchronised constants | OPEN | 2,5 |
 
-**Fix:** replace `dailyWeather` in `foundation.ts:221,246` with `weatherForRunDay` using `state.climate`, `state.clock.yearIndex` and the context seed; extract a shared `herdWeatherFor(state, context)` used by `foundation.ts` and `observe-views.ts`.
+## H1 — Regime-blind herd status (OPEN)
 
-## M2 — Heat/cold notices can be silently truncated
+- **Evidence [source-verified]:** `tools/registry/foundation.ts:219-225` uses `dailyWeather(context?.seed ?? state.configId, state.clock.day)`; tick `livestock.ts:377-386` and observation `observe-views.ts:2144` use `weatherForRunDay({ climate, ... })`. No `herdWeatherFor` helper exists.
+- **Fix:** extract `herdWeatherFor(state, context)` and use it in both readers.
 
-**Evidence** `[source-verified]`: `livestock-husbandry.ts:577` returns `notices.slice(0, 3)`; heat-intake and thermal notices appended later (`:244-248`, `:449-473`) can be dropped when three earlier husbandry notices exist.
+## M2 — Truncated notices (OPEN)
 
-**Fix:** remove the slice or prioritise safety notices (heat/cold, brooder, creep) ahead of routine chores.
+- **Evidence [source-verified]:** `livestock-husbandry.ts:577` returns `notices.slice(0,3)`; heat notices appended at `:244-248,449-473` can be dropped.
+- **Fix:** prioritise safety notices or remove the slice.
 
-## M3 — Shelter intake recovery is dairy/sheep-only
+## M3 — Dairy/sheep-only intake recovery (OPEN)
 
-**Evidence** `[source-verified]`: `livestock-husbandry.ts:222-237` applies `dairyShelter.heatFactor` only when `speciesId === 'dairy_cow'` and shear relief only for sheep; yet `mitigateThermalLoad` cuts health/mortality for all species (`livestock-ration.ts:861-889`). A beef herd in a barn pays full appetite loss.
+- **Evidence [source-verified]:** `livestock-husbandry.ts:222-237` applies heat recovery only for dairy cows and sheared sheep; `mitigateThermalLoad` (`livestock-ration.ts:861-889`) relieves mortality for all species.
+- **Fix:** generalise recovery to any applied shelter relief with a species-specific share.
 
-**Fix:** generalise the intake-recovery branch to any `shelterThermalRelief(...).applied === true`, with a species-specific recovery share if balance requires it.
+## M4 — Two heat-intake computations (OPEN)
 
-## M4 — Two divergent heat-intake computations per tick
+- **Evidence [source-verified]:** `livestock-tick.ts:236-253` (health/mortality) vs `livestock-husbandry.ts:214-239` (gain/yield), different fallbacks.
+- **Fix:** one shared `heatFactor` passed through `herdDiscipline` input.
 
-**Evidence** `[source-verified]`: `livestock-tick.ts:236-253` recomputes `heatIntakeFactor` as a health/mortality multiplier; `livestock-husbandry.ts:214-239` computes it again as a gain/yield multiplier, with different fallbacks.
+## L6 — Unsynchronised thresholds (OPEN)
 
-**Fix:** compute one `heatFactor` in `thermalReserveForHerd` (or a shared helper) and pass it to `herdDiscipline` via its input for thermal multiplier, gain and yield.
+- **Evidence [source-verified]:** 32 °C intake (`livestock-ration.ts:812,876,920`), 35 °C health (`:917`), 27 °C fertility (`:769`), THI danger in `livestock-depth.ts`.
+- **Fix:** single `HEAT_BANDS` table.
 
-## L6 — Heat thresholds are unsynchronised constants
+## Now resolved
 
-**Evidence** `[source-verified]`: 32 °C intake onset (`livestock-ration.ts:787,876,920`), 35 °C health band (`:917`), 27 °C fertility threshold (`:769`) and THI danger in `livestock-depth.ts` are independent literals.
+- **M5 (stale: tool-driven breeding uses raw weather) — RESOLVED.** `tools/livestock/registry-livestock-husbandry.ts:421-426` now uses `weatherForRunDay` with `climate`/`yearIndex`, matching `advanced-reproduction.ts:227-237`. No longer counted.
+- **Prompt's suspected dead path — RESOLVED / never reproducing:** `advanceReproductionNight` passes regime-aware `tMaxC` into `conceptionProbability` (`advanced-reproduction.ts:233-237`, wired at `labor-system.ts:690`).
+- Verified-correct set holds: all prompt-cited ration symbols exist at the stated files/names.
 
-**Fix:** publish a single `HEAT_BANDS` table in `livestock-ration.ts` and derive THI helpers from it.
+## Fix order
 
-## Previously reported, now resolved
-
-- **M5 (was: tool-driven breeding uses raw weather) — RESOLVED** `[source-verified]`: `tools/livestock/registry-livestock-husbandry.ts:426-442` now computes `tMaxC` via `weatherForRunDay({ seed, climate: state.climate, yearIndex, day })`, matching `advanced-reproduction.ts:227-236`. The stale claim that it used `dailyWeather` no longer reproduces; AI and natural-service breeding now share the regime-aware value.
-
-## Verified correct (not findings)
-
-- The prompt's suspected dead path is **live**: `advanceReproductionNight` passes `tMaxC: aiWx.tMaxC` from regime-aware weather into `conceptionProbability` (`advanced-reproduction.ts:227-237`), wired at `labor-system.ts:690`.
-- All other prompt-cited symbols exist at the stated files/names (`heatIntakeFactor`, `thermalBandsForDay`, `shelterThermalRelief`, `mitigateThermalLoad`, `heatFertilityFactor`, `conceptionProbability`).
-- No live model provider was invoked; no runtime probe was claimed.
+1. H1, 2. M3 + M4, 3. M2 + L6.

@@ -1,23 +1,20 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (regime, trigger bands, return interval)
 
-**Verdict: Exposed/reachable; partial read.**
+## What the agent needs
 
-## Design intent
+The agent must see the climate regime, dome trigger bands and return interval before impact.
 
-`lat.md/events-markets#Markets and risks#Events` expects the regime, trigger bands and return interval legible.
+## What works
 
-## Traced caller chain
+- `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts:94-147`) is a new public read that publishes `enabled`, `armedThisYear`, `triggerTempC` (35), `requiredHotDays` (5), `minDurationTicks` (20), current `hotDayStreak`, `annualProbability` (1/6 for heat_dome) and `pollinationLossPerDayPct` (severity midpoint 0.075 → 7.5%). [source-verified]
+- `get_disaster_campaign` (`events.ts:148-201`) publishes the active campaign schedule and `compoundFactor`. [source-verified]
+- `CALIBRATED_EXTREMES` (`calibrated-weather.ts:283-321`) carries the dome trigger, return interval `{min:6,max:6}` and severity bands. [source-verified]
+- Docs: `lat.md/events-markets.md#Markets and risks#Events`, `lat.md/weather.md#Weather and climate#Climate regimes`, `lat.md/validity.md#Validity#Calibration and performance`. [source-verified]
 
-`get_field_status`/`get_climate`/event reads → `observe-views.ts` weather-view `heatDome` block.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Weather view publishes `heatDome.armed/hotDayStreak/triggerTempC/requiredHotDays`.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] No return interval or magnitude bands in observation; weather view uses `dailyWeather`, not `weatherForRunDay`; `get_climate` absent from fallback JSON.
+- **D-06 (Low, partial):** `get_extreme_outlook` now supplies interval/magnitude that the stale audit said were missing — this portion is resolved. [source-verified] `get_climate` is still absent from `input-schema-fallbacks.json`, and observation still uses `dailyWeather` rather than the regime-aware authority. [source-verified]
 
 ## How to fix
 
-- Add interval/magnitude fields, regime-aware weather fallback, and `get_climate` to fallback JSON.
+Add `get_climate` to fallback JSON; make the outlook use `weatherForRunDay` so regime-adjusted streaks match settlement.

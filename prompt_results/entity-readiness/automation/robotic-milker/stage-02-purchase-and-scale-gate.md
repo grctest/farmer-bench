@@ -1,29 +1,22 @@
-# Stage 2 — Purchase and scale gate
+# Stage 2 — Purchase and scale gate (robotic milker, rerun3)
 
-**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
+Verified current: `buyAutomationAsset` rejects scale/cap/funds/duplicate, mints `AUTO-ASSET-<n>`, posts equipment/cash once. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `buyAutomationAsset` rejects `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | `automation-assets.ts`, `tools/registry/operations.ts#buyAutomationAsset` | source-verified |
-| Mints `AUTO-ASSET-<n>`, posts equipment/cash once | `automation-assets.ts` | source-verified |
-| Min 40 dairy head from persisted state; failed purchase posts nothing | `scaleFor` `automation-assets.ts`, profile `targetSpeciesIds` | source-verified |
-| `installGenerator` called where applicable | `automation-assets.ts` / `power-system.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Gates | `automation-assets.ts#buyAutomationAsset` (`SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`) | source-verified | pass |
+| Dairy-head scale | `scaleForAsset` with `targetSpeciesIds=['dairy_cow']` | source-verified | pass |
+| Duplicate guard | `ALREADY_INSTALLED` | source-verified | pass |
+| Single posting | `postLedgerEntry` equipment/cash once | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_automation` (kind, linkedHerdId).
-- **Registration/availability:** provider-visible; requires cash + dairy scale.
-- **Handler:** checks scale/cap/funds, mints id, posts ledger, optional generator.
-- **Engine mutation:** asset record; cash debited once.
-- **Scheduler/Night:** eligible for Night rule execution after binding.
-- **Persisted state/invariants:** asset id uniqueness; `state/invariants.ts:104`.
-- **Observation/alert:** purchase result + enabling tool.
-- **Ledger/NAV:** single equipment/cash posting; capital in NAV once.
-- **Exact symbols:** `buyAutomationAsset` `automation-assets.ts`; `scaleFor` `automation-assets.ts`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `buy_automation(assetKind:'robotic_milker', linkedId?)`.
+- **Handler:** all gates before posting; generator install not applicable to this kind.
+- **Ledger/NAV:** cash debited once; equipment NAV once.
 
-## §3 checks
+## Findings / now-fixed
 
-Rejection codes specific/non-destructive (pass). Dairy-head scale filter live (pass). Id/ledger once (pass). Failed purchase posts nothing (pass).
+- No current finding at this stage.

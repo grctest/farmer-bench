@@ -1,61 +1,70 @@
-# Findings and fixes — Lawyer (re-run 2026-11-28)
+# Findings and fixes — Lawyer (paid specialist) (re-run 2026-11-28)
 
-Source-first re-audit. Every gap was re-verified against current `src/`; resolved items are marked **NOW-FIXED**. Severity rubric as in the prompt.
+**Verdict: Partially functional.** Contract-review verdict, fee and lag are live and now gate several sale outlets; naming, ready alerts, silent forfeiture on cancel and two un-gated outlets remain.
 
-| ID | Severity | Status |
-|---|---|---|
-| S-01 | Medium | OPEN |
-| S-02 | Medium | OPEN |
-| S-03 | Medium | OPEN |
-| S-04 | Medium | OPEN |
-| LAW-05 | Medium | OPEN |
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-## S-01 — `request_consultation` is an alias, not a provider-visible schema entry (Medium, OPEN)
+Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
-**Evidence:** `src/farmbench/tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES:29-31` maps `request_consultation -> manage_consultation`; `findTool` resolves it (`registry.ts:674-676`), but `providerVisibleTools` returns only registered tools (`:736-738`) and `exportToolSchemas` projects that list (`:802-822`), exposing `manage_consultation` only. **source-verified.**
+| ID | Severity | Status | Finding |
+|---|---|---|---|
+| S-01 | Medium | OPEN | `request_consultation` is an alias, not a provider-visible schema entry |
+| S-03 | Medium | OPEN | Ready lawyer reply emits notice but no advisory alert naming the next tool |
+| S-04 | Medium | OPEN | Lawyer cancellation forfeits the fee silently with no receipt |
+| LAW-06 | Medium | OPEN | Blocked contract verdict is still omitted by spot and specialty sale outlets |
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` — register the documented name as a provider-visible entry, or update the docs/prompt to the canonical `manage_consultation action=request`.
+## Findings in detail
 
-**Positive regression scenario:** A provider listing schemas sees the documented `request_consultation` name.
+### S-01 — `request_consultation` is an alias, not a provider-visible schema entry (Medium, OPEN)
 
-**Negative regression scenario:** A provider listing schemas cannot find the documented name and must discover the alias.
+**Evidence (source-verified).** `tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES:29-31`; `findTool` resolves it (`registry.ts:675-677`) but `providerVisibleTools`/`exportToolSchemas` use `nonPlaceholderTools()` (`:741,819`).
 
-## S-02 — booking standing is granted at request time but not reversed on cancellation (Medium, OPEN)
+**Fix (exact file/symbol).** Register the documented name in `consultationToolEntries` or update docs to the canonical `manage_consultation action=request`.
 
-**Evidence:** `requestConsultation` applies `+1` to persisted standing for vet/agronomist/cropConsultant/nutritionist (`consultation.ts:466-498`). `advanceConsultationNight` now applies a settlement delta of `-1` for `seek_second_opinion` and `+1` otherwise (`:642-667`) — partial improvement — but `cancelConsultation` (`:1300-1355`) deletes the record with no matching `-1`, so a book+cancel cycle ratchets standing. **source-verified.**
+**Positive regression scenario.** Provider schema listing includes `request_consultation`.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#cancelConsultation` — mirror the booking delta with a single `-1` for the same counterparty keys when the cancelled record had granted it.
+**Negative regression scenario.** Provider sees only `manage_consultation`.
 
-**Positive regression scenario:** Cancel-before-reply leaves standing at its pre-booking value.
+### S-03 — Ready lawyer reply emits notice but no advisory alert naming the next tool (Medium, OPEN)
 
-**Negative regression scenario:** Repeated book+cancel cycles raise standing without a delivered consultation.
+**Evidence (source-verified).** `consultation.ts#consultationAlerts:1215-1290` gives resolved-advice alerts only to agronomist/crop (`:1251-1271`); due replies post `CONSULT_REPLY_READY` at `:630-639`.
 
-## S-03 — ready replies emit a notice but no advisory alert naming the next tool for most specialists (Medium, OPEN)
+**Fix (exact file/symbol).** Emit a freshness-checked resolved alert for lawyer naming `consultEnablingTool`.
 
-**Evidence:** `src/farmbench/engine/consultation.ts#consultationAlerts` emits ready-advice alerts only for `agronomist`/`crop` (`:1251-1271`) and expiry alerts for `union_rep` (`:1272-1289`); pending alerts call `consultEnablingTool` on an unresolved record, returning the status tool (`:1234-1250, 1001-1016`). `CONSULT_REPLY_READY` is posted at `:630-639`. **source-verified.**
+**Positive regression scenario.** A fresh contract review appears in observation with its verdict and next tool.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#consultationAlerts` and `#consultEnablingTool` — emit a resolved-reply alert for every specialist whose reply is fresh, using the persisted suggestion to name the next enabling tool.
+**Negative regression scenario.** Only a generic notice appears; agent must re-open status.
 
-**Positive regression scenario:** A resolved vet/nutritionist/accountant/lawyer reply appears in observation with its suggestion and next tool.
+### S-04 — Lawyer cancellation forfeits the fee silently with no receipt (Medium, OPEN)
 
-**Negative regression scenario:** The agent sees only a generic notice plus a status call and must re-open status to learn the suggestion.
+**Evidence (source-verified).** `consultation.ts#cancelConsultation:1312-1348` sets `refundable` only for accountant/union_rep; other specialists delete the record with no ledger or receipt entry. The policy is disclosed in the tool description (`tools/registry/consultation.ts:138`) but no forfeiture posting exists.
 
-## S-04 — cancellation refunds only accountant and union-rep; other specialists forfeit silently (Medium, OPEN)
+**Fix (exact file/symbol).** Post a documented forfeiture/reversal entry in `cancelConsultation` for every specialist, or publish an explicit per-specialist forfeiture receipt.
 
-**Evidence:** `src/farmbench/engine/consultation.ts#cancelConsultation` sets `refundable = (accountant || union_rep) && costCents > 0` (`:1312-1315`); other specialists delete the record with no ledger reversal (`:1335-1349`). The policy is now published in the tool description (`tools/registry/consultation.ts:138`), which mitigates disclosure but still leaves no forfeiture receipt. **source-verified.**
+**Positive regression scenario.** A cancelled lawyer consult has a balanced, visible fee outcome.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#cancelConsultation` — make the refund policy explicit and published per specialist and post a documented forfeiture entry (or refund) for every specialist.
+**Negative regression scenario.** The 30,000c debit remains with no receipt or explanation.
 
-**Positive regression scenario:** A cancelled vet/lawyer/agronomist/nutritionist consult has a visible, balanced fee outcome.
+### LAW-06 — Blocked contract verdict is still omitted by spot and specialty sale outlets (Medium, OPEN)
 
-**Negative regression scenario:** The fee debit remains with no receipt, record or explanation of the forfeiture.
+**Evidence (source-verified).** `contractReviewBlock` now gates `markets.ts:139,580,773` and `market-channels.ts:371`, but `markets-specialty.ts` and `markets-tool-sell-spot.ts` call `lienSaleGuard` without it (repo-wide scan), so the same blocked contract can settle on those outlets.
 
-## LAW-05 — legal-review verdict is bound into one sale outlet, not every contract-sensitive outlet (Medium, OPEN)
+**Fix (exact file/symbol).** Call `contractReviewBlock(state)` beside `lienSaleGuard` in `markets-specialty.ts` and `markets-tool-sell-spot.ts` sale handlers.
 
-**Evidence:** `contractReviewVerdict` is now state-derived and persisted (`consultation.ts:118-128,597-599,1135-1190`), but `contractReviewBlock` is consumed only at `src/farmbench/tools/registry/market-channels.ts:371`. `lienSaleGuard` is widely wired (e.g. `markets.ts:140,562,742`, `markets-tool-sell-spot.ts:175`) but is a lender guard, not the lawyer verdict. **source-verified.**
+**Positive regression scenario.** A blocked verdict is honoured by every contract-sensitive outlet.
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/markets.ts`, `markets-tool-sell-spot.ts`, `markets-specialty.ts` — call `contractReviewBlock(state)` alongside `lienSaleGuard` in each contract-sensitive sale outlet, or narrow the advertised claim to market channels.
+**Negative regression scenario.** A blocked verdict stops one channel while spot/specialty settle.
 
-**Positive regression scenario:** A blocked legal verdict is honoured by every contract-sensitive sale outlet.
+## Now-fixed items (claimed gaps that no longer reproduce)
 
-**Negative regression scenario:** A blocked verdict stops one channel while other outlets settle the same contract.
+### LAW-05 — Contract-review verdict bound to one outlet only — now multi-outlet — NOW-FIXED
+
+**Evidence (source-verified).** Current `consultation.ts#contractReviewVerdict:119-128` is state-derived and persisted (`:597-599`), and `contractReviewBlock` is consumed at `markets.ts:139,580,773` plus `market-channels.ts:371`. The original "one outlet" claim no longer reproduces; the residual coverage gap is LAW-06.
+
+This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
+
+### S-02 — Booking standing granted at request is now reversed on cancellation — NOW-FIXED
+
+**Evidence (source-verified).** `consultation.ts#cancelConsultation:1350-1384` (commit `54238115`) applies matching `-1` deltas for vet/agronomist+cropConsultant/nutritionist; the prior ratchet gap no longer reproduces.
+
+This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.

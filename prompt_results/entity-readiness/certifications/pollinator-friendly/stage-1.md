@@ -1,46 +1,36 @@
-# Stage 1: Identity and catalog
+# Stage 1 — Identity and catalog (`pollinator_friendly` re-run)
 
-This document audits the **identity and catalog** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+**Stage verdict:** Partially functional — catalog/profile source-verified; reachability honest; observation drift remains.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Persona / evidence record.** Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
 
-## End-to-end trace (current source)
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
-| Trace field | Current source value | Evidence |
+## Complete trace (tool → handler → engine → settlement)
+
+| Gate | Current reality | Evidence class |
 |---|---|---|
-| Public tool / schema | `get_certifications` phase `*`, read-only (`tools/registry/certification.ts:337-439`); catalog definitions via `definitionsFrom:31-38` | source-verified |
-| Catalog row | `catalog/data/certifications/certifications.json:112-131` — id `pollinator_friendly`, `pollinator`, 6% premium, 1000¢/acre fee, 1 annual record, 7 covered crops | source-verified |
-| Reachability predicate | `certificationUnreachableThisRun` `certifications.ts:176-181` — `0*365 > 365-day` is false for all reachable days | source-verified |
-| Status derivation | `certificationStatus:69-95` / `certificationStatusFromState:104-130`; `certified` at enrolment for zero transition | source-verified |
-| Enrolment seq | `createCertificationApplication:697-734` precomputes `certifiedAt` from `transition_years` | source-verified |
-| Persistence / invariant | `extendedSystems.certifications.applications`; `assertCertifications` `invariants-extra.ts:804-840` | source-verified |
-| Observation | `credentials.certifications` `observe-views.ts:918-1016`; no payment day exists in source | source-verified |
-
-## Gate assessment
-
-Exposed: the catalog row loads once (no duplicate id in `certifications.json`) and `get_certifications` publishes it with `reachableThisRun:true`. Reachable/executed: not a tool-loop stage; identity is consumed by every later stage. Effective: zero transition makes the in-year premium claim possible. Evidence: source-verified.
-
-**Stage verdict:** Fully functional (source-only)
+| Exposed | `get_certifications` (`certification.ts:340-439`) publishes all programs; exactly one `pollinator_friendly` definition: catalog row plus deduped engine fallback (`certifications.ts:163-173`). | source-verified + committed-artifact |
+| Reachable | REACHABLE: transition_years 0 → certified at enrolment. | source-verified + committed-artifact |
+| Executed | Catalog loader feeds `definitionsFrom(context)` (`certification.ts:31-38`). | source-verified |
+| Effective | Terms: 6%, 1,000¢/acre, 1 record(s), 15% audit, 0 transition year(s) (`certifications.json:120-141`). | committed-artifact |
+| Observable | `get_certifications.availablePrograms` publishes terms and `reachableThisRun` (`certification.ts:356-370`). | source-verified |
+| Settled | No settlement at identity stage; `activeCertifications:193-217` gates on certified status. | source-verified |
+| Repeatable | Catalog row is authoritative because the fallback appends only when absent. | source-verified |
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Public tool / schema | `get_certifications` | source-verified |
-| Catalog row | `catalog/data/certifications/certifications.json:112-131` | source-verified |
-| Reachability predicate | `certificationUnreachableThisRun` | source-verified |
-| Status derivation | `certificationStatus:69-95` | source-verified |
-| Enrolment seq | `createCertificationApplication:697-734` | source-verified |
-| Persistence / invariant | `extendedSystems.certifications.applications` | source-verified |
-| Observation | `credentials.certifications` | source-verified |
+| Claim | Source symbol | Class | Status |
+|---|---|---|---|
+| Catalog identity and terms | `certifications.json:120-141` | committed-artifact | Reproduces |
+| Exactly one definition | `certifications.ts:163-173` | source-verified | Reproduces — CER-06 resolved |
+| get_certifications exposure | `certification.ts:340-439` | source-verified | Reproduces — CER-04 resolved |
+| Reachability claim honest | `certifications.ts:175-181; certification.ts:122-142,366-369` | source-verified | Reproduces |
 
-## Findings raised by this stage
+## Analysis
 
-None.
+REACHABLE: transition_years 0 → certified at enrolment. `certificationPracticeReady:355-371` accepts any covered crop stand or field-history entry; no low-drift spray ticket or habitat acreage is read (PF-N1).
 
-## Now-fixed / resolved (not current defects)
+## Findings carried by this stage
 
-- **PF-01 (prior report) — RESOLVED.** The catalog row now has `transition_years: 0` (`certifications.json:115`), so `certificationUnreachableThisRun` (`:176-181`) is false at every reachable day and `createCertificationApplication` sets `status:'certified'` immediately (`:718-722`). The former Critical 2-year-unreachable finding is removed.
-- **Prior PF-04 (hidden per-year requirement) — RESOLVED.** `get_certifications` now publishes `annualRecordRequirement` and `expectedRecords` (`tools/registry/certification.ts:356-405`), so the per-year duty is disclosed; only the enrolment payload gap remains (reissued as PF-N4/Low).
-- **Prior PF-05 (no certification slice in compact observation) — RESOLVED.** `credentials.certifications` is now emitted with status, `recordsComplete`, crops and `enablingTool` (`observe.ts:1538-1572`, `observe-views.ts:918-1016`); no payment-day field exists because the premium is sale-time, not a dated payment.
-- **Prior PF-06 (stale prior findings) — RESOLVED** by this rewrite; current findings cite only symbols present in the current tree.
+CER-03

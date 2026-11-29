@@ -1,27 +1,17 @@
-# Stage 1 — Orientation — minimum-input flower farmer
+# Stage 1 — Orientation (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, opening scenario `standard`, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+The agent can read the input market, stand/quality state, no-input options, and the next enabling tool before buying anything.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `get_input_market`, `get_field_status`, `get_profit_levers`, `get_observation` | `tools/registry/inputs.ts#inputsToolEntries`, `tools/registry/observability.ts#observabilityToolEntries` | single registrations; provider-visible | source-verified |
-| Reachable | cheapest seed lots | `catalog/data/products/seed.json` (`seed-cut_flowers`, `seed-sunflower_flowers`) | flower seed SKUs exist with provisional prices | committed-artifact |
-| Reachable | stand / quality state | `engine/flower-contract.ts#FLOWER_SALE_UNIT`, `engine/flower-quality.ts#evaluateFlowerQuality` | `bunch` unit and state-derived grade | source-verified |
-| Reachable | no-input options | `engine/agronomy.ts#fieldPestQuality` | generic pest/quality state observable | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| input market visible | `get_input_market` in `tools/registry/inputs.ts#inputsToolEntries`; `engine/input-market.ts#placeInputOrder` reads | source-verified | supported |
+| field stand/quality visible | `get_field_status`, `observabilityToolEntries` (`tools/registry/observability.ts`) | source-verified | supported |
+| flower margin/cull/enabling tools visible | `engine/flower-enterprise.ts#flowerEnterpriseObservation` (`lat.md/flowers.md:47`) | source-verified | supported |
+| consolidated observation | `engine/observe.ts#buildObservation`, `get_observation` | source-verified | supported |
+| profit levers incl. no-input | `get_profit_levers` (observability) | source-verified | supported |
 
-## Trace
+**Trace:** registry entries → `TOOL_REGISTRY`, provider-visible via `providerVisibleTools`, schemas via `exportToolSchemas`; availability via `availableToolsForState`; dispatch via `runner/dispatcher.ts#invokeTool` with `validateToolArgs` and `normalizeToolArgKeys`. All four reads are phase-`*`/read-only and require no purchase, so orientation is reachable at tick 0 of `buildStartingState`. Idempotency is read-only. Observation/alert is the readout itself; no ledger/NAV mutation.
 
-- **Exposed / reachable:** seed prices and crop/quality state are discoverable before purchase.
-- **Executed / effective:** reads are state-derived; dispatcher path source-verified only.
-- **Observable:** generic alerts; no lean/no-cooler or low-grade-specific readout (MI-05, MI-06).
-- **Settled / repeatable:** n/a to a read stage.
-
-## Gaps
-
-- AUD-01 (High) stale premise; MI-05 (Medium) no no-cooler mode readout; MI-06 (High) no cull-outlet disclosure.
-
-## Verdict rationale
-
-Discovery works for seed, unit and grade; persona-specific lean/cull disclosure is missing.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

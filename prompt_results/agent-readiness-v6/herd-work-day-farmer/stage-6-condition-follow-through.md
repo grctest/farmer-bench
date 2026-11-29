@@ -1,41 +1,40 @@
-# Stage 6 — Condition follow-through
+# Stage 6 — Condition follow-through (Herd-work-day farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/herd-work.ts + livestock registry; schema: condition modes take no caller score | source-verified |
-| Reachable | Partially functional | livestock domain | source-verified |
-| Executed | Partially functional | bodyConditionScore/bcsTrend/feedHazardTrigger (engine/livestock-depth.ts), conditionDrift (livestock-reserves.ts); Night caller: advanceHerdForTick (engine/livestock-tick.ts) | source-verified |
-| Effective | Partially functional | Condition drift and hazard triggers derive from persisted state | source-verified |
-| Observable and recoverable | Partially functional | feedHazardLotNotice (livestock-depth.ts:116) -> advanceHerdForTick (:1107); source symbols: tools/registry/herd-work.ts + livestock registry | source-verified |
-| Settled and durable | Partially functional | No direct cash; state/invariants: bodyConditionScore/bcsTrend persisted | source-verified |
-| Repeatable and economical | Partially functional | feedHazardTrigger is now called by feedHazardLotNotice, which has a live Night caller in livestock-tick.ts:1107 and uses uniqueNoticeId; stale HW-04 'no production caller' is resolved. source-verified. | source-verified |
+- **Public tool/action:** track_condition mode=start/stop, get_welfare_report, manage_livestock inspect/reserves/feed, get_herd_status
+- **Registration / availability / phase:** M/A/E for mutations; bounded history
+- **Handler → engine mutation:** track_condition handlers → livestock-depth.ts#bodyConditionScore#bcsTrend → livestock-tick.ts#advanceHerdForTick
+- **Scheduler / Night caller:** feedHazardLotNotice runs Night (HW-04 resolved)
+- **Persisted state and invariants:** bodyConditionScore/bcsTrend/conditionDrift persisted; hazard notices bounded
+- **Observation / alert:** welfare/herd status expose condition and feed hazard
+- **Ledger / NAV settlement:** condition affects growth/reserves/mortality and sale value through shared seams
+- **Exact source symbols:** engine/livestock-depth.ts#bodyConditionScore#bcsTrend#feedHazardTrigger; engine/livestock-reserves.ts#conditionDrift; engine/livestock-tick.ts#advanceHerdForTick
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | track_condition mode=start/stop, get_welfare_report, manage_livestock action=inspect/reserves/feed, get_herd_status | source-verified |
-| Exact schema (aliases / required / alternatives) | condition modes take no caller score | source-verified |
-| Registration entry (exactly one) | tools/registry/herd-work.ts + livestock registry | source-verified |
-| Availability predicate | livestock domain | source-verified |
-| Handler | bodyConditionScore/bcsTrend/feedHazardTrigger (engine/livestock-depth.ts), conditionDrift (livestock-reserves.ts) | source-verified |
-| Engine mutation | Condition drift and hazard triggers derive from persisted state | source-verified |
-| Scheduler / Night caller | advanceHerdForTick (engine/livestock-tick.ts) | source-verified |
-| Persisted state and invariants | bodyConditionScore/bcsTrend persisted | source-verified |
-| Observation / alert | feedHazardLotNotice (livestock-depth.ts:116) -> advanceHerdForTick (:1107) | source-verified |
-| Ledger / NAV settlement | No direct cash | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-feedHazardTrigger is now called by feedHazardLotNotice, which has a live Night caller in livestock-tick.ts:1107 and uses uniqueNoticeId; stale HW-04 'no production caller' is resolved. source-verified.
+- **Exposed:** single registration per tool.
+- **Reachable:** opening herd/enable prerequisites apply.
+- **Executed:** handlers mutate condition state; Night hazard caller live.
+- **Effective:** real weight/condition reach welfare and growth.
+- **Observable and recoverable:** bounded history and hazard alerts disclosed.
+- **Settled and durable:** settlement uses persisted condition.
+- **Repeatable and economical:** repeatable; no season run.
 
-## Now-fixed items recorded here
+## Findings touching this stage
 
-- **HW-04 [RESOLVED]** — Feed-hazard trigger now has a production caller
+- **HW-04 [RESOLVED]** feed-hazard trigger has a live Night caller — no longer reproduces.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

@@ -1,7 +1,12 @@
 # Stage 2 — Housing and siting
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Pasture/hay-barn capacity and grazing rotation are live state; THI heat is disclosed via weather tools.
 
-Best: managed pasture plus hay barn; worst: overstocked/overgrazed pasture, over-cap barn, flood/heat-prone site. `HERD_HOUSING_CAPS.beef_cow_calf = 40` (`livestock-constants.ts:53`) mirrors the buy cap and is consumed by tick/welfare (`livestock-tick.ts:235,891`, `livestock-welfare.ts:93`). Grazing rotation is real state: `grazing.ts#PADDOCK_REST_DAYS_REQUIRED = 21`, `RESIDUAL_MIN_CM = 8`, `checkRotation`/`grazePaddock`/`restPaddockGrowth` with `PARASITE_DECAY_PER_REST_DAY = 0.95` (`lat.md/livestock-systems.md#Housing and grazing:51-55`), and overstocking lowers condition via `housing-grazing.ts#overstockingConditionPenalty`.
+| Claim | Evidence | Source |
+|---|---|---|
+| `HERD_HOUSING_CAPS.beef_cow_calf = 40` | source-verified | `livestock-constants.ts:52`, `buyLivestock:1459` |
+| Grazing rotation live | source-verified | `grazing.ts`, `registry/housing.ts:789,813,854` |
+| Overgrazing cuts forage → condition | source-verified | `grazePaddock` residual/ceiling (`:264-267`), tick intake |
+| THI/heat disclosure | source-verified | `weatherForRunDay`, `observe-alerts.ts:1784-1788` |
 
-Heat/THI is computed from shared weather (`heatIntakeFactor` at tick) and `observe-views.ts#heatStressIndex`; the dedicated breeding-side penalty is C-F1. Barn capacity and facility choice reach `buyLivestock` through `facilityId` (`:1582-1599`).
+No runtime probe.

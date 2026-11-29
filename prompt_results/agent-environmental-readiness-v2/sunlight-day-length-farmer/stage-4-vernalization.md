@@ -1,25 +1,19 @@
 # Stage 4 — Vernalization
 
-**Verdict: Partly functional: a real chill accumulator, not a hard gate.**
+## What the agent needs
 
-## Design intent
+Winter/requirement crops must accumulate vernalization days and hard-gate stem extension until satisfied.
 
-`lat.md/crops.md#Crop development` expects winter crops to accumulate vernalization and gate stem extension until satisfied.
+## What works
 
-## Traced caller chain
+- Chill is cumulative and irreversible (`agronomy.ts:1494-1501`, `phenology.ts:912-941`); `vernalizationProgress` and `vernalizationSatisfied` are real and published by `get_field_status` (`tools/registry/observability.ts:899-925`). [source-verified]
+- `effectiveGddForDay` scales thermal GDD by the vernalized fraction (`phenology.ts:996-1002`), so an unsatisfied crop accrues less development. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Crop development`. [source-verified]
 
-Nightly `24 × (soilTemp<7 ? 1 : 0.15)` (`agronomy.ts:1494-1501`) → `stand.vernalizationHours` → `vernalizationProgress`/`vernalizationSatisfied` → `get_field_status`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Chill is cumulative and irreversible (`phenology.ts:605-611`).
-- [source-verified] A discrete `vernalizationSatisfied()` is published (`observability.ts:899-925`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `effectiveGddForDay` uses the continuous multiplier; `stageForGdd` has no `vernalized` argument, so the boolean never gates `vegetative → flowering` (`phenology.ts:433-447,996-1014`).
-- [source-verified] `WINTER_WHEAT_CHILLING_HOURS=600` hardcoded and an elapsed-days fallback remains (`agronomy.ts:179,659-679`).
+- **S-04 (High):** there is no hard stage gate. `stageForGdd` (`phenology.ts:433-447`) has no `vernalized` flag; `vernalizationSatisfied` is a boolean readout only. The 600-hour requirement is hardcoded (`agronomy.ts:178`) and an elapsed-days fallback remains, so a satisfied boolean never blocks `vegetative → flowering`. [source-verified]
 
 ## How to fix
 
-- Store the catalog requirement on `CropStand`, persist a `vernalized` boolean, gate `vegetative → flowering`, retire the elapsed-days fallback.
+Persist a catalog-derived `vernalized` boolean on `CropStand` and gate the `vegetative → flowering` transition on it; retire the elapsed-days fallback and source required chill hours from the catalog.

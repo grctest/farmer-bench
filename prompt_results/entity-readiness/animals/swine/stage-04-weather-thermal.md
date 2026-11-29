@@ -1,29 +1,24 @@
-# Stage 4 — Weather and thermal conditions
+# Stage 4 — Weather and thermal (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: heat intake consumes persisted temperature/ventilation/density and flows into gain and welfare; thermal notices are observable. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `heatIntakeFactor` consumes persisted temp/ventilation/density | `engine/livestock-ration.ts:800`, `livestock-tick.ts:236-237` | source-verified |
-| Reduced intake flows into gain and `herdWelfare` | `livestock-tick.ts`, `livestock-welfare.ts:88-133` | source-verified |
-| Heat event published in observation | `engine/observe-alerts.ts` | source-verified |
-| Ventilation/water intervention mutates state next tick | `livestock-tick.ts:236`, `livestock-ration.ts:800` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Persisted thermal inputs | `livestock-ration.ts#heatIntakeFactor` (temperature, ventilation, head/housing density) | source-verified | pass |
+| Intake → gain/welfare | `livestock-tick.ts#advanceHerdForTick`, `livestock-detail-tick.ts#advanceHerdDetail`, `livestock-welfare.ts#herdWelfare` | source-verified | pass |
+| Heat observation | `observe.ts#buildObservation`, `observe-alerts.ts` | source-verified | pass |
+| Ventilation/water intervention persists | `manage_livestock action:microclimate/water`; `livestock-welfare.ts` persisted microclimate | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** forecast tools + `husbandry_task` ventilation/water levers.
-- **Registration/availability:** weather provider-visible; levers require owned herd.
-- **Handler:** `heatIntakeFactor` reads seeded weather and persisted ventilation/density; tick applies intake.
-- **Engine mutation:** gain/reserves/health and welfare change with thermal state.
-- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** thermal state, health, condition; `state/invariants.ts:104`.
-- **Observation/alert:** heat warning with next enabling tool in `observe-alerts.ts`.
-- **Ledger/NAV:** effect via herd value only; no cash post.
-- **Exact symbols:** `heatIntakeFactor` `livestock-ration.ts:800`; `advanceHerdForTick` `livestock-tick.ts`; `herdWelfare` `livestock-welfare.ts:88`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:microclimate` (`airflowHours`, `shelterKind`), `action:water`.
+- **Handler:** writes persisted microclimate/water state; no caller thermal label accepted.
+- **Night caller:** tick reads `dailyWeather` plus persisted ventilation/density to compute `heatIntakeFactor`.
+- **Persisted state:** herd microclimate and reserve water; invariants on stock.
+- **Observation/ledger:** thermal alerts published; no direct cash effect except through production.
 
-## §3 checks
+## Findings / now-fixed
 
-Heat wave depresses intake/gain and is observable (pass at source). Intervention changes persisted thermal state on next tick (pass). No caller label accepted for weather (pass).
+- No current finding at this stage. SW-07's ventilation chore remark is a doc-level note (see stage 7).

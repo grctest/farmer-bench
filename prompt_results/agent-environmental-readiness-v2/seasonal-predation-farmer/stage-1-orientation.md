@@ -1,14 +1,28 @@
-# Stage 1 — Orientation (seasonal predation)
+# Stage 1 — Orientation
 
-## Intent
+Purpose: check the agent sees seasonal risk. **Verdict: partial**
 
-`lat.md/livestock.md` and `lat.md/community-welfare.md` intend that the agent sees the calendar, seasonal predator band, herd exposure and housing/hygiene status before losses land.
+## Design intent
 
-## Verified implementation
+`lat.md/livestock.md#Herds`:11; `lat.md/events-markets.md#Events`:25.
 
-- `buildObservation` declares `predationRiskBand`, `daysToPeak`, `historicalEvents` (`engine/observe.ts:927-929`). `source-verified`.
-- `projectHerdBlocks` calls `predationRiskView(state, seed)` (`observe-views.ts:2104`) and derives `predationRiskBand` from `risk.nightlyRiskPct` (`:2249-2254`), plus `daysToPeak` and `historicalEvents` (`:2255-2256`). `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:1980-1984` seasonal band `[source-verified]`.
+- `livestock.ts:355-368` resolves event flags but observation omits them `[source-verified]`.
 
-**Works.** The prior high-severity "historical band" defect is resolved; the agent now gets a forward seasonal risk signal.
+## What works
+
+The seasonal band is forward-looking and seeded.
+
+## What is broken or missing for an AI agent
+
+Active raid/wildlife flags are invisible to the agent.
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+All `[source-verified]`.

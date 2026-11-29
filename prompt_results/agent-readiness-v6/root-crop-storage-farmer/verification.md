@@ -1,28 +1,35 @@
-# Verification — Root-crop storage specialist
+# Verification — Root-crop storage specialist (potatoes and sugar beets)
 
-Current-source re-audit (batch 064). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
 ## Method and labels
 
-- **source-verified**: direct reads of `lat.md/` docs and named registry/engine symbols with live-caller searches.
-- **committed-artifact**: reference baseline marks seeds 1–3 unprofitable; not proof of runtime.
-- **historical**: prior leads retained only where reconfirmed.
-- **runtime-probed**: none (no dispatcher probe, test chain, or model provider).
+- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
+- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
+- **historical** — prior leads retained only where current source reconfirms them.
+- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
 
 ## Per-finding re-verification
 
 | Finding | Prior status | Current-source check | Result |
 |---|---|---|---|
-| F24-01 | Open (High) | `storage.ts#store_root_crop` still derives `clampCondition` from caller input, defaulting to `protected` when omitted, and persists it with no protection-specific gate; multiplier table unchanged. | **Still open (refined: default `protected`)** |
-| V24-01 | Fixed | `rootHoldingWindowStatus` and `ROOT_HOLDING_WINDOW_EXCEEDED` have observation callers. | **Remains fixed** |
-| Single shrink writer | Wired | `advanceStoredCropQuality` is the only root-shrink path; grain drying/bin prep not applied to root lots. | **Confirmed** |
-| Root structure gate | Wired | `findOrCreateRootStructure` enforces capacity and unit compatibility for storage. | **Confirmed** (not protection-specific) |
+| F24-01 | Open (High) | Direct read of `storage.ts#store_root_crop` still shows caller `clampCondition`/`frostProtection` persisted with `protected` default; `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` applies it with no protection-specific gate. | Still open (refined to note the default) |
+
+## Symbol and caller checks
+
+| Checked symbol / behavior | Current-source result | Class |
+|---|---|---|
+| potatoBlightQuality / potatoCureOutcome / sugarBeetQuality | Live in `engine/crop-quality.ts`, called from harvest completion. | source-verified |
+| advanceStoredCropQuality live callers | `engine/agronomy.ts`, `engine/market-system.ts`, `engine/state/storage-state.ts`. | source-verified |
+| rootQuantityCwt / rootOccupancyCwt | Live in `engine/storage-logistics.ts`; cwt/t conversion validated. | source-verified |
+| Grain drying not applied to roots | `safeStorageMoisture`/`binPrepSpoilageMultiplier` are grain-only; no root-lot caller found. | source-verified |
 
 ## Claims deliberately not made
 
-- No claim that a plant/harvest/store/sell dispatcher sequence executed successfully.
-- No claim of persona profitability; economics unverified and reference unprofitable.
+- No assertion that any dispatcher path executed successfully at runtime.
+- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
+- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
 
 ## Sources read
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`, `lat.md/environmental-systems.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`; and source files `tools/registry/storage.ts`, `tools/registry/operations.ts`, `tools/registry/markets-tool-sell-spot.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry-types.ts`, `engine/crop-quality.ts`, `engine/market-system.ts`, `engine/markets.ts`, `engine/market-sale-paths.ts`, `engine/crop-operations.ts`, `engine/harvest.ts`, `engine/application-constraints.ts`, `engine/drying.ts`, `engine/storage-logistics.ts`, `engine/scoring.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/state/invariants.ts`, `runner/dispatcher.ts`.
+lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/crop-operations.md, lat.md/crops.md, lat.md/marketing-channels.md, lat.md/events-markets.md, lat.md/enterprise-economics.md, lat.md/compliance-trade.md, lat.md/environmental-systems.md, lat.md/weather.md, lat.md/finance.md, lat.md/finance-night.md, lat.md/scoring.md; tools/registry/storage.ts, tools/registry/operations.ts, tools/registry/markets-tool-sell-spot.ts, engine/crop-quality.ts, engine/storage-logistics.ts, engine/markets.ts, engine/market-sale-paths.ts, engine/harvest.ts, engine/application-constraints.ts, engine/drying.ts, engine/scoring.ts, engine/observe-views.ts.

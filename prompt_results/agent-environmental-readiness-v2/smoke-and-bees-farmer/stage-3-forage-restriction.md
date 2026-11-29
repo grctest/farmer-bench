@@ -1,9 +1,15 @@
-# Stage 3 — Forage restriction (smoke and bees)
+# Stage 3 — Forage restriction (smoke-and-bees farmer)
 
-**Intent.** A smoke work-window flag should reduce bee flight / forage index (`lat.md/weather.md#Work windows`, `lat.md/livestock.md#Apiary`).
+**Purpose.** Does a smoke work-window flag reduce bee flight / `forageIndex` in the simulation?
 
-**Source-verified [S].** `apiary-quality.ts#forageIndex:358-408` multiplies by `smokeForageFactor(input.smokeIndex ?? 0)` at `:394`. `bees.ts:919-921` derives `smokeIndex` from the work window and passes it to `forageIndex` at tick (`:1096`) and settlement (`:1516`), so the restriction reaches honey gain and contract settlement.
+## What works
 
-**Runtime probe [R].** `forageIndex` with a smoke-restricted index is materially below the clean-air value; the same factor scales `forageScale` at pollination settlement (`bees.ts:1518`).
+`createApiarySystem` reads `state.extendedSystems.workWindow.today.smokeIndex` (or 80 when `wildfire_smoke` is active and no seam exists) (`bees.ts:924-928`), and passes it into `forageIndex` at the daily tick (`:1095-1103`) and contract settlement (`:1522-1530`). `forageIndex` multiplies by `smokeForageFactor(smokeIndex)` (`apiary-quality.ts:394`), which is 1 up to `SMOKE_FORAGE_ONSET_INDEX=35` and declines linearly to 0 at 100 (`:57-70`). Runtime probe: `smokeForageFactor(60) ≈ 0.615`, `(80) ≈ 0.308`. `forageWeather` then scales honey gain via `updateColony` (`bees.ts:330-343,1128`). Observation advisories publish smoke in `forageIndex` (`observe-views.ts:2080-2082`). `source-verified` + `runtime-probed`.
 
-**Findings.** No open finding at this stage — smoke curtails forage and reaches honey/pollination — confirmed live.
+## What is broken / missing
+
+No open finding. The smoke→flight→nectar link is live, not a dead end.
+
+## How to fix
+
+No fix required.

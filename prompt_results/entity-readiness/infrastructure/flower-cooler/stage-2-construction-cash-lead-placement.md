@@ -1,13 +1,26 @@
-# Stage 2 — Construction cash, lead and placement (flower cooler)
+# Stage 2 — Construction: cash, lead and placement
 
-**Intent.** A build action debits published construction cost once, applies lead time, creates a condition-100 structure with resale value, and refuses duplicate/blocked builds.
+**Stage verdict:** Partial (unreachable)
+**Findings:** F-C1, F-C4
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Build path | `STRUCTURE_BUILD_SPECS` (infrastructure-assets.ts 207-239) covers only barn/machine_shed; `buildFixedStructure`/`buildGrainBinStructure` (285-407) have no cooler variant | Fail (F-C4) |
-| Ledger | No cooler construction `postLedgerEntry` anywhere | Fail (F-C4) |
-| Placement | `infrastructureBlocksField` exists but no cooler placement calls it | Fail (F-C1/F-C4) |
+| Builder posts cost | `infrastructure-assets.ts#buildFlowerCoolerStructure 423-487` | source-verified |
+| Build tool enum | `tools/registry/structures.ts 315-323` | source-verified |
 
-**Evidence matrix:** build specs [source-verified F-C4]; ledger absence [source-verified F-C4]; no cooler structure row [source-verified F-C1].
+## Complete trace
 
-**Findings:** F-C4 (High), F-C1 (Critical). **Regression:** + (post-fix) build -> cash debited once, NAV rises by condition-priced basis; - duplicate build/ledger replay posts no second charge.
+- **Exposed:** builder debits `FLOWER_COOLER_CAPITAL_CENTS` once and creates condition-100 asset + resale basis
+- **Reachable:** no tool exposes the builder
+- **Executed:** unreachable
+- **Effective:** unreachable
+- **Observable:** no build result disclosed
+- **Settled:** posting exists but cannot fire
+- **Repeatable:** duplicate guarded in builder
+
+## Fix / next step
+
+Expose a build action; keep the single capital posting and add lead-time disclosure.

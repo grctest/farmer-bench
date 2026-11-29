@@ -1,28 +1,28 @@
 # Verification — Custom planting (re-run 2026-11-28)
 
-Persona adopted (not probed): fixed seed `farmbench` (handler fallback), ruleset `standard`, shipped opening farm with a real non-energy field and positive cash, horizon 365 days / 1,460 ticks / four phases. No dispatcher probe or model provider was run; runtime success is never claimed.
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only; no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report, not proof of current behavior), **runtime-probed** (none — no public-dispatcher probe was authorized), **historical** (superseded claim). Source-derived arithmetic can prove an impossibility but cannot prove a dispatcher path succeeds. No `bun test`, check chain or live provider was run.
 
-## Evidence labels and probe status
+## Evidence labels applied
 
-- **source-verified** — read directly from current `src/farmbench/**` and `lat.md/` on 2026-11-28; all line numbers are from that read.
-- **committed-artifact** — the 2026-11-27 files previously in this folder were used only as candidate claims; every claim was re-checked and stale content replaced.
-- **runtime-probed** — none. No `bun test`, no full `lat check` chain, no fixed-seed public-dispatcher probe and no live model provider was run (no operator authorization).
-- **historical** — the prior audit's findings that are now resolved: C-05 (Night cash gate) and a partial mitigation (no-till notice is shared across services) (specific Night no-till refusal).
+| Label | Use in this folder |
+|---|---|
+| source-verified | Every trace row, constant and finding re-read from current `src/farmbench` at audit time. |
+| committed-artifact | Prior dated audit reports, cited only as history; not proof of current behavior. |
+| runtime-probed | None. No public-dispatcher probe was authorized. |
+| historical | Superseded claims listed under Now-fixed. |
 
-## What was re-verified
+## What is verified
 
-1. Every named symbol in §4 of the prompt was located in current source with an exact line/symbol citation and live callers were searched exhaustively (`registry.ts`, `machinery.ts`, `contractor-capacity.ts`, `coop-system.ts`, `observe-views.ts`, `foundation.ts`, `commercial-helpers.ts`).
-2. Claimed gaps were accepted only if they still hold in current source; resolved claims were removed from the open list and marked NOW-FIXED with the current fixing symbol.
-3. Constants, rate algebra, capacity math, penalty/reputation factors and gated effects were re-derived from source rather than copied from the prompt.
-4. New gaps found during re-derivation (notably H-01) were added with an exact fix.
+- Service id `plant` is in `CONTRACTOR_SERVICE_IDS`; base 3200c/acre, peak week 6, spread 3, pool 30 crew-days, ceiling 8000c/acre are the values actually used (contractor-capacity.ts:32-99; commercial-helpers.ts:13).
+- The hire tool is exposed once, provider-visible, gated by `externalLaborAllowed`, and reaches `bookContractor` and the Night settlement path.
+- Rate and reputation arithmetic is source-derived: `contractorRate` and `reputationAdjustedContractorCapacityPct` are single authorities.
+- Every open finding was re-verified against current source; resolved findings are labelled NOW-FIXED and excluded from the open count.
 
-## What was NOT established
+## What remains unproved
 
-- No dispatcher reachability, provider tool-list delivery, replay success or 365-day terminal state is claimed: those require an authorized fixed-seed run.
-- Economic viability is **Not verifiable**: no season was run and neither the reference rate nor one seed establishes profitability.
-- No ledger posting, residue change or standing delta was observed at runtime; all such statements are source-verified structural facts only.
+- No fixed-seed 365-day dispatcher run was executed: runtime success, guard-path survivability and economic viability are **Not verifiable** from source alone.
+- The reference rate (3200c/acre base, 8000c/acre ceiling) does not establish entity profitability for any seed.
 
-## Source-only structural certainties
+## Scope compliance
 
-- Arithmetic identities (`0.8 + score/250`, `base x (1 + 1.5 x booked^2)` capped at 2.5x, `ceil(acres/10)` crew-days, nine-week horizon) are source-verified.
-- A missing caller (e.g. `nextWeekWithCapacity` on the `plant` booking path, or an `available` predicate on `hire_contractor`) is a source-verified structural finding.
+No source, test, catalog, configuration, `lat.md/`, prompt or golden/reference artifact was modified. Only the assigned deliverable folder was written.

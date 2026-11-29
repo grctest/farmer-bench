@@ -1,29 +1,23 @@
-# Stage 10 — When to harvest, sell and cull, price by grade
+# Stage 10 — When to harvest, sell and cull (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Findings HB-01, HB-03, HB-05.
+Verified current: every outlet applies grade/multiplier truth; withdrawal/health blocks honey sale; breach penalty real; 25000¢ hive value is acquisition capital, not repeated sale. Labour binding and rejection code remain (HB-01/HB-03). Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Sell honey at earned grade/multiplier; fulfil contracts at calibrated fee | `apiary-quality.ts:123/:650`, `bees.ts:1559-1562` | source-verified |
-| Too-early harvest above moisture limit downgraded | `apiary-quality.ts:123` | source-verified |
-| Queenless/mite-ridden/starved colony culled/requeened, not effective hive | `bees.ts:263/:667` | source-verified |
-| Caller cannot override grade/fee; 25000 hive value is asset at acquisition | `markets.ts:1284-1287`, `registry-livestock-bees.ts:176-215` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Grade/multiplier on all outlets | `apiary-quality.ts#honeyGradeFromHiveState`, `registry-livestock-sales.ts` | source-verified | pass |
+| Withdrawal/health block | `bees.ts#honeyWithdrawalUntilTick`, `livestock-health.ts#withdrawalTicksRemaining` | source-verified | pass |
+| Breach penalty | `apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE=0.25` | source-verified | pass |
+| Hive value asset at acquisition | `registry-livestock-bees.ts#establish` charges once | source-verified | pass |
+| Labour/rejection | HB-01, HB-03 | source-verified | open |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_bees action=harvest/grade`; contract accept/fulfil; `sell_product`.
-- **Registration/availability:** harvest requires grade gate; sale requires withdrawal clear.
-- **Handler:** `honeyGradeFromHiveState` (`:650`) derives grade; calibrated fee at settlement (HB-05); caller grade ignored.
-- **Engine mutation:** honey lot, cash/receivable, colony cull/requeen.
-- **Scheduler/Night:** settlement at Night (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** lot/contract state; `assertApiaryContracts`.
-- **Observation/alert:** grade/withdrawal/contract deadlines in `buildObservation`.
-- **Ledger/NAV:** multiplier × price, fee at calibrated band; hive value once.
-- **Exact symbols:** `honeyGradeFromHiveState` `apiary-quality.ts:650`; `effectiveHives` `bees.ts:667`; `buy_livestock` bee rejection `registry-livestock-sales.ts:1419` (HB-03).
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:harvest`, `sell_product`, pollination settlement.
+- **Handler:** grade/withdrawal from persisted state; no caller fee/grade override.
+- **Ledger/NAV:** one posting per sale; invariants prevent double sale.
 
-## §3 checks
+## Findings / now-fixed
 
-Same grade/multiplier truth across outlets (pass). Breach penalty real (pass). No caller override (pass). Harvest labour unbinding (HB-01) and rejection code drift (HB-03) remain.
+- HB-01/HB-03 carried here. No money-mint from repeated hive sale.

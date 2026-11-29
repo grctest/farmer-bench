@@ -1,32 +1,40 @@
-# Stage 10: Interaction with the crop and enterprise served
+# Stage 10 — Interaction with the crop and enterprise served (Potato planter (4-row))
 
-Entity: `potato_planter_4row` (Potato planter (4-row)). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-## Gate verdicts
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | source-only | source-verified |
-| Effective | Partial | source-verified |
-| Observable/recoverable | Partial | source-verified |
-| Settled/durable | Pass | source-verified |
-| Repeatable/economical | Not re-probed | runtime-probed (none) |
-
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
-| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-- `applyCropWorkOrderCompletion` books seed-piece population from catalog/data/crops/potato.json:33-43 (2200 lb/ac, `typical_final_stand_fraction: null`) through `seed-populations.ts`; no 0.955 corn stand factor applies.
-- `planterSeedErrorPct` / `applyCalibrationConsequences` move population error (machinery-system.ts:1020-1070); `potatoBlightQuality` (crop-quality.ts:93-96) and the 200 lb/ac N reference grade the persisted stand.
-- `CROP_SCOPE_MISMATCH` enforces [potato] at activation (machine-capability.ts:589-618).
+- **Public tool / exact schema:** `create_work_order` → crop effect on completion — schema operation/field/crop/acres; completion reads persisted field state
+- **Registration & availability predicate:** operation-gated work orders; crop scope checked at activation
+- **Handler:** `engine/crop-operations.ts#applyFieldOperationCompletion`, `engine/crop-completion.ts#applyCropWorkOrderCompletion`
+- **Engine mutation:** entity-specific crop/seam mutation (see identity note below)
+- **Scheduler / Night caller:** Night executes queued order, then `runTick` persists the effect
+- **Persisted state & invariants:** `state.fields[...]`; effect survives tick/phase boundary
+- **Observation / alert:** `buildObservation` reports before/after risk where modelled
+- **Ledger / NAV settlement:** yield/quality effect settles at harvest through persisted truth
+- **Exact source symbols:** `crop-operations.ts#applyFieldOperationCompletion`, `crop-completion.ts#applyCropWorkOrderCompletion`, `timing-curves.ts#crustingEmergenceLossFraction`
+- **Entity-specific reality at this stage:** No entity-specific deviation re-verified at this stage; the shared machinery loop applies.
 
-## Findings touching this stage
+## Evidence matrix
 
-- PLANTER-01 [Low] — Published order rate is catalog ac/h; condition scaling is applied later by the scheduler (see `findings-and-fixes.md`).
+| Gate | Current-source determination | Evidence class |
+|---|---|---|
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
+
+## Findings open at this stage
+
+No open finding is attributed to this stage on this re-run.
+
+## Non-claims
+
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

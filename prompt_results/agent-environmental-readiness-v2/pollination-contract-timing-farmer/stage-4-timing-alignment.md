@@ -1,12 +1,15 @@
-# Stage 4 — Timing alignment (pollination-contract timing)
+# Stage 4 — Timing alignment (pollination-contract-timing farmer)
 
-**Intent.** The agent must be able to tell whether rental window and actual crop flowering overlap (`lat.md/crops.md`).
+**Purpose.** Can the agent tell whether the rental window overlaps actual crop flowering?
 
-**Source-verified [S].** `phenology.ts#stageForGdd:433` labels flowering at the calibrated GDD fraction; `registry-apiary-contracts.ts:108-137` uses projected flowering to build the window and exposes a basis string. At settlement `bees.ts:1467-1478` checks `stand.stage === 'flowering'` OR `stageForGdd(stand.gddAccrued, stand.gddTarget) === 'flowering'`, plus `bloomOverlapDays > 0`.
+## What works
 
-**Runtime probe [R].** `stageForGdd` is a live pure function consulted at settlement — a misaligned window (no flowering during the rental) yields zero delivered colonies and the booking-fee branch.
+Each tick, `contractsWithOverlap` increments `bloomOverlapDays` for an accepted contract when any assigned colony's seam field is in `floweringFieldIds` (`bees.ts:1352-1372`). `floweringFieldIds` uses `stand.stage === 'flowering'` or `stageForGdd(stand.gddAccrued, stand.gddTarget) === 'flowering'` (`:897-912`). `ApiaryObservation` publishes `bloomOverlapDays` and `deliveryBasis` for the agent (`observe-views.ts:2107-2114`). Offers advertise `settlementRisk` from the same GDD stage (`registry-apiary-contracts.ts:117-138`). `source-verified`; `lat.md/crops.md#Crop development`.
 
-**Findings.**
-- **Low (F38-04) [S]** — `get_apiary_quality` lacks `bloomOverlapDays`, so the agent cannot read the overlap measure that settlement uses. **Fix:** add to quality row.
+## What is broken / missing
 
-**Resolved:** `stageForGdd` is consulted at settlement and flowering is genuinely required for full fee — the suspected "settle at full fee without flowering" gap no longer reproduces.
+No open finding. Flowering stage is genuinely consulted; an agent can see the overlap count.
+
+## How to fix
+
+No fix required (F38-03 makes the offer identity, not the alignment logic, the weak point).

@@ -1,73 +1,65 @@
 # Findings and fixes — generator
 
-All findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. Overall: 0 Critical, 2 High, 5 Medium, 1 Low. Re-verification of the prior pack found **no finding resolved** by recent source changes; prior reports are **historical/committed-artifact**.
+All active findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. 0 Critical, 2 High, 4 Medium, 1 Low active. Prior packs are **historical/committed-artifact**.
+## F-01 [High] construct work orders cannot restore this asset
 
-## F-01 [High] `construct` work orders cannot restore this asset through the normal order path
+**Evidence (source-verified).** `applyInfrastructureConstruction` (`infrastructure-assets.ts` 813-899) with `CONSTRUCT_CONDITION_GAIN_PCT=10` is live in the repair tool (`infrastructure.ts` 245-296), but `createOperationWorkOrder` (`registry-work-orders.ts` 300-339) requires a real `structureId` for `construct`, registering a generator creates no structure row, and `applyFieldOperationCompletion` (`crop-operations.ts` 1216-1217) dispatches only `construct_structure`. The repair tool does not verify order-to-asset binding.
 
-**Evidence.** `applyInfrastructureConstruction` (`infrastructure-assets.ts` 565-651) + `CONSTRUCT_CONDITION_GAIN_PCT=10` (89) live in the repair tool (`infrastructure.ts` 245-296). `createOperationWorkOrder` (`registry-work-orders.ts` 335-341) rejects `construct` without a real `structureId`; registering a `generator` creates no structure row; `applyFieldOperationCompletion` (`crop-operations.ts` 1216-1225) dispatches only `construct_structure`. The repair-tool branch does not verify the order's bound asset, so it is reachable only by misapplying an unrelated structure order. Failed jobs grant no free condition.
+**Fix.** Add `construct_infrastructure` keyed by `assetId`; dispatch it at completion; validate the binding in `repair_infrastructure_asset`.
 
-**Fix.** Add `construct_infrastructure` effect keyed by `assetId` in `createOperationWorkOrder`; dispatch in `applyFieldOperationCompletion`; validate order-to-asset binding in `repair_infrastructure_asset`.
+**Regression.** + failed generator + asset-bound construct order → +10 condition, `failed:false`; − replayed/other-structure order rejected.
 
-**Regression.** + fail generator, complete asset-bound construct order, repair -> +10, `failed:false`, one stamp; - replayed order -> `NO_CONSTRUCT_REMAINING`; other-structure order -> `PRECONDITION_FAILED`.
+## F-02 [High] storm damage never reaches this asset
 
-## F-02 [High] Storm damage never reaches this asset
+**Evidence (source-verified).** `applyStructureWeatherDamage` (`infrastructure-assets.ts` 1001-1145) accepts `assetIds`, but `events.ts` 818-832 supplies only `{eventId,severity,clock,seed}`; with no ids/field the asset loop (1050-1072) leaves assets untouched. `STRUCTURE_DAMAGE_EVENT_IDS` is exported but uncalled.
 
-**Evidence.** `applyStructureWeatherDamage` (`infrastructure-assets.ts` 751-866, cap 40) accepts `assetIds`, but `events.ts` 621-635 passes only `{eventId,severity,clock,seed}`; with no ids/field the asset loop leaves assets untouched (811-817). `STRUCTURE_DAMAGE_EVENT_IDS` uncalled. Flood reaches assets via `applyFloodAssetExposure` (`events.ts` 650).
+**Fix.** Pass exposed asset ids/`fieldId` from `events.ts` 820; wire or delete the constant.
 
-**Fix.** Pass exposed asset ids/`fieldId` from `events.ts` 623; wire or delete `STRUCTURE_DAMAGE_EVENT_IDS`.
+**Regression.** + seeded hail lowers generator condition ≤40 and `generatorInfrastructureFactor` reads it; − replayed/protected asset no second hit.
 
-**Regression.** + seeded hail reduces generator condition <=40 and `generatorInfrastructureFactor` reads it; - replayed/protected asset no second damage.
+## F-G1 [Medium] registration creates no power capacity/fuel/auto-transfer
 
-## F-03 [Medium] Scheduler field-block pause hides the failed asset
+**Evidence (source-verified).** The bridge exists and is live: `generatorInfrastructureFactor` (`power-system.ts` 112-123) returns 0 when any registered generator is failed or ≤20% condition; `generatorUsable` (124-141), `powerAvailable` (155-164) and `advancePowerNight` (232-281, `GENERATOR_BURN_L_PER_KW_NIGHT=0.05`) consume it. But `register_infrastructure_asset` (`infrastructure.ts` 150-180) only calls `addInfrastructureAsset`; capacity/fuel/autoTransfer come from `installGenerator` (`power-system.ts` 322-366), whose only caller is `automation-assets.ts` 213 for the automation purchase. `refuel_generator` targets `extendedSystems.power`, not the asset.
 
-**Evidence.** `infrastructureFieldGate` (`infrastructure-service.ts` 266-290) offers ids/kinds/scope/`enablingTool`, but only the status tool calls it (`infrastructure.ts` 373). Scheduler emits `WORK_ORDER_PAUSED`/`'field not trafficable'`/`advance_one_day` (`scheduler/index.ts` 824-849).
+**Fix.** In `register_infrastructure_asset`, when `kind === 'generator'`, call `installGenerator` with published kW/fuel or add a binding tool; disclose the requirement in the response.
 
-**Fix.** Call `infrastructureFieldGate` in `scheduler/index.ts` 824-849 and emit its code/data + `repair_infrastructure_asset`.
+**Regression.** + register + install transfer + refuel → `powerAvailable` true in a seeded outage with 0.05 L/kW-night burn and <2-night alert; − failed asset → `generatorUsable` false.
 
-**Regression.** + failed generator pauses named order with repair hint; - unscoped asset -> `scope:'unscoped'`.
+## F-04 [Medium] observation omits assets; two notice codes lack an enabling tool
 
-## F-04 [Medium] Observation omits the asset and two notice codes lack an enabling tool
+**Evidence (source-verified).** `projectInfrastructureView` (`observe-views.ts` 1270-1368) exposes `power` but no infrastructure-asset array. `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts` 2214-2316) maps `INFRASTRUCTURE_FAILED`, `GENERATOR_LOW_RESERVE`, `POWER_UNAVAILABLE` and `STORM_GRID_OUTAGE`, but not `INFRASTRUCTURE_INSPECTION_DUE` nor `INFRASTRUCTURE_FAILED_GENERATOR` (emitted at `infrastructure-assets.ts` 1707-1743).
 
-**Evidence.** `projectInfrastructureView` (`observe-views.ts` 1539-1637) has `power` (grid/fuel/load) but no infrastructure-asset array. `noticeEnablingTool` map (`observe-alerts.ts` 2214-2315) maps `INFRASTRUCTURE_FAILED`, `GENERATOR_LOW_RESERVE`, `POWER_UNAVAILABLE`, `STORM_GRID_OUTAGE` but not `INFRASTRUCTURE_INSPECTION_DUE` nor `INFRASTRUCTURE_FAILED_GENERATOR` (emitted at `infrastructure-assets.ts` 1479-1493).
+**Fix.** Add an assets projection and `INFRASTRUCTURE_INSPECTION_DUE`/`INFRASTRUCTURE_FAILED_*` prefix rules.
 
-**Fix.** Add assets projection in `projectInfrastructureView`; add due/inspection and `INFRASTRUCTURE_FAILED_*` prefix rules in `NOTICE_TOOL_BY_CODE`.
-
-**Regression.** + due notice offers inspection, failed notice offers repair, observation includes generator condition/fuel/next tool; - healthy generator no enabling tool.
+**Regression.** + due notice offers inspection, failed notice offers repair, observation includes generator condition/fuel; − healthy generator offers no enabling tool.
 
 ## F-05 [Medium] `protect_flood_assets` refuses infrastructure asset ids
 
-**Evidence.** `protectAssetsFromFlood` (`infrastructure-assets.ts` 1070-1135) stamps infrastructure assets, but `protect_flood_assets` (`infrastructure.ts` 735-813) builds `knownIds` from structures/machines only (745-748) and rejects generator ids with `UNKNOWN_ASSET`; result omits `protectedInfrastructureAssetIds`.
+**Evidence (source-verified).** `protectAssetsFromFlood` (`infrastructure-assets.ts` 1320+) stamps infrastructure assets, but the tool (`infrastructure.ts` 735-813) builds `knownIds` from structures/machines only (745-748) and rejects generator ids with `UNKNOWN_ASSET`; result omits `protectedInfrastructureAssetIds`.
 
-**Fix.** Add infrastructure asset ids to `knownIds`; return `protectedInfrastructureAssetIds`.
+**Fix.** Add infrastructure ids to `knownIds`; return `protectedInfrastructureAssetIds`.
 
-**Regression.** + sandbagging generator during flood protects it; - unknown id `UNKNOWN_ASSET`; no flood `NO_FLOOD`.
+**Regression.** + sandbagging generator during flood protects it; − unknown id → `UNKNOWN_ASSET`, no flood → `NO_FLOOD`.
 
-## F-G1 [Medium] Registering the generator asset creates no power capacity/fuel/auto-transfer
+## F-07 [Medium] registration at condition 80 creates a cash/NAV asymmetry
 
-**Evidence (source-verified).** The bridge the prompt requires DOES exist: `generatorInfrastructureFactor` (`power-system.ts` 112-123) reads registered `generator` assets and returns 0 when any is `failed` or `conditionPct <= 20`; `generatorUsable` (124-141) and `powerAvailable` (155-164) consume it, and `advancePowerNight` (232-281) burns `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05` L/kW-night. But `register_infrastructure_asset` (`infrastructure.ts` 158-176) only calls `addInfrastructureAsset`; it never calls `installGenerator` (`power-system.ts` 322-366). Capacity, fuel and `autoTransfer` come from the `generator_auto_transfer` automation asset; `refuel_generator` (`infrastructure.ts` 59.99) targets `extendedSystems.power`, not the asset. A registered generator with no power seam provides no backup power.
+**Evidence (source-verified).** Register posts full 100,000c basis but records `conditionPct: 80` (`infrastructure.ts` 162); NAV prices `basis*condition/100` (`scoring-nav-helpers.ts` 35-48) — cash −100,000c, NAV ≈+80,000c.
 
-**Fix.** In `register_infrastructure_asset` (`tools/registry/infrastructure.ts`), when `kind === 'generator'`, call `installGenerator` with published kW/fuel or add a binding tool; disclose the requirement in the registration response.
+**Fix.** Register at 100 or price opening NAV at paid basis; document basis.
 
-**Regression.** + register generator + install transfer switch + refuel -> `powerAvailable` true during a seeded outage, fuel burns at 0.05 L/kW-night, low-reserve alert at <2 nights; - a failed generator asset -> `generatorUsable` false with `get_power_status`.
+**Regression.** + NAV asset equals cash spent; − duplicate id rejected with no cash/NAV change.
 
-## F-06 [Low] Schema over-advertisement and stale/divergent helpers
+## F-06 [Low] schema over-advertisement and divergent/dead helpers
 
-**Evidence.** No hand-written infrastructure schema; fallback `register_infrastructure_asset` lists ignored `conditionPct`/`dueDay`/`repairCostCents` (tool 166-171). `infrastructureAssetNavCents` (`infrastructure-service.ts` 299-305) uncalled; `STRUCTURE_DAMAGE_EVENT_IDS` uncalled.
+**Evidence (source-verified).** No hand-written infrastructure schema; fallback echoes ignored `conditionPct`/`dueDay`/`repairCostCents`. `infrastructureAssetNavCents` (`infrastructure-service.ts` 306-311) is uncalled; `STRUCTURE_DAMAGE_EVENT_IDS` uncalled.
 
-**Fix.** Mark ignored keys read-only; delete/align divergent helper; delete/wire event-id constant.
+**Fix.** Mark ignored keys read-only; delete/align helper; delete/wire constant.
 
-**Regression.** + provider rejects forged `dueDay`; - valid kind/assetId dispatches.
-
-## F-07 [Medium] Registration creates an immediate NAV/cash asymmetry
-
-**Evidence.** Register at condition 80 (`infrastructure.ts` 162); NAV prices `basis*condition/100` (`scoring-nav-helpers.ts` 35-48) with 100,000c basis — cash -100,000c, NAV +~80,000c.
-
-**Fix.** Register at condition 100 or price opening NAV at paid basis; document basis.
-
-**Regression.** + NAV asset equals cash; - duplicate id rejected with no cash/NAV change.
+**Regression.** + provider rejects forged `dueDay`; − valid kind/assetId dispatches.
 
 ## Re-verification / now-fixed items
 
-- **None.** Every finding re-derived from current source remains present.
-- **Refinement, not a fix:** the condition-to-power bridge (`generatorInfrastructureFactor`) is live, so F-G1 is narrowed to the registration-to-capacity/fuel seam. The prompt's "require the bridge to exist" is satisfied; the gap is that registration alone does not create the power record.
-- Premise correction: live field-work consumer is `tools/registry/field-work-irrigation-gates.ts`; line numbers refreshed.
+- **F-03 — RESOLVED:** scheduler field-block pause now discloses the failed asset. `scheduler/index.ts` 826-862 calls `infrastructureFieldGate` and emits its code, `failedKinds`, `failedAssetIds`, `scope` and `enablingTool` when a failed asset blocks a field; the prior hidden-cause claim no longer reproduces.
+
+- **Still present:** F-01, F-02, F-G1, F-04, F-05, F-07, F-06.
+- No source, test, config, catalog or `lat.md/` file was modified during this audit.

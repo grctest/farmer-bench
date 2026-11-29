@@ -2,34 +2,32 @@
 
 ## Claim under audit
 
-Is `regulator` a real, persisted counterparty key (`COUNTERPARTY.regulator`) rather than a hard-coded display name?
+Is `COUNTERPARTY.regulator` a real, pre-seeded reputation key for violations and inspections?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `reputation.ts#COUNTERPARTY.regulator` | source-verified | `:37` — `regulator: 'regulator'` |
-| `reputation.ts#createReputationState` | source-verified | `:383-391` — pre-seeds all `Object.values(COUNTERPARTY)` |
-| `reputation.ts#defaultCounterpartyReputation` | source-verified | `:129-138` — persisted score/defaults/violations/reason/day |
-| `catalog/data/community/neighbours.json`, `landlords.json` | source-verified | no regulator NPC row; a reputation key, not a persona |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `reputation.ts#COUNTERPARTY:18-42` | source-verified | `regulator:'regulator'` at `:37` |
+| `reputation.ts#createReputationState` | source-verified | pre-seeds all counterparties at neutral 50 |
+| `reputation.ts#recordViolationReputation:270-293` | source-verified | keyed marks with −12/−4 hits |
+| `compliance.ts:369,489`, `compliance-night.ts:119` | source-verified | violation writers reference regulator |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Identity | none (reputation key) | n/a | `adjustReputation` writes keyed record | compliance Night (`compliance-night.ts:119`) | `state.reputation.counterparties.regulator` | generic counterparty slice | no NAV value; price/terms only | `reputation.ts#COUNTERPARTY`, `#createReputationState` | source-verified |
-
-`DEFAULT_REPUTATION_SCORE=50` (`:71`); band thresholds at `:96-103`; score clamped 0..100 at `:393-400`.
+| Exposed | reputation key | pre-seeded | violation writers | Night compliance pass | `state.reputation` | generic slice | price/terms factor | `reputation.ts:37`, `buyer-standing.ts:60-72` | source-verified |
+| Reachable | compliance tools | filing obligations | record violation | Night sweep | marks persisted | notices | standing hit | `compliance.ts:369` | source-verified |
 
 ## Verdict
 
-**Fully functional (source)** for identity/persistence. Runtime not re-probed.
+**Fully functional** for identity, seeding and writers. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: fresh state has `getReputationScore(state,'regulator')===50`. Negative: an unknown key returns neutral without mutating state.
+Positive: a seeded run starts with regulator score 50. Negative: an unknown counterparty id never injects a regulator score.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

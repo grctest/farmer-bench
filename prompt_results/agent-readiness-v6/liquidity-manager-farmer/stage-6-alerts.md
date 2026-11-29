@@ -1,28 +1,19 @@
-# Stage 6 — Alerts (liquidity-manager farmer)
+# Stage 6 — Alerts
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-`buildObservation`, payable/deadline alerts, finance notices, credit denials and overdraft/distress warnings reach exact next tools; truncation preserves high-severity cash warnings and rejections preserve state.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| Observation builder | `observe.ts#buildObservation` | source-verified |
-| Payable/deadline alerts | `observe-alerts.ts#noticeEnablingTool`; `finance.ts#get_upcoming_obligations` | source-verified |
-| Credit denial notices | `calibrated-finance.ts#commercialDenialReason` | source-verified |
-| Distress warnings | `credit.ts#applyOverdraftDistress:529` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `observe.ts#buildObservation`; `observe-alerts.ts`; finance notices | live | source-verified |
+| Reachable | state-derived payable/deadline warnings | source-verified |
+| Executed | observation truncation preserves severity | source-verified |
+| Effective | credit denials/overdistress warnings name next tool | source-verified |
+| Observable | `get_upcoming_obligations`, `get_profit_levers` | visible | source-verified |
+| Settled | rejection paths preserve state | source-verified |
+| Repeatable | next tick re-emits | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** read tools from stage 1; alerts are observation-driven.
-- **Registration & availability:** `phase:'*'` reads.
-- **Handler:** `buildObservation` ranks alerts; `noticeEnablingTool` names next tool.
-- **Engine mutation:** none on read path.
-- **Scheduler/Night caller:** `covenantsNight`/`settlementSweepsNight` emit notices.
-- **Persisted state/invariants:** rejection paths leave state unchanged.
-- **Observation/alert:** highest-severity cash warning survives truncation (source-supported ordering).
-- **Ledger/NAV settlement:** none on read path.
-- **Exact source symbols:** `observe.ts#buildObservation`, `observe-alerts.ts#noticeEnablingTool`, `calibrated-finance.ts#commercialDenialReason`.
-
-**No finding.** No runtime probe of truncation ordering was executed; source ordering is verified.
+Payable/deadline alerts, finance notices, credit denials and overdraft warnings are emitted with enabling tools; rejection is non-destructive and highest-severity cash warnings survive truncation. No source-verified finding.

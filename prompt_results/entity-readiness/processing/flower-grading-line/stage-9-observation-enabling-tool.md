@@ -1,14 +1,27 @@
-# Stage 9 — Observation and enabling tool
+# Stage 9 — Observation and enabling tool — flower grading line
 
-Verifies status readouts disclose the line, grade counts, shelf life and next tool.
+**Stage verdict:** PASS (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Status exposes line/batches | `tools/registry/crop-animal-expansion.ts#get_postharvest_status:129-181` (lines, capacity, graded lots with `gradeAgeDays`, `shelfLifeDays`, `spoiled`, `enablingTool: sell_direct`) | source-verified |
-| Value-added status | `tools/registry/value-added-processing.ts#get_value_added_status:91-131` reports `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct`, `enablingTool: process_value_added_batch` | source-verified |
-| Alerts | `engine/observe-alerts.ts:1429,1468` disclose spoilage and capacity with enabling tools | source-verified |
-| Sale gate detects graded lot | `finishedGoodSaleGate`/`gradedLotSaleGate` require persisted lineage and shelf life (`value-added-processing.ts:332-451`); outlets return enabling tools | source-verified |
-| Downstream gating | sales of raw cut bunches are ordinary crop sales; graded/packed output is required for the register price | source-verified |
+`buildObservation` reports line capacity, grade/shelf-life facts and enabling tools; downstream florist sales require graded bunches.
 
-**Trace:** `buildObservation` → status tools → enabling tool (`process_harvest_lot` / `hold_flowers` / `sell_direct`).
-**Verdict:** PASS.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Status facts | `tools/registry/value-added-processing.ts:98-129 + crop-animal-expansion.ts:129-186` | source-verified | PASS — profile, grade, vase life, capacity, age. |
+| Sale gate requires grade | `market-channels.ts:536-588 + markets-specialty.ts:1151-1173` | source-verified | PASS — grade-based channel acceptance. |
+| Alerts | `engine/observe-alerts.ts:1455-1497` | source-verified | PASS — enabling tools named. |
+| Enabling tool discovery | `engine/observe.ts:3123` | source-verified | PASS — valueAddedObservation embedded. |
+
+## Complete trace
+
+1. Public tools: `get_value_added_status`, `get_postharvest_status`, generic observer.
+2. Registration: read-only, phase `*`.
+3. Availability: no prerequisite beyond installed lines.
+4. Engine: status derives facts from persisted lots/batches; no caller labels.
+5. Recovery: rejections disclose `enablingTool` such as `hold_flowers`, `process_harvest_lot`, `sell_direct`.
+6. Persistence: read-only.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

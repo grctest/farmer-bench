@@ -1,25 +1,46 @@
-# Stage 4: Worst time to engage and lag consequences — market analyst
+# Stage 4: Worst time to engage and lag consequences
 
-**Stage verdict: Fully functional.** Requests cannot be backdated and a stale or low-accuracy report cannot mint guaranteed profit.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot(signalRef)`. |
+| Exported schema | Observed date stays current day; lag carried by `dueAt`/`decisionUsableAt`, not a backdated label (:525-529). |
+| Registration / availability | Registered once; stale reads rejected. |
+| Handler / dispatcher | `staleRead`/`adviceSaleDecision` reject outside expiry (:291,299-313). |
+| Engine mutation | Signal delivered at `dueAt`; cap prevents outsized price change. |
+| Scheduler / Night caller | `finance-system.ts:146`. |
+| Persisted state / invariants | Signals expire 3 days post-`dueAt`. |
+| Observation / alert | `provisionalLabelDay`, `decisionUsableAt` returned. |
+| Ledger / NAV settlement | Fee never refunded on staleness; no cash minted from a stale signal. |
+| Exact source symbols | `info-advice.ts:525-529,291`; `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68`. |
+
+## Stage-specific reality
+
+A request cannot be backdated — the observation date is the current day and the lag is carried by `dueAt`/`decisionUsableAt`. Acting on a stale report is rejected (`STALE_ADVICE`), and the 100 bps cap means even a perfectly timed low-accuracy report cannot mint a guaranteed large profit. The fee is spent regardless of timing; worst-case loss is the 50,000¢ fee with no usable signal.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No backdating | `src/farmbench/tools/registry/info-advice.ts:496-500` | source-verified | `observedAt` is current day; `provisionalLabelDay` only labels the lag, truth is never backdated |
-| Stale signal rejection | `src/farmbench/engine/market-advice.ts#adviceSaleDecision:399-423` | source-verified | unknown → `UNKNOWN_ID`, expired → `STALE_ADVICE` |
-| Bounded adjustment | `src/farmbench/engine/market-advice.ts:68,449-455` | source-verified | `ADVICE_SALE_PRICE_CAP_BPS=100` clamps drift to ±1% |
+| No backdating | `info-advice.ts:525-529` | source-verified | full |
+| Stale signal rejected | `info-advice.ts:291,299-313` | source-verified | full |
+| No guaranteed profit from a report | cap `market-advice.ts:68` | source-derived | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Handler gates: topic validation → `INVALID_TOPIC` (`:296-312`), `adviceSource` unknown → `UNKNOWN_ID` (`:351-360`), dedupe by `adviceRequestKeys` → `DUPLICATE_ADVICE_REQUEST` (`:367-376`), cash gate → `INSUFFICIENT_FUNDS` (`:377-386`), 16-hour owner gate → `NO_OPERATOR` (`:387-398`); all codes registered in `src/farmbench/tools/tool-codes.ts`.
-- Observation is built from current-day truth and explicitly `decisionUsable:false` (`:493-600`); only the due-day signal can settle (market-advice.ts:317-397).
-- A sale after expiry is rejected before any ledger posting (`markets-tool-sell-spot.ts:130-147`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect; a late request buys a memo plus a capped signal, not guaranteed profit.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Lag consequences are real and non-exploitable; no backdating or mint path exists.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

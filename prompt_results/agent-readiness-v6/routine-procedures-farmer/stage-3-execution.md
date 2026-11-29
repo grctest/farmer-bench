@@ -1,30 +1,43 @@
-# Stage 3 — Execution (Fully functional)
+# Stage 3: Execution — routine-procedures-farmer
 
-A single `manage_livestock` registration dispatches all five procedure actions through a state-derived handler into a paid, seeded, idempotent engine mutation.
+## Stage verdict
 
-## Gate matrix
+Partially functional (Low RP-03)
 
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock` (`livestock/livestock.ts`); action table `registry-livestock-husbandry.ts:1664-1668` (`dehorn,castrate,tag_id,hoof_trim,dental`); `tag_id` is the real id (`routine-husbandry.ts`) |
-| Reachable | Pass | source-verified | phase M/A/E; livestock domain; `availableToolsForState` `registry.ts:714` |
-| Executed | Pass | source-verified | `TOOL_REGISTRY` asserts unique names; `invokeToolCore` validates (`dispatcher.ts:918`) and normalizes before `tool.invoke` |
-| Effective | Pass | source-verified | `applyRoutineProcedure` (`routine-husbandry.ts`): per-head integer cost, ledger `veterinary` debit/`cash` credit, `finance.cashCents` derived from ledger |
-| Observable | Pass | source-verified | `OK` data includes cost, complication and `ignoredArgs` for caller `skill` |
-| Settled | Pass | source-verified | double-entry post once; `recordTreatment` only on complication |
-| Repeatable | Pass | source-verified | `alreadyRecorded` guard on `{action,yearIndex,day}` returns `PRECONDITION_FAILED` before mutation |
+## Scope and gates
 
-## Trace
-
-Complication draw: `uniform(seed,'husbandry.routine',clock.day,rngPhaseCoordinate(...),kept.length+1)`; `RNG_STREAMS` isolates `husbandry.routine` (source-verified). Bounds `MAX_PROCEDURES_PER_HERD=20`, re-asserted by `invariants-extra.ts`. Schema parity: arguments arrive via `manage_livestock` fallback keys with `skill` filtered; `normalizeToolArgKeys` mirrors `operator_id→operatorId`.
-
-## Evidence matrix
-
-| Claim | Class | Source |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| One registry entry / unique names | source-verified | `registry.ts#TOOL_REGISTRY` |
-| Validate → normalize → invoke | source-verified | `dispatcher.ts:835,918`; `registry-types.ts:325` |
-| Per-head integer cost and balanced posting | source-verified | `engine/routine-husbandry.ts#applyRoutineProcedure` |
-| Idempotency guard | source-verified | handler `alreadyRecorded` check |
+| Exposed | Five single registrations: `dehorn`,`castrate`,`tag_id`,`hoof_trim`,`dental` | source-verified |
+| Reachable | Herd, operator, cash, phase locks | source-verified |
+| Executed | `applyRoutineProcedure` posts double-entry and persists bounded records | source-verified |
+| Effective | Seeded complication on `husbandry.routine` stream | source-verified |
+| Observable | Result codes; duplicated species code (RP-03) | source-verified |
+| Settled | Cash/ledger once | source-verified |
+| Repeatable | Record cap; ids omit year/herd (RP-03) | source-verified |
 
-Finding RP-03 (low, handler/engine code mismatch). No runtime probe.
+## Trace (source-verified)
+
+Each action routes to `applyRoutineProcedure` with state-derived skill, per-head integer cash, a seeded `husbandry.routine` complication and a bounded unique record. Minor drift: handler duplicates species gating with `WRONG_SPECIES` vs engine `SPECIES_NOT_ALLOWED`, and ids omit year/herd (RP-03).
+
+## Positive path
+
+A skilled, qualified dehorn posts one fee and one bounded record.
+
+## Negative / guard path
+
+A swine dehorn is refused; RP-03 yields inconsistent code across layers and possible id collision.
+
+## Exact source symbols
+
+- `engine/routine-husbandry.ts#applyRoutineProcedure#ROUTINE_PROCEDURES#MAX_PROCEDURES_PER_HERD`
+- `tools/livestock/registry-livestock-husbandry.ts#routineProcedureHusbandry:1364-1374`
+- `core/rng.ts#RNG_STREAMS`
+
+## Stage finding
+
+**RP-03 (Low):** duplicated species gating and weak ids.
+
+## Evidence labels
+
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

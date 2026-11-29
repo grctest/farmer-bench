@@ -1,32 +1,21 @@
-# Stage 2 — Org design — large-crew farmer
+# Org design — large-crew multi-foreman farmer
 
-**Verdict: Fully functional. Evidence: source-verified.**
-
-The agent builds two or more foreman-led teams within span-of-control limits and verifies the hierarchy through consistent status tools.
+**Verdict: Fully functional for technical org design — economics unproven (CRE-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol / action | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Exposed | `hire_worker role:foreman`, `promote_worker`, `assign_report`, `get_org_chart`, `get_delegation_status`, `get_task_queue` | `tools/registry/delegation.ts#delegationToolEntries` + labor/workforce | source-verified |
-| Engine | `engine/delegation.ts#orgChart`, `#assignReport`, `#assertOrgHierarchy`, `#delegationView` | one registration per tool | source-verified |
-| Spans | `#OWNER_SPAN_OF_CONTROL`, `#FOREMAN_SPAN_OF_CONTROL` | `:33,36` | source-verified |
-| Allowlist | `#FOREMAN_TASK_ALLOWLIST` | `:428` | source-verified |
-| Disclosure | `engine/observe-views.ts:2653` `spanLimit`, `:2764` `foremanAllowlist` | now projected in status | source-verified (CRE-03 resolved) |
+| Exposed | `hire_worker role:foreman`/`promote_worker`, `assign_report`, `get_org_chart`, `get_delegation_status`, `get_task_queue` | delegation registry live | source-verified |
+| Spans | `OWNER_SPAN_OF_CONTROL=10`, `FOREMAN_SPAN_OF_CONTROL=5` (`delegation.ts:33,36`) | enforced | source-verified |
+| Validation | `assertOrgHierarchy:140` rejects cycles/unknown managers/non-foreman supervisors/over-span | live | source-verified |
+| Consistency | `orgChart:103`, `delegationView:125` derive same hierarchy | live | source-verified |
+| Economics | no crew ROI band | CRE-01 | committed-artifact |
 
 ## Trace
 
-- **Exposed / reachable:** org/delegation tools registered and gated on employed workers.
-- **Executed / effective:** `assertOrgHierarchy` rejects cycles, unknown managers, non-foreman supervisors and over-span assignments.
-- **Observable / recoverable:** `get_org_chart` and `get_delegation_status` derive the same hierarchy; span limits and allowlist now visible (CRE-03 fixed).
-- **Settled / durable:** hierarchy persists across Night; invariants hold.
-- **Repeatable:** team restructure works; guard paths fail safely.
-
-## What works
-Both stale discovery gaps are fixed: span limits and foreman allowlist are now in observation views.
-
-## What is broken or missing
-No active finding at this stage.
+Two or more foreman-led teams can be built within span-of-control limits with consistent hierarchy reads. No profitability claim (CRE-01).
 
 ## How to fix
-None required.
+
+Add crew ROI drivers.

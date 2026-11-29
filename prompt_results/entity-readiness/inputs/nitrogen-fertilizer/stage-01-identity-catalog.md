@@ -1,13 +1,26 @@
-# Stage 01 — Identity and catalog (nitrogen fertilizer)
+# Stage 1 — Identity and catalog
 
-**Intent.** `fertilizer-n` is a validated catalog product with state-derived price, units and provenance.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Catalog | `fertilizer.json` products = [fertilizer-n, fertilizer-p2o5, fertilizer-k2o]; `products.ts#loadProductCatalog` validates entries | Pass |
-| Engine identity | `fertilizer.ts#isFertilizerProductId` (17-21) via `FERTILIZER_PRODUCTS` map; `#isNitrogenFertilizerProductId` (24-29) | Pass |
-| Price/units | from catalog/`input-market.ts`, not caller; work order requires `category==='fertilizer'` and `unit==='lb'` (926-940) | Pass |
+| fertilizer-n catalog | `catalog/data/products/fertilizer.json / catalog/products.ts` | source-verified |
+| Live product/id helpers | `fertilizer.ts#isFertilizerProductId / #fertilizerNutrientApplication` | source-verified |
 
-**Evidence matrix:** catalog id [source-verified Pass]; isFertilizerProductId [source-verified Pass]; state-derived price [source-verified Pass]; caller price ignored [source-verified Pass].
+## Complete trace
 
-**Findings:** none. **Regression:** + valid product + quantity dispatches; - unknown product/non-lb unit -> `UNKNOWN_ID`/`VALIDATION_ERROR`.
+- **Exposed:** order_input + fertilize work orders
+- **Reachable:** catalog product + cash
+- **Executed:** state-derived price/unit; caller price ignored
+- **Effective:** N moves to soil pool
+- **Observable:** catalog/market status
+- **Settled:** one posting
+- **Repeatable:** catalog-backed identity
+
+## Fix / next step
+
+No fix required.

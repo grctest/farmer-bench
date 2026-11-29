@@ -1,26 +1,30 @@
-# Stage 07 — Observation and alerts
+# Stage 7 — Observation and alerts — forward marketing contract
 
-Verify terms/disclosure and identify caller-labelled fields. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Deadline wall is complete, but `get_contract_terms` prices every row off the corn quote and reports force-majeure status from caller booleans. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Corn-only spot | quotes.ts:659 `marketPrice(state.market,'corn')` used for every contract row | source-verified | FWD-01 |
-| Caller claim flags | quotes.ts:667-671 passes `filed`/`inspectorSignoff`/`weatherRecord` from caller | source-verified | FWD-02 |
-| Deadline gap | finance.ts:220 skips cross-year delivery | source-verified | FWD-03 |
-| Settlement authority | marketing-contracts.ts `appealEvidenceSatisfied` enforces persisted evidence | source-verified | readout-only defect |
+| Single corn spot for all rows | source-verified | `tools/registry/quotes.ts:682-686` | reproduces FWD-01 |
+| Caller-labelled force-majeure flags | source-verified | `quotes.ts:690` | reproduces FWD-02 |
+| Cross-year deadlines present | source-verified | `namedDeadlines` | FWD-03 fixed |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `get_contract_terms`
-- **Reachable**: phase '*'
-- **Executed**: state reads plus caller flags
-- **Effective**: spot/claim readout can mislead; settlement itself is state-bound
-- **Observable**: three disclosure gaps
-- **Settled / durable**: n/a
-- **Repeatable**: stable
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_contract_terms` |
+| Exact schema | read-only; `filed`/`inspectorSignoff`/`weatherRecord` booleans admitted |
+| Registration / availability | markets domain, phase '*' |
+| Handler | `spot = marketPrice(state.market,'corn')`; `claim = forceMajeureClaimStatus({caller booleans})` |
+| Engine mutation | none |
+| Scheduler/Night caller | observation refresh |
+| Persisted state / invariants | settlement enforces evidence via `appealEvidenceSatisfied` |
+| Observation / alert | contract deadlines and term readout |
+| Ledger / NAV settlement | read-only |
+| Exact source symbols | `get_contractTerms`, `forceMajeureClaimStatus` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional. Finding: FWD-01, FWD-02, FWD-03 (open).
+## Findings raised here
+FWD-01 (Medium) and FWD-02 (Medium), both source-verified/open.

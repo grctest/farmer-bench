@@ -1,39 +1,42 @@
-# Stage 4: Copper safety — colostrum-and-neonatal farmer
+# Stage 4: Copper safety — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified); prior CN-C closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-Sheep dosing from `mineral-mix` versus `sheep-mineral`, toxicity outcomes, vet cost, deaths, disease introduction and withdrawal gates.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `assess_copper_risk` read-only action registered | source-verified |
-| Reachable | Sheep/copper seam | source-verified |
-| Executed | `assessCopperPoisoning`/`applyCopperPoisoning` live | source-verified |
-| Effective | `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28`, `withdrawalTicks = 112`; health/death outcomes | source-verified |
-| Observable | Copper risk readout published | source-verified |
-| Settled | Vet cost/withdrawal persisted and gate sale | source-verified |
-| Repeatable | Withdrawal ticks counted down | source-verified |
+| Exposed | `assess_copper_risk` read + dosing actions | source-verified |
+| Reachable | Species/product gates, inventory | source-verified |
+| Executed | `assessCopperPoisoning`/`applyCopperPoisoning` | source-verified |
+| Effective | Sheep dosing outcome: vet cost/death/disease; 28-day withdrawal | source-verified |
+| Observable | Risk read + alerts | source-verified |
+| Settled | Withdrawal persists and blocks sale | source-verified |
+| Repeatable | Withdrawal ticks year-aware | source-verified |
+
+## Trace (source-verified)
+
+Species/product gates distinguish sheep `mineral-mix` from `sheep-mineral`; poisoning applies health/death/disease outcomes and `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` persists into sale gates (CN-C closed).
 
 ## Positive path
 
-A sheep-safe product avoids toxicity; a copper-mix dose triggers a bounded withdrawal that blocks the affected product.
+A safe sheep dose avoids poisoning; an unsafe dose incurs vet cost and withdrawal.
 
 ## Negative / guard path
 
-Read-only `assess_copper_risk` does not itself poison; withdrawal gates at `livestockSaleGate`/`matchingWithdrawalActive`.
+A non-sheep herd is not poisoned by the sheep path.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk#assessCopperPoisoning#applyCopperPoisoning#COPPER_TOXICITY_WITHDRAWAL_DAYS
-- src/farmbench/engine/livestock-health.ts#recordTreatment#withdrawalTicksRemaining
-- src/farmbench/engine/food-safety.ts#matchingWithdrawalActive; src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate
+- `engine/livestock-nutrition.ts#assessCopperPoisoning#applyCopperPoisoning#COPPER_TOXICITY_WITHDRAWAL_DAYS`
+- `engine/food-safety.ts#matchingWithdrawalActive`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,18 +1,16 @@
 # Stage 5 — Bin entry — worker-safety and PPE farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `bin_entry` | lotId, oxygen/harness/observer args | operations registry | `performBinEntry` (`bin-entry.ts:160`) validates lot and gates | incident/loss effects persist | denied-entry incident records | source-verified |
-| `manage_storage action=enter_bin` | same fields | storage registry:549 | same `performBinEntry` authority | same effects | same result codes | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Invariants | Observation / recovery | Evidence class |
+|---|---|---|---|---|---|
+| `bin_entry` | `tools/registry/operations.ts` | `engine/bin-entry.ts#performBinEntry` | `assertBinEntryState` | `get_bin_safety_status` | source-verified |
+| `manage_storage action=enter_bin` | `tools/registry/storage.ts:549` | same `performBinEntry` | same | same | source-verified |
 
 ## Complete trace
 
-Both public handlers share `performBinEntry`, so oxygen defaults, crust/harness/observer gates, lot validation, dust/fire loss, owner exposure and unique entry ids are identical across paths. `assertBinEntryState` protects invariants. No parity finding.
+Both public handlers route to the same authoritative `performBinEntry`/`recordBinEntry`, so lot validation, oxygen/crust/harness/observer gates, denied-entry incident records, dust/fire loss, owner exposure and invariant safety have full parity. No stage-5 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,42 +1,47 @@
-# Findings and fixes — weather-livestock-sale-logistics farmer (re-run)
+# Findings and fixes — weather-livestock-sale-logistics farmer (re-run against current source)
 
-Severity-ranked, current source at commit `b22a8a34`. Claims are `source-verified` by direct read; the committed counterfactual is additionally `committed-artifact`. **No runtime probe re-executed**; no live model provider invoked.
+Severity-ranked against working tree `b170effb`. Every claim is `source-verified` by direct read unless additionally labeled `runtime-probed` or `committed-artifact`. **A finding is listed as open only if it still reproduces against current source; resolved items are moved to the table at the bottom.**
+
+**Verdict:** Weather-driven misses, discounts, forced rescheduling and sale settlement are live; forward pickup risk is now published. 3 low/medium findings remain, all in read-tool consistency and actionability; two prior high/medium items resolved.
 
 ## Open findings (3)
 
 | ID | Severity | Finding | Evidence | Location |
 |---|---|---|---|---|
-| F1 | **MEDIUM** | Two observation projections disagree on dump share, predation band and drought factor | `source-verified` | `tools/registry/foundation.ts:518-533` vs `engine/observe-views.ts:2241,2249,2260` |
-| F2 | LOW | No pre-emptive reschedule action for a forecast-risky pickup | `source-verified` | `engine/livestock.ts:616-668` |
-| F3 | LOW | Validation errors hide the failing field path on sale/adjacent tools | `source-verified` | `tools/registry/disaster-aid.ts:157-162` (adjacent pattern) |
+| F1 | **MEDIUM** | Two observation projections disagree on dump share, predation band and drought factor | [source-verified] | `tools/registry/foundation.ts:518-533; engine/observe-views.ts:1972,1980,1990` |
+| F2 | **LOW** | No pre-emptive reschedule action for a forecast-risky pickup | [source-verified] | `engine/livestock.ts:612-665` |
+| F3 | **LOW** | Validation errors hide the failing field path on sale/adjacent tools | [source-verified] | `tools/registry/disaster-aid.ts:157-162 (adjacent pattern)` |
 
-### F1 — MEDIUM — divergent observation projections
+### F1 — MEDIUM — Two observation projections disagree on dump share, predation band and drought factor
 
-`get_herd_status` duplicates fields that `buildObservation` derives:
+`get_herd_status` duplicates fields that `buildObservation` derives: binary `dumpShare` (`:518-521`) vs graded (`:1972`); event-count `predationRiskBand` (`:525-530`) vs risk-based (`:1980`); regime-only `droughtForageFactor` (`:531-533`) vs `droughtActiveForState` (`:1990`). The same farm can report contradictory states to a native tool caller.
 
-- `dumpShare` binary (`foundation.ts:518-521`) vs graded (`observe-views.ts:2241`).
-- `predationRiskBand` event-count (`foundation.ts:525-530`) vs `nightlyRiskPct` (`observe-views.ts:2249-2254`).
-- `droughtForageFactor` regime-only (`foundation.ts:531-533`) vs `droughtActiveForState` (`observe-views.ts:2260`).
+**Fix:** Make `foundation.ts` call the `observe-views.ts` helpers (or one shared projection module).
 
-**Fix:** make `foundation.ts` call the `observe-views.ts` helpers (or a shared projection module) so all read tools report one state.
+### F2 — LOW — No pre-emptive reschedule action for a forecast-risky pickup
 
-### F2 — LOW — no pre-emptive reschedule
+A due processing item is only rescheduled after a miss (`:647-664`), so an agent that sees `processorPickupRisk = 'high'` cannot move it before the risk lands. No `reschedule_processing` tool exists `[source-verified]`.
 
-A due processing item can only be moved after a miss (`livestock.ts:647-664`), so an agent that sees `processorPickupRisk = 'high'` cannot act on it.
-**Fix:** add `manage_scheduled action=reschedule_processing` with a bounded fee and one-move-per-item cap.
+**Fix:** Add `manage_scheduled action=reschedule_processing` with a bounded fee and one-move-per-item cap.
 
-### F3 — LOW — opaque validation on sale/adjacent tools
+### F3 — LOW — Validation errors hide the failing field path on sale/adjacent tools
 
-Catches such as `disaster-aid.ts:157-162` collapse `RangeError`s to generic `VALIDATION_ERROR` with only `errorMessage`. Weight/channel/quantity rejections on the sale path suffer the same pattern.
-**Fix:** echo the failing argument name in `data.field`.
+Catches such as `disaster-aid.ts:157-162` collapse `RangeError`s to generic `VALIDATION_ERROR` with only `errorMessage`; weight/channel/quantity rejections on the sale path share that pattern.
 
-## Previously reported, now fixed
+**Fix:** Echo the failing argument name in `data.field`.
 
-| Prior finding | Current status | Evidence |
+## Previously reported — re-verified status
+
+| Prior item | Current status | Evidence |
 |---|---|---|
-| No forward-looking pickup risk — HIGH | **RESOLVED.** `foundation.ts:243-262` computes risk from `dailyWeather` forecast of the next due pickup, mirroring `livestock-health.ts:309-320` thresholds. | `source-verified` |
-| `processorPickupRisk` historical, mislabeled — MEDIUM | **RESOLVED.** Replaced by the forward signal; `pickupMisses` kept as a separate count (`foundation.ts:429`). | `source-verified` |
+| No forward-looking pickup risk — HIGH | RESOLVED — `foundation.ts:243-262` computes risk from a `dailyWeather` forecast of the next due pickup, mirroring `livestock-health.ts` thresholds. | [source-verified] |
+| `processorPickupRisk` historical, mislabeled — MEDIUM | RESOLVED — replaced by the forward signal; `pickupMisses` retained as a separate count (`foundation.ts:429`). | [source-verified] |
+| Sale counterfactual present | RESOLVED — lens at `lifecycle-drivers-environmental.ts:997`, present in committed reference. | [committed-artifact] + [source-verified] |
 
 ## Working mechanics (no fix needed)
 
-Weather→miss wiring (`livestock.ts:609,631-639` → `livestock-health.ts#processorPickupOutcome`); forced misses and graded discounts (`livestock-health.ts:309-357`); +3-day reschedule and reduced receivable (`livestock.ts:643-664`); ledger settlement of reduced amount (`market-system.ts`); `sellLivestockProduct` exposed with catalog-controlled prices (`registry-livestock-sales.ts:356`, `markets.ts:773`); sale args expressible in generated schemas (`input-schema-fallbacks.ts:655-697,881-896`).
+- Weather-to-miss wiring (`livestock.ts:609-639` -> `livestock-health.ts:292#processorPickupOutcome`).
+- Forced misses and graded discounts (`livestock-health.ts:292-357`).
+- +3-day reschedule and reduced receivable (`livestock.ts:643-664`).
+- Ledger settlement of the reduced amount and `sellLivestockProduct` with catalog-controlled prices.
+- Sale args expressible in generated schemas (`input-schema-fallbacks.ts`).

@@ -1,30 +1,21 @@
-# Stage 1 — Orientation — greenhouse farmer
+# Orientation — greenhouse specialty crop farmer
 
-**Verdict: Fully functional. Evidence: source-verified.**
-
-The agent must see covered acres, climate/humidity, sticky counts, disease factor, transplant alerts, line capacity and the next enabling tool.
+**Verdict: Partially functional — transplant expiry not projected in field status (GRH-05).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Tool / action | Registration & availability | Engine / observation | Evidence |
-|---|---|---|---|---|
-| Exposed | `get_protected_structure_status`, `manage_greenhouse status`, `get_field_status`, `get_postharvest_status`, `get_observation` | `tools/registry/crop-animal-expansion.ts:129,223`, `tools/registry/greenhouse.ts`, `observe` | source-verified |
-| Climate view | `engine/observe-views.ts:1931–1952` | humidity/mode/stickyCount/beneficialReleases/`diseaseFactor`/enablingTool | state-derived factor now projected | source-verified (GRH-03 partial) |
-| Transplant alerts | `tools/registry/greenhouse.ts:227` | `transplantAlerts(state)` from `engine/transplants.ts` | now published | source-verified (GRH-05 partial) |
-| Protected bounds | `engine/state/invariants-extra.ts#assertGreenhouseState` | commit-time | source-verified |
+| Gate / claim | Current source | Status | Evidence |
+|---|---|---|---|
+| Exposed | `get_protected_structure_status`, `manage_greenhouse status`, `get_field_status`, `get_postharvest_status`, `get_observation` | registries live | source-verified |
+| Reachable | capital/domain predicates | status tools reachable | source-verified |
+| Observation | covered acres, climate/humidity, sticky counts, disease factor, transplant alerts, line capacity | live | source-verified |
+| Transplant expiry | no `expiryDay`/`cellsRemaining`/`compatibleCrops` in field status (GRH-05) | alerts only | source-verified |
+| Economics | no protected payback band | GRH-01 | committed-artifact |
 
 ## Trace
 
-- **Exposed / reachable:** all four orientation tools registered and phase-free.
-- **Executed / effective:** read-only projections of structure/climate/transplant/postharvest state.
-- **Observable / recoverable:** enabling tools named; alerts now include transplants.
-- **Settled / durable / repeatable:** no mutation; stable across ticks.
-
-## What works
-State-derived disease factor and transplant alerts are now visible, closing most of the stale observability gap.
-
-## What is broken or missing
-GRH-03 (Low) — sticky counts not explicitly labelled `advisory: true`.
+The agent sees covered acres, climate, sticky counts, disease factor, transplant alerts and line capacity, but ready-batch expiry/cells are not projected into field status (GRH-05).
 
 ## How to fix
-Label sticky-card rows `advisory: true` in `engine/observe-views.ts` alongside the authoritative `diseaseFactor`.
+
+Publish `expiryDay`/`cellsRemaining`/`compatibleCrops` in `get_field_status`.

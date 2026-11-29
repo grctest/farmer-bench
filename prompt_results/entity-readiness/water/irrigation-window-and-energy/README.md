@@ -1,74 +1,48 @@
-# Irrigation window, stage weights and energy — agentic-readiness audit
+# Irrigation window, stage weights and energy — current-source re-audit
 
 ## Verdicts
 
 | Dimension | Verdict |
 |---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — the priced right, gates, energy, hazards, tile grid and their Night/settlement callers are wired to live state; remaining gaps are a discounted-entitlement exploit, an inert setback gate, a silent expired-right no-op and stale advisory/helper prose |
-| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized; the published whole-farm scripted-year result is a `committed-artifact`, not a per-entity margin. |
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — catalog-backed source/right, exact feasibility codes, capacity/drought/energy math, hazards and once-only settlement are live; the gaps below remain. |
+| Economic viability | **Not verifiable** — no fixed-seed dispatcher probe was authorized; README/CHANGELOG baselines are `committed-artifact`, not a per-entity margin. |
 
-Method: read-only, source-first. Focused direct reads of non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`, established intent; findings were then formed from current `src/` and catalog data before any prior audit pack was consulted. No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## Frame / evidence labels
+
+Seed **7**, ruleset `standard`, opening: default farm with irrigable fields and cash, horizon **365 days / 1,460 ticks**. Evidence labels: **source-verified** = direct `src/farmbench/**` read; **committed-artifact** = `lat.md/**`, `README.md`, `CHANGELOG.md`; **runtime-probed** = none (no dispatcher probe authorized); **historical** = prior audit folders. No `bun test`, check chain or model provider was run. Runtime **not re-probed**; economic viability is therefore **Not verifiable**.
 
 ## Entity under audit
 
-one irrigation decision over the two catalog sources and their rights: window advice, stage weight, volume, tariff and field-water change.
+irrigation scheduling (window advice, stage weights, volume, energy). Live sources: `catalog/data/water/water.json`, `catalog/water.ts#selectWaterSource`, `engine/water-rights.ts#acquireWaterRight` / `#checkIrrigationFeasibility` / `#applyIrrigateCompletion`, `tools/registry/water.ts#buy_water_right` / `#get_water_status`, `engine/water-operations.ts#advanceWaterOpsNight`, `engine/scoring.ts#waterRightCapitalCents`. Focus: one irrigation decision: stage-weighted timing, litres and the source-specific tariff, and the persisted field-water/cash result.
 
-a stage-weighted mm decision becomes litres, kWh and cents, changes persisted field water and is priced once at the catalog tariff.
+## Top findings
 
-## Persona (recorded, not executed)
-
-- **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
-- **Ruleset:** `standard` (root `README.md`). **Opening scenario:** canonical standard farm.
-- **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
-- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no public-dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
-
-## Evidence labels
-
-| Label | Meaning |
-|---|---|
-| `source-verified` | Direct read of current `src/` or catalog data on 2026-11-28 with exact file/symbol; caller sweeps used to confirm liveness. |
-| `committed-artifact` | Dated prose/JSON in `lat.md/`, root `README.md` or `CHANGELOG.md`; intent/evidence of a past change, not proof of today's runtime. |
-| `runtime-probed` | Fixed-seed public-dispatcher execution. **None in this audit** — no operator authorization was given. |
-| `historical` | Prior-report claim retained only for finding-ID traceability; never used to establish current status. |
-
-Source-derived arithmetic is used to prove mechanics and impossibilities only; it
-never asserts that a 365-day dispatcher run succeeded.
-
-## Severity counts
-
-| Critical | High | Medium | Low | Verdict-level |
-|---:|---:|---:|---:|---:|
-| 0 | 1 | 3 | 4 | 1 |
-
-## Top issues
-
-| ID | Sev | One-line finding |
+| ID | Severity | Summary |
 |---|---|---|
-| WF-01 | High | caller can understate acres and buy a full-field right at a discounted price |
-| WF-02 | Medium | setback gate has no producer for its three distance inputs |
-| WF-03 | Medium | missing/expired right at completion silently no-ops |
+| WF-01 | High | Caller-understated acres buy a full-field right at a discounted price |
+| WF-02 | Medium | Setback gate is live but its three distance inputs have no producer |
+| WF-03 | Medium | Missing or expired right at irrigation completion silently no-ops |
 
-## Stage documents
+## Now-fixed / resolved
 
-| Stage | Focus | Gate bottom line |
+Prior WA-01/RS-01 ("burst pipe not an upfront feasibility rejection") is resolved: `checkIrrigationFeasibility` now returns `PIPE_BURST_ACTIVE` before all other gates. The prompt's "no production caller" claims for `frostGuardActiveOn` and `fieldWaterBudgetView` are false in current source; `applyWinteriseCompletion`, capacity-clamp disclosure and caller-override guards are live. See `findings-and-fixes.md`.
+
+## Stage index
+
+Files: [01 identity](stage-01-identity-catalog.md), [02 right/cost](stage-02-right-acquisition-cost.md), [03 feasibility](stage-03-feasibility-gates.md), [04 selection/drought](stage-04-source-selection-drought.md), [05 volume/energy](stage-05-volume-energy-stage-weights.md), [06 yield/uniformity](stage-06-yield-effect-uniformity.md), [07 frost/winter/burst](stage-07-frost-winterisation-burst.md), [08 setbacks](stage-08-setbacks-environmental.md), [09 drainage](stage-09-drainage-interaction.md), [10 observation](stage-10-observation-alerts.md), [11 ledger/NAV](stage-11-ledger-nav-settlement.md), [12 profit](stage-12-profit-invariants-repeatability.md). Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+| # | Stage | Bottom line |
 |---|---|---|
-| [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | Identity and acquisition | PASS with an acres-pricing partial |
-| [stage-02-right-acquisition-cost.md](stage-02-right-acquisition-cost.md) | Right acquisition and cost | PASS except for a caller-controlled acres exploit |
-| [stage-03-feasibility-gates.md](stage-03-feasibility-gates.md) | Feasibility gates | PASS with one inert sub-gate |
-| [stage-04-source-selection-drought.md](stage-04-source-selection-drought.md) | Source selection under drought | PASS with an observation gap |
-| [stage-05-volume-energy-stage-weights.md](stage-05-volume-energy-stage-weights.md) | Volume, energy and stage weights | PASS with economic caveat |
-| [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md) | Yield effect and uniformity | PASS with advisory duplicates |
-| [stage-07-frost-winterisation-burst.md](stage-07-frost-winterisation-burst.md) | Frost, winterisation and burst pipe | PASS; no remaining core hazard defect |
-| [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md) | Setbacks and environmental gates | FAIL on the applicable data-producer gate |
-| [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md) | Drainage interaction | PASS with a status/settlement slope divergence |
-| [stage-10-observation-alerts.md](stage-10-observation-alerts.md) | Observation and alerts | PASS with two observation gaps |
-| [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md) | Ledger, NAV and settlement | PASS with one silent no-op |
-| [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Profit, invariants and repeatability | NOT VERIFIABLE (technical support partly proven) |
-
-## Supporting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes, positive/negative regressions and a now-fixed list.
-- [verification.md](verification.md) — documents read, trace chain, caller sweeps, evidence classes and what was not probed.
-
-Pack: `entity-readiness/water/irrigation-window-and-energy`. Re-audited 2026-11-28.
+| 1 | Identity, catalog and discovery | PASS |
+| 2 | Right acquisition and cost | PARTIAL (WF-01, WF-06) |
+| 3 | Feasibility gates | PARTIAL (WF-02, WF-03) |
+| 4 | Source selection under drought | PARTIAL (WF-04, WF-07) |
+| 5 | Volume, energy and stage weights | PASS |
+| 6 | Yield effect and uniformity | PASS (advisory aliases noted) |
+| 7 | Frost, winterisation and burst pipe | PASS |
+| 8 | Setbacks and environmental gates | PARTIAL (WF-02, WF-09) |
+| 9 | Drainage interaction | PARTIAL (WF-09 observation drift) |
+| 10 | Observation and alerts | PARTIAL (WF-04, WF-05) |
+| 11 | Ledger, NAV and settlement | PASS |
+| 12 | Profit, invariants and repeatability | NOT VERIFIABLE (economics) |

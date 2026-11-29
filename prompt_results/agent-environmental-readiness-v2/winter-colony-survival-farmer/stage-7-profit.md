@@ -1,13 +1,15 @@
-# Stage 7 — Profit (winter colony survival)
+# Stage 7 — Profit (winter-colony-survival farmer)
 
-**Intent.** A fixed-seed 365-day year should reward overwintering strong colonies and punish neglect.
+**Purpose.** Does a fixed-seed 365-day year reward overwintering strong colonies and punish neglect, or is winter loss cosmetic?
 
-**Source-verified [S].** Profit flows from survivors' honey and pollination settlement (`bees.ts:1413-1417`, `:1455-1570`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no winter-survival lens.
+## What works
 
-**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
+A paired priced counterfactual is committed: `lotLens('winter-colony-survival-farmer','wintered','lost', {100000 A}/{20000 processing}, …)` at `lifecycle-drivers-environmental.ts:858-865`. `committed-artifact`. Winter loss is not cosmetic — removals change the colony count, honey/pollination capacity and hive value; feed and mite preparation change the roll (stage 2/5). Baseline seeds 1–3 are `profitable:false` in `docs/reference/scripted-year-baseline.json` (benchmark-wide property).
 
-**Findings.**
-- **High (F37-01) [S]/[C]** — no published fixed-seed proof that overwintering well beats neglect; no winter lens. **Fix:** add a `winter_survival` careful/control driver with NAV/profit and survivor deltas.
-- **Medium (F37-02)/(F37-03) [S]** — advisory survivor curve and day-1 queen checkpoint weaken the deterministic profit signal. **Fix:** see F37-02/F37-03.
+## What is broken / missing
 
-**Resolved:** winter mechanics are live and consequential — gap is proof-of-profit and signal fidelity, not dead code.
+No new profit finding. The lens is a priced proxy over a honey lot seam, and F37-02 means the published calibrated curve is not the removal authority behind the hedge story.
+
+## How to fix
+
+After F37-02 lands, drive the careful/control arms through actual feeding/mite treatment and the winter settlement so NAV/survivor deltas reflect the real authority.

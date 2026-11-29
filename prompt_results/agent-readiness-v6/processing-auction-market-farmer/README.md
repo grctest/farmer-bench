@@ -2,44 +2,46 @@
 
 ## Overall verdict: Partially functional
 
-Processor slots, auctions, cull settlement, sale-gate parity and Night receivable clearing are live and engine-derived. Current source still lets `send_to_processing` pick the first species-matching herd with enough head rather than a caller-targeted herd, so an agent cannot route a specific pen. Weight advice is advisory-only. The prompt's suspicion that the two processor handlers do not share capacity is **refuted** — both call `processorCapacityForState`/`processorDeliverySlots`; the private `settleDueProcessing` helper has a live Night caller. Source-only audit; no runtime success claimed.
+Both outlet paths settle real cash/receivables through one authoritative sale gate, engine-derived fees, finite processor slots and a live Night pickup settlement. Two prompt suspicions were refuted: the two processor paths do share capacity, and `settleDueProcessing` has a live Night caller. One Medium gap remains: `send_to_processing` does not read a caller `herdId` and picks the first species-matching herd, so an agent cannot target a specific pen (PA-01). Two Low items: weight advice is advisory-only (PA-02) and no outlet counterfactual exists (PA-03). **Source-only** audit; no runtime success claimed.
 
-- **Technical support:** Partially functional — both outlets execute and settle; herd targeting and advice-to-decision wiring are missing.
-- **Economic viability:** Not verifiable — lens `43-live-animal-auction-farmer` exists, but it is dated evidence and does not isolate this persona's routing discipline.
+- **Technical support:** Partially functional — processor/auction/settlement execute; herd targeting and advice wiring are incomplete.
+- **Economic viability:** Not verifiable — committed lens `43-live-animal-auction-farmer` is dated evidence.
 
 ## Scope and run parameters
 
-Persona: cull-and-meat seller routing spent layers/culls/meat animals between processor slots and auctions, respecting capacity, commissions and gates. Out of scope: breeding, feeding, health programmes, finished-goods processing, household/succession. Ruleset/ruleset variant: default `standard`; horizon 365 days. Probe seed would be `--seed 1`. **No probe run** — runtime behavior **not re-probed**.
+Persona: cull-and-meat seller routing spent layers/culls/meat animals between processor slots and auctions net of fees, respecting capacity and gates. Out of scope: breeding, feeding, health programmes, finished-goods processing. Seed would be `--seed 1`; ruleset `standard`; opening: default livestock opening with sale-ready herds; horizon 365 days. **No probe run — runtime not re-probed.**
 
 ## Method and evidence labels
 
-Prompt, non-test `lat.md/` implementation-map docs, `README.md`/`CHANGELOG.md` and current `src/` registry, dispatcher, processing, sale-gate, markets, market-rhythm, observe, ledger, scoring and invariants symbols were read directly. Prior findings were historical leads. No `bun test`, check chain, CLI, provider or probe. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed**.
+Current `lat.md/` implementation-map docs, root `README.md`/`CHANGELOG.md`, and current `src/` registry, dispatcher, livestock-processing, sale-gate, market-system, market-rhythm, observe and invariant symbols were read directly. Prior findings were leads only. No `bun test`, check chain, CLI, provider or probe. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed**.
 
 ## Severity counts (current open)
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 2 |
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 0 | 1 | 2 |
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Processor path | Partially functional | [stage-2-processor-path.md](stage-2-processor-path.md) |
-| 3 Auction path | Fully functional | [stage-3-auction-path.md](stage-3-auction-path.md) |
-| 4 Sale gates | Fully functional | [stage-4-sale-gates.md](stage-4-sale-gates.md) |
-| 5 Weight advice | Partially functional | [stage-5-weight-advice.md](stage-5-weight-advice.md) |
-| 6 Settlement | Fully functional | [stage-6-settlement.md](stage-6-settlement.md) |
-| 7 Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Processor path | Partially functional | [stage-2-processor-path.md](stage-2-processor-path.md) |
+| 3 | Auction path | Fully functional | [stage-3-auction-path.md](stage-3-auction-path.md) |
+| 4 | Sale gates | Fully functional | [stage-4-sale-gates.md](stage-4-sale-gates.md) |
+| 5 | Weight advice | Partially functional | [stage-5-weight-advice.md](stage-5-weight-advice.md) |
+| 6 | Settlement | Fully functional | [stage-6-settlement.md](stage-6-settlement.md) |
+| 7 | Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
 ## Top open issues
 
-- **PA-01 (Medium):** `send_to_processing` never reads `herdId`; it picks the first species-matching herd with `head>=headCount` (`markets.ts:1073-1101`) (source-verified).
-- **PA-02 (Low):** `weightClassAdvice` is advisory-only with no live sale/cull timing caller (`market-rhythm.ts:155`) (source-verified).
-- **PA-03 (Low):** no processor-vs-auction net-proceeds counterfactual (committed lens 43 exists but is dated evidence).
+- **PA-01 (Medium):** `send_to_processing` ignores caller `herdId`; first species-matching herd is debited.
+- **PA-02 (Low):** `weightClassAdvice` is advisory-only with no live sale/cull timing caller.
+- **PA-03 (Low):** no processor-vs-auction net-proceeds counterfactual.
+
+## Now-fixed / refuted since prior audits
+
+- Prompt suspicion "two processor handlers do not share capacity": **refuted** — both call `processorCapacityForState`/`processorDeliverySlots` (source-verified).
+- Prior "private settlement helper has no live Night caller": **refuted** — `settleDueProcessing` is called at `engine/market-system.ts:324` (source-verified).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

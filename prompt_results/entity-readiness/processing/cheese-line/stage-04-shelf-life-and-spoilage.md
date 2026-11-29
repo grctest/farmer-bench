@@ -1,28 +1,29 @@
-# Stage 04 — Shelf life and spoilage — cheese line
+# Stage 04 — Shelf life and spoilage — Cheese line
 
 **Stage verdict:** Partially functional (source-verified)
 
-`advanceProcessingNight` ages batches and applies one 0.6 haircut past 60 days with a cash-neutral write-down; observation discloses no age/days-to-expiry (VF2).
+`advanceProcessingNight` ages stock once at 60 days and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` with a cash-neutral ledger write-down; the compact observation omits age fields (VF2) and the packaged bonus is unreachable (VF4).
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Nightly caller | `engine/labor-system.ts:691` | source-verified | PASS — `advanceProcessingNight(next, clock)` on the shared night path. |
-| Shelf-life haircut | `engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE:283 / #advanceProcessingNight:825-831` | source-verified | PASS — 0.6 once when `now >= produced + shelfLifeDays`. |
-| Ledger write-down | `engine/value-added-processing.ts#advanceProcessingNight:836-863` | source-verified | PASS — one `losses`/`inventory` posting; `batch.spoiled` guard prevents a second. |
-| Age disclosure | `engine/observe-alerts.ts#valueAddedObservation:1435-1445 / #valueAddedAlerts:1419-1432` | source-verified | FAIL-ish — counts only; no `ageDays`/`daysToExpiry` (VF2). |
-| In-horizon expiry | `engine/value-added-processing.ts#PROCESSING_LINES:cheese` | source-verified | PASS — shelf life is in-horizon. |
+| Night caller | `engine/labor-system.ts#advanceNightPasses:691` | source-verified | PASS — `advanceProcessingNight(next, clock)` runs in the shared night pass. |
+| Expiry arithmetic | `engine/value-added-processing.ts#advanceProcessingNight:840-846` | source-verified | PASS — `now >= producedDayIndex + 60`. |
+| Spoilage share | `engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE:283` | source-verified | PASS — 0.6 haircut, once per batch (`!batch.spoiled`). |
+| Ledger write-down | `engine/value-added-processing.ts#advanceProcessingNight:852-879` | source-verified | PASS — cash-neutral `losses`/`inventory` posting (CF5 fixed). |
+| Observable age | `engine/observe-alerts.ts#valueAddedObservation:1435-1446` | source-verified | FAIL — VF2: no `ageDays`/`daysToExpiry` for value-added batches. |
+| Packaged shelf-life bonus | `engine/value-added-processing.ts:284-285,726-727` | source-verified | FAIL — VF4: +7-day bonus never set because tool omits `packaged`. |
 
 ## Complete trace
 
-1. Public tool/action: none for the night pass; the observable surface is `get_value_added_status` (`phase '*'`) and the observation tail.
-2. Registration/availability: `advanceProcessingNight` is an engine helper, not a tool; runs from the shared Night/labour path on any farm that has `valueAdded.batches`.
-3. Handler/engine mutation: filter `!spoiled && now >= produced + shelfLifeDays`; reduce each expired lot's `valueCents` by `SHELF_LIFE_SPOILAGE_SHARE`; set `batch.spoiled = true`; post one cash-neutral `losses`/`inventory` entry.
-4. Scheduler/Night: `labor-system.ts:691`. Persisted state/invariants: one write-down per batch; `computeNav` inventory bucket falls by the same amount.
-5. Observation/alert: `value_added:spoilage` alert names `get_value_added_status`; compact `valueAddedObservation` publishes counts only; the status tool exposes raw `producedYearIndex/producedDay/shelfLifeDays` from which age is derivable but not published (VF2).
-6. Ledger/NAV: write-down posted once; no cash movement. Repeat nights on a spoiled batch post nothing.
+1. Public tool: no dedicated spoilage tool; the batch tool returns cost/kg and the status tool returns batch records.
+2. Scheduler/Night: `advanceProcessingNight` invoked from `labor-system.ts:691` on each night pass; second night is a no-op for an already-spoiled batch.
+3. Engine mutation: expired lot `valueCents` scaled to 40%; batch `spoiled = true`; one inventory-credit/loss-debit posting.
+4. Observation: `valueAddedAlerts` emits only a spoiled count; `get_value_added_status` exposes produced date and shelf-life days but no derived countdown.
+5. Sale gates: `sell_direct` and `sell_product` both return `EXPIRED_PRODUCT` for a spoiled batch (`market-channels.ts:660-674`, `markets.ts:151-155`).
+6. Invariants: cash-neutral write-down keeps ledger and NAV reconciled; no cash mint.
 
 ## Findings touching this stage
 
-See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: VF2, VF4. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

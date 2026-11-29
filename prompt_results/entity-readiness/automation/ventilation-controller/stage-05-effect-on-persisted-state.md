@@ -1,26 +1,21 @@
 # Stage 5 — Effect on persisted state (`ventilation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| Effect: autoVentilation adds +0.5 healthPct to each targeted confinement herd, capped at 100. | automation-effects.ts#autoVentilation (lines 280-310) | source-verified | pass |
-| Effect notes are bounded and idempotent | automation.ts#applyAssetEffect / automation-effects.ts | source-verified | pass |
-| notice-only kinds are honest | automation-effects.ts camera/generator branches | n/a | n/a |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Ventilation branch executes | `automation-effects.ts#applyAutomationEffect` (522–523) | source-verified |
+| +0.5 health, capped at 100, confinement only | `#autoVentilation` (280–310), delta at 298 | source-verified |
+| Effect idempotency and wear | `automation.ts#executeAutomationAsset` (119–142) | source-verified |
 
 ## Complete trace
 
-- **Effect:** autoVentilation adds +0.5 healthPct to each targeted confinement herd, capped at 100. [source-verified]
-- **Symbol:** automation-effects.ts#autoVentilation (lines 280-310); note code `AUTOMATION_VENTILATION_DONE`. [source-verified]
-- **Persisted delta:** `herd.healthPct` is the persisted herd-health signal consumed by health/thermal reads; range herds are excluded. [source-verified]
-- **Settlement:** any posted ledger entry derives cash from `accountBalanceCents`; no caller price or quantity enters the effect. [source-verified]
-- **Work gate:** the effect refuses to run when its target seam is absent (no feed / no pivot / no wet lot / no layers) and either idles or emits a no-op note. [source-verified]
+- **Exposed/reachable:** `applyAutomationEffect(state,'ventilation_controller',clock,linkedId)` dispatches to `autoVentilation`; its only live caller is `executeAutomationAsset` from the Night rule/asset loop.
+- **Executed/effective:** `scopedHerds` filters to `housing !== 'range'` and the exact `linkedId`; the effect maps those herds to `healthPct: Math.min(100, healthPct + 0.5)` — a real persisted inventory/herd mutation, not a message. Note emits `AUTOMATION_VENTILATION_DONE`.
+- **Settled:** `executeAutomationAsset` appends a uniquely identified notice (`NOTICE-AUTO-EFFECT-<assetId>-<code>`) and, because the state changed, calls `useAutomationAsset` once.
+- **Dependent reads:** herd `healthPct` is consumed by livestock health/welfare paths; the effect does not mint inventory or cash.
+- **Evidence:** source-verified; runtime not probed. (The +0.5 figure is source-derived, not a proof that a seeded run reached the effect.)
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

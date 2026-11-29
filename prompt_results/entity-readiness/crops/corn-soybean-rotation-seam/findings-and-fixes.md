@@ -1,53 +1,48 @@
-# Findings and fixes — Corn to soybean rotation seam (`corn→soybean seam`)
+# Findings and fixes — Corn to soybean rotation seam
 
-Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
+Severity rubric: **Critical**, **High**, **Medium**, **Low** as defined by the prompt. Every current finding is **source-verified** against the current tree; prior folder text is a `committed-artifact` (2026-11-28) used only to preserve IDs. No runtime probe was run.
 
-Every finding below was re-derived from the **current working-tree source** by direct reads. Prior audit text in this folder was treated as a dated committed artifact only, never as proof of current status. No runtime probe was run (no operator authorization for a dispatcher/model probe); no source, test, catalog, config, prompt or `lat.md/` file was modified.
+## CS-01 — Continuous-corn 5/10/15% penalty has no live caller at harvest
 
-## Open findings
+**Severity:** High. **Evidence class:** source-verified.
 
-### CS-01 — Continuous-corn 5/10/15% penalty has no live caller at harvest (High)
+**Evidence:** `continuousCornYieldFactor` (yield.ts:326-340) and `continuousCornFactorForHistory` (:62-68) are applied only when `harvestedYield` receives the optional fourth `rotation` argument (yield.ts:75-86). The sole production call site passes three arguments (crop-completion-harvest.ts:539-543), so the documented 5/10/15% consecutive-corn penalty never reaches harvested yield in the live path. A source-wide caller search found no other production invocation. Source-verified absence of a caller.
 
-**Status:** open
+**Exact fix:** Pass `{ fieldHistory: field.fieldHistory, cropId: crop.id }` as the fourth argument to `harvestedYield` in `crop-completion-harvest.ts#applyHarvestCompletion` (and the zoned equivalent), or apply `continuousCornFactorForHistory` to `biologicalYieldPerAcre` before lot minting.
 
-**Evidence (source-verified):** `continuousCornYieldFactor` (yield.ts:326-340) and `continuousCornFactorForHistory` (:62-68) are only called from `harvestedYield` when a `rotation` context is supplied (yield.ts:75-86). The sole production call site is `crop-completion.ts#applyCropWorkOrderCompletion:1662-1666`, which passes only three arguments — no rotation context. Therefore the documented penalty never reaches harvested yield in the live path. Source-verified absence of a caller.
+**Regression scenarios:**
 
-**Exact fix:** Pass `{ fieldHistory: field.fieldHistory, cropId: crop.id }` as the fourth argument to `harvestedYield` in `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (and the zoned equivalent), or apply `continuousCornFactorForHistory` to `biologicalYieldPerAcre` before lot minting.
+- Positive: Second, third and fourth consecutive corn seasons yield 0.95/0.90/0.85 of the first.
+- Negative: A soybean year intervening resets the streak to 1 and the factor to 1.0; no caller can forge history.
 
-**Positive regression scenario:** Second, third and fourth consecutive corn seasons yield 0.95/0.90/0.85 of the first after harvest.
+## CS-02 — Rotation acceptance gives only penalty relief, no absolute legume bonus
 
-**Negative regression scenario:** A soybean year intervening resets `consecutiveCornSeasons` to 1 and the factor to 1.0; no caller can forge the history.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-### CS-02 — Rotation acceptance gives only a penalty; no absolute legume establishment bonus (Medium)
+**Evidence:** `rotationAcceptance` always returns `penaltyFactor = max(0.7, 1 - intervalPenalty - consecutivePenalty)` (field-history.ts:107-157) and `plantingRotationQuality` forwards it (:567-583), so soybean after corn is neutral (1.0), not a >1 establishment bonus. A separate +2% after soybean/alfalfa/cover_mix exists in `refinedRotationQualityFactor` (crop-quality.ts:606-611), so the relative claim holds but not the absolute bonus. Source-verified.
 
-**Status:** open
+**Exact fix:** If an absolute bonus is intended, multiply the successor factor by 1.02 in `field-history.ts#plantingRotationQuality` when the immediate predecessor is a legume; otherwise document 'relative relief from penalty' in the prompt.
 
-**Evidence (source-verified):** `rotationAcceptance` always returns `penaltyFactor = max(0.7, 1 - intervalPenalty - consecutivePenalty)` (field-history.ts:107-157) and `plantingRotationQuality` forwards it (:549-565). A soybean year after corn is neutral (1.0) rather than >1. `refinedRotationQualityFactor` does apply a separate +2% after soybean/alfalfa/cover_mix (crop-quality.ts:606-611), so the relative claim holds but not the absolute establishment bonus. Source-verified.
+**Regression scenarios:**
 
-**Exact fix:** If an absolute legume establishment bonus is intended, multiply the successor factor by 1.02 in `src/farmbench/engine/field-history.ts#plantingRotationQuality` when the immediate predecessor is a legume; otherwise document "relative relief from penalty" in the prompt.
+- Positive: Soybean after corn receives 1.02 initial quality while corn-after-corn receives 0.96.
+- Negative: A caller cannot set `initialQuality` directly to bypass the history-derived factor.
 
-**Positive regression scenario:** Soybean after corn receives 1.02 initial quality while corn-after-corn receives 0.96.
+## CS-03 — Once-per-crop-year history dedupe helper has no external caller
 
-**Negative regression scenario:** A caller cannot set `initialQuality` directly to bypass the history-derived factor.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-### CS-03 — Once-per-crop-year history dedupe helper has no external caller (Medium)
+**Evidence:** `withFieldHistoryOncePerCropYear` (field-history.ts:55-62) has no external caller (source-wide search finds only its own definition). Production writes use `withFieldHistory` (crop-completion.ts:1330; crop-completion-harvest.ts:157,181; crop-operations.ts:1117). Annual corn/soy normally harvest once a year, but a replayed completion can append a duplicate crop-year row. No runtime replay was probed.
 
-**Status:** open
+**Exact fix:** Route harvest/termination history writes through `field-history.ts#withFieldHistoryOncePerCropYear`, or delete the helper and document caller-side dedupe.
 
-**Evidence (source-verified):** `withFieldHistoryOncePerCropYear` (field-history.ts:55-62) is only called from its own module. Production writes use `withFieldHistory` directly (crop-completion.ts:1391,2403,2427; crop-operations.ts:1117). Annual corn/soy normally harvest once a year, but a replayed completion can append a duplicate crop-year row. Source-verified absence of callers.
+**Regression scenarios:**
 
-**Exact fix:** Route harvest/termination history writes through `src/farmbench/engine/field-history.ts#withFieldHistoryOncePerCropYear` (or delete the helper and document caller-side dedupe) so a replay cannot duplicate a crop-year row.
+- Positive: Two completion replays for corn in one year leave exactly one history row and one N debit.
+- Negative: A new soybean year still appends a new row and the four-season bound holds.
 
-**Positive regression scenario:** Two completion replays for corn in one year leave exactly one history row and one nitrogen debit.
+## Now-fixed items (removed from the current finding count)
 
-**Negative regression scenario:** A new soybean year still appends a new row and the four-season bound holds.
-
-## Resolved / now-fixed since the prior audit
-
-- **CS-R1 — History write and bounded sequence are live** (source-verified): `withFieldHistory` keeps the most recent four rows (field-history.ts:17-29); `cropHistorySequence` (:65-69) and `yearsSinceHistoryCrop` (:73-89) survive the year boundary in field state.
-- **CS-R2 — Nutrient hand-off is live in both directions** (source-verified): `settleCropNutrientsAtHarvest` debits removal (crop-nutrients.ts:336; called crop-completion.ts:1349,1667); the soybean legume N credit banks to the field soil at crop-completion.ts:1674+; `cropNitrogenFixationFraction` is state-suppressed by soil N (nutrient-demand.ts:522-551).
-- **CS-R3 — Final-planting deadlines share one RMA authority** (source-verified): `FINAL_PLANTING_DAYS` merges RMA_CROP_PROFILES (timing-curves.ts:931-940; calibrated-finance.ts:135,161) and `finalPlantingCoverage` (:969-979) uses it. Prior structural finding is not a defect; no runtime claim test was run.
-
-## Finding count
-
-Open: **3**. Resolved/now-fixed: **3**.
+- `withFieldHistory` bounds history to four rows; `cropHistorySequence` and `yearsSinceHistoryCrop` survive year boundaries (field-history.ts:17-29,65-89) — source-verified.
+- `settleCropNutrientsAtHarvest` debits corn removal (crop-completion-harvest.ts:544) and the soybean legume credit is banked to field soil (:551-565); `cropNitrogenFixationFraction` is state-suppressed by soil N (nutrient-demand.ts:522+) — source-verified.
+- `FINAL_PLANTING_DAYS` merges the canonical RMA profiles (timing-curves.ts:931-940; calibrated-finance.ts#RMA_CROP_PROFILES) and `finalPlantingCoverage` uses it (:969-979) — source-verified.

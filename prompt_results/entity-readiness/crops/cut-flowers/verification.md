@@ -1,40 +1,25 @@
-# Verification — Cut flowers — repeat-cut bouquet flowers (`cut_flowers`)
+# Verification — Cut flowers
 
-Verdict: **Partially functional**. Technical support: `cut_flowers` is fully present in current source (the prompt's absence premise is historical): a 17-id catalog, per-cut Celsius GDD with flowering maturity, four cut windows, a real `harvest` completion that mints bunch lots, florist grades, bushel-refusal guards and nightly vase-life decay. No cooler asset kind or bunch-capacity gate exists.. Economics: Source publishes 12,000 bunch/ac × 650¢/bunch (catalog estimate/low), not the prompt's unnamed reference. Grade haircuts florist_a/b/c/cull = 0/0.08/0.22/0.65 and decay reduce value; no fixed-seed season was run, so profitability is not claimed..
+## Evidence boundary
 
-## Method
+- Persona context recorded: seed `farmbench-entity-audit-cut-flowers`, ruleset `standard`, opening scenario `standard`, horizon 365 days. No dispatcher probe (`runtime-probed: NOT RUN`); no `bun test`, check chain or live model provider.
+- Direct reads of current `src/farmbench/**`, non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `.cache/**`), root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` excluded as current status.
+- Labels: **source-verified**, **committed-artifact** (prior deliverable/design map), **historical** (stale prompt claim), **runtime-probed: NOT RUN**.
+- Previous committed deliverables in this folder were read to preserve finding IDs and suggest probes; each claim was re-derived from current source before being restated.
 
-1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
-2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
-3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
-4. Search for live callers of every named helper before calling any mechanic dead.
-5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
-6. Rewrite every deliverable in this folder; change nothing outside it.
+## Source checks performed
 
-## Persona record and evidence classes
+- Catalog/identity: `catalog/schemas.ts:43-71` (`CROP_IDS`, `FLOWER_CROP_IDS`), `catalog/data/crops/cut_flowers.json`, `catalog/data/grain-handling.json#cut_flowers`, `catalog/data/equipment.json:741-770`, `catalog/data/markets/markets.json:91-122`, `catalog/crops.ts#assertFlowerCropContract`, `catalog/seed-populations.ts:168-172`.
+- Contract/quality: `engine/flower-contract.ts:16-185`, `engine/flower-quality.ts:15-215` (`NO_COOLER_TEMPERATURE_C:130`, `NO_COOLER_RH_PCT:131`), `engine/grade-discounts.ts#GRADE_DISCOUNTS`, `engine/crop-quality.ts#harvestQualityOverlay`.
+- Execution/cooling: `engine/crop-completion.ts:1190-1417`, `engine/scheduler/machine-capability.ts:83,654`, `engine/infrastructure-assets.ts:137,257-423`, `tools/registry/storage.ts:1518,1537,1043-1143`, `engine/labor.ts#postFlowerCutLabour`, `engine/flower-enterprise.ts:72,138`.
+- Sale/invariants: `engine/market-sale-paths.ts:25-71,205-290`, `engine/markets.ts#sellSpotLot`, `tools/registry/market-channels.ts`, `tools/registry/observability.ts:441,635-651,877,1480`, `engine/observe.ts:2702`, `engine/scoring.ts:968`, `engine/state/invariants.ts:115`.
+- Design-map context (committed-artifact): `lat.md/flowers.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/plan-prompts.md`, `lat.md/agent-readiness.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/navigation.md`, root `README.md`/`CHANGELOG.md`.
 
-- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent plants a flower stand and cuts four times at flowering, cooling bunches each night` / `365-day season; second season for cut-counter persistence (not run)`.
-- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
-- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
-- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
-- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## What was deliberately not run
+## Reproducibility boundary
 
-- `bun test` and the full check chain (explicitly excluded by the prompt).
-- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
-- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+Source-only reasoning can establish a defect, a missing caller, a stale magnitude or an arithmetic impossibility. It cannot establish dispatcher success, a specific seed's profitability, or that a committed artifact still behaves identically. No such claim is made.
 
-## Verification notes specific to this entity
+## Scope compliance
 
-- The prompt instructs auditors to record a Critical absence; current source contradicts it — recorded as historical premise, not a source finding.
-- No runtime dispatcher probe was run; the four-cut loop is proven only by source trace.
-
-## Source-derived conclusions that do not require runtime
-
-- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
-- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
-
-## Deliverables rewritten in this pass
-
-- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.
+No source, test, catalog, configuration, prompt, golden/reference artifact or `lat.md/` file was modified. Only `prompt_results/entity-readiness/crops/cut-flowers/` was rewritten.

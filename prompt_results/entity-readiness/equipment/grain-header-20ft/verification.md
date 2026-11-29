@@ -1,38 +1,30 @@
-# Verification — `grain_header_20ft` (current-source re-run, 2026-11-28)
+# Verification — Grain header (20 ft) (re-audit)
 
-## Method
-Direct reads of current `src/` and `lat.md/` design docs. No `bun test`, no full check chain, no live model provider, no dispatcher probe. Every material claim below is labelled by evidence class. Source-derived arithmetic can prove an impossibility; it cannot prove a dispatcher path succeeds.
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
 
-| Check | Source symbol | Class | Result |
-|---|---|---|---|
-| Catalog entry unique, 6.1 m, six crops, three distinct prices | `catalog/equipment.ts#parseEquipmentCatalog:177`, duplicate-ID guard `:183-189`; `catalog/data/equipment.json:768-800` | source-verified + committed-artifact | PASS |
-| Header mount/crop scope/switch enforced | `machinery.ts#checkMachineConfigure:701`, `#headerCoversCrop:797`, `HEADER_SWITCH_HOURS:636,777` | source-verified | PASS |
-| Wear/hazard/grounding/fuel/repair-time live | `machinery.ts:232,266,578,1280,824`; callers in `machinery-system.ts`, `scheduler/capacity.ts`, `shop.ts:262` | source-verified | PASS |
-| Condition-driven resale + auction | `machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477`, `#auctionRealisedGrossCents:1560`; `registry/machinery-auction.ts:186` | source-verified | PASS (cash basis differs from anchor — GH-04) |
-| Loss priced to lot | `harvest.ts#combineLossFromSettings:248`, `#headerMismatchOutcome:347`; `machinery-system.ts#applyCombineLoss:1205` | source-verified | PASS |
-| Bin/moisture gates | `storage-logistics.ts#storageCapacityAvailable:371`; `drying.ts#binEntryAllowed:1000`; `market-system.ts:302,386` | source-verified | PASS |
-| Live callers for repair/storage | `machinery-repair.ts#repairToolEntries:41`; `registry.ts:94,168` | source-verified | PASS (slice alias — GH-05) |
-| Storm/cold/flood | `infrastructure-assets.ts#applyStructureWeatherDamage:751`, `#protectAssetsFromFlood:1070`; `machinery-system.ts` cold pass | source-verified | PASS |
-| Persistence and invariants | `tick.ts#runTick:80` → `assertStateInvariants` at `:103`; `observe.ts#buildObservation:2377`; `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968` | source-verified | PASS |
-| Tool plumbing | `registry.ts#TOOL_REGISTRY:578`, `#availableToolsForState:714`, `#providerVisibleTools:736`, `#exportToolSchemas:802`; `runner/dispatcher.ts#invokeTool:835`; `runner/tool-validation.ts#validateToolArgs:39` | source-verified | PASS |
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Evidence classes used
-- **source-verified** — read from current `src/` during this audit (all stage mechanics above).
-- **committed-artifact** — `catalog/data/equipment.json` values; dated, not proof of runtime behavior.
-- **historical** — prior-audit finding IDs only; never used to establish current status.
-- **runtime-probed** — none. The optional fixed-seed dispatcher probe was not authorized.
+## What was verified
 
-## Explicit non-probes
-- No 365-day fixed-seed season run; no header profitability claim.
-- No seed-1 or scripted-reference inference of economic viability.
-- No second-season wear/resale decay measurement at runtime — source persistence only.
+- Catalog identity, literals and lead for `grain_header_20ft` against `catalog/data/equipment.json` and `catalog/equipment.ts#parseEquipmentCatalog`.
+- `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys` and `invokeTool` for exposed/reachable gates.
+- Each named engine helper → live caller → Night/tick → observation → ledger/scoring → invariants, including every prior finding's exact symbol and line.
+- Post-invoke invariants (`runner/dispatcher.ts:1579`) and per-tick invariants (`engine/tick.ts:103`).
+- `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` as the implementation map.
 
-## Now-fixed items (verified against current source)
-1. **Pre-commit lodging alert** — `observe-alerts.ts:1081-1104` (old claim "trafficability only" resolved).
-2. **Combine-only mount and 1 h switch charge** — `machinery.ts:701,636,777` with live tool/activation callers.
-3. **18% mismatch loss reachable and priced** — `harvest.ts:347-360` via `registry-work-order-harvest.ts`.
-4. **Storm/cold header damage and flood protection** — live callers in `machinery-system.ts` / `infrastructure-assets.ts` / `registry/infrastructure.ts:802`.
-5. **Source-owned work-order capacity** — header width read from catalog, not caller-supplied.
+## What was NOT verified
 
-## Stale claims re-derived and removed from active findings
-800000¢ resale mismatch (book anchor is persisted; the real gap is the cash basis, GH-04); missing combine-mount check; uncharged switch hour; dead mismatch branch; absent `repairStructureToolEntries` (now present as a documented slice); storm/cold skips; caller-controlled capacity.
+- No fixed-seed dispatcher run: success paths, idempotency under `invokeTool` and multi-season persistence are **not runtime-probed**.
+- No `bun test`, no full check chain, no live model provider.
+- Economic profitability: not inferred from the scripted reference or one seed.
+
+## Deliverable completeness
+
+- README.md, findings-and-fixes.md, verification.md and 12 stage documents are present and rewritten against current source.
+- Every open finding carries an exact file/symbol fix plus positive and negative regression scenarios (see `findings-and-fixes.md`).
+
+## Consistency checks
+
+- All 8 assigned folders were rewritten; no folder outside the assignment was touched.
+- No source, test, config, prompt, `lat.md/` or golden/reference artifact was modified.
+- Evidence labels are applied per claim; resolved findings are marked, not silently dropped.

@@ -1,12 +1,15 @@
-# Stage 2 — Mite growth (mite seasonality)
+# Stage 2 — Mite growth (mite-seasonality farmer)
 
-**Intent.** Mite pressure should rise in warm brood months and stall in cold months (`lat.md/weather.md`, `lat.md/precision-agronomy.md`).
+**Purpose.** Does mite pressure rise in warm brood months and stall in cold months, or is it a flat constant?
 
-**Source-verified [S].** `bees.ts:1115-1116` updates each colony's mite level with `rules.daily_mite_growth × varroaSeasonFactor(day, wx.tMaxC)`. `apiary-quality.ts#varroaSeasonFactor:88-99` is a Gaussian centered on `VARROA_BROOD_PEAK_DAY` scaled by a thermal factor from `tMaxC`. `apiary.json:17` sets `daily_mite_growth = 0.001`.
+## What works
 
-**Runtime probe [R].** `varroaSeasonFactor(190)=1`, day 1 ≈0.081, day 365 ≈0.082 — warm-season growth is ~12× the winter floor. The older "flat constant daily rate" concern does not reproduce.
+`varroaSeasonFactor(day, tMaxC)` (`apiary-quality.ts:87-99`) is a Gaussian warm-brood curve centred on `VARROA_BROOD_PEAK_DAY=190`, spread 70 days, winter floor 0.08, with a thermal multiplier; runtime probe `day190=1`, `day1=0.081`. `createApiarySystem` applies `miteGrowth = rules.daily_mite_growth * varroaSeasonFactor(day, wx.tMaxC) * MITE_SEASONAL_GAIN(26) / 4` (`bees.ts:60-63,1119-1123`), and `updateColony` adds it scaled by a health feedback floor (`bees.ts:344-351`). `MITE_HEALTH_DEBIT_THRESHOLD=0.5` gates the health debit (`bees-mite-constants.ts`; `bees.ts:352-358`). Observation publishes `varroaSeasonFactor` (`observe-views.ts:2068`). `source-verified` + `runtime-probed`; `lat.md/livestock.md#Apiary`.
 
-**Findings.**
-- **Medium (F39-02) [S]/[R]** — the mite *alert* ignores infestation state for most of the year because the `varroaSeasonFactor >= 0.7` clause is always true in warm months. **Fix:** gate on observed/predicted mite threshold.
+## What is broken / missing
 
-**Resolved:** mite growth is seasonal and live — confirmed.
+**OPEN F39-02 (MEDIUM) — mite alert fires all summer irrespective of infestation.** `apiaryAlerts` (`bees.ts:771-780`) pushes a mite alert when `colony.miteLevel > WINTER_RISK_MITE_THRESHOLD || varroaSeasonFactor(state.clock.day) >= 0.7`. Since `varroaSeasonFactor(190)=1` and stays ≥0.7 across warm months, the second clause is true for every colony at any mite load, so the alert loses signal value exactly when treatment timing matters. `source-verified` + `runtime-probed`.
+
+## How to fix
+
+Gate the alert on actual infestation/trend (e.g. `miteLevel > threshold` or `ApiaryObservation.miteDynamics.predictedThresholdDay` approaching) and use `varroaSeasonFactor` only to scale severity/wording, not as a standalone trigger.

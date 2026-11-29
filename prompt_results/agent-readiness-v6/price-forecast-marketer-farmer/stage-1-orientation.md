@@ -1,19 +1,41 @@
-# Stage 1 — Orientation — price-forecast marketer farmer
+# Stage 1 — Orientation (price-forecast marketer farmer)
 
-**Stage verdict: Fully functional by source.**
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**; runtime not re-probed.
 
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+## Scope
+`get_market_prices`, `manage_markets action=calendar|bid|weight`, `get_observation`: current prices, seasonal/report context, noisy bids, weight-class advice, inventory, delivery windows.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `get_market_prices` | phase `*`, read-only, no required args | observeToolEntries → TOOL_REGISTRY; no phase gate | reads market state written by `engine/markets.ts#stepMarketPrices` | after each market step; no posting | current price and seasonal context in observation | source-verified |
-| `manage_markets action=calendar\|bid\|weight` | `action`, `cropId`/`speciesId`, `class` | marketRhythmToolEntries (`registry/market-rhythm.ts:20`) | `cashBidCents`/`weightClassAdvice` compute noisy bid and class advice; no mutation for reads | no Night write for read actions | report calendar, bid noise bounds and class advice observable | source-verified |
-| `get_observation` | phase `*`, read-only | observeToolEntries → TOOL_REGISTRY | `buildObservation` projects market context and forecast subjects | none | names next enabling tool; item budget applies | source-verified |
+| Gate | Evidence in current source | Class |
+|---|---|---|
+| Exposed | `marketRhythmToolEntries:20` with `manage_markets:24`; market reads in `markets.ts`/`observe.ts`. | source-verified |
+| Reachable | Crop/species args validated by schema/aliases. | source-verified |
+| Executed | `cashBidCents:137`, `weightClassAdvice:155` return read-only truth. | source-verified |
+| Effective | `seasonalMarketFactor:433` reflects persisted price profiles; bids are seeded noise. | source-verified |
+| Observable/recoverable | `buildObservation:2702` projects market context and enabling tools. | source-verified |
+| Settled/durable | Read-only; market state persists in `state.prices`. | source-verified |
+| Repeatable/economical | Pure reads; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
+- **Tool/action/schema:** `get_market_prices`, `manage_markets(action=calendar|bid|weight, crop?, weightKg?, species?)`.
+- **Registration/availability:** `registry/market-rhythm.ts:20,24`; `TOOL_REGISTRY:579`, `availableToolsForState:715`.
+- **Handler:** market-rhythm and market read handlers.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** Night `advanceMarketRhythmNight:83` and `stepMarketPrices:460` update prices.
+- **Persisted state/invariants:** price profiles/last close; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** none at read time.
+- **Exact symbols:** `src/farmbench/tools/registry/market-rhythm.ts:20,24,60,93`; `src/farmbench/engine/market-rhythm.ts:83,137,155`; `src/farmbench/engine/markets.ts:433,460`.
 
-Market prices, report calendar, cash bids and weight-class advice are single registered tools with no hidden prerequisites. `get_observation` now projects `forecastSubjects`, `forecastCount`, `forecastSpreadPct` and `enablingTool` (`engine/observe.ts:153,583,2653`), so an agent can orient on report context and inventory/delivery windows before any info spend. Bids are noisy by construction (`market-rhythm.ts#cashBidCents`), and weight advice is advisory; neither is caller-forgeable. No finding is raised here.
+## Positive path
+Open calendar/bid/weight reads on a report day; assert current prices and noisy bid disclosed.
+
+## Negative / guard path
+Request a bid for an unknown crop; assert validation rejection with no state mutation.
+
+## Findings raised in this stage
+None. PFM-09 (shock readout) is stage 5.
+
+## Evidence caveat
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

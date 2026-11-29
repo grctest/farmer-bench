@@ -1,34 +1,28 @@
-# Stage 2 — Best And Worst Working Conditions And Assignment
+# Stage 2: Best and worst working conditions and assignment — Machine operator specialty
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | machine tools once |
-| Reachable | PASS | condition reachable |
-| Executed | PASS | binding checks specialty/skill |
-| Effective | PARTIAL | cold/lay-up at execution |
-| Observable/recoverable | PARTIAL | condition observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| All till/plant/fertilize/harvest/haul/transport/roll/mulch/stone_pick/bale/forage/irrigate/construct map to machine_operator | `src/farmbench/engine/scheduler/index.ts:238-253` | source-verified |
-| `operatorQualifiedForOperation` checks specialty, 0.6 floor, fatigue/injury, daily shift cap, spend authority | `src/farmbench/engine/scheduler/index.ts:270-393` | source-verified |
-| 100 h service interval; engine hours accrue; condition bands 0-100, ground below 40 | `src/farmbench/engine/machinery.ts:208,273-287` | source-verified |
-| Cold-start risk, lay-up, trafficability and 5 L reserve live | `src/farmbench/engine/machinery.ts:1186-1346; src/farmbench/engine/scheduler/index.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Pre-bind machine gate | `scheduler/machine-capability.ts:100-282` `machineCapabilityVerdict` returns `MACHINE_OUT_OF_SERVICE` (condition<40 grounded), `MACHINE_LAID_UP`, `DUE_SERVICE`, `COLD_START_REFUSED`, `FUEL_EMPTY`, `FUEL_REQUIRED`; header crop scope at `:741`. | source-verified | pass |
+| Trafficability | `scheduler/index.ts:832,1085,1445` blocks untrafficable fields unless `trafficOverrideFor(order)`; `tools/registry-work-order-planting.ts:664,1371` checks at creation. | source-verified | pass |
+| Operator state | `scheduler/index.ts:271-377` reads skill, specialty, fatigue, injury and duty commitment; `machineCapabilityVerdict` is the shared activation/auto-dispatch gate (`:92-95`). | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** `operatorQualifiedForOperation` (src/farmbench/engine/scheduler/index.ts:270-393); condition/ground gates (src/farmbench/engine/machinery.ts:273-287). _[source-verified]_
-- **Observation / alert.** Cold/lay-up effects are execution-time (MO-04). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Assignment reads specialty, skill and condition; bad machine state mostly bites at execution (MO-04).
+Bad-condition assignment is rejected with a specific code before engine hours/fuel are consumed — a previously reported gap now fixed.

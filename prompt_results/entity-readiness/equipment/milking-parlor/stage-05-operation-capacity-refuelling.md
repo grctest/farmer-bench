@@ -1,35 +1,23 @@
-# Stage 5 — Operation, capacity, buffers and refuelling (milking parlor)
+# Stage 05 — Operation, capacity, buffers and scheduling — Milking parlor
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).** Prior "dairy state hidden" finding now fixed.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Capacity | source-verified | `parlorMilkingHours` charges operator-hours; 6 stalls and `TANK_FULL` (`registry-livestock.ts:1185-1189`) bound a collect. |
-| Per-cow write | source-verified | `dailyMilkKg`-equivalent per-cow `milkLbDay`/SCC/components written at `:1499-1515`. |
-| Defect | source-verified | `parlor-cow`: absent `animalIds` defaults to one cow but writes milk and clears `saleBlocked` for every cow. |
+| 6 stalls, 2–3 h/day per 40 cows, 2–3 milkings/day | `catalog/data/equipment.json`; `registry-livestock.ts:1544-1545`, `parlorMilkingHours` | source-verified |
+| Work order consumes operator-hours and cow-time | `registry-livestock.ts:1475-1482` | source-verified |
+| Bulk-tank buffer blocks milking when full | `registry-livestock.ts` tank check; `dairy-operations.ts#BULK_TANK_CAPACITY_L` | source-verified |
+| `dailyMilkKg`/SCC/components written to persisted cow state; `dairyTankTick` receives milk | `dairy-operations.ts`; `registry-livestock.ts:1550-1567` | source-verified |
+| Parlor state published by status (prior finding fixed) | `machinery.ts:760-771` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **parlor-cow** (High) — Parlor collect defaults to one cow and clears per-cow sale blocks on the whole herd. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** milk collect work order, status reads.
+- **Registration/availability:** parlor + operator + tank gates.
+- **Handler:** `milkedCowIds` default all clean cows; `perCowLb = stockUnits*4 / ids.size` (`:1544-1545`).
+- **Engine mutation:** per-cow `milkLbDay`/components/`lastMilked*`; herd `milkingQueued`/`missedMilkings` cleared.
+- **Scheduler/Night:** `dairyTankTick` receives milk at tick.
+- **Persisted state/invariants:** `parlorSessionCows`/`linerHours`/`bulkTankUsedL` persist.
+- **Observation/alert:** status publishes `parlorStalls`/`parlorSessionCows`/`linerHours`/`vacuumKpa`/`milkCapacityL`/`milkUsedL`/`bulkTankUsedL`.
+- **Ledger/NAV:** saleable milk from persisted lots.
+- **Evidence class:** source-verified; `dairy-obs` resolved.

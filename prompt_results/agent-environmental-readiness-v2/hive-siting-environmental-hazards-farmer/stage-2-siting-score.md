@@ -1,12 +1,22 @@
-# Stage 2 — Siting score (hive-siting hazards)
+# Stage 2 — Siting score (hive-siting farmer)
 
-**Intent.** Stock-route and sprayer-route penalties should be real and visible (`lat.md/compliance-trade.md`, `lat.md/community-welfare.md`).
+Verdict: **Works, with one calibration gap** (`F41-03`).
 
-**Source-verified [S].** `apiary-quality.ts#assessHiveSiting:675-725` returns structured `HiveSitingAssessment`: `SITING_STOCK_HAZARD` (hazard 0.25, `colonyHealthPerDay 1.5`), `SITING_SPRAYER_ROUTE` (hazard 0.15×proximity, `driftExposureFactor=proximity`, `colonyHealthPerDay 0.375`), plus `SITING_OK`. Constants `SITING_STOCK_HAZARD`/`SITING_SPRAYER_ROUTE` are the code labels. `bees.ts:983-987,1152-1154` consumes the hazard in colony health and honey gain.
+## What works
 
-**Runtime probe [R].** stock → hazard 0.25, drift 0; spray near (0.5 km) → hazard 0.135, drift 0.9; spray far (5 km) → hazard 0.03, drift 0.2 — penalties are calibrated and graded for sprayer routes.
+- **[S]** `apiary-quality.ts#assessHiveSiting:675-725` scores all five site kinds in `HIVE_SITE_CONSTRAINTS` (`:615-621`): `stock_route` (colony health −1.5/day, hazard 0.25), `water_point` (−1.5/day, 0.2), `spray_adjacent` (−0.375/day, `0.15 × proximity`), and `yard`/`near_bloom` (zero hazard).
+- **[R]** Stock-hazard factor is 0.25 at both 0.5 km and 5 km neighbour distance; sprayer-route hazard is 0.135 at 0.5 km and 0.03 at 5 km — the proximity term is real but only wired into sprayer route.
+- **[S]** The result is a typed `HiveSitingAssessment` (`:627-643`) carrying `hazardFactor`, `driftExposureFactor` and a reason code, so downstream callers can price it rather than merely display it.
 
-**Findings.**
-- **Medium (F41-03) [S]/[R]** — stock hazard is flat (0.25), ignoring the computed proximity. **Fix:** apply proximity to stock too.
+## What is broken / missing for an AI agent
 
-**Resolved:** stock and sprayer-route penalties are computed and calibrated — confirmed live.
+- **[S]** `F41-03`: `proximity` computed at `:679-682` is unused by the stock and water branches (`:683-703`). A lethal stock-route site beside a sensitive neighbour scores identically to one far from any neighbour.
+- **[S]** Tool-level placement (`bees.ts#isApiaryPlacement:171-175`) advertises only `yard|near_bloom|spray_adjacent`, while the scored domain includes `stock_route`/`water_point` via the separate `siteKind` briefing argument (`foundation-seams.ts:116-124`). An agent reading the tool's `allowedSites` list cannot learn that the two lethal site kinds are still scoreable.
+
+## Fix
+
+Apply `proximity` to stock and water hazard factors and publish the resolved distance; reconcile the advertised `allowedSites` with `HIVE_SITE_KINDS` (or document the two-argument siting path explicitly).
+
+## Evidence
+
+[S] `src/farmbench/engine/apiary-quality.ts:615-643,675-725`, `src/farmbench/engine/bees.ts:171-175`, `src/farmbench/engine/state/foundation-seams.ts:116-124`. [R] Node TS-strip probe of `assessHiveSiting` at 0.5 km and 5 km.

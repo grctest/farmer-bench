@@ -1,26 +1,34 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Are missing key, out-of-range standing, blocked sale, missed setback and caller-forged band all specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Failure | Evidence class | Observation |
 |---|---|---|
-| Missing neighbour rejected | `src/farmbench/tools/registry/community.ts:731-733` | source-verified |
-| Standing clamped | `src/farmbench/engine/community.ts:635-642` | source-verified |
-| Town cash trade not gated | `community.ts:726-756`; `TO-01` | source-verified |
-| Kind gate missing generally | `NB-01` | source-verified |
+| Missing key | source-verified | `UNKNOWN_NEIGHBOUR` at `community.ts:731-733` |
+| Out-of-range standing | source-verified | clamped in `adjustReputation:199-242` |
+| Blocked sale | source-verified | `neighbourSaleBlock` code at `community.ts:822-829` |
+| Ineligible donation kind | source-verified | `INVALID_COUNTERPARTY` at `community.ts:173-183` |
+| Non-commercial trade / town setback | source-verified | no gate (NB-01/TO-01) |
 
-## Complete trace
+## End-to-end trace
 
-- Unknown id and out-of-range standing fail safely; complaint/donation rejection codes non-destructive.
-- No town-id trade/setback gate means a caller can price a cash sale to the town (NB-01/TO-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Guard | unknown id / bad qty / ineligible kind | validation | clean reject | n/a | no mutation | specific code | none | `community.ts:173-183`, `:730-749` | source-verified |
+| Gap | town cash trade | no gate | sale proceeds | n/a | — | — | role collapse | `community.ts:730-760` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Named failures specific/non-destructive/recoverable — mostly; town gate — TO-01.
+**Partially functional.** Validation paths are clean; the kind and town-distance gaps remain (**NB-01/TO-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-01 (Medium), TO-01 (Medium).
+Positive: ineligible kind / unknown id return specific codes without state change. Negative: after NB-01/TO-01, a town cash trade is rejected.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

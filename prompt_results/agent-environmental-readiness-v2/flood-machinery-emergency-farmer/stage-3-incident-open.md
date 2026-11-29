@@ -1,20 +1,21 @@
-# Stage 3 — Incident open
+# Stage 3 — Incident open (flood-emergency farmer)
 
-Question: does a flood open a real incident automatically?
+Verdict: **Works** — floods auto-open real incidents.
 
-## Design intent
+## What works
 
-`lat.md/compliance-trade.md` requires incident reporting with playbooks and enabling tools.
-
-## What works (source-verified)
-
-- `events.ts` auto-opens a `flood` incident on a triggered flood via `openIncident` (`emergency-response.ts:265-315`) with dedupe and an enabling tool; `respond_to_incident` is registered.
-- `INCIDENT_PLAYBOOKS.flood` publishes actions, costs, deadline and `lossPerDayCents: 22_000` (`:42`).
+- **[S]** `events.ts:751-784` maps a triggered `flood` to incident kind `flood`, calls `emergency-response.ts#openIncident:280`, and emits an `INCIDENT_FLOOD_OPENED` notice with `respond_to_incident` as the enabling tool. A handoff-notice id deduplicates repeated calls.
+- **[S]** `INCIDENT_PLAYBOOKS.flood` supplies real response actions with costs (`emergency-response.ts:29+`).
 
 ## What is broken / missing for an AI agent
 
-- The playbook's mitigation actions are blanket (F-05), so "open incident" gives no asset-selection surface to the agent.
+- **[S]** `F-02`: the cold-chain action stamps `coldStore` on structures (`:196-205`) but nothing consumes it, so a flood incident cannot differentiate cold stores.
+- **[S]** `F-03`: once an incident is `escalated`, nightly losses stop (`advanceIncidentsNight:464`), so the open incident ceases to be economically live.
 
-## How to fix
+## Fix
 
-Add asset-id arguments to the flood playbook actions and surface remaining actions per asset.
+Wire `coldStore` into incident effects and make losses recur per night up to a cap.
+
+## Evidence
+
+[S] `src/farmbench/engine/events.ts:751-784`, `src/farmbench/engine/emergency-response.ts:29+,196-205,280,451-505`.

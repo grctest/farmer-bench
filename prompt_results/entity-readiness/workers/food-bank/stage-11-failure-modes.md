@@ -1,28 +1,36 @@
 # Stage 11 — Failure modes
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Are a cash mint from donation, double-sale of a lot, unsafe/untraceable acceptance, replayed standing and capacity breach all real guarded failures with actionable recovery?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Failure | Evidence class | Observation |
 |---|---|---|
-| Cash mint from donation | not present inside `donate` (`community.ts:1195-1369`) | source-verified |
-| Double-sale via generic trade | possible (`community.ts:726-756`) | source-verified |
-| Unsafe/untraceable lot accepted | blocked (`community.ts:1266-1279`) | source-verified |
-| Replayed standing gain | blocked by transfer id (`community.ts:198-207,253-259`) | source-verified |
-| Capacity breach via cash | possible (`community.ts:1319-1366`) | source-verified |
+| Cash mint from donation | source-verified | product gift posts no receivable (`commitDonation`); **sale tool can mint cash to food bank (FB-01)** |
+| Double-sale / double-dispose | source-verified | inventory quantity check + transferId replay guard |
+| Unsafe/untraceable lot accepted | source-verified | `lotConsumptionBlock` rejects; no mutation |
+| Replayed standing gain | source-verified | `DUPLICATE_DONATION` at `community.ts:198-207` |
+| Capacity breach | source-verified | product cap enforced; **cash cap bypassed (FB-02)** |
 
-## Complete trace
+## End-to-end trace
 
-- Duplicate donation returns `DUPLICATE_DONATION`; phase/kind failures return specific codes; no cash is minted inside `donate`; no standing reset.
-- Two named failures remain: cash-sale boundary (FB-01) and cash capacity bypass (FB-02).
-- Guard paths otherwise fail safely and recovery is through `donate`/`end_day`.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Guard | replayed gift | engine-derived id | no second receipt/gain | n/a | receipts survive tick | `DUPLICATE_DONATION` | no cash | `community.ts#deriveDonationTransferId`, `:198-207` | source-verified |
+| Guard | unsafe lot | safety gate | clean reject | n/a | lot intact | block code | no standing | `food-safety.ts#lotConsumptionBlock` | source-verified |
+| Gap | sale to food bank | no kind gate | cash posted | n/a | — | — | minted cash | `community.ts:720-829` | source-verified (gap) |
+| Gap | large cash gift | no cap | +≤12 standing | n/a | receipt | — | uncapped standing | `community.ts:1338-1366` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Named failures real/consequential — yes. Guard paths safe — except FB-01/FB-02. Recovery actionable — yes.
+**Partially functional.** Four of five guard paths fail safely; the cash-mint boundary and cash capacity paths remain open (**FB-01/FB-02**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- FB-01 (High), FB-02 (Medium), FB-03 (Low).
+Positive: rejected unsafe/replayed/over-capacity attempts leave cash, inventory and standing unchanged. Negative: each stale gap must fail a test after its fix.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

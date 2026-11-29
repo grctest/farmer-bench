@@ -1,25 +1,34 @@
 # Stage 6 — Settlement
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | Irrigation completion, sale and read tools resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Irrigation requires rights/capacity; sale requires grade/delivery/lien gates. | src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility; src/farmbench/engine/lender.ts#lienSaleGuard | source-verified | Pass |
-| Executed | `applyIrrigateCompletion` posts soil water, energy and right usage once; `settleCropNutrientsAtHarvest` exports nutrients. | src/farmbench/engine/water-rights.ts#applyIrrigateCompletion | source-verified | Pass |
-| Effective | `etDeficitYieldFactor`/`WATER_STRESS_KY` consume persisted water, but the zoned effective depth is understated (F27-01) while charges stay full. | src/farmbench/engine/yield.ts#etDeficitYieldFactor / #WATER_STRESS_KY | source-verified | Partial |
-| Observable / recoverable | Water/soil observations and sale opportunities published; no hidden moisture. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Energy/ledger postings balanced; right usage and NAV persist at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable settlement; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Irrigation completion reaches soil water, ET/Ky yield, drainage, nutrient uptake and pumping-energy ledger; VRI can double-count saved water via the depth defect (F27-01). | src/farmbench/engine/yield.ts#etDeficitYieldFactor; src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — All irrigation and sale tools resolve once.
+- **Registration and availability predicate** — Completion gates and sale outlets share moisture/quality/lien/delivery rules.
+- **Handler** — `applyIrrigateCompletion` and nutrient uptake settle persisted water.
+- **Engine mutation / Night caller** — Night passes settle water and energy.
+- **Persisted state and invariants** — Water/ledger state validated at commit.
+- **Observation/alert** — `buildObservation` exposes advice and persisted water.
+- **Ledger/NAV settlement** — Energy/receivable/cash posted once.
+- **Exact source symbol / evidence class** — engine/water-rights.ts#applyIrrigateCompletion, engine/yield.ts#etDeficitYieldFactor, engine/scoring.ts#scoreFarmRun — source-verified
 
 ## Stage verdict
 
-Partially functional: settlement posts once, but the paid depth and effective crop water diverge when zones are used.
+Partially functional: settlement wired, but VRI depth defect distorts water actually delivered.
 
 ## Findings touching this stage
 
-- **F27-01 (High)** distorts the water-to-yield conversion relative to charges.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- **F27-01 (High)** under-waters zoned fields relative to charges.

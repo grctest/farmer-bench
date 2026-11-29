@@ -1,15 +1,33 @@
 # Stage 2 — Work enabled and compatibility — Row-crop tractor (300 hp)
 
-Gate classification: **Fully functional** (F-EQ-03 documented).
+Gate classification: **Fully functional**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: `transport_machine` and T3 power ceiling | `catalog/data/equipment.json`; `engine/machinery.ts#checkMachineConfigure:701` |
-| source-verified: switch travel from catalog speed | `engine/machinery.ts#travelSpeedKphFor:663`; `tools/registry/machinery-configure.ts:241`; `registry-work-order-activation.ts:1455` |
-| source-verified: field plan from implement/header catalog, 6 kph fallback | `tools/registry-work-orders.ts:734-747,277` |
+| --- | --- |
+| source-verified: `transport_machine`; T3 power ceiling | `equipment.json:70`; `machinery.ts#checkMachineConfigure:701` |
+| source-verified: under/mismatched implement refused | `scheduler/machine-capability.ts#machineCapabilityVerdict` |
+| source-verified: attach 0.5 h / header 1 h at 8 kph switch travel | `machinery.ts#travelSpeedKphFor:663`; `machinery-configure.ts:241`; `registry-work-order-activation.ts:1468` |
+| source-verified: field plans from implement/header catalog, 6 kph fallback | `registry-work-orders.ts:277,734-747` |
+| source-verified: grounded/undelivered units cannot bind | `machinery.ts#machineGrounded:578`; `entity-readiness-implementation.md:49-51` |
 
-## Trace
+## Full implementation trace
 
-`checkMachineConfigure` compares 300 hp against implement `required_power_hp`/capabilities, refusing mismatched or over-tier attachments with `IMPLEMENT_INCOMPATIBLE`; attach 0.5 h and header 1 h switches use switch km from `travelSpeedKphFor` (30 kph). A compatible implement binds to a work order with persisted crop/haul outcomes; a T1/T2 implement is accepted when its power requirement is met. F-EQ-03: field plans derive implement/header catalog speed (6 kph fallback); the tractor's 30 kph governs switch travel only. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `configure_machine` (`machinery-configure.ts:31`), work-order create/activate.
+
+**Registration/availability.** Config validates tier/mount/required power; work orders bind a qualified delivered machine or queue.
+
+**Handler → engine mutation.** `checkMachineConfigure` enforces the T3 ceiling; `createOperationWorkOrder` derives capacity from implement catalog row (caller geometry echoed in `ignoredArgs`); activation binds a serviceable delivered machine.
+
+**Scheduler/Night.** Bound orders progress only with a delivered, fuelled, non-grounded machine; grounded units pause.
+
+**Persisted state/invariants.** Attachment/header stamp, bound id, order status persist.
+
+**Observation/alert.** Status and work-order codes disclose binding/mismatch.
+
+**Ledger/NAV/settlement.** Completed orders settle into crop/haul state, not a notice.
+
+## Conclusion
+
+T3 compatibility gates bind only qualified machines and drive persisted outcomes. F-EQ-03 (Low) documents the speed split. Evidence class: **source-verified**; no dispatcher probe.

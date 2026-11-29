@@ -1,30 +1,15 @@
-# Stage 04 — Control decision and economics
+# Stage 4 — Control decision and economics
 
-**Gate bottom line:** PASS with provenance caveat
+**Verdict: partially functional — ladder engine-constant (WD-04)** (source-verified).
 
-seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `weedToolDecision` (`application-constraints.ts:733`), `scout_field` ladder |
+| Reachable | PASS | stage-appropriate legal tool selected from state |
+| Executed | PASS | `agronomy.ts#weedCompletionCharges:434` via `weedPassChargeCents` |
+| Effective | PASS | weeder 800¢/0.4 h, hoe 1,400¢/0.6 h, herbicide 2,800¢/0.1 h charged once per pass |
+| Observable/recoverable | PASS | scout publishes the same published ladder |
+| Settled/durable | PARTIAL | single posting, but no catalog row/provenance backs the price |
+| Repeatable | PASS | deterministic |
 
-## Trace
-
-- **Exposed** — `scout_field` publishes the priced ladder (`field-work.ts:624-626`); weeding/spray work orders are registered once.
-- **Reachable** — `weedToolDecision` (`application-constraints.ts:733`) selects a legal, stage-appropriate tool from state and is called at `crop-operations.ts:1289` and `spatial-nutrients-spray-health.ts:757`.
-- **Executed** — `WEED_TOOL_ECONOMICS:1428-1438` hardcodes weeder 800¢/ac 0.4 h, hoe 1,400¢/ac 0.6 h, herbicide 2,800¢/ac 0.1 h; `weedPassChargeCents:1446-1451` derives the bill.
-- **Effective** — The cost reaches settlement through `agronomy.ts#weedCompletionCharges:435` and the spatial spray path; advice and settlement agree on the same constants.
-- **Observable** — The same ladder is published by scouting and enforced by the spray resistance gate.
-- **Settled** — One charge per work order; no caller-controlled price.
-- **Repeatable** — No catalog row or provenance entry backs the ladder — WF-D-04; no dispatcher season was run.
-
-## Evidence matrix
-
-| Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|
-| Tool selection is state-derived with two live callers | `application-constraints.ts#weedToolDecision:733; crop-operations.ts:1289` | source-verified | PASS |
-| Published ladder charges settlement | `application-constraints.ts:1428-1451; field-work.ts:624-626` | source-verified | PASS |
-| No catalog authority for prices | `application-constraints.ts:1428-1438` | source-verified | LOW — WF-D-04 |
-
-## Findings raised in this stage
-
-- **WF-D-04 (Low)** — weed ladder costs are engine constants, not catalog-backed. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-D-05 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
-
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+**Trace:** `scout_field` advice → spray/weeding work order → `weedPassChargeCents` → ledger. **Evidence class:** `source-verified`.

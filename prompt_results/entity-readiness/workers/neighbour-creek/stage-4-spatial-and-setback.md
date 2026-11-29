@@ -1,27 +1,33 @@
 # Stage 4 — Spatial and setback interaction
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Do manure and spray setbacks to water use this neighbour's distance and `water_body` flag as a hard gate?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `water_body`/`waterBody` unconditional exposure | `src/farmbench/engine/community.ts:554-562` | source-verified |
-| 0.4 km weights risk only | `src/farmbench/engine/community.ts:588-607` | source-verified |
-| Work-order buffer from nearest neighbour | `src/farmbench/tools/work-order-planning.ts:453-458` | source-verified |
-| Setback constants without id gate | `engine/water-rights.ts:1022+`, `manure-application.ts:586+` | source-verified |
-| Live spray complaint caller | `engine/crop-interventions.ts:285` | source-verified |
+| `community.ts#neighbourIsDriftExposed:554-562` | source-verified | water body true before distance check (NB-02) |
+| `community.ts#driftComplaintRisk:571-609` | source-verified | 0.4 km weights continuous risk only |
+| `tools/work-order-planning.ts:453-458` | source-verified | `nearestSensitiveNeighbour(state).distanceKm * 1000` buffer |
+| source-wide `WATER_SETBACK` search | source-verified (absent) | no `WATER_SETBACK_VIOLATION` gate code anywhere |
 
-## Complete trace
+## End-to-end trace
 
-- Water-body exposure is unconditional (NB-02); distance/bearing are advisory weights.
-- No tool resolves `neighbour-creek` by id for a hard water setback (CR-01); work orders use the nearest sensitive neighbour generically.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Effective | spray near water | advisory drift risk | complaint risk | Night tick | standing docket | risk observation | possible standing loss | `crop-interventions.ts:285` | source-verified |
+| Gap | hard water setback | no neighbour-id gate | none | n/a | — | — | — | `work-order-planning.ts:453-458` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Distance/water flag used — as weight only; hard setback — CR-01/NB-02.
+**Partially functional.** Risk weighting is live; there is no hard neighbour-id water setback (**CR-01/NB-02**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-02 (Low), CR-01 (Medium).
+Positive: a spray inside the published creek setback is blocked with required buffer. Negative: beyond the setback it proceeds; caller distance is ignored.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

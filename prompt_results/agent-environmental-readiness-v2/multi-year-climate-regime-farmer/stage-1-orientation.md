@@ -1,28 +1,20 @@
-# Stage 1 — Orientation: regime label and catalog-backed outlook
+# Stage 1 — Orientation
 
-Purpose: the agent reads the current year's regime before choosing crops and planting dates. **Verdict: data is published correctly; the tool description is stale.**
+**Verdict: Regime is visible; tool description is stale.**
 
 ## Design intent
 
-`lat.md/weather.md#Weather and climate#Climate regimes`:37-41 documents catalog-backed regimes; `lat.md/information-programs.md#Advice and rumours`:9 and `#Information dating`:47 frame the outlook as dated information. `lat.md/tool-catalog.md#Info, compliance, and systems`:49 lists the systems tools.
-
-## Source verification
-
-- `tools/registry/advanced-systems.ts:1791-1816` `get_climate` returns `regime`, `history`, `definition` (resolved from `context.catalog.climate.regimes` by `regimeId`), `lastUpdateYearIndex` and `lastUpdateDay` `[source-verified]`.
-- `weather.ts:1011-1055` `advanceClimateState` gives year 0 a real regime; the "empty in neutral year zero" wording at `advanced-systems.ts:1800` contradicts it `[source-verified]`.
+`lat.md/weather.md#Climate regimes` expects `get_climate` to report the active catalog-backed regime, bounded history and matching definition; `lat.md/information-programs.md#Advice and rumours` frames outlook use.
 
 ## What works
 
-The agent can see the active regime kind, bounded history, the matching catalog definition and the last update stamp through a registered read-only tool. The definition is genuinely catalog-backed in seeded runs.
+- [source-verified] `get_climate` (`tools/registry/advanced-systems.ts:1948-1960+`) reads `state.climate.regime` and its catalog definition; the climate view in `buildObservation` (`observe-views.ts:2160+`) publishes `regimeId`.
+- [runtime-probed] `climateRegimeForYear('1', 0)` = `drought`; `climateRegimeSequence('1', 5)` = `[drought, neutral, wet, neutral, cool]`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M4:** the stale description tells the agent the regime is empty in year zero, so it may discount the most important planning signal `[source-verified]`.
+- [source-verified] The tool description still says "Returns an empty regime when the run is still in neutral year zero" (`advanced-systems.ts:1956`), but `weather.ts:851-875` draws a real regime for year 0 and `lat.md/weather.md:41` says so (M4).
 
 ## How to fix
 
-Rewrite the `get_climate` description as specified in `findings-and-fixes.md` M4.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Rewrite the description to "Reports the active catalog-backed regime, bounded history and catalog definition; year zero is already regime-labelled."

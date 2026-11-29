@@ -1,21 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (cold-start farmer)
 
-Question: does the agent see machine condition, fuel and freezing-season state?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` makes condition, fuel and winter grade agent-visible; `lat.md/cli-and-operations.md` exposes machinery status.
-
-## What works (source-verified)
-
-- `get_machinery_status` reports condition, `winterDiesel`, `fuelTankL` and lay-up state.
-- `observe.ts#buildObservation` publishes `coldStartRiskPct`, `laidUp`, `freezing` and `condition` with enabling tools (`observe.ts:1942-1954`; `observe-alerts.ts:1102-1108`).
+- **[S]** `get_machinery_status` publishes machine condition, fuel regime, `coldStartRiskPct`, `laidUp` and freezing state; `lat.md/machinery-labor.md#Machinery wear` documents the condition/breakdown basis an agent must monitor.
+- **[S]** `machinery.ts#machineGrounded` and `#coldStartFailureRisk:1307` are shared by the scheduler and the Night pass, so the same risk the agent sees is the one that gates work.
 
 ## What is broken / missing for an AI agent
 
-- No `daysUntilFreezingSeason` readout, so the agent cannot time fuel switching before the threshold.
-- No `appliedWearMultiplier` per machine (see stage 5).
+- **[S]** `F-05`: `daysUntilFreezingSeason` is not published, so the agent cannot plan winter-diesel purchases or lay-up before the freeze (the capability gate also ignores `winterDiesel === undefined`).
+- **[S]** The risk band is an inline literal rather than a named published constant (`F-02`).
 
-## How to fix
+## Fix
 
-Publish `daysUntilFreezingSeason` and `appliedWearMultiplier` in machinery status.
+Publish `daysUntilFreezingSeason` and the exported `COLD_START_UPSET_PCT` in the machinery status view.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:1307-1313,1248`, `src/farmbench/engine/scheduler/machine-capability.ts:233-243`, `lat.md/machinery-labor.md#Machinery wear`.

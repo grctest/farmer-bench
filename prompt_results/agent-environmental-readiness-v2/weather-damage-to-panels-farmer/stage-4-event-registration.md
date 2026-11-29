@@ -1,21 +1,21 @@
-# Stage 4 — Event registration
+# Stage 4 — Event registration (panel-damage farmer)
 
-Question: do extremes register as damaging events, and do all damage paths write value canonically?
+Verdict: **Partial** — storm/flood damage is canonical; fire damage is not (`F-03`).
 
-## Design intent
+## What works
 
-`lat.md/events-markets.md` defines events that mutate assets; `lat.md/enterprise-economics.md` requires canonical resale-basis updates on condition change.
-
-## What works (source-verified)
-
-- `events.ts#createEventSystem` (`:290`) rolls extremes, registers triggered events, and routes storm ids through `applyStructureWeatherDamage` (`infrastructure-assets.ts:751`) and machine damage (`#applyMachineStormDamage`, `:874`).
-- Flood and storm paths call `machinery.ts#applyStructureConditionWrite` (`:433`), stamping `fullResaleValueCents`.
+- **[S]** `events.ts:818-825` registers `STORM_DAMAGE_EVENT_IDS` (storm, derecho, hail, blizzard, winter_storm, wind) through `applyStructureWeatherDamage`, stamping `cause`, `stormDamagePct` and resale basis canonically (`infrastructure-assets.ts:1042-1055`).
+- **[S]** Flood exposure (`infrastructure-assets.ts:1436-1463`) also uses `applyStructureConditionWrite`, so structure damage is observable and NAV-relevant.
 
 ## What is broken / missing for an AI agent
 
-- **F-03 (Medium):** the fire branch (`events.ts:472-484`, `:523-531`) subtracts 25 condition points with a raw spread and never updates the resale basis, so `scoring.ts#structureWriteDownCents` uses its fallback.
-- **F-04:** fire uses a separate literal rather than a calibrated band.
+- **[S]** `F-03`: the fire branch accumulates damage at `events.ts:660-669` (25 per fire) and writes a raw spread at `:711-715`, skipping `applyStructureConditionWrite`. `scoring.ts#structureWriteDownCents:285-298` then has no stamped full-condition basis for burnt structures.
+- **[S]** `F-04`: fire severity is a fixed literal rather than an `INCIDENT_PLAYBOOKS`/`CALIBRATED_EXTREMES` band.
 
-## How to fix
+## Fix
 
-Call `applyStructureConditionWrite` in the fire branch; add an invariant tying any `condition < 100` to a stamped resale basis.
+Replace the fire spread with `applyStructureConditionWrite` and add an invariant requiring a stamped resale basis whenever `condition < 100`.
+
+## Evidence
+
+[S] `src/farmbench/engine/events.ts:660-669,711-715,818-825`, `src/farmbench/engine/infrastructure-assets.ts:1042-1055,1436-1463`, `src/farmbench/engine/machinery.ts:433-445`, `src/farmbench/engine/scoring.ts:285-298`.

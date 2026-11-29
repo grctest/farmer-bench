@@ -1,12 +1,17 @@
-# Stage 2 — Regime application (drought-heat at bloom)
+# Stage 2 — Regime application (drought-heat-at-bloom farmer)
 
-**Intent.** `applyClimateRegime` should make a dry/hot regime actually change daily weather and nectar drivers (`lat.md/weather.md#Climate regimes`).
+**Purpose.** Does selecting a dry/hot regime actually change daily weather and humidity?
 
-**Source-verified chain [S].** `weather.ts#applyClimateRegime:1104-1185` mutates tMin/tMax/precip/et0/solar/wind per regime (drought +2 °C, ×0.35 precip; heat +4 °C, ×0.8 precip) and recomputes `relativeHumidityPct` via `#relativeHumidityForDay:413`. `#applyClimateRegimeState:1522-1605` applies persisted regime deltas with severity scaling. `weatherForRunDay:1586` is the single resolver used by agronomy and apiary systems, so regime weather is genuinely consumed, not cosmetic.
+## What works
 
-**Runtime probe [R].** Seed 1 year 1: max tMax = 39 °C neutral, 40.5 °C drought, 41.5 °C heat; days >35 °C = 7 / 7 / 11 respectively — regime selection changes weather.
+`applyClimateRegime` (`weather.ts:1118-1199`) mutates `tMinC/tMaxC/precipMm/et0Mm/solarMj/windMs` per regime (drought: +2 °C, precip ×0.35, et0 ×1.25; heat: +4 °C, precip ×0.8) and recomputes `relativeHumidityPct` via `relativeHumidityForDay` when a seed is supplied (`:1190-1197`). `applyClimateRegimeState` (`:1547-1603`) does the same for a persisted state regime. `weatherForRunDay` (`:1611-1648`) is the shared resolution used by agronomy, bees and livestock; a persisted state regime wins over the deterministic per-year regime. `weather.ts#relativeHumidityForDay` (`:416-447`) is live and bounded 30–98%. `source-verified`; `lat.md/weather.md#Climate regimes`.
 
-**Findings.**
-- **Medium (F34-03) [S]/[R]** — no-catalog fallback in `climateRegimeForYear` (`weather.ts:856-860`) is ordered drought-first while `regimes.json` is neutral-first; seed-1 draw 0.0715 resolves differently with vs without the catalog. **Fix:** derive fallback thresholds from the catalog order.
+## What is broken / missing
 
-**Resolved (verified, no longer a finding):** regime selection mutates weather and humidity — previously reported as fixed, confirmed still live.
+**OPEN F34-03 (MEDIUM) — catalog-free fallback disagrees with shipped regime order.** `climateRegimeForYear` (`weather.ts:859-875`) draws `uniform(seed,'weather',year,'climate-regime',0)` and, without a catalog, tests drought `<0.12` first, wet `<0.24`, heat `<0.34`, cool `<0.45`, else neutral. The shipped `regimes.json` order is neutral 0.50, drought 0.12, wet 0.10, heat 0.08, cool 0.06, variable 0.04. With a catalog the cumulative loop returns the catalog answer; without one the same draw can yield a different regime (e.g. 0.07 → drought via fallback, neutral via catalog). `source-verified`; committed catalog read.
+
+**No open finding** on whether regimes mutate weather — they do.
+
+## How to fix
+
+Generate the fallback thresholds from `regimes.json` in catalog order (or fail closed without a catalog), so `climateRegimeForYear` is catalog-order-independent. Prefer extracting one `REGIME_ORDER` constant shared by loader and fallback.

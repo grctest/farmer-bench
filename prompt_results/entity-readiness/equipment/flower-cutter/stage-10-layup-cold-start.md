@@ -1,35 +1,17 @@
-# Stage 10: Winter lay-up and cold start — `flower_cutter`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 10 — Winter lay-up and cold start
 
-Lay-up and cold-exposure/cold-start penalties are live state transitions.
-## Gate classification
+**Entity:** `flower_cutter` · **Verdict: Functional**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | pass | source-verified | See trace/evidence matrix. |
-| Reachable | pass | source-verified | See trace/evidence matrix. |
-| Executed | pass | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** none.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public tools | `lay_up_machine`, cold-start retry. |
-| Handler | `machinery-system.ts#applyMachineLayUp`, `machinery.ts#machineColdExposureLossPct`, `#coldStartFailureRisk`. |
-| Engine mutation | Lay-up state blocks hitching until an activation path; exposure capped per night/year; retry is non-destructive. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Lay-up charges fee and changes stored state | `machinery-system.ts#applyMachineLayUp` | source-verified | Effective | PASS |
+| Cold-exposure cap per night/year | `machinery.ts#machineColdExposureLossPct` | source-verified | Effective | PASS |
+| `coldStartFailureRisk` applies penalty | `machinery.ts#coldStartFailureRisk` | source-verified | Effective | PASS |
+| Un-lay-up/cold-start retry non-destructive | tool transitions | source-verified | Recoverable | PASS |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Lay-up changes stored state and has an activation path | source-verified | machinery-system.ts#applyMachineLayUp | present |
-| Exposure and cold-start penalties published and applied | source-verified | machinery.ts#machineColdExposureLossPct, #coldStartFailureRisk | present |
-## Stage verdict
+**Full trace:** `lay_up_machine` → state/ledger → cold-start gate on next use. **Gates:** all PASS. **Findings:** none.
 
-**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

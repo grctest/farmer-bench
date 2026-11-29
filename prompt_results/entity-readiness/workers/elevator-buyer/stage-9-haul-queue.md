@@ -1,28 +1,28 @@
-# Stage 9 — Specific duties: haul booking queues and contested slots
+# Stage 9: Specific duties: haul booking queues and contested slots — Elevator buyer
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Slot report capacity/booked/available | `src/farmbench/engine/competitor-arena.ts:245-287` | source-verified |
-| Booking queue with capacity ceiling | `src/farmbench/tools/registry/logistics.ts:1185-1210` | source-verified |
-| NPC contention aggregate via `competitors[0]` | `src/farmbench/engine/competitor-arena.ts:110-113` | source-verified |
-| Farm reservation persisted | `src/farmbench/engine/competitor-arena.ts:130-133,218-223` | source-verified |
-| Slot reaches ledger via ticket | `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `logistics.ts:1325-1351` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Real queue | `elevator.ts#elevatorQueueCost` and `tools/registry/logistics.ts:991,1493` apply queue cost with capacity ceiling and fair ordering. | source-verified | pass |
+| NPC contention gap | `competitor-arena.ts:110-134` sets `ownerId` from `catalog.competitors[0]` and aggregates booked units from that one definition; four catalog competitors do not each reserve slots (EL-02). | source-verified | open gap |
+| Activation path | Queued hauls activate through a public tool with position/deadline observable. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `elevatorSlots` builds day slots with `ownerId` from the lead competitor and aggregate `bookedUnits`; farm bookings mirror `state.scheduled` and survive refresh/year boundary.
-- `schedule_delivery` gives `SLOT_FULL` with next availability; `settle_elevator` uses the ticket id replay guard.
-- Per-NPC reservations are not published — EL-02.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Real queue/fair ordering/capacity — yes. NPC competition — aggregate only (EL-02). Actionable activation path — yes (`schedule_delivery`).
-
-## Findings raised here
-
-- EL-02 (Medium).
+Slot contention is aggregate rather than per-NPC; farm reservations persist across refresh/year boundary.

@@ -1,33 +1,50 @@
-# Stage 6: Operation, capacity, buffers and refuel — Roller
+# Stage 6 — Operation, capacity, buffers and refuel (Roller)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-Entity facts: `roller`, roller, tier T1, operation(s) `roll`, 75 hp tractor, 6.1 m, width-derived (acres_per_hour null), 0 days (yard-immediate) lead, 700,000¢ new / 367,500¢ used / 15,750¢ lease.
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
+
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `get_machinery_status` publishes condition, hours, `hoursUntilService`, odometer and `dueInKm`. | `src/farmbench/tools/registry/machinery.ts:755-771` | source-verified |
-| Reachable | `machineServiceOverdue` fires at 100 h or 500 km; `SERVICE_DUE` notice names `schedule_maintenance`. | `src/farmbench/engine/machinery.ts#machineServiceOverdue:603-611; src/farmbench/engine/machinery-system.ts:1782-1796` | source-verified |
-| Executed | Night `createMachinerySystem` maps active orders to machines, computes `breakdownHazard` = min(.25, .01 + .15·((100-condition)/100)·min(1,h/10)), adds neglect/cold uplift, caps combined at 0.6, and rolls the seeded breakdown. | `src/farmbench/engine/machinery.ts#breakdownHazard:266-276; src/farmbench/engine/machinery-system.ts:372-413` | source-verified |
-| Effective | `applyMachineWear` adds min(5, hours × wearFactor × 0.1 × `weatherWearMultiplier`); `machineWorkRateFactor` is 1 at ≥70, 0.8–0.9 at 40–69 and 0 below 40, reducing real acres. | `src/farmbench/engine/machinery.ts#applyMachineWear:232-255,#machineWorkRateFactor:286-293` | source-verified |
-| Observable/recoverable | Breakdown sets `outOfService`, `readyTick`, `partsStatus`, pauses the order and posts notices; repair is the enabling tool. | `src/farmbench/engine/machinery-system.ts:398-412,456-470` | source-verified |
-| Settled/durable | `runScheduledMaintenance` debits 2% of value + 12,000¢ once, restores condition and resets hour/odometer clocks; insufficient cash defers without partial posting. | `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance:1765-1880` | source-verified |
+- **Public tool / exact schema:** `refuel`, `create_work_order` — schema {machineId, litres}, work-order acres/rate
+- **Registration & availability predicate:** `registry/machinery.ts#refuelToolEntry`; activation fuel gate `registry-work-order-activation.ts:955-956`
+- **Handler:** refuel handler; `engine/machinery.ts#machineFuelBurnL` (`:1280`)
+- **Engine mutation:** `fuelBurnAgainstReserve` (`:1221`), `machineHoursUntilService` (`:213`), partial-field boundary
+- **Scheduler / Night caller:** Night `workOrderFuelBurnL` / power-unit draw (`machinery-system.ts:328-364`)
+- **Persisted state & invariants:** `machine.fuelTankL` (power unit only for these implements), `engineHours`
+- **Observation / alert:** `fuelReserveL`, `usableFuelL`, `lowFuelReserve` in status
+- **Ledger / NAV settlement:** `fuelDeliveryCostCents` (120+15, bulk 2%/5%) at refuel; diesel is a cash cost
+- **Exact source symbols:** `fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `#FUEL_BULK_DISCOUNT_TIERS`, `machinery.ts#machineFuelBurnL`, `#fuelBurnAgainstReserve`
+- **Entity-specific reality at this stage:** No entity-specific deviation re-verified at this stage; the shared machinery loop applies.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
+| Gate | Current-source determination | Evidence class |
 |---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
 
-## Findings in this stage
+## Findings open at this stage
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+### COMMON-07 — Medium: Implement has no onboard tank; the 5 L reserve is enforced on the tractor only
 
-## Recently fixed items relevant to this stage
+**Evidence:** source-verified. **Status:** open (re-verified against current source).
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+All eight catalog rows publish `fuel_capacity_l: null`. `catalogFuelStamp` (`registry/machinery.ts:149-169`) stamps `fuelTankL` only when the catalog supplies a positive capacity, so these tractor-drawn implements receive none; fuel draw is gated by `isPowerUnit` (`engine/machinery-system.ts:328-364`) and the activation fuel gate (`registry-work-order-activation.ts:955-956`) reads the power unit's litres. A source comment (`engine/machinery.ts:59-66`) documents the design, but an 'empty implement tank' is not a modelled state and `lat.md/machinery-labor.md` does not publish the tractor-mediated rule. Re-verified source-verified.
+
+**Fix:** Either stamp a tractor-derived `fuelTankL` on the bound implement at configure time, or document the tractor-mediated refuel rule in `lat.md/machinery-labor.md`.
+
+- **Positive regression:** A fuelled compatible tractor pulls the implement; a dry tractor pauses with FUEL_RESERVE_INSUFFICIENT.
+- **Negative regression:** A tankless implement still binds and works whenever its tractor has > 5 L; no implement-only dry state exists.
+
+
+## Non-claims
+
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

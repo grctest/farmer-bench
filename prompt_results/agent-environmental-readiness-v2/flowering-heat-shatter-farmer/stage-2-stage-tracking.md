@@ -1,23 +1,18 @@
 # Stage 2 — Stage tracking
 
-**Verdict: Functional.**
+## What the agent needs
 
-## Design intent
+GDD-driven stages must actually reach anthesis so a heat event can be tied to the sensitive stage.
 
-`lat.md/season-workflows.md` expects GDD-driven stages to reach flowering.
+## What works
 
-## Traced caller chain
+- `stageForGdd` (`src/farmbench/engine/phenology.ts:433-447`) emits `flowering` at the calibrated GDD fraction; `agronomy.ts:1281-1307` detects `stage === 'flowering'` and accumulates `floweringHotDays`. [source-verified]
+- `floweringHeatGroup` (`crop-zones.ts:1346-1374`) maps a crop to its calibrated rule stage (`corn→VT_R1`, `soybean→R1_R2`, `sorghum→flowering`, etc.), so the machine `flowering` stage and the rule stage now agree. [source-verified] This resolves the stale stage-mismatch portion of F-04.
 
-`gddForDay` → `stageForGdd` (`phenology.ts:433-447`) → `stand.stage === flowering` → heat application.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] `stageForGdd` identifies a `flowering` band (`phenology.ts:443-444`); stands progress nightly.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Rule stages `VT_R1`/`R1_R2`/`anthesis` (`timing-curves.ts:595-653`) differ from machine stage `flowering` (`phenology.ts:113-122`).
+- The dead helper `floweringHeatFactor` (`timing-curves.ts:269-280`) still has no production caller — the only remaining portion of F-04 (Low). [source-verified]
 
 ## How to fix
 
-- Normalize rules on `flowering`, keeping aliases as presentation only.
+Delete the dead helper or route the production heat kill through it so there is one curve.

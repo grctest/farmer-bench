@@ -1,40 +1,40 @@
-# Stage 7: Wear, service and breakdown
+# Stage 7 — Wear, service and breakdown (Potato planter (4-row))
 
-Entity: `potato_planter_4row` (Potato planter (4-row)). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-## Gate verdicts
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Partial | source-verified |
-| Executed | source-only | source-verified |
-| Effective | Pass | source-verified |
-| Observable/recoverable | Pass | source-verified |
-| Settled/durable | Pass | source-verified |
-| Repeatable/economical | Not re-probed | runtime-probed (none) |
-
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
-| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
-| Wear formula, service countdown, maintenance debit and hazard formula | `engine/machinery.ts#applyMachineWear (232), #machineHoursUntilService (213), #breakdownHazard (266); machinery-system.ts#runScheduledMaintenance (1765)` | source-verified | Pass |
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-- `applyMachineWear` (machinery.ts:232-255) = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier) and persists condition, engineHours and recomputed resale.
-- `machineHoursUntilService` (213-220) counts down from 100 h; 500 km odometer accumulates at machinery-system.ts:1501-1525; `runScheduledMaintenance` (1765+) debits 2% + 12,000¢ via `machineMaintenanceCostCents` (223-229).
-- `breakdownHazard` (266-276) = min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1, hours/10)); the Night system applies a separate combined cap of 0.6 with a SERVICE_DUE notice (1782-1796).
+- **Public tool / exact schema:** `get_machinery_status` (wear/hazard readouts) — schema condition, engineHours, hoursUntilService, breakdown alert
+- **Registration & availability predicate:** provider-visible status tool
+- **Handler:** `engine/machinery.ts#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`)
+- **Engine mutation:** `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` persists condition/hours
+- **Scheduler / Night caller:** Night `createMachinerySystem` rolls breakdown with combined cap 0.6 and posts alert
+- **Persisted state & invariants:** `machine.condition`, `machine.engineHours`, `lastServiceEngineHours`
+- **Observation / alert:** `breakdownHazard`/alert disclosed on live tick
+- **Ledger / NAV settlement:** `runScheduledMaintenance` debits 2% of machine value + 12,000¢
+- **Exact source symbols:** `machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineHoursUntilService`, `machinery-system.ts#runScheduledMaintenance`
+- **Entity-specific reality at this stage:** No entity-specific deviation re-verified at this stage; the shared machinery loop applies.
 
-## Findings touching this stage
+## Evidence matrix
 
-- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
-- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
-- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
-- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
-- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
-- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
-- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
-- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).
+| Gate | Current-source determination | Evidence class |
+|---|---|---|
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
+
+## Findings open at this stage
+
+No open finding is attributed to this stage on this re-run.
+
+## Non-claims
+
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

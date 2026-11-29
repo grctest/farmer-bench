@@ -1,41 +1,40 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (Crew-development farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 1. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/workforce.ts#workforceToolEntries, tools/registry/labor.ts#laborToolEntries; schema: gaps/read take no caller scores | source-verified |
-| Reachable | Partially functional | workforce/labor domain; M/A/E mutations | source-verified |
-| Executed | Partially functional | worker seams, worker seams gaps, performance seam; Night caller: None (reads) | source-verified |
-| Effective | Partially functional | Read-only | source-verified |
-| Observable and recoverable | Partially functional | buildObservation; source symbols: tools/registry/workforce.ts#workforceToolEntries, tools/registry/labor.ts#laborToolEntries | source-verified |
-| Settled and durable | Partially functional | None; state/invariants: Worker seams persisted | source-verified |
-| Repeatable and economical | Partially functional | Worker ids/roles/skills/certs/spend limits/duties/scores are visible in state; hire market helpers have live registry callers (labor.ts:373,:558,:922) but no quote id binds a read to a hire (CW-04). source-verified. | source-verified |
+- **Public tool/action:** get_hire_market (*), get_worker_performance (*), manage_workforce action=gaps (M/A/E), observation readiness view
+- **Registration / availability / phase:** Read-only; employed-worker prerequisite for delegation views
+- **Handler → engine mutation:** registry/labor.ts#get_hire_market and registry/workforce.ts gaps → observation readiness views
+- **Scheduler / Night caller:** Night performance passes refresh rolling scores
+- **Persisted state and invariants:** worker seams, specialties, spend limits, duties, rolling scores persisted
+- **Observation / alert:** observation builds readiness view; enabling tools front-loaded
+- **Ledger / NAV settlement:** no mutation at this stage
+- **Exact source symbols:** tools/registry/labor.ts#get_hire_market; engine/observe.ts#buildObservation; engine/worker-performance.ts
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_hire_market (*), get_worker_performance (*), manage_workforce action=gaps (M/A/E), observation readiness view | source-verified |
-| Exact schema (aliases / required / alternatives) | gaps/read take no caller scores | source-verified |
-| Registration entry (exactly one) | tools/registry/workforce.ts#workforceToolEntries, tools/registry/labor.ts#laborToolEntries | source-verified |
-| Availability predicate | workforce/labor domain; M/A/E mutations | source-verified |
-| Handler | worker seams, worker seams gaps, performance seam | source-verified |
-| Engine mutation | Read-only | source-verified |
-| Scheduler / Night caller | None (reads) | source-verified |
-| Persisted state and invariants | Worker seams persisted | source-verified |
-| Observation / alert | buildObservation | source-verified |
-| Ledger / NAV settlement | None | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Worker ids/roles/skills/certs/spend limits/duties/scores are visible in state; hire market helpers have live registry callers (labor.ts:373,:558,:922) but no quote id binds a read to a hire (CW-04). source-verified.
+- **Exposed:** single read registrations.
+- **Reachable:** opening state exposes worker reads.
+- **Executed:** dispatcher routes to real read handlers.
+- **Effective:** worker ids/roles/skills/certs/limits visible.
+- **Observable and recoverable:** readiness view exposes scores; hire-market quote not bound (CW-04).
+- **Settled and durable:** no cash movement.
+- **Repeatable and economical:** repeatable reads; no season run.
 
 ## Findings touching this stage
 
-- **CW-04 [Low, OPEN]** — Hire-market read and hire action share no quote id
+- **CW-04 [Low]** Hire-market read and hire action share no quote id — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

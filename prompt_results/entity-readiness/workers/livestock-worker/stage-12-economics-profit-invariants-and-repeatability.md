@@ -1,33 +1,42 @@
-# Stage 12 — Economics Economics Profit Invariants And Repeatability
+# Stage 12 — Economics, profit, invariants and repeatability
 
-**Stage verdict: Not verifiable beyond source.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | tools once |
-| Reachable | PASS | reachable |
-| Executed | PASS | mutations real |
-| Effective | PARTIAL | economics partly quoted |
-| Observable/recoverable | PASS | NAV source-derived |
-| Settled/durable | PARTIAL | invariants source-derived |
-| Repeatable/economical | NOT VERIFIABLE | no seeded run |
+Scope: reconcile livestock wages/night premiums/penalties/comp against herd-health and welfare actually achieved; report support and economics separately. `source-verified` mechanics; no runtime run.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `livestock` role; band 1600–2800¢; `ROLE_WAGE_BAND.livestock='livestock'` | `src/farmbench/catalog/data/labour/labour.json:14-16; src/farmbench/engine/labour-management.ts:139-146; src/farmbench/tools/registry/labor.ts:429-469` | source-verified |
-| `noShowProbFor`, `rollInjury`, `resignationRisk`, `moraleBand` live | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/labor-system.ts:184; src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
-| Hire/payroll/performance/workforce/delegation tools each once | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33; src/farmbench/tools/registry/delegation.ts:25` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Wages | `ROLE_WAGE_BAND.livestock='livestock'` (`labour-management.ts:139-145`) | source-verified | 1600–2800¢ with catalog |
+| Night premium | `TASK_KIND_SPECS` nightPremiumMultiplier 1.25 (`task-assignments.ts:56-71`) | source-verified | real premium |
+| Penalties/comp | `payrollPenaltyCents`, `workersCompPremiumCents` | source-verified | quoted (LW-04) |
+| Welfare loss | `beddingStalenessPenaltyPerDay` (`care.ts:337`) | source-verified | economic effect of missed chores |
+| Ledger/NAV/invariants | `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` | source-verified | cash from ledger; no runtime check |
+| Reference profitability | `README.md`, `CHANGELOG.md` | committed-artifact | scripted seeds are dated, not livestock-worker economics |
 
-## Full trace
+## Complete trace
 
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Invariants.** `assertStateInvariants` (src/farmbench/engine/state/invariants.ts). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | payroll, workforce, duty, observation tools |
+| Registration / availability | respective registries |
+| Handler | dispatcher → wage/duty/care handlers |
+| Engine mutation | Night settles wages; herd welfare state changes |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | seams persist in source; durability not runtime-probed |
+| Observation / alert | duty status/bedding age/wages disclosed |
+| Ledger/NAV settlement | one wages line per `pay_payroll`; comp claims at Night |
+| Evidence class | source-verified mechanics; economic result unproven |
 
-## Consequence
+## Stage-specific accounting (source-derived, not a run)
 
-Source reconciles wages/welfare; season durability and entity profitability are not runtime-probed.
+A livestock hand earns the band rate plus a 1.25× night premium on `night_check`/`lambing_watch`; welfare penalties from stale bedding and no-show losses reduce realized herd value. Wages accrue at Night with penalties quoted and cash debited at `pay_payroll`. Whether herd-health gains exceed wages plus penalties was not run.
+
+## Findings
+
+LW-06 (High), LW-03/LW-04 (Medium), LW-01/LW-02/LW-05 (Low), generic-reference caveat. See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive (authorized operator): fixed-seed 365-day run posts one wage line per settlement and stable NAV across year boundary.
+- Negative: sub-skill health duty and stale bedding fail safely without cash mint.
+- Probe status: **not run**; economic viability **not established**.

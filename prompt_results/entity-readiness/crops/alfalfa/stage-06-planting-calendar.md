@@ -1,48 +1,26 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6 — Planting calendar — Partially functional
 
-## Claim under audit
-
-Check per-cut crop uses one slope, establishment penalty is live, and coverage is non-RMA.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_crop` / `start_work_order` |
-| Registration + availability predicate | planting registry |
-| Handler | timing-curves.ts#plantingDateYieldFactor:165 / #finalPlantingCoverage:969; crop-quality.ts#alfalfaEstablishmentFactor:513 |
-| Engine mutation | Stand plantedDay and initialQuality mutate |
-| Scheduler / Night caller | Planting work order binds planter |
-| Persisted state + invariants | FINAL_PLANTING_DAYS alfalfa 250 (:915) |
-| Observation / alert | get_field_status publishes gate result |
-| Ledger / NAV settlement | Seed cost posts |
-| Exact source symbols | timing-curves.ts:128-133,915; crop-completion.ts:961 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Single per-crop slope entry for a per-cut crop | timing-curves.ts:128-133 | source-verified | PASS |
-| 2 | alfalfaEstablishmentFactor has a live caller | crop-completion.ts:961 | source-verified | PASS |
-| 3 | Day 250 is non-RMA | calibrated-finance.ts RMA profiles | source-verified | GAP — AF-03 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Aug 10–Sep 10 window, no optimum | alfalfa.json#planting | source-verified | Observable | Published by guide. |
+| Legacy 5 °C gate and gentle slopes | timing-curves.ts#PLANTING_SLOPES.alfalfa:120-130 | source-verified | Executed | No calibrated group. |
+| Day 250 is non-RMA | timing-curves.ts:915; calibrated-finance.ts#RMA_CROP_PROFILES | source-verified | Effective | No alfalfa policy. |
+| Establishment factor in year 1 | crop-quality.ts#alfalfaEstablishmentFactor:513; crop-completion.ts:901 | source-verified | Effective | Living caller. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Replant work order rebinds seed/labour/machine — source-verified; runtime-probed NOT RUN.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **AF-03 (Low, open)** — Published day-250 deadline is non-RMA; no alfalfa prevented-planting policy
-
-## Stage verdict
-
-Stage 6 verdict: calendar mechanics live; insurance framing stale (AF-03).
+- AF-03 (Low): non-RMA deadline.

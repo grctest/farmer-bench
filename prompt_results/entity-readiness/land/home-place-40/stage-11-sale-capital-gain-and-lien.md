@@ -1,32 +1,33 @@
-# Stage — Sale, capital gain and lien (home_place_40 (Home place 40))
+# Stage — Sale, capital gain and lien — Home place 40 — Fully functional
 
-`sell_land` honours `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` (lender.ts:655,674), `parcelSaleNetCashCents`, `parcelCapitalGainCents`, `forcedLiquidationBreakdown` and `computeDetailedNav`; the sale posts once, releases the lien, removes the parcel from NAV and cannot be sold twice.
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Lien guard | lender.ts#lienSaleGuard (655,674) | source-verified | present |
-| Sale/capital gain | parcel-transfers.ts#parcelSaleNetCashCents, #parcelCapitalGainCents | source-verified | present |
-| NAV | scoring.ts#computeDetailedNav (1484) | source-verified | present |
+| lienSaleGuard / SALE_REQUIRES_LIEN_RELEASE | SV | `registry/leases.ts:774-787; lender.ts#lienSaleGuard` | PASS |
+| parcelSaleNetCashCents / capitalGain / detailed NAV | SV | `parcel-transfers.ts:94,149; scoring.ts#computeDetailedNav` | PASS |
+| forcedLiquidationBreakdown live | SV | `scoring.ts / financial-lifecycle.ts` | PASS |
+| Single posting, lien released, no double sale | SV | `registry/leases.ts:888-955 + parcel removal at 927-932` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `sell_land`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Lien release required before sale.
-- **Engine mutation:** Cash/NAV/parcel removal once.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Sale quote disclosed.
-- **Ledger/NAV:** Capital gains account posted once.
+- **Tool**: `sell_land` (registry/leases.ts:759), `release_lien` enabling tool.
+- **Schema**: salePriceCents/costBasisCents are accepted then echoed in ignoredArgs and never used.
+- **Availability**: Blocked while a live annual crop stand occupies the parcel (CROP_STAND_BLOCKS_SALE) or a lien is active.
+- **Handler**: Lien guard, stand guard, engine quote and basis, one ledger entry, then parcel/field removal.
+- **Mutation**: `tenure` removed with the parcel; a second sale returns UNKNOWN_PARCEL.
+- **Night**: NAV and obligations recomputed by Night settlement after the sale.
+- **State**: Basis and mortgage removed with the parcel; invariants reject duplicate ids.
+- **Observation**: Response discloses salePriceCents, capitalGainCents, netCashCents, ignoredArgs, callerPricing.status.
+- **Ledger**: One postLedgerEntry: cash debit, professional_fees debit, land credit, other_income credit for the gain.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- `L-03` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

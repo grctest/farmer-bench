@@ -1,13 +1,27 @@
-# Stage 8 — The cooler as an enabling tool (flower cooler)
+# Stage 8 — The cooler as an enabling tool
 
-**Intent.** `availableToolsForState` and `buildObservation` disclose the cooler and downstream grade/sale tools require a working cooler.
+**Stage verdict:** Partial (hold gate only)
+**Findings:** F-C1, F-C3
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Availability | `availableToolsForState` (`tools/registry.ts`) has no cooler precondition | Fail (F-C3) |
-| Observation | `projectInfrastructureView` (`observe-views.ts` 1539-1637) has no cooler/capacity/setpoint/load projection | Fail (F-C3) |
-| Sale gate | grade/sale tools reachable with warm, unstored bunches | Fail (F-C3) |
+| Hold gate | `infrastructure-assets.ts#flowerCoolingGate / storage.ts 1073-1076` | source-verified |
+| Sale gate | `tools/registry/market-channels.ts 612-640` | source-verified |
+| Observation | `observe-views.ts#projectInfrastructureView 1270-1368` | source-verified |
 
-**Evidence matrix:** availability [source-verified F-C3]; observation [source-verified F-C3]; sale tools [source-verified F-C3].
+## Complete trace
 
-**Findings:** F-C3 (High). This is the prompt's named High finding: a cooler that can be paid for but never gates a sale. **Fix:** `tools/registry.ts#availableToolsForState` predicate + `engine/observe.ts#buildObservation` via `projectInfrastructureView`. **Regression:** + (post-fix) sale with failed/absent cooler refused with named tool; - healthy loaded cooler permits grade-aware sale.
+- **Exposed:** `COOLING_REQUIRED` on hold
+- **Reachable:** only if a cooler exists
+- **Executed:** hold refuses a failed/absent cooler
+- **Effective:** sale/grading tools do not call `flowerCoolingGate`
+- **Observable:** no cooler view in compact observation
+- **Settled:** n/a
+- **Repeatable:** n/a
+
+## Fix / next step
+
+Add a cooler availability predicate to `availableToolsForState`/sale gate and a cooler view to `buildObservation`.

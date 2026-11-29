@@ -1,36 +1,36 @@
-# Stage 2 — Best And Worst Assignment And Working Conditions
+# Stage 2 — Best/worst assignment and working conditions
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | haul tools once |
-| Reachable | PASS | gates reachable |
-| Executed | PASS | gates enforced at bind |
-| Effective | PASS | specific reject codes |
-| Observable/recoverable | PASS | pre-commit readouts present |
-| Settled/durable | PASS | state persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify CDL/exemption, payload, frost axle and GVW gates at binding with specific codes, and queue/fuel visibility. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `cdlGateForHaul` + `FARM_CDL_EXEMPT_MILES=150`; `HAUL_MIN_SKILL=0.5` | `src/farmbench/engine/scheduler/index.ts:181,295-300,378-391` | source-verified |
-| 25-short-ton payload, 15,000 lb Feb–Apr axle, 80,000 lb GVW via `haulComplianceVerdict`/`axleLimitLb` | `src/farmbench/engine/scheduler/index.ts:396-470; src/farmbench/engine/crop-haul.ts:80-116; src/farmbench/engine/elevator.ts:29-37` | source-verified |
-| Unified farm+NPC elevator queue and idle cost consumed by logistics tool | `src/farmbench/engine/elevator.ts:1211-1240; src/farmbench/tools/registry/logistics.ts:548-574` | source-verified |
-| Fuel reserve `FUEL_TANK_RESERVE_L`, `fuelBurnAgainstReserve`, `FUEL_RESERVE_LOW` alert | `src/farmbench/engine/machinery.ts:1186-1234` | source-verified |
-| Observation exposes CDL/exempt miles/queue/load gate | `src/farmbench/tools/registry/logistics.ts; src/farmbench/engine/observe-views.ts:2597,2643` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Skill + CDL gate | `cdlGateForHaul` (`task-assignments.ts:302`), `HAUL_MIN_SKILL = 0.5` (`labour-ramp.ts:13`), `FARM_CDL_EXEMPT_MILES = 150` (`:202`) | source-verified | enforced in `scheduler/index.ts:296,387` |
+| Payload/axle/GVW | `haulLoadGate` (`crop-haul.ts:59-124`), `haulComplianceVerdict` (`scheduler/index.ts:403-496`), `axleLimitLb` (`calibrated-livestock.ts:500`) | source-verified | `PAYLOAD_EXCEEDED`, `SPRING_FROST_AXLE_LIMIT`, `GVW_BREACH` |
+| Queue wait | unified farm+NPC queue (`elevator.ts`, `tools/registry/logistics.ts`) | source-verified | real time/cost |
+| Fuel reserve | `FUEL_TANK_RESERVE_L`, preflight gate (`registry-work-order-activation.ts:951-986`) | source-verified | `FUEL_RESERVE_INSUFFICIENT` before binding |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `create_operation_work_order`/logistics tools (src/farmbench/tools/registry/logistics.ts). _[source-verified]_
-- **Engine mutation.** `cdlGateForHaul` and `haulComplianceVerdict` reject sub-skill/out-of-exemption/overload/frost specifically (src/farmbench/engine/scheduler/index.ts:378-470). _[source-verified]_
-- **Observation / alert.** Queue/fuel/load readouts in `src/farmbench/tools/registry/logistics.ts` and `src/farmbench/engine/observe-views.ts:2643`. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | logistics work-order/delivery tools (`tools/registry/logistics.ts`) |
+| Registration / availability | single entries; gates state-derived |
+| Handler | dispatcher → `operatorQualifiedForOperation` + haul compliance → bind/reject |
+| Engine mutation | inventory/queue/fuel state changes only on qualified load |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | queue/fuel/load readouts; enabling tools named |
+| Ledger/NAV settlement | freight/shrink through sale path |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-CDL/exemption, payload, axle and GVW gates are enforced at binding with specific codes; runtime probe outstanding.
+None open. See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: rested certified driver binds a legal load inside 150 miles with fuel reserve.
+- Negative: out-of-exemption haul, overload, frost axle breach or empty reserve rejects specifically.
+- Probe status: **not run**.

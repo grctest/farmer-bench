@@ -1,31 +1,36 @@
-# Stage — Interaction with the enterprise (crop protection SKUs)
+# Stage 5 — Interaction with the enterprise (`crop protection SKUs`)
 
-Spray efficacy reaches pest pressure and yield/quality through completed work orders; dependent reads consume persisted resistance/efficacy, not caller labels.
+Spray effects reach pest pressure, crop efficacy and resistance through persisted work-order results; dependent reads consume stored resistance rather than a caller claim.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Pest/yield path | agronomy.ts:393; pests.ts:841 | source-verified | present |
-| Caller truth | state-derived gates | source-verified | present |
+| Pest efficacy | agronomy.ts:392 `resistanceFactorAfterSpray` | source-verified | present |
+| Pest pressure | pests.ts:841 `resistanceFactorAfterSpray` | source-verified | present |
+| Spatial efficacy/health | spatial-nutrients-spray-health.ts:861 | source-verified | present |
+| Persisted truth | work-order effectData + field resistance stamp | source-verified | present |
+| Caller-declared outcome | none | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** none direct.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Completion mutates pest/resistance.
-- **Engine mutation:** Persisted pest pressure.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Scout advisories.
-- **Ledger/NAV:** Harvest settlement via `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Public tool/action:** `spray_field` (no claimed efficacy/yield argument).
+- **Registration/availability:** shared registry chain.
+- **Handler:** books and settles the work order.
+- **Engine mutation:** `applySprayWorkOrder` writes pest/resistance/residue state.
+- **Scheduler/Night caller:** agronomy, pests and spatial-health consume persisted resistance.
+- **Persisted state/invariants:** `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** scouting and work-order status.
+- **Ledger/NAV:** `computeNav` (scoring.ts:757), `scoreFarmRun` (:968).
 
 ## Related findings
 
-- None: all applicable gates pass source-verified.
+None material.
+
+## Resolved / now-fixed
+
+Spray residues confirmed to survive settlement; no caller-declared effect is consumed.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

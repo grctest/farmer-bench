@@ -1,45 +1,21 @@
-# Entity readiness — `option position`
-**Overall verdict: Partially functional.** Technical support: the core instrument loop is source-verified present with the findings below. Economic viability: not evidenced by a per-entity fixed-seed path.
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Evidence classes used here
+# Option position — entity readiness (re-run against current source)
 
-- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
-- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
-- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
-- **historical** — prior report content; cannot establish current status.
-## Scope guardrails
+Verdict: **Partially functional**. Premium/exercise math is live and caller-mark-proof; the opening handler still accepts caller-expiry/floor, fractional quantities misclassify as harness faults, and no entity economics driver exists. Economics not evidenced.
 
-Only the `option position` instrument and its cash flows are in scope. Farms, crops and buyers are examined only where an instrument action directly depends on them. `scoreEventResponse` is advisory with no scored effect and is not treated as a payout.
-
-## Findings summary
-
-| ID | Severity | Finding |
-|---|---|---|
-| OP-01 | Medium | Caller-controlled expiry and floor in `open_option` |
-| OP-02 | Medium | Stored premium omits the standing factor paid at open |
-| OP-03 | Medium | Fractional quantity misclassified as harness fault |
-| OP-04 | Low | `floorPriceCentsPerUnit` is dead on the position |
-| OP-05 | Medium | Entity economics not evidenced |
-
-## Now-fixed items
-
-No stale finding in this pack was verified as fixed in current source: OP-01 through OP-05 remain open (see findings-and-fixes.md).
+Audit parameters: seed `'3'` (committed v6 fallback), ruleset `standard`, default 365-day opening state, horizon 365 days plus one repeat year. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** and **committed-artifact** only.
 
 ## Stage index
 
-| # | Stage | Verdict | Findings |
-|---|---|---|---|
-| 1 | [Identity and terms](stage-01-identity-and-terms.md) | Partially functional | OP-01 |
-| 2 | [Opening and eligibility](stage-02-opening-and-eligibility.md) | Partially functional | OP-01, OP-04 |
-| 3 | [Pricing and settlement math](stage-03-pricing-and-settlement-math.md) | Partially functional | OP-02, OP-03 |
-| 4 | [Nightly life and deadlines](stage-04-nightly-life-and-deadlines.md) | Partially functional | OP-01 |
-| 5 | [Cross-instrument gates](stage-05-cross-instrument-gates.md) | Functionally supported in source | none |
-| 6 | [Reputation and standing](stage-06-reputation-and-standing.md) | Partially functional | OP-02 |
-| 7 | [Observation and alerts](stage-07-observation-and-alerts.md) | Partially functional | OP-01 |
-| 8 | [Failure modes and recovery](stage-08-failure-modes-and-recovery.md) | Partially functional | OP-03, OP-04 |
-| 9 | [Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md) | Partially functional | OP-05 |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
+| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Partial (OP-01) |
+| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional (OP-02 now-fixed) |
+| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional |
+| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
+| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Functional (OP-02 fixed) |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Functional |
+| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partial (OP-03) |
+| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced (OP-05) |
 
-## Artifacts
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Findings: OP-01, OP-03, OP-04, OP-05 open; **OP-02 now-fixed**. Details in `findings-and-fixes.md`; verification in `verification.md`.

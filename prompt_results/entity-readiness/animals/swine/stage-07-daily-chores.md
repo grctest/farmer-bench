@@ -1,29 +1,25 @@
-# Stage 7 — Daily chores
+# Stage 7 — Daily chores (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SW-07 (Low, doc drift).
+Verified current: `CARE_TASK_SPECS` binds feeding/watering/cleaning/health chores with worker capacity and single wage charging; ventilation is a persisted microclimate seam rather than a care-task id. Verdict: mostly functional (SW-07).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `CARE_TASK_SPECS` exposes feeding/watering/cleaning/health/movement chores | `engine/care.ts:54-135` | source-verified |
-| Chores bind qualified worker capacity, charge wages once | `care.ts:603`, `task-assignments.ts:791` | source-verified |
-| Skipped/blocked chore stays recoverable | `care.ts:284-306` | source-verified |
-| "Ventilation check" is a persisted seam, not a care-task id | `care.ts:54-135` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Chore catalogue | `engine/care.ts#CARE_TASK_SPECS` | source-verified | pass |
+| Worker binding / single charge | `engine/workforce.ts`, `tools/registry/animal-care.ts` | source-verified | pass |
+| Herd state mutation | `performHusbandryTask` in care/workforce handlers | source-verified | pass |
+| Species chores | `engine/species-husbandry.ts#SPECIES_CHORES` (no swine-specific id) | source-verified | pass |
+| Ventilation chore | no `CARE_TASK_SPECS` ventilation id; microclimate seam only | source-verified | SW-07 |
 
 ## Full trace
 
-- **Public tool/schema:** `husbandry_task`/`care` with `task` ids.
-- **Registration/availability:** wage chores require worker capacity.
-- **Handler:** `performCare` validates spec, resolves worker, mutates herd/housing state, posts wages once.
-- **Engine mutation:** reserves, health, housing/ventilation state.
-- **Scheduler/Night:** recurring via `advanceHerdDetail` and `advanceHerdForTick` (`runTick`).
-- **Persisted state/invariants:** care stamps; duplicate-in-tick idempotency; `state/invariants.ts:104`.
-- **Observation/alert:** due-care alerts (`care.ts:284-306`, `observe-alerts.ts`).
-- **Ledger/NAV:** wage once; skipped chore posts nothing and remains recoverable.
-- **Exact symbols:** `CARE_TASK_SPECS` `care.ts:54`; `performCare` `care.ts:374`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `husbandry_task`/`perform_species_chore` with worker capacity checks.
+- **Handler:** resolves qualified worker, charges wages once, stamps persisted herd/housing state; a blocked chore returns a specific code and posts nothing.
+- **Night caller:** due-work alerts from care state.
+- **Persisted state:** care stamps, herd health/feed reserve; invariants on stock.
 
-## §3 checks
+## Findings / now-fixed
 
-Chores bind capacity and mutate state (pass). No feed/animal minting (pass). Ventilation id absent from care specs (SW-07, low).
+- SW-07 (Low): "ventilation checks" is a persisted seam, not a `CARE_TASK_SPECS` id; docs should cite the live microclimate tool.
+- Now-fixed: chores bind capacity, charge once and do not mint feed or animals.

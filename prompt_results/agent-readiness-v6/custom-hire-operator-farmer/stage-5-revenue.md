@@ -1,18 +1,29 @@
 # Stage 5 — Revenue
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `accept_custom_job`, `record_ancillary_income`, `get_cash_flow_statement` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Published rate × units, owner hours, phase/season caps and direct costs gate both revenue paths. | src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents; src/farmbench/engine/custom-job-market.ts#customJobOwnerHours | source-verified | Pass |
-| Executed | `acceptCustomJob` and `cappedAncillaryIncomeCents` post balanced cash entries once; duplicate acceptance is idempotent. | src/farmbench/engine/custom-job-market.ts#acceptCustomJob | source-verified | Pass |
-| Effective | `customWorkMarginCents`, `customWorkLateLiabilityCents` and `ancillaryDominanceGuard` derive economics from state; caller rate/unit/client marks rejected. | src/farmbench/engine/ancillary-income.ts#customWorkMarginCents / #customWorkLateLiabilityCents | source-verified | Pass |
-| Observable / recoverable | Cap and liability refusals are specific with enabling tools. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | `revenueCents` consistently `netCents` in record, result and ledger (V26-04 fixed). | src/farmbench/engine/finance.ts#recordCustomWorkSale | source-verified | Pass |
-| Repeatable / economical | Repeatable revenue cycle; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Published rate × units, owner-hour conflicts, caps, direct costs and late liability post once; caller rate/unit/client marks cannot create revenue. | src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents / #customWorkMarginCents; src/farmbench/engine/finance.ts#recordCustomWorkSale | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `accept_custom_job`, `record_ancillary_income` (M/A/E).
+- **Registration and availability predicate** — Ancillary caps, owner-hour conflicts and season gates apply.
+- **Handler** — `customWorkMarginCents`/`cappedAncillaryIncomeCents` compute net; `recordCustomWorkSale` posts.
+- **Engine mutation / Night caller** — Revenue posts synchronously; bookings settle Night.
+- **Persisted state and invariants** — Ledger balanced; duplicate acceptance idempotent at commit.
+- **Observation/alert** — Capped/loss-making jobs still reconcile with specific notices.
+- **Ledger/NAV settlement** — One balanced ledger/NAV posting.
+- **Exact source symbol / evidence class** — engine/ancillary-income.ts, engine/finance.ts#recordCustomWorkSale, engine/scoring.ts#scoreFarmRun — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

@@ -1,9 +1,15 @@
-# Stage 5 — Varroa carryover (winter colony survival)
+# Stage 5 — Varroa carryover (winter-colony-survival farmer)
 
-**Intent.** Mite pressure entering winter should compound losses (`lat.md/livestock.md#Apiary`, `lat.md/precision-agronomy.md`).
+**Purpose.** Does mite pressure entering winter compound overwinter losses?
 
-**Source-verified [S].** `bees.ts:1115-1116` grows mites by `rules.daily_mite_growth × varroaSeasonFactor(day, wx.tMaxC)`, so warm brood months drive growth and cold months stall it. `winterLossFraction` takes `miteLevel` at the day-365 loss roll (`bees.ts:1388`). Mite alerts at `bees.ts:766-775`.
+## What works
 
-**Runtime probe [R].** `varroaSeasonFactor(190)=1`, day 1 ≈0.081, day 365 ≈0.082 — seasonal, not a flat constant.
+`varroaSeasonFactor(day, tMaxC)` (`apiary-quality.ts:87-99`) is live in mite growth (`bees.ts:1119-1123`, peak gain 26× catalog `daily_mite_growth`); runtime probe `varroaSeasonFactor(190)=1` vs day 1 `0.081`. Above `MITE_HEALTH_DEBIT_THRESHOLD` (0.5) `updateColony` debits health per tick (`bees.ts:344-358`; `bees-mite-constants.ts`). At winter settlement `winterLossFraction` adds `0.25 * miteLevel` to the loss roll (`calibrated-livestock.ts:388-391`; `bees.ts:1391-1397`), and `deriveWinterRisk` flags high mite load (`bees.ts:268-272`). Treatment efficacy/withdrawal are applied (`bees.ts:1207-1241`; `registry-livestock-bees-actions.ts:449-725`). `source-verified` + `runtime-probed`.
 
-**Findings.** No new finding at this stage for the winter lens (the summer-alert issue belongs to the mite-seasonality lens). Varroa carryover into winter is live and confirmed.
+## What is broken / missing
+
+No open finding. Varroa carryover is a live input to both colony health and winter loss.
+
+## How to fix
+
+No fix required (the summer-long alert signal-value issue is logged under prompt 39/F39-02).

@@ -1,32 +1,34 @@
-# Stage — Identity, catalog and discovery (river_bottom_80 (River bottom 80))
+# Stage — Identity, catalog and discovery — River bottom 80 — Fully functional
 
-`river_bottom_80` loads from `parcels.json` with 80 acres, soil class A, features flood_risk, acquirable (no starting lease); catalog price 520,000¢/acre, annual rent null (engine-derived if leased). `parseParcelCatalog`, `LandParcelState` (state/land-state.ts) and `FieldState` carry state-derived acres/soil/tenure/rent/market value; `get_field_status`/`get_land_auctions` expose the features.
+Audited against current `src/` for entity `river_bottom_80`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Parcel catalog | catalog/data/parcels.json (source-read) | source-verified | present |
-| State | engine/state/land-state.ts#LandParcelState; field-state.ts#FieldState | source-verified | present |
-| Discovery | tools/registry/observability.ts#get_field_status; markets/land auctions | source-verified | present |
+| Parcel loads once from catalog | SV | `catalog/data/parcels.json; catalog/parcels.ts#parseParcelCatalog` | PASS — row present, state-derived fields |
+| Acres/soil/tenure/rent/value/mortgage fields | SV | `engine/state/land-state.ts#LandParcelState; field-state.ts#FieldState` | PASS |
+| Soil class and features observable | SV | `tools/registry/observability.ts#get_field_status:535-549; land-auctions.ts:187-198` | PASS (FIXED) |
+| Caller cannot forge price/soil | SV | `leases.ts#buy_land:558-575; land-auctions.ts:298-367` | PASS — engine quote, ignoredArgs |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_field_status`, `get_land_auctions`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Catalog parse into state.
-- **Engine mutation:** None at identity stage.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** Parcel/field state; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Features disclosed.
-- **Ledger/NAV:** None.
+- **Tool**: `get_field_status`, `get_land_auctions` — one registry entry each, provider-visible (registry/observability.ts:441; registry/land-auctions.ts:121).
+- **Schema**: `parcelId`/`parcel_id` aliases; exported schema admits the read actions; no placeholder registration.
+- **Availability**: `availableToolsForState` exposes both reads in M/A/E phases with no hidden prerequisite.
+- **Handler**: Engine catalog lookup overlays persisted parcel state; caller price keys are filtered into `ignoredArgs`.
+- **Mutation**: No mutation on the read path; land state is seeded once from `parseParcelCatalog`.
+- **Night**: No Night caller required for discovery; zone/alerts are refreshed by observe-views.ts:2655.
+- **State**: `LandParcelState` (parcelId, acres, soilClass, tenure, annualRentCents, marketValueCents, mortgageBalanceCents) is persisted and invariant-checked for duplicate ids (invariants.ts).
+- **Observation**: `get_field_status` returns soilClass, parcelFeatures (floodRisk / programEligible), trafficabilityReason; `get_land_auctions` returns engineReserveCentsPerAcre.
+- **Ledger**: None on read; NAV consumes owned-parcel market value at scoring.ts#computeNav.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- `L-01` (see `findings-and-fixes.md`)
+- `L-07` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

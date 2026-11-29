@@ -1,26 +1,18 @@
-# Stage 4: drift terms
+# Stage 4: drift terms (spray-ticket writer, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Ticket buffer is validated and persisted as effect data | `spray_field` with `bufferM` | `extractSprayTicketFields` validates type | stored on order effect | scheduler passes effect | effect data | n/a | advisory | spray-ticket-terms.ts:557+ | source-verified |
-| Drift geometry uses caller-overridable distance | `spray_field` | `legal.bufferM`/`distanceToSensitiveM` from caller or state | feeds legal gate | n/a | n/a | warnings | priced at commit | work-order-planning.ts:400-411,476-481 | source-verified |
-| Downwind deposition reaches neighbour complaints | `spray_field` completion | `applySprayDriftComplaints`, `driftDepositionFactor` live | complaint posting | Night inspection | complaint + standing | alerts | standing multiplier | community.ts, weather.ts | source-verified |
-| Complete tickets reduce priced exposure | `spray_field` | drift multiplier via completeness | priced factor at settlement | n/a | n/a | n/a | 0.5 vs 0.75 factor | sprayTicketDriftMultiplier | source-verified |
+| Gate | Symbol | Current source | Effect | Evidence |
+|---|---|---|---|---|
+| Effective | `driftSetbackDistanceM`, `driftDepositionFactor` | `engine/weather.ts` (wind-scaled setback/deposition) | efficacy + complaints via `crop-interventions.ts` | source-verified |
+| Effective | `sprayTicketDriftMultiplier`, `applySprayTicketDriftTerm` | `spray-ticket-terms.ts:148,185` | halves/quarters drift odds at `crop-operations.ts:856` | source-verified |
+| Reachable | legal buffer | `tools/work-order-label-checks.ts:426-427` uses `legal.distanceToSensitiveM ?? field.distanceToWaterM`; `:459-461` uses caller `legal.bufferM` | state-derived distance but caller-overridable buffer | source-verified |
+| Recoverable | read-back | `extractSprayTicketFields` validates `readBack` identity/day | no booking gate | source-verified |
 
-## Complete source trace
+## Trace
 
-A complete ticket lowers the priced drift multiplier through `sprayTicketCompleteness`, and drift deposition is computed from field weather and neighbour geometry via `driftDepositionFactor`, reaching complaints and standing at settlement. However, the buffer the legal gate enforces is the caller-overridable `legal.bufferM`/`distanceToSensitiveM`, so the ticket's stated buffer can disagree with the enforced geometry (T-04); the ticket buffer is advisory rather than the geometry authority.
+Field weather and ticket completeness combine at completion: `crop-operations.ts:856` computes `sprayTicketDriftMultiplier`, `:860-867` reads `weatherForSprayStop`, and `:868-877` calls `priceSprayStopBreach`; when no breach occurs `applySprayDriftComplaints` prices deposition into neighbour complaints. Complete tickets therefore reduce persisted drift exposure. The weakness is T-04 (Medium): the buffer actually used by the legal gate can differ from the buffer written on the ticket — `legal.bufferM` is caller-overridable (`work-order-label-checks.ts:459-461`) while `distanceToSensitiveM` falls back to field geometry (`:426-427`). A "complete" ticket can misstate its own legal buffer.
 
-## Stage findings
-
-- T-04: stated buffer can differ from the state-derived legal buffer.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [T-04](../findings-and-fixes.md#t-04--buffer-setup-values-are-caller-supplied-and-only-partially-bounded-at-creation).

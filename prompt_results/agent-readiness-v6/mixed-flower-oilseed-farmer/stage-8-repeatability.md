@@ -1,25 +1,17 @@
-# Stage 8 — Repeatability — mixed flower + oilseed farmer
+# Stage 8 — Repeatability (source-verified)
 
-Verdict: **Not verifiable**. Evidence: **source-verified** for mechanics; economics/durability **not verifiable**. Audit control: seed 1 (recorded, not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+A flower cutting cycle and an oilseed harvest cycle can both repeat and cross a year boundary under invariants.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Repeatable | flower cutting cycle | `engine/flower-contract.ts#flowerCutCycleForYear` | cut cycle scoped by year | source-verified |
-| Repeatable | oilseed harvest cycle | `engine/crop-completion.ts#applyHarvestCompletion` | annual harvest path | source-verified |
-| Durable | invariants | `engine/state/invariants.ts#assertStateInvariants`, `invariants-extra.ts#assertHistoryAndGradedLots` | guards present, no runtime replay | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| flower cycle renewal | `crop-completion.ts:1562-1572` `flowerCutCycleForYear` | source-verified | supported |
+| oilseed replant/history | `field-history.ts#withFieldHistory`, rotation gates | source-verified | supported |
+| year-boundary settlement | `engine/ledger.ts#postLedgerEntry`, Night/year settlement | source-verified | supported |
+| invariants | `assertStateInvariants`, `assertHistoryAndGradedLots` | source-verified | supported |
+| 365-day terminal state | no fixed-seed run performed | not runtime-probed | unverified |
 
-## Trace
+**Trace:** repeated cycles → shared ledger/NAV → Night/year rollover → invariants. Technical support **partial** (AUD-02, MX-07 open). Economic viability **not verifiable** from source and reported separately; no seed proves two-enterprise profitability.
 
-- A flower cutting cycle and an oilseed harvest cycle can coexist in one year and cross a year boundary by source structure.
-- Terminal settlement and invariant survival are source-verified only — no fixed-seed run.
-- No profitability assumption is made.
-
-## Gaps
-
-- MX-06 (High) cull outlet; AUD-02 (Medium) heat rule; no runtime probe.
-
-## Verdict rationale
-
-Repeatability is supported by source structure, but terminal durability and profit are not verifiable without a probe.
+**Verdict: partial (technical); economic verdict not verifiable.**

@@ -1,13 +1,25 @@
-# Stage 13 — Profit, invariants and repeatability (flower cooler)
+# Stage 13 — Profit, invariants and repeatability
 
-**Intent.** Reconcile a fixed-seed year through construction, energy/labour, repairs, resale vs grade preservation; repeat a second season.
+**Stage verdict:** Not verifiable
+**Findings:** F-C6
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Item | Current source | Evidence |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Cost/revenue loop | none exists (F-C4) | source-verified |
-| State persistence | no cooler load/setpoints/condition/decay memory to persist | source-verified (absence) |
-| Invariants | no cooler kind/state | source-verified (absence) |
+| No reachable cooler loop | `engine helpers uncalled` | source-verified |
 
-**Economic result: Not verifiable.** There is no cooler loop to reconcile and no fixed-seed run was possible. Technical support: **Not functional**. **Evidence matrix:** loop absence [source-verified F-C4]; persistence absence [source-verified F-C1/F-C5]; profitability [not probed — Not verifiable].
+## Complete trace
 
-**Findings:** F-C4 (High), F-C6 (Medium). **Regression:** + (post-fix) two-season path preserves load/setpoints/condition; margin reconciles to ledger with grade preservation; - omission yields lower realized grade price.
+- **Exposed:** n/a
+- **Reachable:** n/a
+- **Executed:** n/a
+- **Effective:** no end-to-end cooler season
+- **Observable:** n/a
+- **Settled:** n/a
+- **Repeatable:** no runtime season
+
+## Fix / next step
+
+After exposure fixes, run an authorized fixed-seed season and reconcile budget to ledger.

@@ -1,38 +1,42 @@
-# Stage 3: Reserves — body-condition and reserve farmer
+# Stage 3: Reserves — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-`manage_livestock action=reserves`, feed/water top-ups, quality reports, freeze effects and nominal stored-feed valuation.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `manage_livestock` reserve actions are registrations | source-verified |
-| Reachable | Herd and cash prerequisites | source-verified |
-| Executed | Reserve mutations post cash/ledger | source-verified |
-| Effective | `reserveCoverageDays`, `reserveQualityReport`, `waterFreezeFraction`, `NOMINAL_FEED_VALUE_CENTS_PER_KG` | source-verified |
-| Observable | Reserve days and quality in status/alerts | source-verified |
-| Settled | `postLedgerEntry` for purchased feed/water | source-verified |
-| Repeatable | Repeat top-ups bounded by reserves | source-verified |
+| Exposed | `manage_livestock action=reserves` + forage registrations | source-verified |
+| Reachable | Feed/water inventory, cash | source-verified |
+| Executed | Top-ups mutate reserve state and post cash | source-verified |
+| Effective | Quality reports, freeze effects, nominal valuation live | source-verified |
+| Observable | Cover days + quality in status | source-verified |
+| Settled | Double-entry ledger | source-verified |
+| Repeatable | Quantities safe-integer bounded | source-verified |
+
+## Trace (source-verified)
+
+Feed/water top-ups, quality reports (`reserveQualityReport`), freeze fractions (`waterFreezeFraction`) and nominal feed valuation (`NOMINAL_FEED_VALUE_CENTS_PER_KG`) are live and cash-posted.
 
 ## Positive path
 
-A timed top-up raises reserve cover days and quality before a freeze.
+A top-up raises cover days and survives to next Night.
 
 ## Negative / guard path
 
-Insufficient cash or invalid quantities refused with unchanged state.
+A below-cap or no-cash top-up is refused without charge.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/foundation.ts#manageLivestock; src/farmbench/tools/livestock/livestock.ts#livestockToolEntries
-- src/farmbench/engine/livestock-reserves.ts#reserveCoverageDaysForHerd#reserveQualityReport#NOMINAL_FEED_VALUE_CENTS_PER_KG#waterFreezeFraction
+- `engine/livestock-reserves.ts#reserveCoverageDays#reserveQualityReport#waterFreezeFraction#NOMINAL_FEED_VALUE_CENTS_PER_KG`
+- `tools/registry/foundation.ts#foundationToolEntries`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

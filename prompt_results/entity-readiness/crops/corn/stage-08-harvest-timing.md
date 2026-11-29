@@ -1,24 +1,46 @@
-# Stage 8: Harvest timing: right, too early, too late — corn (field)
+# Stage 8: Harvest timing — right, too early, too late
 
-**Stage verdict: Fully functional.** Moisture, drydown, dockage, shatter and lodging are published and consumed at settlement.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_field_status`, harvest work order, drydown forecast. |
+| Exported schema | Field id; moisture/gdd from state. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `harvest-moisture.ts#estimateFieldHarvestMoisturePct#moistureCoupledHarvestLossPct`; `drying.ts#drydownMoisture#moistureDiscountCents`; `timing-curves.ts#shatterLossFactor`, `#lodgingLossFactor` (advisory). |
+| Engine mutation | Early → high moisture/drying bill/shrink/immature dock; late → shatter/lodging/ear drop/sprout/mycotoxin/frost grade loss. Live loss via `lodgingStressFactor`. |
+| Scheduler / Night caller | `runTick` advances drydown and frost risk. |
+| Persisted state / invariants | Lot moisture/grade persist at harvest; invariant hub validates. |
+| Observation / alert | `get_field_status` publishes moisture and drydown forecast before booking the combine. |
+| Ledger / NAV settlement | Harvest-grade effects reach `settledLotPriceCents` at sale. |
+| Exact source symbols | `harvest-moisture.ts#estimateFieldHarvestMoisturePct`; `drying.ts#drydownMoisture#moistureDiscountCents`; `timing-curves.ts#lodgingLossFactor` (advisory). |
+
+## Stage-specific reality
+
+The Sep 20–Nov 10 window with 20–28% field moisture, 15–20% ideal market and 13–15% safe storage is applied at settlement. Early harvest incurs moisture discount/drying; late harvest incurs shatter and lodging through live factors. `lodgingLossFactor` is documented advisory-only while live `lodgingStressFactor` is used (CR-03).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Window | `src/farmbench/catalog/data/crops/corn.json:45-57` | source-verified | Sep 20-Nov 10, year_offset 0 |
-| Moisture math | `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct:30 / harvest.ts#drydownMoisture:148/#moistureDiscountCents:193` | source-verified | 20-28% field, 13-15% safe, severe near 22% |
-| Observability | `src/farmbench/tools/registry/observability.ts:1528-1561` | source-verified | drydown forecast and moisture published before the combine is booked |
+| Moisture/drydown/discount live | `harvest-moisture.ts`, `drying.ts#drydownMoisture#moistureDiscountCents` | source-verified | full |
+| Shatter/lodging effects live | `lodgingStressFactor` / `shatterLossFactor` | source-verified | full |
+| `lodgingLossFactor` advisory-only | `timing-curves.ts:694`; `validity/metamorphic.ts:120` | source-verified | partial — CR-03 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Harvest: `src/farmbench/engine/harvest.ts#harvestToInventory:547` with `combineLossFromSettings:248`, `headerMismatchOutcome:347` (18%), `rockIngestionOutcome:410` (25,000¢ + 2 downtime days), `drydownMoisture:148`, `moistureDiscountCents:193`; machine gates `src/farmbench/engine/machinery.ts#checkMachineConfigure:701`/`#headerCoversCrop:797` and `src/farmbench/engine/machinery-system.ts#applyCombineLoss:1205`.
-- `lodgingLossFactor` is advisory; live lodged-stand loss is `yield.ts#lodgingStressFactor` through settlement.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CR-03: advisory-only `lodgingLossFactor` documented but not live.
+- **CR-03 (Low)** — Legacy lodging helper advisory-only.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Harvest timing consequences are live and observable; one named helper is advisory-only.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

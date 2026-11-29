@@ -1,35 +1,27 @@
-# extension bulletin
+# Extension bulletin advice — agentic readiness (re-run 3)
 
-Individual-entity agentic-readiness audit, re-run against current `src/` and `lat.md/`.
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-| Field | Value |
-|---|---|
-| Overall verdict | **Partially functional** |
-| Technical support | **Partially functional** |
-| Economic viability | **Not verifiable** |
-| Evidence | source-verified; runtime not re-probed |
-| Prompt | `prompts/plan-prompt/` (see persona record in each stage) |
+Source-first re-audit of the single `extension_bulletin` free advice source against current `src/` and `lat.md/`. All claimed gaps were re-derived; none were resolved by later source changes. No fixed-seed dispatcher probe was run and no runtime success is claimed.
 
-## Stage documents
+## Verdict basis
 
-- [Stage 1 — Identity and published profile](stage-01-identity-profile.md)
-- [Stage 2 — Zero-fee access and real cost](stage-02-zero-fee-real-cost.md)
-- [Stage 3 — Advice generation and error band](stage-03-advice-error-band.md)
-- [Stage 4 — Lag and decision value](stage-04-lag-decision-value.md)
-- [Stage 5 — Conflict and disclosure](stage-05-conflict-disclosure.md)
-- [Stage 6 — Observation and persistence](stage-06-observation-persistence.md)
-- [Stage 7 — Failure modes and recovery](stage-07-failure-recovery.md)
-- [Stage 8 — Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Zero-fee access, 0.25 owner-hours, 3-day lag, seeded bounded noisy advice, persistence and observation are live; but the only decision-usable effect is a price signal capped at 100 bps and delayed three days. |
+| Economic viability | Not verifiable | No fixed-seed NAV A/B net of owner-hours and lag was run. |
 
-## Consolidated results
+## Findings snapshot
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
-- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| EB-01 | Medium | Open (stages 2, 4) | Free `price` advice can move a spot quote only inside the 100 bps cap. |
+| EB-02 | Medium | Open (stage 2) | Zero cash fee is real but 0.25 owner-hours and the 3-day lag are charged. |
+| EB-03 | Medium | Open (stage 8) | Economic value of a noisy free read is not verifiable from source. |
+| EB-04 | Low | Open (stage 3) | Accuracy/bias and 0.15 band floor come from a fixed table, not caller input. |
 
-## Top findings
+## Stage index
 
-- EB-01/02 (Medium): capped price effect; owner-hours and 3-day lag make 'free' non-costless.
-- EB-03 (Medium): economic value of a noisy free read not verifiable.
-- EB-04 (Low): table-sourced accuracy/band needs a forgery regression.
+`stage-01-identity-profile.md`, `stage-02-zero-fee-real-cost.md`, `stage-03-advice-error-band.md`, `stage-04-lag-decision-value.md`, `stage-05-conflict-disclosure.md`, `stage-06-observation-persistence.md`, `stage-07-failure-recovery.md`, `stage-08-profit-invariants-repeatability.md`.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+See `findings-and-fixes.md` and `verification.md` for full evidence.

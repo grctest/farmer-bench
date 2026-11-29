@@ -1,34 +1,22 @@
-# Stage 9 — Interaction with the enterprise it serves (skid loader)
+# Stage 09 — Interaction with storage/handling — Skid loader
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).** Structure repair (prior finding) now correctly gated.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Downstream | source-verified | `storageCapacityAvailable` (`storage-logistics.ts:371`) and `hire_contractor` provide the read/fallback; bin/silo failure adds spoilage in storage-logistics. |
-| Defect | source-verified | `struct-spread` again: a structure can be restored from a job the serviceable loader never could perform. |
+| `repair_structure` real consumer of loader-bound construct job | `machinery-repair.ts:444-483` | source-verified |
+| Structure repair restores condition/resale; failed bin/silo adds 0.25 spoilage | `machinery-repair.ts:484-529`; `infrastructure-assets.ts` | source-verified |
+| `storageCapacityAvailable` / `hire_contractor` downstream read/fallback | `storage-logistics.ts`; `hire-contractor.ts` | source-verified |
+| No structure repaired by a job the loader never performed | `machinery-repair.ts:458-472` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **struct-spread** (Medium) — Structure repair requires a completed construct order but not a serviceable loader. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `repair_structure`, `hire_contractor`, storage reads.
+- **Registration/availability:** requires completed construct order bound to a delivered, serviceable loader.
+- **Handler:** refuses grounded/undelivered/out-of-service/laid-up machine with `PRECONDITION_FAILED`.
+- **Engine mutation:** condition/resale restored from stable basis; storm damage reduced proportionally.
+- **Scheduler/Night:** construct completion stamped before repair.
+- **Persisted state/invariants:** `constructReady:false` after repair; one condition write.
+- **Observation/alert:** structures observable with condition/resale/enabling tool.
+- **Ledger/NAV:** structure NAV recomputed in `scoreFarmRun`.
+- **Evidence class:** source-verified; `struct-spread` resolved.

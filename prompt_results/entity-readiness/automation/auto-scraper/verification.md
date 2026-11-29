@@ -1,43 +1,36 @@
-# Verification — Auto scraper (`auto_scraper`)
+# Verification — auto scraper (rerun3, 2026-11-28)
 
-## Frame
+## Method
 
-- Seed: 'farmbench' (engine default; standard scheduler passes the run seed)
-- Ruleset: standard systems (createStandardSystems), ruleset default
-- Opening: late-game opening with the target enterprise already at/above min scale, cash >= capital
-- Horizon: 365 days / 1 crop year; a second season is described but not re-run
-- Order of work: design docs (lat.md non-test, README, CHANGELOG) → persona → source-first trace → re-check of prior claims. No `bun test`, no full check chain, no live model provider.
+Source-first re-derivation by direct reads of current `src/farmbench/**` and `lat.md/**`; no semantic-search API, no `bun test`/full check chain/live provider, no fixed-seed public-dispatcher probe.
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified:** direct reads of current `src/farmbench/engine/automation-assets.ts`, `automation-profiles.ts`, `automation.ts`, `automation-effects.ts`, `power-system.ts`, `farm-security.ts`, `finance/transfers-night.ts`, `tools/registry/operations.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `engine/tick.ts`, `engine/systems.ts`, `engine/observe-views.ts`, `engine/scoring.ts`, `engine/state/invariants.ts` and `lat.md/*.md`.
-- **committed-artifact:** `CHANGELOG.md` remediation entries; dated evidence, not proof of today's behaviour.
-- **runtime-probed:** none. A minimal fixed-seed public-dispatcher probe was not authorized; runtime behaviour is marked **not re-probed**.
-- **historical:** stale prior-audit claims, retained only to show what changed.
+- **source-verified** — direct read of the current symbol; basis of every finding and resolved item.
+- **committed-artifact** — dated prior audit output used for the A-F2 comparison and CHANGELOG evidence.
+- **historical** — the prior "worn-out alert names buy_automation" claim, which no longer reproduces.
+- **runtime-probed** — none; no runtime success or profitability claimed.
 
-## Now-fixed items (removed from the current finding set)
+## Verification results
 
-- Automation asset helpers are **not test-only any more**: `automation-assets.ts#automationServiceObservation` / `#automationAssetConditionAlerts` are called live by `operations.ts#get_automation_status` (lines 954-955) and by `observe-views.ts` (line 2954); `power-system.ts#lowGeneratorReserveAlert` is called live by `operations.ts#get_power_status` (line 1034) and `observe-views.ts` (line 2915). The stale "test-only caller" claim is resolved. [source-verified]
-- Provider-facing exported schemas are **no longer empty closed objects**: `registry.ts` (lines 590-630) injects a generated closed `inputSchema` at registry construction, and `input-schema-fallbacks.json` now carries the automation handler keys (`buy_automation`: assetKind/kind/linkedId; `set_automation`: ruleType/rule_type/triggerPct/amount/kind; `release_beneficials`: beneficialId/beneficial_id/fieldId/field_id). The stale "schema hides every argument" claim is resolved. [source-verified]
-- `lat.md/scheduler.md#Capital automation` now states the rule layer is authoritative (an unbound asset records `no_enabled_rule`) and that saved labour changes schedulable capacity, not cash. The stale "continuous without a rule" and "saved labour never used" doc claims are resolved. [source-verified]
-- Year-boundary maintenance is now posted once per asset by `automation-assets.ts#chargeAutomationAnnualMaintenance`, called from `automation.ts#runNightAutomations` (line 390); and the still-required hands are charged nightly by `#chargeAutomationLabourNight` (line 391). Earlier "no upkeep cost" claims are resolved. [source-verified]
-- CHANGELOG.md (committed artifact, Unreleased) records the readiness remediation waves that wired dead helpers, posted NAV buckets and refreshed provider schemas. Treated as dated, not as proof of today's behaviour. [committed-artifact]
+| Area | Current source evidence | Class |
+|---|---|---|
+| Profile values / caps | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES.auto_scraper` | source-verified |
+| Purchase gates / posting | `automation-assets.ts#buyAutomationAsset` | source-verified |
+| Rule reachable | `state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS`, `assetForRule` | source-verified |
+| Advisory / power / unbound | `automation.ts#runNightAutomations`, `boundAssetIdsForRules` | source-verified |
+| 0.6 manure effect | `automation-effects.ts#autoScraping:266` | source-verified |
+| Wear/service/worn alert | `automation-assets.ts#useAutomationAsset/#serviceAutomationAsset/#automationAssetConditionAlerts:579` | source-verified (A-F2 resolved) |
+| `generatedKwh` schema | `operations.ts:1009` vs `fallbackArgKeysFor('get_power_status')` | source-verified (A-F1) |
+| Resale tool absent | grep of `src/farmbench/tools` | source-verified (A-F3) |
+| Live alert callers | `operations.ts`, `observe-views.ts` | source-verified |
+| Ledger/NAV/invariants | `ledger.ts`, `scoring.ts#automationCapitalCents`, `state/invariants.ts` | source-verified |
 
-## Source-defined constants consumed
+## Now-fixed verification
 
-- capital 4,000,000c, maintenance 240,000c, 2 kW, saved 1h/day, still-required 0.25h/day, minScale 60 head, ruleKind `overnight_work_continuation`.
-- MAX_AUTOMATION_ASSETS = 20; AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10; GENERATOR_LOW_RESERVE_NIGHTS = 2; GENERATOR_BURN_L_PER_KW_NIGHT = 0.05; DIRECT_LABOUR_CENTS_PER_HOUR = 1,800.
+- **A-F2 resolved**: `automationAssetConditionAlerts` now sets `enablingTool:'service_automation'` and reworded message; prior claim is historical/committed-artifact. **source-verified**, no runtime probe.
+- Previously resolved items (live alert callers, generated schemas, rule-authoritative docs, annual/nightly upkeep postings) re-verified current. **source-verified**.
 
-## Trace completeness checklist
+## Limits
 
-- [x] registry entry count / phase / domain / provider visibility / generated schema
-- [x] availableToolsForState prerequisites
-- [x] handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → invariants
-- [x] success and rejection/rollback paths; idempotency; profile-derived economics; units
-- [x] second-season/persistence reasoning (source-only)
-- [ ] fixed-seed 365-day runtime run — **not re-probed** (no authorization)
-
-## Verdict
-
-Technical: Partial — core loop wired, but A-F1, A-F2, A-F3 remain.
-Economics: not verifiable from source alone; the posted-cost arithmetic is source-derived, while benefit settlement was not exercised at runtime.
+No runtime evidence; no seed-specific profitability claim; two Low source gaps remain current.

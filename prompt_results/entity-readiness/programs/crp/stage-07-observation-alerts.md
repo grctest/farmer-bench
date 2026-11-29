@@ -1,14 +1,19 @@
-# Stage 7 — Observation and alerts
+# Stage 7 — Observation and alerts (CRP)
 
-Verifies `get_programs` and observations disclose CRP state and next tool.
+**Bottom line: PARTIAL (CR-04).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| `get_programs` fields | applications, funds, FSA eligibility/payment, deadlines (`tools/registry/observe.ts:1217-1315`) | source-verified |
-| CRP disclosure gap | no CRP due-day or `crp_paid:` flag in readout — CR-03 | source-verified |
-| Breach notice | `NOTICE-CRP-BREACH-<parcel>-<year>` (`transfers-night.ts:342-353`) | source-verified |
-| Enrollment rejection | `PARCEL_NOT_PROGRAM_ELIGIBLE` / lease reason (`leases.ts:1639-1656`) | source-verified |
-| Payment notice | ledger memo `CRP rental <parcel>`; no dedicated settlement notice beyond ledger state | source-verified |
+| Exposed | PASS | `get_programs` (`tools/registry/observe.ts:1268-1379`) is a phase `'*'` read tool in `observeToolEntries`. |
+| Reachable | PARTIAL | The CRP block is built only from `applications.filter(startsWith('crp:'))` (`:1342-1344`), so an unenrolled agent sees no CRP terms from this tool. |
+| Executed | PASS | Read-only; calls `fsaEligibility` for ARC/PLC crops (`:1292-1304`) and derives CRP terms from `CALIBRATED_PROGRAMS.crp` and `crpPaymentDay()` (`:1357-1364`). |
+| Effective | PARTIAL | Eligibility reasons, filed acreage and payment data are disclosed for ARC/PLC (`:1305-1340`); CRP discloses parcels, contract length, payment month/day, cap and one deadline (`:1354-1372`). |
+| Observable | PARTIAL | `crp_rental` deadline names `enablingTool: 'get_programs'` (`:1366-1369`) rather than a tool that can change payment state; no `paidThisYear` from `funds['crp_paid:<year>']`; no eligible-parcel list here. |
+| Settled | N/A | Read tool. |
+| Repeatable | NOT PROBED | — |
 
-**Trace:** `get_programs` → `enroll_crp` → Night ledger → observability. Alerts are durable and non-destructive.
-**Verdict:** PARTIAL — CR-03.
+**Now-fixed.** Prior finding “`get_programs` does not disclose CRP payment day” is resolved: `paymentDay: crpPaymentDay()` and the `crp_rental` deadline are present (`:1362-1369`). Residual CR-04 narrows it to conditional visibility plus the missing once-guard flag and wrong enabling tool.
+
+**Other observation surface (source-verified).** `apply_grant` CRP redirect returns `eligibleParcels` and `eligible` (`programs.ts:283-288`); `buildObservation` publishes alerts/deadlines with enabling tools (`engine/observe.ts`, described in `lat.md/tools.md#Agent tools#Observations`). No CRP-specific notice is emitted by `enroll_crp` itself.
+
+Runtime **not re-probed**.

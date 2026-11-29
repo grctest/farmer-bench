@@ -1,10 +1,15 @@
-# Stage 6 — Sale (mite seasonality)
+# Stage 6 — Sale (mite-seasonality farmer)
 
-**Intent.** A condemned/withdrawal-held lot should block sale; clean honey should settle to cash (`lat.md/enterprise-economics.md#Apiary`).
+**Purpose.** Does a condemned lot actually block sale, and does clean honey settle to cash?
 
-**Source-verified [S].** `honeyTradeBlocked(state, 'honey_extracted')` (`registry-apiary-harvest.ts:36`) consults `lotHoldUntilTick` (`:254-260`) and is enforced at harvest (`tools/livestock/apiary.ts:33`) and every sale path (`registry-livestock-sales.ts:420`, `:877`). Clean lots settle via `buyerChannelGate:867` and grade multipliers.
+## What works
 
-**Findings.**
-- **Low (F39-04) [S]** — the agent cannot see the exact date a held lot becomes saleable from `get_bee_treatment_guard`/`get_apiary_quality`, complicating season-level cash planning. **Fix:** surface the sale-block day.
+`honeyTradeBlocked` (`registry-apiary-harvest.ts:36-59`) blocks every trade outlet for honey with a residue violation or active withdrawal, returning `HONEY_RESIDUE_VIOLATION`/`HONEY_WITHDRAWAL_ACTIVE` with enabling tools. `apiarySaleBlocked` is checked at harvest and sale (`registry-apiary-harvest.ts:40,83-104`; `registry-livestock-sales.ts`). Clean honey grades via `honeyGrade`/`buyerChannelGate` and settles with band multipliers (`apiary-quality.ts:123-175,867-897`). `lotHoldActive`/`lotHoldUntilTick` are validated by `state/invariants.ts:346-352`. `source-verified`; `lat.md/enterprise-economics.md#Apiary quality`.
 
-**Resolved:** condemned/held lots are blocked on all sale paths — confirmed live.
+## What is broken / missing
+
+No open finding. Sale blocking is a real gate across outlets.
+
+## How to fix
+
+No fix required.

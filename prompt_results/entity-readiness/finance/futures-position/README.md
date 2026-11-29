@@ -1,31 +1,21 @@
-# FarmBench individual-entity audit — futures position
+# Futures position — entity readiness (re-run against current source)
 
-Audit target: one instrument, futures position. Full rewrite against current source on 2026-11-28; all prior content replaced.
+Verdict: **Partially functional**. Margin/P&L settlement and cross-year expiry deadlines are live; the readout understates the standing-widened maintenance floor. Economics not evidenced.
 
-## Verdict
-
-- **Overall**: **Partially functional**.
-- **Technical support**: see verification.md.
-- **Economics**: not established — source-only audit, **no runtime probe**.
-
-## Findings
-
-3 open: FUT-01/FUT-02 (Medium), FUT-03 (Low, informational). **Now-fixed this re-run**: none — all three prior findings re-verified as still present.
+Parameters: seed `'3'`, ruleset `standard`, default 365-day opening state, horizon 365 days + repeat year. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** / **committed-artifact**.
 
 ## Stage index
 
-| # | Stage | Verdict | Finding |
-|---|---|---|---|
-| 01 | Identity and terms | Fully functional; alias duplication is informational | FUT-03 (Low, informational, open) |
-| 02 | Opening and eligibility | Fully functional | none |
-| 03 | Pricing and settlement math | Partially functional | FUT-01 (Medium, open) |
-| 04 | Nightly life and deadlines | Partially functional | FUT-02 (Medium, open) |
-| 05 | Cross-instrument gates | Fully functional | none |
-| 06 | Reputation and standing | Fully functional (readout gap tracked in FUT-01) | none |
-| 07 | Observation and alerts | Partially functional | FUT-01, FUT-02 (open) |
-| 08 | Failure modes and recovery | Fully functional | none |
-| 09 | Profit, invariants and repeatability | Not verifiable at runtime | open findings above |
-| — | findings-and-fixes.md | detail + exact fixes + regressions | all |
-| — | verification.md | audit posture and scope | — |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
+| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional |
+| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
+| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Partial (FUT-01) |
+| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
+| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Partial (FUT-01) |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Partial (FUT-01, FUT-02 fixed) |
+| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Functional |
+| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
 
-All material claims are **source-verified** against direct reads of current source and `lat.md/`.
+Findings: FUT-01, FUT-03 open; **FUT-02 now-fixed**. Details in `findings-and-fixes.md`.

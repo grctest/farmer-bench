@@ -1,16 +1,16 @@
-# Seed-supply and refuge farmer — agent readiness v6 (current-source snapshot)
+# Seed-supply and refuge farmer — agent readiness v6 (current-source re-audit)
+
+Re-audited 2026-11-29 against current `src/` and `lat.md/`. Every claimed gap was re-derived from source; no source, test, config, prompt, golden artifact or `lat.md/` file was modified.
 
 **Overall verdict: Partially functional.** Technical support is partial (3 Medium, 1 Low); economic viability is not verifiable from source.
 
-The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
-
 ## Recorded persona context (intent, not executed)
 
-Seed 1 (prompt example), ruleset `standard`, canonical opening with inputs/planting/work-order domains, 365-day horizon. No run performed.
+Seed 1 (prompt example), ruleset `standard`, canonical opening with inputs/planting/work-order domains, 365-day horizon. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**. The committed scripted-year baseline is dated **committed-artifact** evidence and seed 1 is unprofitable.
 
 ## Technical support (source-verified)
 
-`order_input`, `cancel_input_order`, supplier/partial-fill pricing, deposits, refunds and next-morning delivery are live. Planting gates on persisted seed inventory and consumes a lot exactly once when the work order binds; caller-supplied stock overrides are ignored. Three persona-critical gaps remain: supply shocks are created only under `realism_v1`, no specialty programme document publishes a refuge requirement so the refuge gate cannot activate, and a shortfall notice claims a planting-side block no planting registration implements. Prior SS-01 (no planting seed gate) and SS-04 (caller stock override) remain closed.
+`order_input`, `cancel_input_order`, supplier/partial-fill pricing, deposits, refunds and next-morning delivery are live. Planting gates on persisted seed inventory and consumes a lot exactly once when the work order binds (`registry-work-order-planting.ts:1254-1265`), and caller-supplied stock overrides are ignored (SS-01/SS-04 closed). Three persona-critical gaps remain: supply shocks are created only for `realism_v1` (`systems.ts:87-101`) so standard runs never see seed shock/strike/rationing; no `SPECIALTY_PROGRAMME_TERMS.documents` list carries a `refuge` document so `refugeRequirementForSeedProduct` always returns undefined and the order-time gate cannot activate; and the `SEED_REFUGE_SHORTFALL` notice claims a planting-side block that no planting registration implements.
 
 ## Economic viability (not verifiable from source)
 
@@ -38,5 +38,10 @@ Critical 0; High 0; Medium 3; Low 1. Total open findings: 4.
 - **M-64-2 (Medium):** no programme document carries `refuge`, so `refugeRequirementForSeedProduct` always returns undefined.
 - **M-64-3 (Medium):** shortfall notice claims a "planting-side block" no planting registration implements.
 - **L-64-4 (Low):** no seed-security counterfactual.
+
+## Now-fixed items (verified closed in current source)
+
+- **SS-01:** planting calls `requireSeedInventoryForPlantOrder` and `consumeSeedInventoryForPlantOrder` (`registry-work-order-planting.ts:1254-1265`).
+- **SS-04:** `supplierOrderFill` ignores caller-supplied stock positions.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

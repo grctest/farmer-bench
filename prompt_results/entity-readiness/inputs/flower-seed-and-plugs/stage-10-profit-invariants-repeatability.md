@@ -1,32 +1,33 @@
-# Stage — Profit, invariants and repeatability (flower_seed_and_plugs)
+# Stage — Profit, invariants and repeatability — Flower seed and plug SKUs — Partially functional
 
-Lot identity, inventory and seed expense persist across ticks/years; bunch-basis revenue is distinct from bushels. Entity-attributable profit is not verifiable from source alone.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Persistence | `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484). | source-verified | present |
-| Invariants | `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484). | source-verified | present |
-| Entity profit | no isolated counterfactual | source-verified | not verifiable |
+| Fixed-seed 365-day reconciliation | SV/CA | `docs/reference/scripted-year-baseline.json` | NOT re-probed; whole-farm reference only |
+| Second-season lot identity / inventory / expense persistence | SV | `input-market.ts consumption ids; ledger.ts; state/invariants.ts` | PASS by source traversal |
+| Bunch basis distinct from bushels | SV | `flower-contract.ts; catalog/economics.ts#grossRevenueCentsPerAcre` | PASS |
+| Economic viability of these SKUs established | SV | `no dedicated probe` | NOT ESTABLISHED |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** status tools.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Engine-derived economics.
-- **Engine mutation:** Persisted.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Observation slice.
-- **Ledger/NAV:** Posted once.
+- **Tool**: Composed order/plant/settle tools.
+- **Schema**: Integer quantities and validated units throughout.
+- **Availability**: A correct agent can reach order → delivery → plant → sale.
+- **Handler**: Dispatcher/guards route to real handlers; no harness fault found by source traversal.
+- **Mutation**: State persists across tick/phase/year boundaries.
+- **Night**: Night order/ledger systems post settlement.
+- **State**: Invariants cover ids and cash; no flower-specific history invariant (L-06 analogue not in scope).
+- **Observation**: Score and enabling tools observable.
+- **Ledger**: Single posting per order; no money-mint path in the audited seam.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

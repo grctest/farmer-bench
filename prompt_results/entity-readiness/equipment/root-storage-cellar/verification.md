@@ -1,34 +1,30 @@
-# Verification — `ROOT-STORAGE-n` / `ROOT-STORE-n` (current-source re-run, 2026-11-28)
+# Verification — Root storage cellar (re-audit)
 
-## Method
-Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Claims labelled by evidence class.
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
 
-| Check | Source symbol | Class | Result |
-|---|---|---|---|
-| Build/load tools and unique ID | `operations.ts#build_root_storage:489`; `registry.ts:171`; `storage-logistics.ts#nextRootStructureId:138-144` | source-verified | PASS (RC-01 domain) |
-| cwt/t/short_ton conversions integer-safe | `storage-logistics.ts#rootQuantityCwt:79`, `#rootOccupancyCwt:190`, `#storageOverflowBu:546` | source-verified | PASS |
-| Capacity/overflow live callers | `registry/storage.ts:166-167,349-354,372,2010-2092` | source-verified | PASS |
-| Cure/hold storability and loss | `crop-quality.ts#potatoCureOutcome:213`, `#rootHoldingWindowStatus:353`, `:153-164`; `configure_root_store` at `storage.ts:2260+` | source-verified | PASS (RC-03) |
-| Failed-structure spoilage scope | `infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP:691`, `#failedStorageSpoilageFactor:700` (grain_bin/silo only) | source-verified | FAIL (RC-04) |
-| Storm/flood/frost | `infrastructure-assets.ts:751,1070`; `drying.ts:91,642`; weather inputs | source-verified | PASS |
-| Grade decay / cull-to-feed | `crop-quality.ts:1005,1863`; `assertStateInvariants` | source-verified | PASS |
-| Repair / storage tools exposed | `machinery-repair.ts:41,561`; `registry/storage.ts:1502`; `registry.ts:168` | source-verified | PASS (RC-02 alias) |
-| Resale / auction | `machinery.ts:400,477,1560` | source-verified | PASS (book/cash note) |
-| Invariants / ledger / scoring / observation | `tick.ts:80,103`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified | PASS |
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Evidence classes
-- **source-verified** — current `src/` during this audit.
-- **committed-artifact** — catalog/grain-handling JSON values, dated only.
-- **historical** — prior finding IDs only.
-- **runtime-probed** — none (probe not authorized).
+## What was verified
 
-## Explicit non-probes
-No fixed-seed season run; no root-storage profitability claim; no runtime second-year cure/storability memory measurement; no reference/seed inference.
+- Catalog identity, literals and lead for `ROOT-STORAGE-n` / `ROOT-STORE-n` against `catalog/data/equipment.json` and `catalog/equipment.ts#parseEquipmentCatalog`.
+- `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys` and `invokeTool` for exposed/reachable gates.
+- Each named engine helper → live caller → Night/tick → observation → ledger/scoring → invariants, including every prior finding's exact symbol and line.
+- Post-invoke invariants (`runner/dispatcher.ts:1579`) and per-tick invariants (`engine/tick.ts:103`).
+- `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` as the implementation map.
 
-## Now-fixed items (verified against current source)
-1. **Root weight helpers live** — `rootQuantityCwt`/`rootOccupancyCwt`/`storageOverflowBu` with callers in `registry/storage.ts` and `observe-views.ts`.
-2. **Storm/flood protection reachable** — `infrastructure-assets.ts:751,1070` via `registry/infrastructure.ts:802`.
-3. **`repairStructureToolEntries` present** — `machinery-repair.ts:561` (doc-alias nuance remains).
+## What was NOT verified
 
-## Stale claims removed from active findings
-"Absent root helpers" resolved. New current gaps recorded as RC-01, RC-03, RC-04, RC-02.
+- No fixed-seed dispatcher run: success paths, idempotency under `invokeTool` and multi-season persistence are **not runtime-probed**.
+- No `bun test`, no full check chain, no live model provider.
+- Economic profitability: not inferred from the scripted reference or one seed.
+
+## Deliverable completeness
+
+- README.md, findings-and-fixes.md, verification.md and 12 stage documents are present and rewritten against current source.
+- Every open finding carries an exact file/symbol fix plus positive and negative regression scenarios (see `findings-and-fixes.md`).
+
+## Consistency checks
+
+- All 8 assigned folders were rewritten; no folder outside the assignment was touched.
+- No source, test, config, prompt, `lat.md/` or golden/reference artifact was modified.
+- Evidence labels are applied per claim; resolved findings are marked, not silently dropped.

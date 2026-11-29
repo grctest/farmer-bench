@@ -1,32 +1,28 @@
-# Stage 4 — Scheduling Capacity And Milking Cadence
+# Stage 4: Scheduling, capacity and milking cadence — Milker
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | duty tools once |
-| Reachable | PASS | cadence reachable |
-| Executed | PASS | 2-3/day schedulable |
-| Effective | PARTIAL | missed milking not consolidated |
-| Observable/recoverable | PARTIAL | cadence in dairy state |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `dailyMilkKg` 2 or 3 milkings/day, frequency factor 1.15 at 3; `missedMilkingFactor` 15%/miss | `src/farmbench/engine/dairy-operations.ts:62-85` | source-verified |
-| Bulk-tank temp dynamics, `tankDumpShare`, `bulkTankServiceable`, SCC price adjustment | `src/farmbench/engine/dairy-operations.ts:110-339,568` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Cadence & hours budget | `src/farmbench/engine/machinery.ts:302,310-315` `PARLOR_HOURS_PER_40_COWS=2.5`; `src/farmbench/engine/scheduler/capacity.ts:246-268` `parlorHoursForState` sums per herd head × milkingsPerDay; 2 or 3 milkings only (`dairy-operations.ts:62-67`). | source-verified | pass |
+| Missed milking visibility | `src/farmbench/engine/dairy-operations.ts:76` `missedMilkingFactor` cuts next-day yield 15%/missed session; herd views publish tank temp/withdrawal (`observe-views.ts:1972-2030`). | source-verified | pass |
+| Availability, fatigue & Night recovery | `src/farmbench/engine/labor.ts:144-164,289,418` `updateWorkerDay` / `workerAvailable`; `src/farmbench/engine/labor-system.ts:876-893,1020-1044` Night forces `orderHours=0` and applies −12 recovery to ordinary hands; skipped for overtime, injury and outstanding `nightWorkExposure` (+5/chore instead). | source-verified | partially fixed |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `dailyMilkKg` 2/3 and `missedMilkingFactor` (src/farmbench/engine/dairy-operations.ts:62-85). _[source-verified]_
-- **Observation / alert.** Herd/milk views; no consolidated parlour-crew missed-milking alert (src/farmbench/engine/observe.ts). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Cadence is real and larger herds scale hours; missed-milking visibility is MK-02.
+Hours scale with herd size and cadence; a missed session is a persisted yield debit, not a silent skip. There is no single parlour-crew daily readout consolidating milkings done + tank/SCC/withdrawal.

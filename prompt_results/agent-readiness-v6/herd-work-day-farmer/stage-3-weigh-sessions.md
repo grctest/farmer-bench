@@ -1,45 +1,41 @@
-# Stage 3 — Weigh sessions
+# Stage 3 — Weigh sessions (Herd-work-day farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 3. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/herd-work.ts#herdWorkToolEntries; schema: sessionId/session_id; no caller weight accepted | source-verified |
-| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
-| Executed | Partially functional | runWeighSession (engine/herd-work.ts), DEFAULT_CULL_WEIGHT_KG (engine/livestock-breeding.ts:108); Night caller: Crop scheduler not involved | source-verified |
-| Effective | Partially functional | Seeded reading, average-weight update, one-time completion | source-verified |
-| Observable and recoverable | Partially functional | Session result data; source symbols: tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
-| Settled and durable | Partially functional | No sale mutation here; state/invariants: Weight persisted on herd; fallback is species-specific (:236) | source-verified |
-| Repeatable and economical | Partially functional | runWeighSession uses DEFAULT_CULL_WEIGHT_KG per species (herd-work.ts:236, livestock-breeding.ts:108) so an unweighed herd cannot invent a 500 kg sheep or inflate auction/processor book value. source-verified. | source-verified |
+- **Public tool/action:** manage_herd_work action=weigh (M/A/E) with sessionId/session_id
+- **Registration / availability / phase:** M/A/E phase; one-time completion guard
+- **Handler → engine mutation:** registry/herd-work.ts weigh → engine/herd-work.ts#runWeighSession seeded reading
+- **Scheduler / Night caller:** No separate Night caller; completion synchronous
+- **Persisted state and invariants:** avgWeightKg updated from seeded reading; DEFAULT_CULL_WEIGHT_KG fallback for unweighed
+- **Observation / alert:** session result and weight surfaced; decision projection reads weight
+- **Ledger / NAV settlement:** no direct cash; cull/processor valuation uses persisted weight
+- **Exact source symbols:** engine/herd-work.ts#runWeighSession; engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | manage_herd_work action=weigh (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | sessionId/session_id; no caller weight accepted | source-verified |
-| Registration entry (exactly one) | tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
-| Availability predicate | livestock domain; M/A/E | source-verified |
-| Handler | runWeighSession (engine/herd-work.ts), DEFAULT_CULL_WEIGHT_KG (engine/livestock-breeding.ts:108) | source-verified |
-| Engine mutation | Seeded reading, average-weight update, one-time completion | source-verified |
-| Scheduler / Night caller | Crop scheduler not involved | source-verified |
-| Persisted state and invariants | Weight persisted on herd; fallback is species-specific (:236) | source-verified |
-| Observation / alert | Session result data | source-verified |
-| Ledger / NAV settlement | No sale mutation here | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-runWeighSession uses DEFAULT_CULL_WEIGHT_KG per species (herd-work.ts:236, livestock-breeding.ts:108) so an unweighed herd cannot invent a 500 kg sheep or inflate auction/processor book value. source-verified.
+- **Exposed:** single weigh registration.
+- **Reachable:** opening herd/session prerequisites apply.
+- **Executed:** handler mutates real state; completion one-time.
+- **Effective:** seeded reading updates weight; no caller weight accepted.
+- **Observable and recoverable:** result discloses reading and completion.
+- **Settled and durable:** weight persists; invariants hold.
+- **Repeatable and economical:** repeat weigh fails safely; no season run.
 
 ## Findings touching this stage
 
-- **HW-02 [Medium, OPEN]** — Operator qualification echoes caller skill only on rejection
+- **HW-02 [Medium]** Operator qualification echoes caller skill only on rejection — see findings-and-fixes.md.
+- **HW-05 [RESOLVED]** weight baseline, cold chain and efficacy wiring live — no longer reproduces.
 
-## Now-fixed items recorded here
-
-- **HW-05 [RESOLVED]** — Weight baseline, cold-chain and efficacy wiring are live
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

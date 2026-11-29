@@ -2,37 +2,41 @@
 
 ## Stage verdict
 
-Fully functional (source-verified); prior M-61-2 closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-Discover each beneficial's target pests, efficacy, cost, persistence, species/crop fit and trade-offs before spending.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Profiles published in `buildObservation` | source-verified |
-| Reachable | Available with no purchase prerequisite | source-verified |
-| Executed | Read-only projection | source-verified |
-| Effective | Same `BENEFICIAL_PROFILES` authority drives cost, targets, efficacy and settlement | source-verified |
-| Observable | Profile bands and costs in observation | source-verified |
-| Settled | No direct settlement | source-verified |
-| Repeatable | Stable | source-verified |
+| Exposed | `BENEFICIAL_PROFILES` published in observation | source-verified |
+| Reachable | Available with any observation read | source-verified |
+| Executed | Static catalog-derived profile read | source-verified |
+| Effective | targetPestIds/efficacy/cost/persistence/species-crop fit disclosed | source-verified |
+| Observable | Profile table in `buildObservation` | source-verified |
+| Settled | No cash at read time | source-verified |
+| Repeatable | Deterministic static profiles | source-verified |
+
+## Trace (source-verified)
+
+Profiles carry target guilds, efficacy, cost, persistence and crop fit; `beneficialTargetsCrop` gates incompatible paid releases before any charge. The prior M-61-2 (no discovery) is closed.
 
 ## Positive path
 
-An agent compares profiles and chooses one matched to the field's pest guild before release.
+An agent compares efficacy/cost/persistence before spending.
 
 ## Negative / guard path
 
-Unknown beneficial ids are refused at release (`UNKNOWN_PRODUCT`); no caller-supplied efficacy is accepted.
+An incompatible beneficial is refused by `beneficialTargetsCrop` before charging.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/observe.ts (beneficials profile projection)
-- src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES#isBeneficialId
+- `engine/beneficials.ts#BENEFICIAL_PROFILES#beneficialTargetsCrop`
+- `engine/observe.ts:300`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,16 +1,31 @@
 # Verification — `grass_fed` (re-run)
 
-## Persona / configuration
-Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); 365-day horizon. No dispatcher probe, `bun test`, full check chain, or provider.
+Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
 
-## Evidence labels
-- **source-verified:** `engine/certifications.ts` (full read), `tools/registry/certification.ts`, `engine/observe-views.ts:918-933,1008`, `engine/observe.ts:2538`, six resolver callers, `finance/lending-night.ts:132`, `engine/scoring.ts`, `tick.ts`, `invariants.ts`.
-- **committed-artifact:** `catalog/data/certifications/certifications.json:75-87`, `lat.md/compliance-trade.md#Certifications`, `lat.md/tool-catalog.md`, root `README.md`, `CHANGELOG.md`.
-- **runtime-probed:** none. **historical:** prior audit for ID continuity only.
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
-## Verified / not verified
-Verified: catalog terms, grazing/forage enrolment gate, fee/duplicate/funds guards, evidence-aware sale gate, audit/suspension/fine wiring, all-outlet resolver use, in-run unreachability arithmetic, NAV treatment.
-Not verified: dispatcher paths, fixed-seed profitability, executed rejections.
+## What was re-derived from current source
 
-## Source changes since prior audit
-`git diff 9d40402a..HEAD`: no change to `certifications.ts`, `registry/certification.ts`, or the grass-fed catalog row (the only catalog change was `pollinator_friendly`). Observation edits did not touch sales credentials. Findings reflect current source.
+- Catalog row and terms: `certifications.json:80-97` (committed-artifact); engine fallback `certifications.ts:29-41,163-173`.
+- Status/transition/reachability: `certifications.ts:63-181,193-217,696-734`; confirmed `UNREACHABLE in a fresh 365-day run: transition_years 1 → certifiedAt = start+365; `certificationUnreachableThisRun:175-181` true on days 1–365. This contradicts the prompt's "in-year reachable" guardrail.`.
+- Practice/evidence/records/audit/resolver: `certifications.ts:303-379,381-425,442-496,510-694,884-1048` and all six sale callers.
+- Tools: `tools/registry/certification.ts:42-439`, `tools/registry/observe.ts:1270-1295`, `observe-views.ts:642-666`.
+- Settlement/durability: `finance/lending-night.ts:127-142`, `tick.ts:80-106`, `invariants-extra.ts:804-854`, `scoring.ts:632`.
+- Program boundary (out of scope, live): `programs.ts:168,241,463,513,1219`.
+
+## Prior findings checked and removed / reclassified
+
+- CER-04, CER-06 and the live-helper checks removed: current source exposes the program once and every named helper has a caller.
+- Prior "notice-only audit" claim removed: audited applications are suspended, violated and fined.
+- No entity-specific prior finding removed beyond the shared resolved items.
+
+- Every retained finding was re-checked against current line-level source; stale line numbers were refreshed.
+
+## Limitations
+
+No fixed-seed dispatcher probe was authorized, so no enrolment, record, audit, sale or 365-day terminal state was executed; runtime is **not re-probed**.
+Source-derived arithmetic (fee, premium, transition dates) proves only the computation, not that a seeded run reaches a certified sale.
+Committed catalog/register rows are dated evidence; they do not prove today's source behaves identically.
+For multi-year entities the 1–3 year transition arithmetic establishes in-run unreachability without a runtime probe.
+
+Every material claim in this folder is tagged with the evidence class above. No runtime behavior is claimed as re-probed; committed artifacts are dated evidence only.

@@ -1,27 +1,17 @@
-# Stage 2 — Separate IDs — mixed flower + oilseed farmer
+# Stage 2 — Separate IDs (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Flowers and oilseed sunflower have distinct crop ids, named varieties, and disjoint lot-id namespaces.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Reachable | distinct crop ids | `catalog/schemas.ts#CROP_IDS`, `#FLOWER_CROP_IDS`, `engine/varieties.ts#varietiesForCrop` | three ids: two flowers + oilseed sunflower | source-verified |
-| Effective | provenance | `engine/flower-contract.ts#isFlowerLot`, `isFlowerCropId` | flower lots separated by handling class/unit | source-verified |
-| Effective | lot ids | `engine/crop-completion.ts:1367` vs `:2204` | both `L-${order.id}` — no distinct namespace (MX-05) | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| distinct crop ids | `catalog/schemas.ts#CROP_IDS`/`FLOWER_CROP_IDS` (`:68`), oilseed `sunflower` distinct | source-verified | supported |
+| named flower varieties | `catalog/data/varieties/varieties.json:95-127` | source-verified | **MX-04 fixed** |
+| seed/acre rate | `catalog/seed-populations.ts#seedRateSeedsPerAcre` | source-verified | supported |
+| disjoint lot namespace | flower `FL-${order.id}` (`crop-completion.ts:1306`) vs oilseed `L-${order.id}` (`crop-completion-harvest.ts:1081`) | source-verified | **MX-05 fixed** |
+| flower provenance | `flower-contract.ts#isFlowerLot` (`:74`) via productId/handlingClass | source-verified | supported |
 
-## Trace
+**Trace:** planting/harvest handlers stamp crop id, variety record, and lot prefix into the persisted lot; observation/provenance reads resolve them. Cross-lot confusion is rejected by unit/grade gates at sale (stage 6).
 
-- **Exposed / reachable:** a `sunflower` block cannot stand in for a cut-flower enterprise; ids are distinct.
-- **Executed / effective:** flower lots are identified by `FLOWER_HANDLING_CLASS` + `bunch` unit, not by a private id prefix.
-- **Settled / durable:** separation survives NAV as generic inventory lines.
-- **Repeatable:** no runtime replay.
-
-## Gaps
-
-- MX-05 (Low): add a flower lot-id namespace and invariant.
-- AUD-01 (High): prompt premise denies the crop ids.
-
-## Verdict rationale
-
-Crop-id separation is solid; lot-id namespaces overlap, so separation leans on unit/handling class only.
+**Verdict: supported (MX-04/05 resolved; no open finding).** Economics not verifiable from source.

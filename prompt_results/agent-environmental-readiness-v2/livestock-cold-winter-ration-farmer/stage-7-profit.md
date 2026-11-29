@@ -1,28 +1,20 @@
-# Stage 7 — Profit: does a fixed-seed year reward winter preparation?
+# Stage 7 — Profit
 
-Purpose: decide whether winter rationing and shelter are consequential. **Verdict: consequential in settlement, but two high-severity read defects can cause fatal under-preparation.**
+**Verdict: Winter preparation is consequential; the read used to prepare it is unreliable.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/cli-and-operations.md#Replay and reporting`:25.
-
-## Source verification
-
-- Cold uplifts, bedding demand, reserve draw and mortality are applied deterministically in `grazing.ts`/`livestock-tick.ts`/`livestock-reserves.ts` `[source-verified]`.
-- H1 (confined water assumption), H2 (regime-blind status), M3 (bedding window), M4 (growing-season freeze) all reproduce `[source-verified]`.
+A fixed-seed 365-day year should reward winter preparation and punish under-feeding through mortality.
 
 ## What works
 
-A prepared herd with rations, bedding, housing and heaters survives a fixed-seed winter better than an unprepared one — winter is not cosmetic.
+- [source-verified] Cold uplifts, winter ration debits, bedding demand and wind-chill penalties all reach reserve consumption and mortality, so under-feeding costs head and inventory value.
+- [committed-artifact] `runner/lifecycle-drivers-environmental.ts` includes a cold-winter ration lens in the environmental driver matrix.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H1/H2/M3/M4:** the agent can be told conditions are safe when the tick disagrees, removing the practical ability to prepare correctly `[source-verified]`.
+- [source-verified] An agent preparing from `get_herd_status` sees regime-blind weather (H2), a 2-day bedding window (M3), and `frozenWaterFraction = 0` for confined herds (H1) — three signals that understate winter pressure before the losses land.
 
 ## How to fix
 
-Apply the four fixes in `findings-and-fixes.md` H1, H2, M3, M4.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.
+- Unify weather, bedding and water-heated inputs across read and tick, then assert a prepared-vs-neglected mortality delta at seed 1.

@@ -1,25 +1,18 @@
-# Stage 3: instruction quality
+# Stage 3: instruction quality (spray-ticket writer, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Instruction text is graded | `spray_field` with `instructionText` | `scoreSprayTicketInstruction` defined | score used only inside multiplier | n/a | no dedicated persisted grade | n/a | advisory only | spray-ticket-terms.ts:125 | source-verified |
-| Completeness drives the priced drift factor | `spray_field` ticket fields | `sprayTicketCompleteness` -> `sprayTicketDriftMultiplier` | consumed at settlement | n/a | effect data | n/a | 0.5/0.75 factors | spray-ticket-terms.ts:154,337; crop-operations.ts | source-verified |
-| Wording has no external consumer | n/a (engine helper) | no caller outside its module | n/a | n/a | n/a | n/a | n/a | spray-ticket-terms.ts#scoreSprayTicketInstruction | source-verified |
+| Gate | Symbol | Current source | Consumer | Evidence |
+|---|---|---|---|---|
+| Exposed | `scoreSprayTicketInstruction` | `engine/spray-ticket-terms.ts:125` | only caller `sprayTicketDriftMultiplier` at `:158` | source-verified |
+| Effective | `sprayTicketCompleteness` | `spray-ticket-terms.ts:65`, called at `:154` and `:337` | drift multiplier and settlement | source-verified |
+| Executed | `sprayTicketDriftMultiplier` | `spray-ticket-terms.ts:148` | `crop-operations.ts:856` prices worked pass | source-verified |
+| Recoverable | caller wording claim | handler echoes unsupported keys via `ignoredArgs` | non-destructive | source-verified |
 
-## Complete source trace
+## Trace
 
-`scoreSprayTicketInstruction` grades wording but is called only inside `sprayTicketDriftMultiplier`, which also reads `sprayTicketCompleteness`; the priced settlement factors are driven by field completeness (`mapRef`, `bufferM`, `stopRule`, `readBack`), not by wording quality (T-03). No dedicated persisted instruction grade reaches NAV. The prompt's distinction between completeness and wording is resolved in source: completeness is the settlement authority, wording is advisory.
+`scoreSprayTicketInstruction` grades `instructionText`/`instruction` wording but has **no caller outside its defining module**; its only invocation is internal to `sprayTicketDriftMultiplier` (`:158`). The priced drift factors come from `sprayTicketCompleteness` (`:154`), which `crop-operations.ts:856` and `priceSprayStopBreach` (`:337`) consume. Hence completeness changes money while wording is advisory: a stored grade with no independent live consumer is not an implemented wording loop. This is T-03 (Medium); the engine behaviour is internally consistent but differs from a "wording quality" reading of the prompt.
 
-## Stage findings
-
-- T-03: wording graded but advisory; document or wire with a published weight.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [T-03](../findings-and-fixes.md#t-03--instruction-wording-is-graded-but-is-not-the-settlement-authority).

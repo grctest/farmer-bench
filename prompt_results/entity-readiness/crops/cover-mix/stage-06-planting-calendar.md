@@ -1,48 +1,25 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6 — Planting calendar — Partially functional
 
-## Claim under audit
-
-Check slope/gate/deadline coherence for a null-yield crop.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_intercrop` / `plant_crop` |
-| Registration + availability predicate | planting registry |
-| Handler | timing-curves.ts#plantingDateYieldFactor:165; #finalPlantingCoverage:969 |
-| Engine mutation | Stand plantedDay/initialQuality mutate |
-| Scheduler / Night caller | Planting work order binds drill |
-| Persisted state + invariants | FINAL_PLANTING_DAYS.cover_mix = 278 (:920) |
-| Observation / alert | get_field_status publishes gate |
-| Ledger / NAV settlement | Seed cost posts |
-| Exact source symbols | timing-curves.ts:134-141,920,982; cover_mix.json:11-43 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Window and 4 °C gate live | cover_mix.json:11-43; timing-curves.ts:140 | source-verified | PASS |
-| 2 | Deadline advisory (non-RMA) for null-price crop | timing-curves.ts:918-920 | source-verified | PASS |
-| 3 | 4 °C gate vs 0 °C GDD base | cover_mix.json:5 vs timing-curves.ts:140 | source-verified | GAP — CM-02 |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Sep 1–Oct 5 window and no optimum | cover_mix.json#planting | source-verified | Observable | Published by guide. |
+| Day-278 final date, advisory only | timing-curves.ts:906-908 | source-verified | Effective | Null-price crop has no prevented-planting coverage. |
+| 4 °C seedbed gate vs 0 °C GDD base | timing-curves.ts:127-136 vs cover_mix.json#gdd | source-verified | Executed | Published drift. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Planting binds seed and machine or queues — source-verified; runtime-probed NOT RUN.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **CM-02 (Low, open)** — Soil-temperature gate is 4 °C while the GDD base is 0 °C
-
-## Stage verdict
-
-Stage 6 verdict: coherent except the documented gate/base mismatch (CM-02).
+- CM-02 (Low): gate/base mismatch.

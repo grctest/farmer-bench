@@ -1,23 +1,19 @@
 # Stage 6 — Settlement
 
-**Verdict: LIVE mechanics, no example-year consequence.**
+## What the agent needs
 
-## Design intent
+Field-specific hail losses must flow into harvested bushels, revenue and any claims.
 
-`lat.md/crops.md#Yield and harvest` expects field-specific losses to flow into bushels/revenue/claims.
+## What works
 
-## Traced caller chain
+- `hailDamageFactor` enters `physicalQualityRaw` per field (`agronomy.ts:1223-1244`), which flows to `biologicalYield` (`yield.ts:28-33`) and lot revenue; failed stands settle at ~0. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths`. [source-verified]
 
-stand damage → lot quantity/value → cash/NAV.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Damage settles through stage-weighted yield factors when hail is active.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [runtime-probed] No hail on seed "1"; no harvest-report hail breakdown.
+- With no hail on the default seed and a 0.3 background floor on clean fields, the field-specific spread is muted in a standard year. [runtime-probed][source-verified]
+- H-07: no hail breakdown in the harvest report. [source-verified]
 
 ## How to fix
 
-- After arming, assert a seeded inside-vs-outside field NAV spread and publish the hail breakdown.
+Assert an armed-hail year produces different harvested bushels for inside vs outside fields; publish the hail factor in settlement.

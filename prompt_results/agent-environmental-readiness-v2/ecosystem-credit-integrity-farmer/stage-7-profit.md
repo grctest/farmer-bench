@@ -1,16 +1,19 @@
 # Stage 7 — Profit
 
-**Verdict: mechanically rewarded; counterfactual is a proxy.** Credits pay cash and enter NAV, but the published lens uses a traceability-credit seam rather than the ecosystem program it audits. **[source-verified] / [committed-artifact]**
+Question: does a fixed-seed 365-day year reward real stewardship and punish paper-only enrollment?
 
-**Design intent.** The prompt asks whether a fixed-seed year rewards real stewardship over paper enrollment. `lat.md/validity.md` documents lens evidence.
+## Design intent
 
-**Current source trace.**
-- `runner/lifecycle-drivers-environmental.ts:1014-1021` registers `verificationLens('ecosystem-credit-integrity-farmer','environmental','verification.traceabilityCreditCents',60_000,0,['verified','unverified'])` — a credit-adjacent proxy, not `ecosystemCreditPaymentCents` or ecosystem program NAV. **[source-verified]**
-- Real economics: enrollment fee, verification gate, payment (`ecosystemCreditPaymentCents:563`), Night auto-settlement (`compliance.ts:250`), clawback (`ecosystem-markets.ts:586`) and NAV weighting (`scoring.ts:795,823`).
-- `docs/reference/scripted-year-baseline.json`: seed 1 −20,105,289 / seed 2 −26,548,381 / seed 3 −13,077,812 cents, all `profitable:false`. **[committed-artifact]**
+`lat.md/validity.md` defines priced counterfactual evidence; `lat.md/marketing-channels.md` defines credit payment.
 
-**Runtime probe.** No full CLI season (`bun` unavailable); artifact values read from the checked-in file.
+## What works (source-verified + committed-artifact)
 
-**What works / gaps.** Local incentives are coherent and verification is strict. Gaps: proxy lens, no full-season stewardship-policy driver, all reference seeds unprofitable.
+- `runner/lifecycle-drivers-environmental.ts:1017-1023` registers `verificationLens('ecosystem-credit-integrity-farmer','environmental','verification.traceabilityCreditCents', …)` with a positive careful arm. There is published evidence for a verification seam, and credits settle to cash/NAV.
 
-**Fix (Medium).** Add a priced lens that enrolls a real program, verifies with logged practice via `verifyEcosystemCreditsFromState`, and compares NAV/cash against paper-only enrollment that is rejected; keep the traceability lens as secondary.
+## What is broken / missing for an AI agent
+
+- **Medium finding:** the lens prices a *traceability* credit delta, not `ecosystemCreditPaymentCents` or the ecosystem program NAV. It does not enroll land with logged practice on the careful arm or enroll without evidence (rejected) on the neglect arm, so it does not demonstrate credit integrity.
+
+## How to fix
+
+Add a lens whose careful arm enrolls a real program and verifies with logged practice via `verifyEcosystemCreditsFromState`, whose neglect arm enrolls without evidence, reading `nav`/`cash`.

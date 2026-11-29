@@ -1,32 +1,37 @@
-# Stage 8 — Performance Coaching And Autonomy
+# Stage 8 — Performance, coaching and autonomy
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | perf tools once |
-| Reachable | PASS | owner policy |
-| Executed | PASS | tier persists |
-| Effective | PASS | feeds skill/reliability |
-| Observable/recoverable | PASS | score observable |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify performance/coaching/autonomy persist, late deliveries affect performance, and review is recoverable. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `noShowProbFor`, `rollInjury`, `resignationRisk`, `moraleBand` | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/labor-system.ts:184; src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
-| Observation exposes CDL/exempt miles/queue/load gate | `src/farmbench/tools/registry/logistics.ts; src/farmbench/engine/observe-views.ts:2597,2643` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Performance tier | `workerPerformanceTier`, `performanceScore` (`worker-performance.ts`) | source-verified | rolling score → tier |
+| Coaching/warnings | `coachWorker`, `warnWorker` (`worker-performance.ts`) | source-verified | bounded persisted changes |
+| Reliability/no-show | `reliabilityScoreFor`, `noShowProbFor` (`task-assignments.ts`) | source-verified | lateness feeds standing |
+| Autonomy policy | `setAutonomyPolicy` (`worker-performance.ts:191-229`) | source-verified | foreman-only review grant |
+| Review feed | `taskReviewScore` consumed by `verifyTask` (`delegation.ts:309`) | source-verified | performance affects review |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `coach_worker`,`warn_worker`,`set_autonomy_policy` (src/farmbench/tools/registry/labor-performance.ts). _[source-verified]_
-- **Handler.** `workerPerformanceTier` (src/farmbench/engine/worker-performance.ts:41), `reliabilityScoreFor` (src/farmbench/engine/task-assignments.ts:409). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `coach_worker`, `warn_worker`, `set_autonomy_policy`, `get_worker_performance` |
+| Registration / availability | laborPerformance registry |
+| Handler | dispatcher → handler → persisted worker seam |
+| Engine mutation | score/threshold persisted |
+| Scheduler/Night caller | `advanceWorkerPerformanceNight` |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | tier/score/delegation quality published |
+| Ledger/NAV settlement | failed review withholds pay |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Performance and reliability persist; unprobed over a season.
+None stage-specific. See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: coaching raises a driver's `taskReviewScore`.
+- Negative: `set_autonomy_policy` on a driver returns `FOREMAN_NOT_AUTHORISED`.
+- Probe status: **not run**.

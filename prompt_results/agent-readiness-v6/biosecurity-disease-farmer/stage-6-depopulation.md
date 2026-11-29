@@ -1,37 +1,40 @@
-# Stage 6 — Depopulation
+# Stage 6 — Depopulation (Biosecurity and reportable-disease farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/livestock/registry-livestock-followups.ts; schema: head/headCount + reason validated; caller indemnityRate rejected | source-verified |
-| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
-| Executed | Partially functional | depopulationPlan (engine/livestock-reportable.ts), DEPOPULATION_INDEMNITY_RATE; Night caller: None (synchronous) | source-verified |
-| Effective | Partially functional | Removes remaining head/value, posts government payment once | source-verified |
-| Observable and recoverable | Partially functional | Notices for disposal obligation; source symbols: tools/livestock/registry-livestock-followups.ts | source-verified |
-| Settled and durable | Partially functional | postLedgerEntry government payment + cash; state/invariants: Plan marker guards once-only settlement | source-verified |
-| Repeatable and economical | Partially functional | depopulationPlan and DEPOPULATION_INDEMNITY_RATE exist; authorization and once-only settlement markers are present. Caller indemnityRate is not trusted. source-verified. | source-verified |
+- **Public tool/action:** manage_livestock action=depopulate/depopulation/depopulation_order (M/A/E) with head/headCount and reason
+- **Registration / availability / phase:** Requires depopulationPlan authorization; caller indemnityRate rejected
+- **Handler → engine mutation:** followups handler → livestock-reportable.ts#depopulationPlan#DEPOPULATION_INDEMNITY_RATE
+- **Scheduler / Night caller:** Settlement posts government payment once; no Night dependency
+- **Persisted state and invariants:** remaining head/value removed via livestock-value.ts#removeHeadAndValue; disposal may remain
+- **Observation / alert:** notices and cash/payment result disclosed
+- **Ledger / NAV settlement:** indemnity at fixed rate posted once to cash/government account
+- **Exact source symbols:** engine/livestock-reportable.ts#depopulationPlan#DEPOPULATION_INDEMNITY_RATE; engine/livestock-value.ts#removeHeadAndValue
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | manage_livestock action=depopulate/depopulation/depopulation_order (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | head/headCount + reason validated; caller indemnityRate rejected | source-verified |
-| Registration entry (exactly one) | tools/livestock/registry-livestock-followups.ts | source-verified |
-| Availability predicate | livestock domain; M/A/E | source-verified |
-| Handler | depopulationPlan (engine/livestock-reportable.ts), DEPOPULATION_INDEMNITY_RATE | source-verified |
-| Engine mutation | Removes remaining head/value, posts government payment once | source-verified |
-| Scheduler / Night caller | None (synchronous) | source-verified |
-| Persisted state and invariants | Plan marker guards once-only settlement | source-verified |
-| Observation / alert | Notices for disposal obligation | source-verified |
-| Ledger / NAV settlement | postLedgerEntry government payment + cash | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-depopulationPlan and DEPOPULATION_INDEMNITY_RATE exist; authorization and once-only settlement markers are present. Caller indemnityRate is not trusted. source-verified.
+- **Exposed:** single depopulate registration with aliases.
+- **Reachable:** plan authorization and integer head prerequisites apply.
+- **Executed:** handler calls real engine mutation with bounded reason/head.
+- **Effective:** remaining value/head removed; no caller rate honored.
+- **Observable and recoverable:** notices name disposal obligation.
+- **Settled and durable:** cash posting once; invariants/survive snapshot.
+- **Repeatable and economical:** one-time completion; second call fails safely (source-derived).
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

@@ -1,22 +1,20 @@
-# Records-and-logbook farmer — agent readiness v6
+# Records-and-logbook farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Re-audited 2026-11-29 from direct reads of current source at HEAD `b170effb` (2026-11-28 21:23 UTC); prior v6 snapshot `b22a8a34`. `operations-log.ts` and its callers were re-opened in current owners; `commands.ts` remains intentionally unwired. Prior text is **historical** only.
 
 ## Overall verdict: Partially functional
 
-Technical support: filing, coverage alerts, filings/deadlines, verification, mail routing and chain audit are source-supported. Three defects remain: coverage can be satisfied by one generic entry per action/target (M-38-1), the 120-entry retention cap outruns the unbounded coverage denominator (M-38-2), and truncation of note/action is undisclosed (L-38-4). The previously flagged `executeCommand` gap is **closed as intentional** — it is documented `@intentional-unwired`, and `recordCompletedWorkOrder` has a live scheduler caller.
+Technical support (**source-verified**): `file_log_entry`, compliance filings, chain audits, verification checks, mail routing and document closure are wired through the public tool surface; scheduler completion backfills records. Two Medium defects remain in the generic recordkeeping path: `allDueRecords` can be satisfied by an unrelated entry with matching action/target (no `workOrderId`), and bounded 120-entry retention is paired with an unbounded coverage denominator, so coverage decays for a diligent late-season agent.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
+Economic viability: **Not verifiable from source alone**; no fixed-seed persona run (no probe authorization).
 
 ## Persona parameters and evidence policy
 
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
+- Seed `--seed 1` recorded, **not executed**; ruleset `standard`; default opening; 365-day horizon (1,460 ticks).
+- Evidence: **source-verified**, **committed-artifact**, **historical**; **no runtime-probed** claim (no dispatcher probe, `bun test`, check chain, script or live provider).
 
 ## Scope
-
-Evidence-first recordkeeper: file log entries, close coverage gaps, meet filing deadlines, keep chain audits and spot checks clean. No production/price-depth audit.
+Evidence-first recordkeeper: file every recordable action, close coverage gaps, pass inspections/audits/verification on evidence. Production depth and premiums out of scope.
 
 ## Severity counts
 
@@ -24,9 +22,9 @@ Evidence-first recordkeeper: file log entries, close coverage gaps, meet filing 
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
-| Low | 1 |
-| Economic (not verifiable) | 1 |
+| Medium | 2 (M-38-1, M-38-2) |
+| Low | 1 (L-38-4) |
+| Economic (not verifiable) | 1 (E-38-1) |
 
 ## Stage documents
 
@@ -42,12 +40,11 @@ Evidence-first recordkeeper: file log entries, close coverage gaps, meet filing 
 
 ## Top open issues
 
-1. M-38-1 (**Medium**) — `allDueRecords` (`operations-log.ts:229-232`) treats any entry with matching `action`+`targetId` as satisfying a completed work order; `workOrderId` is ignored.
-2. M-38-2 (**Medium**) — `appendOperationsLogEntry` keeps only the last 120 entries (`:79`) while `operationsLogCoverage` (`:250-262`) and `allDueRecords` iterate every completed work order with no age bound.
-3. L-38-4 (**Low**) — `fileOperationsLog` truncates `note` to 200 chars (`:201`) and caps `action` at 64 (`:181`) without echoing truncation.
+1. **M-38-1 (Medium)** — `allDueRecords` (`operations-log.ts:229-232`) matches on action+target only, never `entry.workOrderId`.
+2. **M-38-2 (Medium)** — `MAX_OPERATIONS_LOG_ENTRIES=120` (`:14,79`) vs. unbounded completed-order denominator in `operationsLogCoverage` (`:250-262`).
+3. **L-38-4 (Low)** — `fileOperationsLog` silently truncates notes to 200 chars (`:201`) with no flag/count.
 
-## Now-fixed / re-verified fixed items
-
-- **M-38-3 — CLOSED AS INTENTIONAL (re-verified).** `commands.ts#executeCommand` is explicitly `@intentional-unwired`; `operations-log.ts#recordCompletedWorkOrder` has a live caller at `scheduler/index.ts:2077`. Not a defect; no auto-logging from arbitrary commands by design. **source-verified.**
+## Now-fixed / resolved item
+- **M-38-3 — CLOSED AS INTENTIONAL.** `commands.ts:1-4` marks `executeCommand` `@intentional-unwired`; `recordCompletedWorkOrder` has live callers (`scheduler/index.ts:2090`, `withAutoRecordedWorkOrders` via `registry/scheduler.ts:1023`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

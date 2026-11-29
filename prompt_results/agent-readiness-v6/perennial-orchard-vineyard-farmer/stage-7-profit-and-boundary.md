@@ -1,50 +1,41 @@
 # Stage 7 — Profit and boundary
 
-Stage verdict: **Not verifiable (impossibility proven for four profiles)**. Evidence: **source-verified** arithmetic; no runtime probe.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days (one scored year). Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Partially functional / Not verifiable** (F17-01 High; economics not runtime-probed).
 
 ## Scope
 
-Reconcile establishment/care/harvest/sale/exit costs and both NAV bases through day 365; prove bearing-age impossibility arithmetically without changing the horizon or claiming dispatcher success.
+Reconcile establishment/care/harvest/sale/exit costs and both NAV bases through day 365. Prove bearing-age impossibility arithmetically; do not claim dispatcher success or change the horizon.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | source supports all block postings. | source-verified |
-| Reachable | Postings gated on real block/field state. | source-verified |
-| Executed | `postLedgerEntry` in handlers. | source-verified |
-| Effective | `harvestBlock:477` bearing gate is live; F17-01 arithmetic proven. | source-verified |
-| Observable/recoverable | `paybackBeyondHorizon`/`noMonetizationPath` disclosed. | source-verified |
-| Settled/durable | `assertExpansionState` and NAV buckets at commit/tick. | source-verified |
-| Repeatable/economical | Strawberry cycle in-window; four named crops impossible; no persona margin measured. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All eight block tools registered. | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` | source-verified | Pass |
+| Reachable | Domain activation from block presence; field occupancy validated. | `active-domains.ts#activeDomains`; `state/invariants-extra.ts#assertExpansionState` | source-verified | Pass |
+| Executed | Handler→engine→ledger chains verified per stage. | `perennial-blocks.ts#establishBlock` / `#harvestBlock` / `#sellPerennialFruitLot` / `#removeBlock` | source-verified | Pass |
+| Effective | Named crops cannot bear in-run: max age 1 < 3/4/5 (F17-01). | `perennial-blocks.ts:44,60,76,92,477` | source-verified (arithmetic) | Fail (F17-01) |
+| Observable / recoverable | `paybackBeyondHorizon`/`noMonetizationPath` disclosures and payback alerts. | `registry/perennial-blocks.ts:461-497`; `observe-alerts.ts:898-906` | source-verified | Pass |
+| Settled / durable | Structure bucket vs perennial stand value in NAV via `detailedNavSync`. | `crop-valuation.ts#perennialStandValueCents`; `scoring.ts#computeDetailedNav`; `state/nav.ts#detailedNavSync` | source-verified | Pass |
+| Repeatable / economical | No fixed-seed 365-day run; named-crop monetization arithmetically impossible, strawberry path not run. | README.md | committed-artifact / source-verified | Not verifiable |
 
-## Complete trace
+## Bearing-age arithmetic (source-verified)
 
-- **Public tool / action and schema:** block establishment/care/yield/harvest/sale/exit tools.
-- **Registration and availability predicate:** Field and block state.
-- **Handler:** Block handlers post capital/care/salvage; sale handler posts cash.
-- **Engine mutation:** `perennialStandValueCents` and structure bucket feed NAV.
-- **Scheduler / Night caller:** Canonical tick; care windows Night-derived.
-- **Persisted state and invariants:** `assertExpansionState`, `assertStateInvariants`, `detailedNavSync`.
-- **Observation / alert:** Payback warnings and years-to-bearing.
-- **Ledger / NAV / settlement:** Structure bucket vs perennial-stand valuation distinct; `computeDetailedNav` reconciles.
+`PERENNIAL_PROFILES` bearing ages: apple 4, grape 3, peach 3, cherry 5. `harvestBlock` requires `age >= bearingAgeYears`; the scored horizon is one year, so maximum in-run age is 1. Therefore `1 < 3/4/5` for all named crops — no saleable lot, cash or realized harvest. `strawberry` (bearing 1) is the only in-window monetizable profile. This proves an impossibility; it does not establish dispatcher behavior.
 
-Arithmetic proof: max in-run age = 1; apple 4, grape 3, peach 3, cherry 5 ⇒ `1 < 3/4/5` ⇒ `harvestBlock` returns `NOT_BEARING` ⇒ no lot, cash or realized harvest. Strawberry bearing age 1 is the disclosed in-window alternative.
+## Positive path (proposed, not executed)
 
-Exact source symbols: src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES:36-113 / #harvestBlock:477; src/farmbench/engine/crop-valuation.ts#perennialStandValueCents; src/farmbench/engine/scoring.ts#scoreFarmRun / #computeDetailedNav; src/farmbench/engine/state/nav.ts#detailedNavSync.
+Strawberry block: establish, prune/thin, harvest at age 1, sell, exit; assert positive fruit cash and both NAV bases.
 
-## Positive path
+## Negative / guard path (source-derived)
 
-Establish, care, harvest and sell strawberry; assert positive cash and correct NAV within one year.
+Apple/grape/peach/cherry at day 365 → `NOT_BEARING`, `paybackBeyondHorizon === true`.
 
-## Negative / guard path
+## Findings touching this stage
 
-Establish apple/grape/peach/cherry; assert `NOT_BEARING` at day 365 and `paybackBeyondHorizon === true` (F17-01).
-
-## Findings raised in this stage
-
-F17-01. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
+- **F17-01 (High)** — source-verified arithmetic.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). Source arithmetic proves impossibility but cannot prove dispatcher success. No dispatcher, `bun test`, CLI or live provider run; horizon not changed. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; no dispatcher run; terminal state/invariants/profitability **not runtime-probed**; horizon unchanged.

@@ -1,33 +1,44 @@
-# Stage 07 — Failure modes and recovery — biogas digester
+# Stage 07 — Failure modes and recovery — Biogas digester
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Enumerate insufficient herd, insufficient cash, duplicate build/settlement, forged payment and blocked digestate application; verify specific non-destructive recoverable rejections.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `build_digester`, `settle_biogas_revenue`, `apply_digestate` |
+| Registration + availability predicate | guards handler-side and state-derived |
+| Handler | `SCALE_NOT_MET`+`buy_livestock` (:913-923); `PRECONDITION_FAILED` power (:925-935); `ALREADY_BUILT` (:937-939); `INSUFFICIENT_FUNDS` (:941-951); `ALREADY_SETTLED` (:1012-1014); digestate `NO_DIGESTATE_INPUT`+`settle_biogas_revenue` (:1129-1135), `ALREADY_APPLIED` (:1110-1123), `FIELD_IS_ENERGY_SITE` (:1107-1109) |
+| Engine mutation | each rejection returns unchanged state, no ledger row |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | year stamps and inventory qty guarded |
+| Observation / alert | specific codes + enabling tools |
+| Ledger / NAV settlement | no posting on rejection; no mint |
+| Exact source symbols | `diversified-enterprises.ts:908-996,999-1014,1092-1135` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: insufficient herd → `SCALE_NOT_MET` + `buy_livestock` | `engine/diversified-enterprises.ts:913-923` |
-| source-verified: insufficient cash → `INSUFFICIENT_FUNDS` with required/cash data | `engine/diversified-enterprises.ts:941-950` |
-| source-verified: duplicate build → `ALREADY_BUILT`; duplicate settlement → `ALREADY_SETTLED` | `engine/diversified-enterprises.ts:937-938,1012-1014` |
-| source-verified: forged payment impossible (handler accepts only state, clock) | `engine/diversified-enterprises.ts:999-1002`; `tools/registry/diversification.ts:394` |
-| source-verified: blocked digestate → `NO_DIGESTATE_INPUT`/`ALREADY_APPLIED`/`UNKNOWN_FIELD`/`FIELD_IS_ENERGY_SITE` | `engine/diversified-enterprises.ts:1104-1135` |
+| # | Failure mode | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | insufficient herd | :913-923 | source-verified | PASS |
+| 2 | insufficient cash | :941-951 | source-verified | PASS |
+| 3 | duplicate build/settlement | :937-939,1012-1014 | source-verified | PASS |
+| 4 | forged payment | no amount argument at tool | source-verified | PASS |
+| 5 | blocked digestate application | :1107-1135 | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `build_digester`, `settle_biogas_revenue`, `apply_digestate` (`tools/registry/diversification.ts`).
+All seven gates PASS in source.
 
-**Registration/availability.** Each handler validates before mutating; failures return the incoming `state` unchanged.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** All rejection branches precede `postLedgerEntry` and inventory/field mutation. Power-unavailable build returns `PRECONDITION_FAILED` with `buy_automation` / `refuel_generator` enabling tools (`:925-935`). Digestate rejections name `build_digester`, `settle_biogas_revenue` or `get_fields`.
+None.
 
-**Scheduler/Night.** No asynchronous failure path; state is unchanged on rejection, so a retry after satisfying the gate works.
+## Stage verdict
 
-**Persisted state/invariants.** No partial postings; integer cash and inventory preserved.
-
-**Observation/alert.** Codes are specific and non-destructive; enabling tools are disclosed in result data.
-
-**Ledger/NAV/settlement.** No cash or NAV moves on rejection.
-
-## Conclusion
-
-Guard paths fail safely and are recoverable. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Digester rejections are specific, non-destructive and recoverable. Evidence class: **source-verified**; no dispatcher probe.

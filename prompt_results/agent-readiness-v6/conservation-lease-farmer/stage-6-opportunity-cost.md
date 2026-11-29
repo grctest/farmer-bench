@@ -1,12 +1,14 @@
 # Stage 6: Opportunity cost — conservation-lease farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Partially functional**.
@@ -14,25 +16,19 @@ Technical support: **Partially functional**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Banded payment state-derived | `engine/land-enterprises.ts#publishedLandEnterpriseBands` | source-verified | pass |
-| Payment vs foregone crop | `engine/land-enterprises.ts / agronomy.ts` | source-verified | partial: partial acres remain plantable (F2) |
-| Contracted value in NAV total | `engine/scoring.ts#assembleNav:680-702` | source-verified | fail: breakdown-only (F1) |
+| state-derived payment | `land-enterprises.ts:168-170` | source-verified | pass |
+| foregone crop contribution | `scoring.ts#assembleNav` | source-verified | fail — F1 |
+| caller economics cannot override | `land-enterprises.ts#enrollLandEnterprise` | source-verified | pass |
 
 ## Complete trace
-- **Public tool/schema**: `get_profit_levers` / `get_lease_status`.
-- **Registration/availability**: Read tools.
-- **Handler**: No handler.
-- **Engine mutation**: Payment from banded constant (state-derived).
-- **Scheduler/Night caller**: Night settlement posts cash.
-- **Persisted state/invariants**: Banded value stored in `landEnterpriseReceivable` but excluded from total (F1).
-- **Observation/alert**: Levers disclose opportunity.
-- **Ledger/NAV settlement**: NAV total unchanged by enrollment (F1).
-- **Exact symbols/evidence**: Source-verified.
+- Annual payment is derived from published bands and acres, not caller labels.
+- The contracted NAV bucket is excluded from `assembleNav.total`, so a rent-versus-crop comparison understates enrolled value (F1).
+- Evidence: source-verified.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: Effective partial — NAV bucket dead (F1), partial-acre gate (F2).
+- **Gate result for this stage**: Effective fails on NAV omission (F1).
 
 ## Findings
-F1 (High), F2 (High). Source-verified.
+F1 (High).

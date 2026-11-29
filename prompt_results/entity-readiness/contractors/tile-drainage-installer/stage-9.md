@@ -1,35 +1,25 @@
 # Stage 9: Settlement and ledger/NAV
 
-This document audits the **settlement and ledger/nav** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify one balanced posting, no second charge at completion, and NAV liability/asset treatment.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Posting | `postLedgerEntry` `machinery.ts:2987-2999`; Night `coop-system.ts:1158-1170`; forfeiture `coop-system.ts:511-525` | source-verified |
-| No double charge | Night skips already-noticed bookings `coop-system.ts:902-903`; completion path does not repost the hire cost | source-verified |
-| NAV | `scoreFarmRun` counts contractor bookings `scoring.ts:1195`; expense/structures reflected once | source-verified |
-| Invariants | `engine/state/invariants-extra.ts:729` validates contractor bookings | source-verified |
-| Persistence | Bookings, ledger and reputation survive ticks; `dueYearIndex` makes them year-aware (`machinery.ts:501-507`) | source-verified |
-
-## Gate assessment
-
-All applicable gates pass on source evidence for this stage.
-
-**Stage verdict:** Fully functional (source-only)
+Immediate settlement posts `postLedgerEntry` once (`hire-contractor.ts:1114-1126`) with `contractor_expense` (or `structures` for installed tile) debited and `cash` credited at `ratePerAcre × acres`, then adjusts cash from the ledger (`:1170-1183`). Future settlement posts once in `coop-system.ts:1158-1198` and removes the scheduled item; `scoreFarmRun:1192-1205` counts outstanding `contractor_booking` amount as a payable so NAV is not overstated before Night.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Posting | `postLedgerEntry` | source-verified |
-| No double charge | `coop-system.ts:902-903` | source-verified |
-| NAV | `scoreFarmRun` | source-verified |
-| Invariants | `engine/state/invariants-extra.ts:729` | source-verified |
-| Persistence | `dueYearIndex` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | ledger accounts at `:1118-1125` | Ledger accounts published | source-verified |
+| Reachable | cash check `:689-698` | Cash checked before charge | source-verified |
+| Executed | `postLedgerEntry` once at `:1114-1126`/`:1158-1170` | One balanced posting | source-verified |
+| Effective | `scoring.ts:1192-1205` | NAV counts payable/asset | source-verified |
+| Observable and recoverable | `CONTRACTOR_BOOKING_SETTLED` notice | Notice names settlement | source-verified |
+| Settled and durable | item removed from `scheduled` | Survives next tick | source-verified |
+| Repeatable and economical | next tick keeps ledger | Year boundary keeps record | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-None.
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

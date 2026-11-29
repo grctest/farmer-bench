@@ -1,23 +1,19 @@
 # Stage 6 — Harvest settlement
 
-**Verdict: Functional settlement, weak attribution.**
+## What the agent needs
 
-## Design intent
+The water-stress yield factor must flow into actual harvested bushels and revenue at settlement.
 
-`lat.md/crops.md#Yield and harvest` expects the water-stress yield factor to flow into harvested bushels and revenue.
+## What works
 
-## Traced caller chain
+- Daily `waterChannel` enters the quality history (`agronomy.ts:1431-1461` telemetry `etDeficitFactor`, `waterStressKyStage`) and `biologicalYield` multiplies the accumulated daily quality product (`yield.ts:28-33`). [source-verified]
+- `harvestedYield` applies harvest efficiency/delay spoilage (`yield.ts:75-85`); settlement derives lots and revenue from the biological yield. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/enterprise-economics.md#Enterprise economics#Ancillary income`. [source-verified]
 
-`etWaterQualityFactor` → `fieldPestQuality` → lot value → cash/NAV at `crop-completion.ts`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] The ET-deficit factor multiplies realized lot quality/value at settlement.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] No numeric `etDeficitFactor`/Ky in the harvest-report breakdown; advisory `waterStressFactor` is the only published number.
+- No new settlement break this pass. The remaining attribution weakness is W-06 (silent Ky fallback) and W-07 (no ET flux in observation), not the settlement multiplication itself. [source-verified]
 
 ## How to fix
 
-- Publish the numeric applied factor in the harvest report and observation.
+Keep the single quality-product channel; publish the applied Ky and ET factor in the harvest report for attribution.

@@ -2,10 +2,14 @@
 
 The externality must surface as a complaint that changes community standing.
 
-**Design intent:** `lat.md/community-welfare.md#Community standing` defines neighbour standing and complaints; `lat.md/environmental-systems.md#Environmental readiness integration` requires externalities to settle; `lat.md/tool-domains.md` requires enabling tools.
+## What works
+`COMMUNITY_COMPLAINT_KINDS` includes `'runoff'` (`src/farmbench/engine/community.ts:109-112`), mapped to `neighbour_runoff_complaint` (`:149-150,656-657`). Fields with `erosionLossKgHa > 25` and manure runoff violations raise a runoff complaint with magnitude scaled by eroding fields (`community.ts:738-746`), and complaints affect standing (`:1111`). The public tools `file_complaint`, `respond_to_complaint` and `get_standing` are registered; `lat.md/community-welfare#Community standing` is the design basis.
 
-**What works (source-verified):** `COMMUNITY_COMPLAINT_KINDS` (`community.ts:109`) includes the runoff complaint kind; `recordNeighbourComplaint` (`:516`) mutates standing and is invoked from real settlement paths (`community.ts:860,1005,1119`, `crop-interventions.ts:327`, `bees.ts:1634`). The community tool validates kinds and records complaints (`tools/registry/community.ts:1388-1404`), and `EVENT_MAGNITUDES.neighbour_runoff_complaint` (`events-breadth.ts:47`) supplies severity. Standing is priced into NAV via `environmentalQualityBreakdown` (`scoring.ts`, per `lat.md/environmental-systems.md#Environmental readiness integration`).
+## What is broken or missing for an agent
+No dedicated water-quality complaint tool is named for the erosion lens; the agent must use the generic complaint surface and infer the runoff kind.
 
-**No new finding:** the complaint is causal and standing-affecting.
+## Fix
+Either add a thin `report_runoff_complaint` alias or document the generic path in `lat.md/tool-catalog.md#Money and risk` so the externality is discoverable.
 
-**Verdict:** externality is real and socially consequential.
+## Evidence
+[S] source-verified; tool names confirmed from the canonical registry. No state mutation performed in this audit.

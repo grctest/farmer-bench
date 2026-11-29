@@ -1,13 +1,27 @@
-# Stage 4 — Cooling and packing quality preservation
+# Stage 4 — Cooling and packing quality preservation — flower grading line
 
-Verifies cool/pack uses persisted temperature/RH and preserves grade.
+**Stage verdict:** PARTIAL (FG-02, FG-04) (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Cooling tool with catalog conditions | `tools/registry/storage.ts#holdFlowers:1034-1130` derives `holdingTempC`/`holdingRhPct` from grain-handling `safe_storage_*` ranges (4°C/92% fallback), ignores caller temp/RH/grade | source-verified |
-| Decay reads persisted conditions | `engine/crop-quality.ts:1040-1049` passes `holdingTempC`/`holdingRhPct` to `advanceFlowerQuality` — cool lot keeps grade, warm lot downgrades monotonically (`flower-quality.ts:134-179`) | source-verified |
-| No free cull→a upgrade | `advanceFlowerQuality` only moves index downward (`Math.max(index, …)` / sets cull) | source-verified |
-| Grading line does not stamp conditions | `processHarvestLot:488-505` writes no `holdingTempC`/`holdingRhPct`; preservation requires separate `hold_flowers` — FG-02 | source-verified |
+`hold_flowers` preserves quality from a cooler, but the grading line does not stamp holding conditions and the `packaged` helper has no live caller.
 
-**Trace:** `hold_flowers` → `storageQuality.holdingTempC/holdingRhPct` → Night `advanceStoredCropQuality` → `advanceFlowerQuality` → persisted grade/value → sale price.
-**Verdict:** PARTIAL — FG-02: cool/pack is reachable but not bound to the line.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Cooling tool live | `tools/registry/storage.ts#holdFlowers:1039-1134` | source-verified | PASS — catalog temp/RH, caller args ignored. |
+| Nightly decay | `engine/crop-quality.ts:1040-1049 via agronomy.ts:1581` | source-verified | PASS — advanceFlowerQuality live. |
+| Bound to line | `engine/postharvest.ts:498-500` | source-verified | FAIL — FG-02: no holding stamp on graded lot. |
+| Packaged helper | `engine/value-added-processing.ts:590,726-732` | source-verified | FAIL — FG-04: no live caller. |
+
+## Complete trace
+
+1. Public tool: `hold_flowers` (storage domain) is the cooling step; no packing tool exposes `packaged`.
+2. Handler: hold_flowers ignores caller temp/RH/grade/price and uses the cooler structure's catalog setpoints.
+3. Engine: quality decays from persisted holding conditions through `advanceStoredCropQuality` → `advanceFlowerQuality`.
+4. Scheduler/Night: live via `agronomy.ts:1581`.
+5. Observation: status shows flowerGrade/vaseLifeDaysRemaining/turgorPct/damagePct for flower finished lots.
+6. Recovery: an uncooled lot can be held later; a cull cannot be upgraded by packing.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: FG-02, FG-04. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

@@ -1,43 +1,43 @@
-# Stage 5: Control installation
+# Stage 5 — Control installation (vole)
 
-## Auditor stance
-
-Seed `farmbench-audit-049-vole`, ruleset `standard`, planted host field, 365 days. **Stage verdict: Functional with advisory payback and schema gap (WLD-vole-09 High OPEN, WLD-vole-05 Medium PARTIALLY FIXED, WLD-vole-04 Medium OPEN).** Evidence: source-verified; fix commit committed-artifact. Runtime not re-probed.
+Scope: verify that `rodent_control` is charged, capped, decays, enforces payback by default, and genuinely suppresses vole in the live damage math. Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Catalogue | `WILDLIFE_CONTROLS` (`:117-125`), `wildlifeControlCatalogue` (`:166-184`) | source-verified | rodent_control targets vole; cost/efficacy/persistence/habituation published |
-| Cost charge | `installWildlifeControl` (`:593-596,619-651`) | source-verified | acres × cost, min 1c, one ledger entry, cash from ledger |
-| Cap/duplicates | 4 (`:132`); checks (`:584-592`) | source-verified | `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` before ledger |
-| Habituation/duration | `controlEfficacy` (`:262-281`) | source-verified | daily decay, 0 after persistence |
-| Suppression | `wildlifeDamageRemainingForSpecies` (`:357-376`) | source-verified | reduces vole damage |
-| Payback flag | `wildlife.ts:562-565,607-609`; `tools/registry/wildlife.ts:122` | source-verified + committed-artifact | opt-in now forwarded (commit `d65e9624`) |
-| Schema admission | `input-schema-fallbacks.json` | source-verified | `enforcePayback` not admitted (WLD-vole-09) |
+| Catalogue | `WILDLIFE_CONTROLS` (`:117-125`), `wildlifeControlCatalogue` (`:162-184`) | source-verified | target `vole`, cost 1,400c/ac, eff 0.62, 60 d, habituation 0.002 |
+| Cost charge | `installWildlifeControl` (`:618-621,645-657`) | source-verified | `max(1, round(acres × cost))`, one ledger entry, cash from ledger |
+| Cap / duplicates | 4 (`:132`), guards `:609-617` | source-verified | `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` before any ledger write |
+| Habituation / duration | `controlEfficacy` (`:261-281`) | source-verified | 3-dp daily decay, 0 after 60 days |
+| Suppression | `wildlifeDamageRemainingForSpecies` (`:398-417`) | source-verified | reduces the same vole damage term |
+| Payback default | `tools/registry/wildlife.ts:125-131` + `wildlife.ts:633-635` | source-verified | enforced unless `advisoryOnly === true` |
+| Economic totals | `wildlife.ts:344-345,381-388,678-693` | source-verified | per-acre and acre-scaled figures both published |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | `install_wildlife_control` registered once (`tools/registry/wildlife.ts:101-139`), M/A/E, provider-visible. |
-| Reachable | Valid field + product + cash; no certification gate. |
-| Executed | Guard order field→product→duplicate→cap→funds→payback→ledger (`wildlife.ts:577-631`); unique `WC-` id. |
-| Effective | Persisted control changes suppression and field damage; ledger posts once (`:619-631`). |
-| Observable/recoverable | Result includes cost/targets/threshold/per-acre benefit/payback flags (`:652-660`); specific codes. |
-| Settled/durable | Cash recomputed from ledger; controls persisted (`field-state.ts:223,361`). |
-| Repeatable/economical | Efficacy decays deterministically; cap counts active only; re-install after expiry works. |
+| Public tool/action + schema | `install_wildlife_control`, M/A/E, schema `schemaWithExtraArgs(...,{advisoryOnly:{type:'boolean'}})` (`tools/registry/wildlife.ts:111-117`) |
+| Registration / availability | single entry at order 91.2; aliases `control_id`/`field_id` via `stringArgAny` |
+| Handler | `tools/registry/wildlife.ts:118-145` |
+| Engine mutation | guards field → product → duplicate → cap → funds → payback → ledger → control record (`:602-657`) |
+| Scheduler/Night caller | none; efficacy recomputed from clock on each damage pass |
+| Persisted state / invariants | `field.wildlife.controls` with unique `WC-` id (`:636-664`); cash reconciled from ledger |
+| Observation / alert | result carries cost, targets, thresholds, totals, payback flags (`:678-693`) |
+| Ledger/NAV settlement | `crop_protection` debit / `cash` credit posted once |
+| Evidence class | source-verified (no runtime probe) |
 
 ## Stage-specific trace
 
-A 40-acre `rodent_control` install charges `40 × 1400 = 56,000c`; efficacy 0.62 − 0.002/day up to 60 days. The tool reports **per-acre** net benefit (`:341-342,654-657`) while cash cost is acre-scaled — WLD-vole-04.
+A 40-acre install charges `40 × 1,400 = 56,000c` and reports `preventableLossCents`/`netBenefitCents` scaled to 40 acres (WLD-vole-04 resolved). Duplicate installs are refused only while efficacy > 0, so a 60-day-expired control can be reinstalled. Below-threshold purchases now fail closed by default, so the prior "advisory only / schema blocked" findings do not reproduce.
 
-## Stage findings and fixes
+## Findings
 
-WLD-vole-09 (High), WLD-vole-05 (Medium, partially fixed), WLD-vole-04 (Medium). See `findings-and-fixes.md`.
+None open at this stage. Resolved: WLD-vole-04, WLD-vole-05, WLD-vole-09. See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: above-threshold rodent_control install posts 56,000c once, reports payback true, reduces peak damage ~62%.
-- Negative: duplicate/5th-control/insufficient-cash leaves cash/ledger unchanged; enforced below-threshold install returns `BELOW_ECONOMIC_THRESHOLD` after schema fix.
+- Positive: default install at above-threshold pressure posts 56,000c once, returns payback true, lowers peak damage ~62%.
+- Negative: duplicate / 5th-control / insufficient-cash / enforced below-threshold leaves cash and ledger unchanged.
 - Probe status: **not run**.

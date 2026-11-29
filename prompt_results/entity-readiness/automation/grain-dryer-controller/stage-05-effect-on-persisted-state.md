@@ -1,39 +1,20 @@
 # Stage 5 — Effect on persisted state (`grain_dryer_controller`)
 
-**Stage verdict:** partial — see findings. Evidence class for every row below: source-verified unless stated.
+**Gate: pass with Low gap D-F1.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| Effect: autoGrainDrying moves wet lots toward `grainMoistureBandsForCrop(crop).safeMaxPct ?? AUTO_ | automation-effects.ts#autoGrainDrying (lines 382-503) | source-verified | pass |
-| Effect notes are bounded and idempotent | automation.ts#applyAssetEffect / automation-effects.ts | source-verified | pass |
-| notice-only kinds are honest | automation-effects.ts camera/generator branches | n/a | n/a |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Dryer branch executes | `automation-effects.ts#applyAutomationEffect` (526–527) | source-verified |
+| `planDryerBatch`, target moisture 15, bushel cap | `#autoGrainDrying` (382–503), `AUTO_DRYER_TARGET_MOISTURE_PCT` (313), `MAX_DRYER_BUSHELS_PER_CALL` (via drying.ts) | source-verified |
+| Fuel priced by `dryerBatchFuelGallons` / `fuelDeliveryCostCents` | `#autoGrainDrying` (417–440, 473–481) | source-verified |
+| Provisional fallback with no dryer seam | `#autoGrainDrying` (388–393) | source-verified |
 
 ## Complete trace
 
-- **Effect:** autoGrainDrying moves wet lots toward `grainMoistureBandsForCrop(crop).safeMaxPct ?? AUTO_DRYER_TARGET_MOISTURE_PCT = 15`, bounded by `planDryerBatch`, `MAX_DRYER_BUSHELS_PER_CALL` and the night window; fuel via `dryerBatchFuelGallons` and `fuelDeliveryCostCents`, charged to utilities/cash, with `clearWetClockIfDry`. No invented per-night rate or per-point fee. [source-verified]
-- **Symbol:** automation-effects.ts#autoGrainDrying (lines 382-503); note code `AUTOMATION_GRAIN_DRIED / AUTOMATION_NO_DRYER_FUEL / AUTOMATION_NO_CASH`. [source-verified]
-- **Persisted delta:** `lot.moisturePct` and the wet clock are persisted; grade/settlement readers consume the dried lot and the fuel bill is posted once. [source-verified]
-- **Settlement:** any posted ledger entry derives cash from `accountBalanceCents`; no caller price or quantity enters the effect. [source-verified]
-- **Work gate:** the effect refuses to run when its target seam is absent (no feed / no pivot / no wet lot / no layers) and either idles or emits a no-op note. [source-verified]
+`autoGrainDrying` plans bounded batches toward the catalog safe-max (fallback `AUTO_DRYER_TARGET_MOISTURE_PCT = 15`) using `planDryerBatch` with night-window hours and `MAX_DRYER_BUSHELS_PER_CALL`; fuel gallons come from `dryerBatchFuelGallons` and are priced by `fuelDeliveryCostCents` (no invented per-night rate or per-point fee). It mutates real lot `moisturePct` (via `clearWetClockIfDry`) and posts a balanced `utilities`/`cash` energy entry (466–495). Guards: insufficient tank → `AUTOMATION_NO_DRYER_FUEL` (441–454); insufficient cash → `AUTOMATION_NO_CASH` (455–465).
 
-## Findings on this stage
+**Gap D-F1 [Low]:** capacity and fuel rate read `state.dryer?.capacityBuPerHour ?? PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` and `state.dryer?.fuelLitresPerBu ?? DRYER_FUEL_GALLONS_PER_BU_PER_POINT` (388–393). A controller bought with no `state.dryer` still dries at provisional values; the capability is not tied to a persisted dryer seam. See `findings-and-fixes.md`.
 
-**D-F1 — [Low] Dryer capacity and fuel rate fall back to provisional constants without a dryer seam**
-
-**Evidence (source-verified).** `automation-effects.ts#autoGrainDrying` (lines 388-393) uses `state.dryer?.capacityBuPerHour ?? PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` and `state.dryer?.fuelLitresPerBu ?? DRYER_FUEL_GALLONS_PER_BU_PER_POINT`. A controller bought on a farm with no `state.dryer` equipment still dries at the provisional rate, so the advertised capability is not tied to a persisted dryer.
-
-**Exact fix.** Gate the drying effect on a registered `state.dryer` (or a dryer infrastructure/equipment asset) and emit a specific enabling-tool notice when absent, instead of silently using provisional values.
-
-**Regression — positive.** With a registered dryer, the controller dries at the persisted capacity and fuel rate.
-
-**Regression — negative.** With no dryer seam, the effect returns `AUTOMATION_NO_DRYER` (new code), moisture and cash unchanged, and names the enabling tool.
-
-
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+Evidence: source-verified; runtime not probed.

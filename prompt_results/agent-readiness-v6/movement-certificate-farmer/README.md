@@ -2,44 +2,47 @@
 
 ## Overall verdict: Partially functional
 
-Movement logging, certificates, paging, standstill and all-outlet sale gates are live, and `get_chain_audit` now projects audit evidence. Current source still keeps two equal-valued movement caps (`MOVEMENT_RECORD_CAP` legacy vs `HERD_MOVEMENT_CAP` live) and has no public verification action that samples movement records rather than trusting stored flags. The prior "caller clear flags/certificateId ignored in two separate modules" concern is **resolved** — one exported ignore list and an explicit handler ignore of `certificateId` now converge. Source-only audit; no runtime success claimed.
+The everyday movement log is live: `manage_livestock action=movement` issues permits and appends records, the 256-record cap retains the earliest purchase row, certificates gate sales through the authoritative sale gate, and standstill/quarantine orders block movement and sales. Two Medium gaps remain: a duplicated movement cap constant with no caller (MV-01), and no public verification action that actually samples movement records (MV-02). Prior concerns about caller clear-flags/certificate drift and rollover erasing certificates were resolved/refuted. **Source-only** audit; no runtime success claimed.
 
-- **Technical support:** Partially functional — the everyday movement log and sale legality work; verification sampling and cap single-sourcing are missing.
-- **Economic viability:** Not verifiable — no authorized fixed-seed documented-move counterfactual; reference seeds 1–3 unprofitable (README.md:3, committed-artifact).
+- **Technical support:** Partially functional — movement/certificate/sale interplay executes; cap ownership and verification sampling are incomplete.
+- **Economic viability:** Not verifiable — no movement-compliance lens in the committed counterfactual set.
 
 ## Scope and run parameters
 
-Persona: compliant mover logging arrivals/departures/pasture moves, issuing certificates before sales and respecting caps/standstills. Out of scope: disease response, breeding, feeding, price strategy, household/succession. Horizon 365 days. Probe seed would be `--seed 1`. **No probe run** — runtime behavior **not re-probed**.
+Persona: compliant mover logging arrivals/departures/pasture moves, issuing certificates before sales, respecting caps and standstills. Out of scope: disease response, breeding, feeding, price strategy. Seed would be `--seed 1`; ruleset `standard`; opening: default livestock opening; horizon 365 days. **No probe run — runtime not re-probed.**
 
 ## Method and evidence labels
 
-Prompt, non-test `lat.md/` implementation-map docs, `README.md`/`CHANGELOG.md` and current `src/` registry, dispatcher, movements, cohorts, husbandry, reportable, sale-gate, followups, chain-audit, verification, observe and invariants symbols were read directly. Prior findings were historical leads. No `bun test`, check chain, CLI, provider or probe. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed**.
+Current `lat.md/` implementation-map docs, root `README.md`/`CHANGELOG.md`, and current `src/` registry, dispatcher, livestock-movements, cohorts, reportable, sale-gate, chain-audit, verification, observe and invariant symbols were read directly. Prior findings were leads only. No `bun test`, check chain, CLI, provider or probe. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed**.
 
 ## Severity counts (current open)
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 1 |
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Logging and certificates | Fully functional | [stage-2-logging-and-certificates.md](stage-2-logging-and-certificates.md) |
-| 3 Arrival discipline | Fully functional | [stage-3-arrival-discipline.md](stage-3-arrival-discipline.md) |
-| 4 Standstill and quarantine | Fully functional | [stage-4-standstill-and-quarantine.md](stage-4-standstill-and-quarantine.md) |
-| 5 Verification | Partially functional | [stage-5-verification.md](stage-5-verification.md) |
-| 6 Sale interplay | Fully functional | [stage-6-sale-interplay.md](stage-6-sale-interplay.md) |
-| 7 Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Logging and certificates | Fully functional | [stage-2-logging-and-certificates.md](stage-2-logging-and-certificates.md) |
+| 3 | Arrival discipline | Fully functional | [stage-3-arrival-discipline.md](stage-3-arrival-discipline.md) |
+| 4 | Standstill and quarantine | Fully functional | [stage-4-standstill-and-quarantine.md](stage-4-standstill-and-quarantine.md) |
+| 5 | Verification | Partially functional | [stage-5-verification.md](stage-5-verification.md) |
+| 6 | Sale interplay | Fully functional | [stage-6-sale-interplay.md](stage-6-sale-interplay.md) |
+| 7 | Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
 ## Top open issues
 
-- **MV-01 (Medium):** two equal-valued caps — `MOVEMENT_RECORD_CAP=256` (`livestock-cohorts.ts:70`) has no caller, `HERD_MOVEMENT_CAP=256` (`livestock-movements.ts:25`) is live (source-verified).
-- **MV-02 (Medium):** no public verification action samples movement records; `evaluateVerificationCheck` is only reached by scheduler work-order verification (source-verified).
-- **MV-04 (Low):** no documented-move/legal-sale counterfactual (committed-artifact).
+- **MV-01 (Medium):** `MOVEMENT_RECORD_CAP=256` in `livestock-cohorts.ts:69` has no caller; `HERD_MOVEMENT_CAP=256` in `livestock-movements.ts:39` is live.
+- **MV-02 (Medium):** no public verification action samples movement records; `evaluateVerificationCheck` is only reached by scheduler work-order verification.
+- **MV-04 (Low):** no documented-move/legal-sale counterfactual.
+
+## Now-fixed / refuted since prior audits
+
+- Prior MV-03 "caller clear flags and `certificateId` ignored in two modules": **resolved** — one exported `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts:68`) feeds `ignoredMovementArgs:81`, and the follow-up handler ignores `certificateId` explicitly (`registry-livestock-followups.ts:149-150`).
+- Prior "rollover erases the earliest purchase row/certificate": **refuted** — `appendHerdMovement` retains earliest rows when slicing to `HERD_MOVEMENT_CAP` (`livestock-movements.ts:147,160`).
+- Prompt concern about `get_chain_audit` availability: **resolved** — registered/projected at `foundation.ts:144,903-904`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

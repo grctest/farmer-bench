@@ -2,37 +2,35 @@
 
 ## Overall verdict
 
-**Partially functional.** Population, seedbed/downforce, trafficability-bound planting, work-order queueing and stand valuation are live; target population remains advisory and not observable as an achieved value, plate/meter/cleanout mismatches are warnings only, and zone-fanout effect parity has no explicit invariant.
+**Partially functional.** Population, seedbed/downforce, trafficability-bound planting, work-order queueing and stand valuation are live. Target population remains advisory and not persisted as an achieved value; plate/meter/cleanout mismatches are warnings only; zone-fanout parity has no explicit invariant.
 
 - **Technical support:** Partial.
-- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
+- **Economic viability:** Not demonstrated; no fixed-seed season executed.
 
 ## Scope and evidence frame
 
-Prompt `prompts/scenario-prompts/57-seedbed-plant-population-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening fields, planting/scheduler/observability/w3-read domains active; horizon: 365 days / four phases; work orders can queue across ticks within the season.
+Prompt `prompts/scenario-prompts/57-seedbed-plant-population-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: standard opening fields, planting/scheduler/observability/w3-read domains active; horizon: 365 days / four phases. work orders queue and resume across ticks; trafficability gates planting and scheduler paths.
 
 ## Method and evidence labels
 
-Source-first over every prompt section 4 symbol, then focused lat.md/README/CHANGELOG. Prior folder text used only as a lead. No bun test, check chain, dispatcher probe or live model (no operator authorization); runtime not re-probed.
-
-Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
 ## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
 | Stage | Verdict | Document |
-| --- | --- | --- |
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+|---|---|---|
+| 1 Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 Populations | Partially functional | [stage-2-populations.md](stage-2-populations.md) |
 | 3 Seedbed and downforce | Partially functional | [stage-3-seedbed-and-downforce.md](stage-3-seedbed-and-downforce.md) |
 | 4 Planting settlement | Partially functional | [stage-4-planting-settlement.md](stage-4-planting-settlement.md) |
-| 5 Early threats | Partially functional | [stage-5-early-threats.md](stage-5-early-threats.md) |
-| 6 Stand value | Partially functional | [stage-6-stand-value.md](stage-6-stand-value.md) |
+| 5 Early threats | Fully functional | [stage-5-early-threats.md](stage-5-early-threats.md) |
+| 6 Stand value | Not verifiable | [stage-6-stand-value.md](stage-6-stand-value.md) |
 | 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
@@ -43,6 +41,6 @@ Labels used: **source-verified** (current code read this session), **committed-a
 
 ## Now-fixed since the prior v6 audit (source-verified)
 
-- SP-03 (legacy wrapper documented)
+- SP-03 (Low) — legacy loam crusting wrapper marked deprecated
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

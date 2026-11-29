@@ -1,29 +1,22 @@
-# Stage 12 — Death, disposal and disease failure
+# Stage 12 — Death, disposal and disease failure (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: dead colonies are removed from `effectiveHives`, disposal/replacement cost money, and ledger/invariants reject receivables for dead/breached colonies; rollback path exists. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Varroa peak/queenless/winter/starvation/spray death paths | `engine/bees.ts:325/:263/:667`, `apiary-quality.ts:913` | source-verified |
-| Dead colonies removed from `effectiveHives` and pollination capacity next tick | `bees.ts:667`, `engine/tick.ts:80` | source-verified |
-| Disposal/replacement costs real money | `tools/livestock/registry-livestock-bees.ts` establish cost, `ledger.ts` | source-verified |
-| Ledger/invariants reject receivable for dead/breached colony | `state/invariants.ts:104`, `assertApiaryContracts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mortality removes capacity | `bees.ts#effectiveHives`, `updateColony` | source-verified | pass |
+| Disposal/replacement cost | `bees.ts` establish/replace handlers | source-verified | pass |
+| Ledger/invariant rejection | `assertApiaryContracts`, `assertStateInvariants` | source-verified | pass |
+| Rollback after death | contract/honey lot attempts fail before posting | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_bees action=remove/requeen`; contract tools guarded by live colonies.
-- **Registration/availability:** removal requires dead colony record; contracts require effective hives.
-- **Handler:** `updateColony`/winter loss reduce colonies; `effectiveHives` excludes dead; rollback on post-death contract/honey lot.
-- **Engine mutation:** colony removed; no receivable; pollination capacity drops.
-- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** colony records; `assertApiaryContracts`.
-- **Observation/alert:** colony-loss notices in `buildObservation`.
-- **Ledger/NAV:** replacement debits 25000¢; dead colony excluded from NAV.
-- **Exact symbols:** `updateColony` `bees.ts:325`; `effectiveHives` `:667`; `deriveWinterRisk` `:263`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:establish/replace`, contract/harvest attempts.
+- **Handler:** dead colony id filtered from effective hives; no receivable minted.
+- **Night:** varroa peak/queenlessness/winter/starvation/spray deaths persist.
 
-## §3 checks
+## Findings / now-fixed
 
-Dead colonies removed from effective hives next tick (pass). Disposal/replacement costs real (pass). Rollback for post-death contract/honey lot (pass at source).
+- No current finding at this stage.

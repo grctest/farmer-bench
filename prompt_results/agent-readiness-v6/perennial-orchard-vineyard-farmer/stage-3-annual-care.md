@@ -1,48 +1,48 @@
 # Stage 3 — Annual care
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`prune_perennial_block` and `thin_perennial_fruit`; wrap-around windows, once-per-year gates, cash costs, crop-load bounds, missed-window alerts and retry without duplicate charges.
+`prune_perennial_block`, `thin_perennial_fruit`; wrap-around windows, once-per-year gates, cash costs, crop-load bounds, missed-window alerts, retry without duplicate charges.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | care tools registered once. | source-verified |
-| Reachable | Block presence and open care window. | source-verified |
-| Executed | `pruneBlock`/`thinFruit` mutate care stamps and quality. | source-verified |
-| Effective | Quality factors and crop-load bounds reach live block state. | source-verified |
-| Observable/recoverable | `perennialBlockAlerts` computes next-open-year and overdue care. | source-verified |
-| Settled/durable | Care costs post once per year. | source-verified |
-| Repeatable/economical | Once-per-year gate rejects duplicate; retry outside window non-destructive. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Both tools registered once with crop-load/field args. | `src/farmbench/tools/registry/perennial-blocks.ts:241-336` | source-verified | Pass |
+| Reachable | Block presence and care window gates; crop-load validated. | `perennial-blocks.ts#pruneBlock` / `#thinFruit` | source-verified | Pass |
+| Executed | Handlers call engine care functions, stamping year and charging cash once. | `perennial-blocks.ts#pruneBlock` / `#thinFruit`; `ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Effective | Quality factor and crop load bound persisted; duplicate-year stamps prevent re-charge. | `perennial-blocks.ts#perennialBlockFactor:720-729` | source-verified | Pass |
+| Observable / recoverable | Missed-window alerts and next-open-year calculations disclosed. | `perennial-blocks.ts#perennialBlockAlerts`; `observe-alerts.ts` | source-verified | Pass |
+| Settled / durable | Care cost posted once; stamps persist across tick/year boundary. | `state/invariants-extra.ts#assertExpansionState` | source-verified | Pass |
+| Repeatable / economical | Next-year retry structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
 - **Public tool / action and schema:** `prune_perennial_block`, `thin_perennial_fruit`.
-- **Registration and availability predicate:** `perennialBlockToolEntries`; block and window.
-- **Handler:** `pruneBlock`, `thinFruit` write annual care stamps and quality factor.
-- **Engine mutation:** Quality/crop-load state persists.
-- **Scheduler / Night caller:** Care windows Night-derived; no work-order required.
-- **Persisted state and invariants:** `PerennialBlockState` bounds care records.
-- **Observation / alert:** `perennialBlockAlerts` publishes overdue care and next-open-year.
-- **Ledger / NAV / settlement:** Care cost posts once per year.
-
-Exact source symbols: src/farmbench/engine/perennial-blocks.ts#pruneBlock / #thinFruit / #perennialBlockAlerts; src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries.
+- **Registration / availability predicate:** block present; window open; crop load bounded.
+- **Handler:** engine care functions mutate block state and post cost.
+- **Engine mutation:** care stamps and quality factors persisted.
+- **Scheduler / Night caller:** care actions are synchronous; not work orders.
+- **Persisted state / invariants:** care records validated.
+- **Observation / alert:** overdue-care notices with enabling tools.
+- **Ledger / NAV / settlement:** care cost posted once; quality affects later valuation.
 
 ## Positive path
 
-Prune and thin inside the window; assert quality factor applied and one charge each.
+Prune and thin inside the published window; assert quality factor, cost posting and no duplicate charge on retry.
 
 ## Negative / guard path
 
-Repeat care in the same year; assert once-per-year rejection with unchanged ledger.
+Care outside the window or duplicate-year care; assert rejection or no-op with unchanged ledger.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

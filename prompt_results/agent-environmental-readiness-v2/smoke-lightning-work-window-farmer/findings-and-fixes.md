@@ -1,70 +1,53 @@
-# Findings and fixes — smoke/lightning work window
+# Findings and fixes — smoke / lightning work window
 
-Severity: **H** = blocks an advertised capability, **M** = agent can be misled or a gate can be dodged, **L** = polish/docs. All 7 findings are `[source-verified]` against current source; no runtime probe was performed. **No previously reported finding was resolved** — all seven still reproduce.
+Severity: **H** = advertised capability blocked, **M** = agent misled or gate dodgeable, **L** = polish/docs. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. Every stale finding was re-checked against current source; resolved items are listed at the end.
 
-## H1 — New outdoor/crew work orders are not work-window gated at creation
+## Summary table
 
-**Evidence** `[source-verified]`: `src/farmbench/tools/registry-work-orders.ts:415-424` sets `windowOperation = operation === 'spray' || operation === 'harvest' ? operation : undefined`; only those two get `workWindowGate(...)`. The `outdoor` verdict is consumed only by advisory reads at `tools/registry/info-advice.ts:108` and `tools/registry/scheduler.ts:1358,1426`. A newly created outdoor/crew order with `code: 'OK'` on a smoke-closed or lightning day therefore bypasses the gate even though the consolidated window says `outdoor: closed`.
+| ID | Severity | Finding | Status | Stages |
+|---|---|---|---|---|
+| H1 | High | New outdoor/crew work orders bypass the window gate | OPEN | 3,7 |
+| H2 | High | `restartDelayHours` has no scheduling consumer | OPEN | 4,6 |
+| M3 | Medium | Smoke hold converts to permanent cancel when agronomic window closes | OPEN | 4 |
+| M4 | Medium | Global trafficability collapses per-field truth in top-level observation | OPEN | 6 |
+| L6 | Low | Work-window tool drops alert detail | OPEN | 1 |
+| L7 | Low | Catalog omission + seedless human-play briefing | OPEN | 1 |
 
-**Impact:** the "one shared gate across all outdoor work" premise is false for crew work; smoke/lightning only bites spray and harvest creation plus paused-order resume.
+## H1 — New outdoor/crew work orders are not gated (OPEN)
 
-**Fix:** in `registry-work-orders.ts#createWorkOrder`, map crew/outdoor operations to `workWindowGate(state, 'outdoor', field.trafficable || trafficOverride)` and return the canonical `{ code, enablingTool, restartDelayHours, day }` payload. Keep `trafficOverride` scoped to trafficability; do not let it override smoke/lightning.
+- **Evidence [source-verified]:** `tools/registry-work-orders.ts:415` maps only `spray`/`harvest` to `workWindowGate`; `outdoor` is consumed only by advisory reads (`info-advice.ts:109`, `scheduler.ts:1358,1426`).
+- **Fix:** in `createWorkOrder`, map crew/outdoor operations to `workWindowGate(state, 'outdoor', field.trafficable || trafficOverride)` and keep `trafficOverride` trafficability-scoped.
 
-## H2 — `restartDelayHours` has no scheduling consumer
+## H2 — `restartDelayHours` has no consumer (OPEN)
 
-**Evidence** `[source-verified]`: `work-windows.ts:24,75,191,199,207,216` computes and returns the delay (2 h on a lightning day); it is echoed to the agent at `registry-work-orders.ts:432`, `scheduler.ts:1366`, `carry-over.ts:552`, but a grep of `src/farmbench/**/*.ts` finds no timer/phase system that resumes a held order after the delay. `autoResumeDecision` (`carry-over.ts:502-589`) re-validates on each Night but has no `resumeAfter` stamp.
+- **Evidence [source-verified]:** computed at `work-windows.ts:77,225`, echoed at `registry-work-orders.ts:432`, `scheduler.ts:1366`, `carry-over.ts:552`; no `resumeAfter` symbol in `src/**` and no timer/phase driver consumes the delay.
+- **Fix:** add `resumeAfter` to `ResumeDecisionContext`/held order (`carry-over.ts:463-491`) and consume it in the resume driver in `labor-system.ts`.
 
-**Impact:** the advertised "restart in 2 hours" is advisory only; rescheduling is manual or waits for an unrelated Night pass.
+## M3 — Hold lost to agronomic cancel (OPEN)
 
-**Fix:** add `resumeAfter` to the `ResumeDecisionContext`/held order in `engine/scheduler/carry-over.ts:474-493`, and consume it in the Morning/Night resume driver in `engine/labor-system.ts` (where `advanceWorkWindowNight` is already called). Keep manual resume as the fallback.
+- **Evidence [source-verified]:** `carry-over.ts:527-534` cancels on `!context.windowOpen` before the smoke/lightning/trafficability hold at `:535-553`; the cancel lacks `enablingTool`/replanning hint.
+- **Fix:** evaluate the work-window hold before the agronomic cancel for those codes, or include `enablingTool: 'manage_work_windows'` and a retry hint in the cancel.
 
-## M3 — Smoke hold converts to permanent cancellation when the agronomic window closes
+## M4 — Global trafficability aggregate (OPEN)
 
-**Evidence** `[source-verified]`: `carry-over.ts:527-534` returns `{ action:'cancel', code:'WEATHER_WINDOW_CLOSED' }` for `!context.windowOpen` *before* the smoke/lightning hold branch at `:535-553`. The cancel carries a `reason` and sunk cost but no `enablingTool` or replanning hint, so the agent cannot tell whether to retry next season.
+- **Evidence [source-verified]:** `observe-views.ts:1196` uses `state.fields.some(f => f.trafficable)`; the per-field block at `:1686` uses `field.trafficable`.
+- **Fix:** emit a per-field window map plus `worstCase` in `projectWeatherView`.
 
-**Impact:** a temporarily smoke-blocked order can be silently lost when its agronomic window expires.
+## L6 — Alert detail dropped (OPEN)
 
-**Fix:** reorder so the work-window hold is evaluated before the agronomic cancel when `context.workWindow.code` is `SMOKE_RESTRICTED`/`LIGHTNING_WINDOW`/`TRAFFICABILITY`; otherwise include `enablingTool: 'manage_work_windows'` and `reason: 'window expired; re-create after smoke clears'` in the cancel result.
+- **Evidence [source-verified]:** `tools/registry/work-windows.ts:56` returns only `alert.id`; `work-windows.ts:247-282` supplies message/severity/enablingTool.
+- **Fix:** return structured alerts.
 
-## M4 — Global trafficability collapses per-field truth in the top-level observation
+## L7 — Catalog + seedless play (OPEN)
 
-**Evidence** `[source-verified]`: `observe-views.ts:1465-1468` calls `assessWorkWindow(state, state.fields.some((f) => f.trafficable))`, so one trafficable field makes the farm-level spray/harvest/outdoor verdict ignore every frozen field. The per-field block at `observe-views.ts:1955` correctly uses `field.trafficable`.
+- **Evidence [source-verified]:** no `manage_work_windows` in `lat.md/tool-catalog.md` (but in `lat.md/weather.md:53`); `runner/play.ts:67` calls `buildObservation(state)` without the seed from `startPlayDay` (`:59-61`).
+- **Fix:** document the tool in the catalog; thread the seed into `buildObservation`.
 
-**Impact:** the morning headline can read `open` while a specific field is closed by frost.
+## Now resolved (verified in current source)
 
-**Fix:** publish `workWindow` per field in `projectFieldBlocks` and change `projectWeatherView` to emit a map keyed by field id plus a `worstCase` aggregate, reusing `field.trafficable` for each entry.
+- **M5 (stale: "smoke/harvest verdicts ignore trafficability") — RESOLVED.** `assessWorkWindow` now builds a distinct `harvest` assessment with `harvestCode` including `TRAFFICABILITY` and `enablingTool: 'install_tile'` (`work-windows.ts:156-182`); `lat.md/weather.md:55` documents that harvest is assessed separately and all three verdicts respect trafficability. No longer counted as an open finding.
+- Verified-correct set still holds: default-enabled seeded seam, isolated `weather.ops` draws, and day+1 night caching including year rollover.
 
-## M5 — Smoke/harvest verdicts ignore trafficability inside `assessWorkWindow`
+## Fix order
 
-**Evidence** `[source-verified]`: `work-windows.ts:154-156` assigns the same `sprayAssessment` object to `harvest`; `sprayCode`/`outdoorCode` at `:136-147` include `TRAFFICABILITY` only in the outdoor branch. Harvest can therefore be reported `open` on frozen ground.
-
-**Impact:** a harvest work order created from the window read can be admitted onto a non-trafficable field (the separate creation path does pass field trafficability at `registry-work-orders.ts:423`, so the read and the gate disagree).
-
-**Fix:** construct a distinct `harvest` assessment whose code is `TRAFFICABILITY` with `enablingTool: 'install_tile'` when `!trafficable`, and add the same check to `spray`.
-
-## L6 — The dedicated work-window tool drops alert detail
-
-**Evidence** `[source-verified]`: `tools/registry/work-windows.ts:56` returns `alerts: workWindowAlerts(state).map((a) => a.id)`, discarding `message`, `severity` and `enablingTool` that `work-windows.ts:221-255` supplies. Full alerts are reachable only through `get_observation`.
-
-**Impact:** the tool the prompt tells the agent to read each morning cannot explain *why* it is closed or how to respond.
-
-**Fix:** return the alert objects (or `{ id, message, severity, enablingTool }`) in the `read` result.
-
-## L7 — Documentation coverage and seedless human-play briefing
-
-**Evidence** `[source-verified]`: `lat.md/tool-catalog.md#Observation and memory` contains no `manage_work_windows` entry, although `lat.md/weather.md#Work windows`:53 lists it; `runner/play.ts:67` calls `buildObservation(state)` without the session seed while `startPlayDay` holds one (`:59-61`). Smoke/lightning values are neutral (`0`/`false`) in a human-play briefing.
-
-**Impact:** an agent following the tool catalog may never discover the window tool; human play cannot see the flags the CLI run uses.
-
-**Fix:** add `manage_work_windows` to the tool catalog doc; thread the session seed into `buildObservation` in `runner/play.ts:67` (and `runner/delegation.ts` if it is also seedless).
-
-## Previously reported, now resolved
-
-**None.** All seven findings in the prior committed `findings-and-fixes.md` were re-checked and still reproduce at the current line numbers cited above. The "verified correct" items remain correct: the seam is default-enabled with the run seed (`engine/weather.ts:1081`), smoke/lightning draw from the isolated `weather.ops` stream (`work-windows.ts:61-69`), and Night caches day+1 including year rollover (`work-windows.ts:110-118`).
-
-## Verified correct (not findings)
-
-- All prompt-cited symbols exist at the stated names: `workWindowForDay`, `advanceWorkWindowNight`, `assessWorkWindow`, `workWindowAlerts`, `SMOKE_RESTRICT_INDEX` (55), `LIGHTNING_BASE_PROBABILITY` (0.06), `workWindowToolEntries`.
-- `workWindowAlerts` emits high-severity, enabling-tool-bearing notices for smoke ≥ 55 and lightning (`work-windows.ts:237-254`).
-- Paused orders are held (not silently resumed) on smoke/lightning codes (`carry-over.ts:535-553`).
-- No live model provider was invoked; no runtime probe was claimed.
+1. H1 + H2, 2. M3 + M4, 3. L6 + L7.

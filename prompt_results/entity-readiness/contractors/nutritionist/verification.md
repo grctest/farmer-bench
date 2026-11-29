@@ -1,27 +1,28 @@
 # Verification — Nutritionist (re-run 2026-11-28)
 
-Persona adopted (not probed): fixed seed `farmbench` (handler fallback), ruleset `standard`, shipped opening farm with the relevant herd/cash seam, horizon 365 days / 1,460 ticks / four phases. No dispatcher probe or model provider was run; runtime success is never claimed.
+**Audit persona (recorded once, used for every stage).** Fixed seed `farmbench` (handler fallback; no dispatcher or model run was made); ruleset `standard`; shipped opening farm with the relevant herd/cash seam; horizon 365 days / 1,460 ticks / four phases. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report), **runtime-probed** (none — no probe was authorized), **historical** (superseded). No `bun test`, check chain or live provider was run.
 
-## Evidence labels and probe status
+## Evidence labels applied
 
-- **source-verified** — read directly from current `src/farmbench/**` and `lat.md/` on 2026-11-28; line numbers are from that read.
-- **committed-artifact** — the 2026-11-27 files previously here were used only as candidate claims; each was re-checked and stale content replaced.
-- **runtime-probed** — none. No `bun test`, no full `lat check` chain, no fixed-seed public-dispatcher probe and no live model provider was run (no operator authorization).
-- **historical** — prior claims now resolved: none reported at High severity in the prior audit.
+| Label | Use in this folder |
+|---|---|
+| source-verified | Every trace row, constant and finding re-read from current `src/farmbench` at audit time. |
+| committed-artifact | Prior dated audit reports, cited only as history. |
+| runtime-probed | None. No public-dispatcher probe was authorized. |
+| historical | Superseded claims listed as NOW-FIXED. |
 
-## What was re-verified
+## What is verified
 
-1. All named §4 symbols located with exact citations and callers searched (`consultation.ts`, `registry/consultation.ts`, `registry.ts`, `call-vet.ts`, `care.ts`, `lender.ts`, `finance-credit.ts`, `observe.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `invariants.ts`).
-2. Each stale finding accepted only if it still holds in current source; resolved findings removed from the open list and marked NOW-FIXED.
-3. Fee/lag/accuracy/bias/conflict profiles, brief/budget gates, settlement delta and freshness were re-derived from source.
+- `nutritionist` profile in SPECIALISTS and SPECIALIST_TOPICS matches the published fee/lag/accuracy/bias/conflict and topic (consultation.ts:30-79,153-162).
+- The 24/6 budget, 12-character brief and clamped briefQuality are live (consultation.ts:90-98,377-388,423).
+- Advice is advisory; real state change requires a distinct, gated action.
+- Every open finding was re-verified; resolved findings are labelled NOW-FIXED and excluded from the open count.
 
-## What was NOT established
+## What remains unproved
 
-- No dispatcher reachability, tool-list delivery, replay success or 365-day terminal state is claimed.
-- Economic viability is **Not verifiable**; no season was run and neither the fee nor one seed establishes profitability.
-- No reply, fee posting, herd/field change or standing delta was observed at runtime; all statements are source-verified structural facts only.
+- No fixed-seed dispatcher run was executed: runtime success, guard-path survivability and economic viability are **Not verifiable** from source alone.
+- The published consultation fee does not establish specialist profitability for any seed.
 
-## Source-only structural certainties
+## Scope compliance
 
-- `0.8 + score/250` (contractor), `clamp(0.6 + len/200, 0.5, 1)` brief quality, `confidence < 0.6 -> seek_second_opinion`, and `+/-1` settlement deltas are source-verified arithmetic.
-- A helper with no live caller (e.g. `request_consultation` as a provider-visible name, or the new `engine/livestock/call-vet.ts` export) is a source-verified structural finding.
+No source, test, catalog, configuration, `lat.md/`, prompt or golden/reference artifact was modified. Only the assigned deliverable folder was written.

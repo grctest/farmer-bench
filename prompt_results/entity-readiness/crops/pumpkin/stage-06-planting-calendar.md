@@ -1,35 +1,29 @@
-# Stage 6: Planting calendar - right, too early, too late
+# Stage 6: Planting calendar: right, too early, too late — Pumpkins
 
-**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-pumpkin`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Partially functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| May 10-Jun 10 window, slopes and day-160 void live | `timing-curves.ts#PLANTING_SLOPES.pumpkin,#FINAL_PLANTING_DAYS,#FINAL_PLANTING_VOID_FACTOR` | source-verified | confirmed |
-| PLANTING_SLOPES.pumpkin.minSoilTempC=12, not the 10 C catalog base | `timing-curves.ts#PLANTING_SLOPES.pumpkin.minSoilTempC; crops/pumpkin.json#gdd.base_c` | source-verified | finding F-PUMP-01 |
-| Replant rebinds resources and grows a new stand | `tools/registry-work-orders.ts#maybeActivateCropWorkOrder; crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Gate/deadline | timing-curves.ts:124 gate 12 C; :917 final 160; :982 void 0.7 | source-verified | registered 12 C |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Planting settlement applies the timing slope, soil-temperature gate and final-planting coverage; replant rebinds seed, labour and a machine.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+- **F-PUMP-01 (Medium, Current)** — registered 12 C gate; 10 C prompt figure is not published. Evidence: `timing-curves.ts#PLANTING_SLOPES.pumpkin.minSoilTempC=12` (`:118-125`) while `crops/pumpkin.json#gdd.base_c=10`; `tools/work-order-planning.ts:222-225` explicitly registers 12 C as the calibrated warm-cucbit gate and states the 10 C prompt figure is not the published gate. Pumpkin has no calibrated group (`timing-curves.ts:390-401`).
+  - Fix: If the 10 C design figure is intended, set `PLANTING_SLOPES.pumpkin.minSoilTempC` to 10; otherwise keep 12 C and correct the prompt/design doc.
+  - Positive: A 10.5 C seedbed passes for pumpkins. Negative: A 7 C seedbed is refused.
 
-## Stage conclusion
-
-Calendar is live; the soil gate drifts above the published 10 C base.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

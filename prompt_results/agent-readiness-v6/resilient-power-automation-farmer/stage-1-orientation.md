@@ -1,40 +1,41 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (resilient-power farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**; runtime not re-probed.
 
 ## Scope
-`get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status`; grid state, generator capacity/fuel, installed load, rule/asset condition, service deadlines, enabling tools.
+`get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status`: grid state, generator capacity/fuel, installed load, rule/asset condition, service deadlines, next enabling tools.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | four status tools registered once. | source-verified |
-| Reachable | phase `'*'` reads. | source-verified |
-| Executed | read-only projections. | source-verified |
-| Effective | `powerAvailable` + installed load derived; switch condition disclosed. | source-verified |
-| Observable/recoverable | `installedSwitchConditionPct`, low-reserve alert, outage alerts with enabling tools. | source-verified |
-| Settled/durable | no cash effect. | source-verified |
-| Repeatable/economical | stable repeated reads. | source-verified |
+| Exposed | Four status reads registered once in current registries. | source-verified |
+| Reachable | Provider-visible status reads under `registry.ts:741,715`. | source-verified |
+| Executed | Dispatcher `invokeTool:901` routes reads; no mutation. | source-verified |
+| Effective | `get_power_status` exposes `installedSwitchConditionPct` and install note (`operations.ts:1026-1037`); M-39-1 observability half fixed. | source-verified |
+| Observable/recoverable | `buildObservation:2702` and status tools name missing generator asset. | source-verified |
+| Settled/durable | Read-only; no posting. | source-verified |
+| Repeatable/economical | Pure reads; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status`.
-- **Handler:** `operations.ts#get_power_status:996` (now emits `installedSwitchConditionPct` and purchase-install note).
+- **Tool/action/schema:** `get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status`.
+- **Registration/availability:** `operations.ts:1001`; infrastructure/automation registry entries; `TOOL_REGISTRY:579`.
+- **Handler:** status read handlers.
 - **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** `assertInfrastructureState`.
-- **Observation/alert:** `observe-alerts.ts` outage/power alerts.
-- **Ledger/NAV:** none.
-- Exact symbols: src/farmbench/tools/registry/operations.ts#get_power_status:996; src/farmbench/engine/power-system.ts#powerAvailable:155 / #installedAutomationLoadKw:144; src/farmbench/engine/observe-alerts.ts:1158,1911.
+- **Scheduler/Night caller:** none; status reflects `advancePowerNight:232` and asset condition.
+- **Persisted state/invariants:** power/automation/infrastructure state; `assertInfrastructureState:1543`, `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`, failure alerts with `repair_infrastructure_asset` enabling tool.
+- **Ledger/NAV:** none at read time.
+- **Exact symbols:** `src/farmbench/tools/registry/operations.ts:1001,1026`; `src/farmbench/engine/power-system.ts:124,155,232`; `src/farmbench/engine/observe.ts:2702`.
 
 ## Positive path
-Read power/automation status before an outage; see fuel, load and switch condition.
+Install a generator and open status; assert installed switch condition, fuel and load coverage are disclosed.
 
 ## Negative / guard path
-Read with no generator asset; assert status names the missing transfer switch (now disclosed).
+Open status with fuel but no installed asset; assert the enabling tool is named (M-39-1 half fixed).
 
 ## Findings raised in this stage
-M-39-1 observability half fixed; helper gate remains (Stage 2).
+None (M-39-1 observability fixed; the helper gate remains stage 2).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

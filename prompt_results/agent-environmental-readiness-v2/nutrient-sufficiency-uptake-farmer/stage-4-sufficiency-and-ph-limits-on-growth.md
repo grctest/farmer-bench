@@ -1,11 +1,20 @@
 # Stage 4 — Sufficiency and pH limits on growth
 
-Suboptimal pools or pH must really reduce growth and yield.
+## What the agent needs
 
-**Design intent:** `lat.md/crops.md#Soil` lists `nutrientSufficiency` and `phQualityFactor` as growth limits; `lat.md/crops.md#Yield and harvest` defines settlement.
+Suboptimal pools or pH must actually reduce daily quality and realized yield, with a single authority so the agent can attribute a loss.
 
-**What works (source-verified):** `phQualityFactor` (`soil.ts`) is applied at `agronomy.ts:1510`; Liebig `min` over N/P/K gates daily quality (`crop-nutrients.ts:303-319`); `nutrientUptakeProfile` (`nutrient-demand.ts:758-760`) reports `nutrientQuality` (= min uptake fraction) and `phQuality`, and `get_nutrient_status` publishes them (`observability.ts:2392-2399`). Growth and yield are genuinely capped.
+## What works
 
-**What is broken (source-verified, Low):** the legacy strings at `observability.ts:2395-2397` still present a second sufficiency definition (F-4), so an agent may act on `'adequate'`/`'excessive'` strings rather than the profile's Liebig min.
+- `applyCropNutrientUptake` returns Liebig `min(N,P,K)` × `phQualityFactor` (and burn factors) as `nutrientQuality` (`src/farmbench/engine/crop-nutrients.ts:303-319`); `phQualityFactor` is a real 0.7 floor at pH 4/8. [source-verified] [runtime-probed]
+- `nitrogenStressFactor` is the single writer for the N sufficiency channel (`:263-269`), avoiding a double multiply downstream. [source-verified]
+- Agronomy folds `nutrientQuality` into the daily quality product that `biologicalYield` (`src/farmbench/engine/yield.ts:28-33`) multiplies into potential, so sufficiency is consequential at settlement even though `yieldPotential` itself does not take a sufficiency argument. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Nutrients and fertilizer`, `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/nutrient-herd-detail.md#Uptake shapes`. [source-verified]
 
-**Verdict:** physiology caps growth for real; conflicting strings remain.
+## What is broken or missing
+
+- No new break in the physiology gate this pass. The remaining issue is perception, not mechanics: the `get_nutrient_status` `sufficiency` strings disagree with the published `profile` (N-04, stage 1). [source-verified]
+
+## How to fix
+
+Keep the single-writer Liebig gate; make the observation string derived from `nutrientQuality`/`phQuality` so the agent sees the same number the growth path applies.

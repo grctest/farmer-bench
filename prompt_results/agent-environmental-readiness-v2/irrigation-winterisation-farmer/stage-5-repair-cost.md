@@ -1,16 +1,19 @@
 # Stage 5 — Repair cost
 
-**Verdict: works.** The burst bill is really posted and cash debited through the canonical ledger. **[source-verified]**
+Question: is the burst repair really charged and settled?
 
-**Design intent.** `lat.md/crop-operations.md#Agronomy charge settlement`: burst records are priced at end-of-tick with `postLedgerEntry` debiting `repairs` and crediting `cash`; `lat.md/land-water.md` keeps the 6,000-cent close-out below the 65,000-cent repair.
+## Design intent
 
-**Current source trace.**
-- `agronomy-charges.ts#settleAgronomyCharges` (11-89) maps each `BurstRepairRecord` to a failed `burstPipeOutcome` (synthesising `winterised:false, overdue:true, coldSnap:true` when the cost is absent), sums via `totalBurstRepairCostCents` (`water-rights.ts:731-738`) and posts a balanced `repairs`/`cash` entry when the list is non-empty; `agronomy.ts` folds `totalChargeCents` into finance/cash.
-- `labour-management.ts:301` also references `BURST_PIPE_REPAIR_COST_CENTS` for a `burst_pipe` service kind.
-- `tools/registry/infrastructure.ts#repair_burst_pipe` (542-636) re-derives the cost from `burstPipeOutcome` and, when Night already posted (`burstCostPosted === true`), skips the second posting; `settledFrom` reports `'night:burstRepairs'` vs `'burstPipeOutcome.repairCostCents'`.
+`lat.md/land-water.md` / `lat.md/finance.md` define the emergency repair and its ledger posting.
 
-**Runtime probe.** `BURST_PIPE_REPAIR_COST_CENTS = 65000` read directly; `burstPipeOutcome` returned exactly 65,000 cents (stage 4). **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Single cost authority; no double charge. There is no solvency gate on the Night posting — `postLedgerEntry` can drive cash negative — consistent with other Night charges. **[source-verified]**
+- `BURST_PIPE_REPAIR_COST_CENTS = 65,000` (`water-rights.ts:659`) is returned by `burstPipeOutcome` (`:725`). The Night close posts the charge through `agronomy-charges.ts#settleAgronomyCharges`; `repair_burst_pipe` (`infrastructure.ts:542-636`) honours `costAlreadyPosted` so the same burst is not charged twice (`settledFrom` in result data at `:627-630`).
 
-**Fix.** None required for agentic readiness. If negative cash must be prevented, route burst settlement through a shared cash-guard helper.
+## What is broken / missing for an AI agent
+
+- No settlement defect remains. Two Low observation gaps persist: `burstCostPosted` is read via a local cast (`infrastructure.ts:580-582`) rather than a typed field (`field-state.ts:271` types only `burstUntilDay`), and the `OK` result data (`:625-631`) omits `burstUntilDay`/days remaining.
+
+## How to fix
+
+Add `burstCostPosted?: boolean` to the typed field state and include `burstUntilDay` and `daysRemaining` in the tool result.

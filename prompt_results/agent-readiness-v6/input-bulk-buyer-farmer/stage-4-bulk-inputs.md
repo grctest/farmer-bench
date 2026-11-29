@@ -1,44 +1,42 @@
-# Stage 4: Bulk inputs — input bulk-buyer farmer
+# Stage 4: Bulk inputs — input-bulk-buyer-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium IB-03.
+Partially functional (Medium IB-03)
 
-## Scope
+## Scope and gates
 
-`order_input` for fertilizer/chemicals: quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling and prepaid/inventory settlement.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `order_input` registration | source-verified |
-| Schema | `product`/`item`, `quantity`/`qty` aliases | source-verified |
-| Reachable | Cash and stock caps | source-verified |
-| Executed | `placeInputOrder`/`deliverDueInputOrders` | source-verified |
-| Effective | `coop_standard` has tiers; `chemical_dealer`/`fuel_terminal` have empty `bulk_discounts` | source-verified |
-| Observable | Quotes and discounts disclosed | source-verified |
-| Settled | Prepaid cash posts | source-verified |
-| Repeatable | Unique order/delivery ids | source-verified |
+| Exposed | Single `order_input` with quantity aliases | source-verified |
+| Reachable | Supplier tiers, stock caps, cash | source-verified |
+| Executed | `placeInputOrder` posts prepaid + schedules delivery | source-verified |
+| Effective | Partial fills; chemical/terminal tiers empty (IB-03) | source-verified |
+| Observable | Quote + tiers + ETA published | source-verified |
+| Settled | Prepaid/inventory ledger posting | source-verified |
+| Repeatable | One-time delivery; unique ids | source-verified |
+
+## Trace (source-verified)
+
+Fertilizer/chemical orders honour quantity aliases, engine-derived partial fills, stock caps and delivery scheduling. `coop_standard` publishes bulk tiers, but `chemical_dealer` and `fuel_terminal` publish empty `bulk_discounts` (IB-03), so bulk chemical/terminal fuel buys earn no discount.
 
 ## Positive path
 
-A coop bulk fertilizer order earns the published discount tier and delivers next morning.
+A tiered co-op order earns the published discount.
 
 ## Negative / guard path
 
-**IB-03:** bulk chemical or terminal fuel buys earn no discount because those policies publish empty tiers.
+A chemical-dealer order earns no discount (IB-03).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/inputs.ts#inputsToolEntries
-- src/farmbench/catalog/data/products/manifest.json#supplier_policies
-- src/farmbench/engine/input-market.ts#bulkDiscountCents#placeInputOrder#INPUT_STOCK_CAPS
+- `engine/input-market.ts#bulkDiscountCents#placeInputOrder#deliverDueInputOrders`
+- `catalog/data/products/manifest.json#supplier_policies`
+
+## Stage finding
+
+**IB-03 (Medium):** empty supplier tiers.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **IB-03 (Medium):** two suppliers have no bulk tiers.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

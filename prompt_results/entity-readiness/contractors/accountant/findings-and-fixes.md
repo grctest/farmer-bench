@@ -1,61 +1,64 @@
-# Findings and fixes — Accountant (re-run 2026-11-28)
+# Findings and fixes — Accountant (paid specialist) (re-run 2026-11-28)
 
-Source-first re-audit. Every gap was re-verified against current `src/`; resolved items are marked **NOW-FIXED**. Severity rubric as in the prompt.
+**Verdict: Partially functional.** The fee, lag, reply resolution and lender-artifact settlement are live; discovery naming, ready-reply alerts and the unproduced tax/election artifact keep it short of fully functional.
 
-| ID | Severity | Status |
-|---|---|---|
-| S-01 | Medium | OPEN |
-| S-02 | Medium | OPEN |
-| S-03 | Medium | OPEN |
-| S-04 | Medium | OPEN |
-| ACC-05 | Low | OPEN |
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-## S-01 — `request_consultation` is an alias, not a provider-visible schema entry (Medium, OPEN)
+Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
-**Evidence:** `src/farmbench/tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES:29-31` maps `request_consultation -> manage_consultation`; `findTool` resolves it (`registry.ts:674-676`), but `providerVisibleTools` returns only registered tools (`:736-738`) and `exportToolSchemas` projects that list (`:802-822`), exposing `manage_consultation` only. **source-verified.**
+| ID | Severity | Status | Finding |
+|---|---|---|---|
+| ACC-01 | High | OPEN | No filed tax return or §179/bonus/MACRS election artifact; only a cash-flow projection key is produced |
+| S-01 | Medium | OPEN | `request_consultation` is an alias, not a provider-visible schema entry |
+| S-03 | Medium | OPEN | Ready accountant reply emits a notice but no advisory alert naming the next tool |
+| ACC-05 | Low | OPEN | Prompt standing-band vocabulary is not the consultation vocabulary |
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` — register the documented name as a provider-visible entry, or update the docs/prompt to the canonical `manage_consultation action=request`.
+## Findings in detail
 
-**Positive regression scenario:** A provider listing schemas sees the documented `request_consultation` name.
+### ACC-01 — No filed tax return or §179/bonus/MACRS election artifact; only a cash-flow projection key is produced (High, OPEN)
 
-**Negative regression scenario:** A provider listing schemas cannot find the documented name and must discover the alias.
+**Evidence (source-verified).** `ConsultDeliverableKind` is the single-value union `cash_flow_projection` (`consultation.ts:188`); `advanceConsultationNight` reads `taxElectionState(state)` only to compute `grounding` and writes one `cash_flow_projection` deliverable (`:566-590`). No filing or election document key is added to `programsState.applications`.
 
-## S-02 — booking standing is granted at request time but not reversed on cancellation (Medium, OPEN)
+**Fix (exact file/symbol).** Extend `consultation.ts#ConsultDeliverableKind` and `advanceConsultationNight` accountant branch to emit a year-stamped election/filing document key consumed by a tax gate, or narrow `lat.md/finance.md` and the tool description to projection-only.
 
-**Evidence:** `requestConsultation` applies `+1` to persisted standing for vet/agronomist/cropConsultant/nutritionist (`consultation.ts:466-498`). `advanceConsultationNight` now applies a settlement delta of `-1` for `seek_second_opinion` and `+1` otherwise (`:642-667`) — partial improvement — but `cancelConsultation` (`:1300-1355`) deletes the record with no matching `-1`, so a book+cancel cycle ratchets standing. **source-verified.**
+**Positive regression scenario.** A verified accountant reply yields both a lender projection key and a §179/bonus/MACRS election key; the tax gate reads persisted basis.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#cancelConsultation` — mirror the booking delta with a single `-1` for the same counterparty keys when the cancelled record had granted it.
+**Negative regression scenario.** A low-quality reply yields neither key and no filing benefit is minted.
 
-**Positive regression scenario:** Cancel-before-reply leaves standing at its pre-booking value.
+### S-01 — `request_consultation` is an alias, not a provider-visible schema entry (Medium, OPEN)
 
-**Negative regression scenario:** Repeated book+cancel cycles raise standing without a delivered consultation.
+**Evidence (source-verified).** `tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES:29-31` maps `request_consultation -> manage_consultation`; `findTool` resolves it (`registry.ts:675-677`) but `providerVisibleTools`/`exportToolSchemas` project `nonPlaceholderTools()` only (`:741-743,819`), exposing `manage_consultation` alone.
 
-## S-03 — ready replies emit a notice but no advisory alert naming the next tool for most specialists (Medium, OPEN)
+**Fix (exact file/symbol).** Register the documented name in `consultationToolEntries` or update docs/prompt to the canonical `manage_consultation action=request`.
 
-**Evidence:** `src/farmbench/engine/consultation.ts#consultationAlerts` emits ready-advice alerts only for `agronomist`/`crop` (`:1251-1271`) and expiry alerts for `union_rep` (`:1272-1289`); pending alerts call `consultEnablingTool` on an unresolved record, returning the status tool (`:1234-1250, 1001-1016`). `CONSULT_REPLY_READY` is posted at `:630-639`. **source-verified.**
+**Positive regression scenario.** A provider listing schemas sees the documented `request_consultation` name.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#consultationAlerts` and `#consultEnablingTool` — emit a resolved-reply alert for every specialist whose reply is fresh, using the persisted suggestion to name the next enabling tool.
+**Negative regression scenario.** A provider sees only `manage_consultation` and must discover the alias.
 
-**Positive regression scenario:** A resolved vet/nutritionist/accountant/lawyer reply appears in observation with its suggestion and next tool.
+### S-03 — Ready accountant reply emits a notice but no advisory alert naming the next tool (Medium, OPEN)
 
-**Negative regression scenario:** The agent sees only a generic notice plus a status call and must re-open status to learn the suggestion.
+**Evidence (source-verified).** `consultation.ts#consultationAlerts` posts `CONSULT_REPLY_READY` for due replies in `advanceConsultationNight:630-639`, but its resolved-`advice` alert is restricted to `agronomist`/`crop` (`:1251-1271`); pending alerts call `consultEnablingTool` on an unresolved record, returning the status tool (`:1234-1250,1001-1016`).
 
-## S-04 — cancellation refunds only accountant and union-rep; other specialists forfeit silently (Medium, OPEN)
+**Fix (exact file/symbol).** Emit a freshness-checked resolved-reply alert for accountant using the persisted suggestion and `consultEnablingTool` in `consultation.ts#consultationAlerts`.
 
-**Evidence:** `src/farmbench/engine/consultation.ts#cancelConsultation` sets `refundable = (accountant || union_rep) && costCents > 0` (`:1312-1315`); other specialists delete the record with no ledger reversal (`:1335-1349`). The policy is now published in the tool description (`tools/registry/consultation.ts:138`), which mitigates disclosure but still leaves no forfeiture receipt. **source-verified.**
+**Positive regression scenario.** A fresh accountant reply appears in observation with its suggestion and enabling tool.
 
-**Fix (exact file/symbol):** `src/farmbench/engine/consultation.ts#cancelConsultation` — make the refund policy explicit and published per specialist and post a documented forfeiture entry (or refund) for every specialist.
+**Negative regression scenario.** The agent sees only a generic notice and must re-open `manage_consultation action=status`.
 
-**Positive regression scenario:** A cancelled vet/lawyer/agronomist/nutritionist consult has a visible, balanced fee outcome.
+### ACC-05 — Prompt standing-band vocabulary is not the consultation vocabulary (Low, OPEN)
 
-**Negative regression scenario:** The fee debit remains with no receipt, record or explanation of the forfeiture.
+**Evidence (source-verified).** `engine/reputation.ts#reputationBand:96` returns `trusted|good|neutral|watch|blacklisted`; `STRONG/STABLE/WATCH/RESTRICTED` is the separate `engine/lender.ts#lenderStandingBand:993`. Accountant consults are standing-neutral (`consultation.ts:389-498,646-657` has no accountant branch).
 
-## ACC-05 — prompt standing-band vocabulary is not the consultation vocabulary (Low, OPEN)
+**Fix (exact file/symbol).** Map `lat.md/providers.md`/prompt text to `reputationBand` and note lender bands are a separate surface; no source change needed for the neutral behavior.
 
-**Evidence:** `src/farmbench/engine/reputation.ts#reputationBand:89-103` returns `trusted|good|neutral|watch|blacklisted`; the prompt asserts `STRONG/STABLE/WATCH/RESTRICTED`, which is the separate `LenderStandingBand` (`engine/lender.ts:965-980`). Accountant consultations are standing-neutral (`consultation.ts:389-396,642-667` has no accountant branch). **source-verified.**
+**Positive regression scenario.** Docs and tool output use the same band names.
 
-**Fix (exact file/symbol):** `lat.md/providers.md` and prompt text — map to the implemented `reputationBand` vocabulary and note that lender bands are a separate surface; no source change needed for the neutral behaviour.
+**Negative regression scenario.** An agent expects a STRONG/STABLE/WATCH/RESTRICTED field that never appears on a consult.
 
-**Positive regression scenario:** Documentation and tool output use the same band names.
+## Now-fixed items (claimed gaps that no longer reproduce)
 
-**Negative regression scenario:** An agent expects a STRONG/STABLE/WATCH/RESTRICTED field that never appears on a consultation.
+### S-02 — Booking standing granted at request is now reversed on cancellation — NOW-FIXED
+
+**Evidence (source-verified).** Commit `54238115` added `adjustReputation(..., -1, ...)` in `consultation.ts#cancelConsultation:1350-1384` for vet/agronomist+cropConsultant/nutritionist, mirroring the `+1` grants at `:466-498`. The prior "ratchet on book+cancel" gap no longer reproduces.
+
+This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.

@@ -1,33 +1,25 @@
 # Stage 12: Profit, invariants and repeatability
 
-This document audits the **profit, invariants and repeatability** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Reconcile a fixed-seed season and confirm guard paths, invariants and the 9-week/365-day boundaries.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Economics | Reference base 900¢/acre, ceiling 2250¢/acre, week 16, pool 40 crew-days; one seed does not establish profitability | source-verified |
-| Repeatability | Bookings are due-year aware (`machinery.ts:500-507`); pools reseed from seed+year (`contractor-capacity.ts:121-175`); reputation persists | source-verified |
-| Guard paths | `CONTRACTOR_UNAVAILABLE`, `CROP_NOT_MATURE`, `WINDOW_OVERLAP`, forfeiture paths are source-verified specific and non-destructive | source-verified |
-| Runtime | No fixed-seed 365-day run or second-season probe was executed; terminal-state reachability and economics are not runtime-probed | source-verified |
-
-## Gate assessment
-
-All applicable gates pass on source evidence for this stage.
-
-**Stage verdict:** Fully functional (source-only)
+`assertStateInvariants` (`invariants-extra.ts#assertScheduledItems:726-748`) requires positive integer amount/crew-days, a published service id and a real `fieldId`; `facade.ts:185` and Night-close validation run it. `bookContractor` and `elevatorSlots` are reseeded per `seed/yearIndex/weekIndex`. Horizon is `currentWeek+8` for booking and 365 days for the season. No fixed-seed dispatcher run was executed, so a 365-day terminal-state claim is not made here.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Economics | `Reference base 900¢/acre, ceiling 2250¢/acre, week 16, pool 40 crew-days; one seed does not establish profitability` | source-verified |
-| Repeatability | `machinery.ts:500-507` | source-verified |
-| Guard paths | `CONTRACTOR_UNAVAILABLE` | source-verified |
-| Runtime | `No fixed-seed 365-day run or second-season probe was executed; terminal-state reachability and economics are not runtime-probed` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `invariants-extra.ts#assertScheduledItems:726-748` | Invariants published | source-verified |
+| Reachable | `facade.ts:185` Night validation | Invariant scan on Night close | source-verified |
+| Executed | `settleDueContractorBookings:886-1200` | Booking lifecycle completes | source-verified |
+| Effective | no phantom inventory/cash | No phantom inventory/cash | source-verified |
+| Observable and recoverable | `CONTRACTOR_BOOKING_*` notices | Codes disclose failure | source-verified |
+| Settled and durable | snapshot survives tick | Snapshot survives tick | source-verified |
+| Repeatable and economical | `currentWeek+8` and 365-day bounds | 9-week/365-day boundaries hold | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-None.
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

@@ -1,21 +1,19 @@
-# Stage 7 — Profit (nitrogen-MRTN steward farmer)
+# Stage 7 — Profit
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
+**Verdict:** Not verifiable. **Evidence class:** source-verified + committed-artifact. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks).
 
 ## Evidence matrix
 
-| Item | Current source / evidence | Evidence class |
-|---|---|---|
-| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
-| Right-rate/right-time economics | `fertilizer.ts#fertilizerNutrientApplication`, `nutrient-timing.ts#wetSpringRetention/#splitNitrogenEfficacy`, `crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified |
-| Scoring / invariants | `scoring.ts#computeNav/#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` | source-verified |
-| Fixed-seed 365-day persona probe | Not executed | not re-probed |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `scoring.ts#computeNav/#scoreFarmRun` | live | source-verified |
+| Reachable | no fixed-seed persona run executed | not re-probed |
+| Executed | n/a | not re-probed |
+| Effective | cost/loss/quality paths source-supported | source-verified |
+| Observable | `buildObservation` | source-verified |
+| Settled | ledger/NAV/invariants helpers live | source-verified |
+| Repeatable / economical | **Not verifiable**: no 365-day probe; reference year unprofitable seeds 1–3 | committed-artifact |
 
 ## Complete trace
 
-- **Technical support:** source-supported. Cost is charged per product/rate, over-application reduces margin, wet-spring/split-N and uptake/export effects reach quality and yield; mass balance is enforced. Residual seams V29-01/V29-03 are localized; no core-loop blocker source-verified.
-- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run; committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona profitability.
-- **Repeatability:** a second application/harvest cycle cannot be confirmed without a probe; guard/rejection paths are source-supported.
-- **Terminal state:** terminal nutrient mass balance, ledger, NAV and invariants are source-present but not runtime-probed.
-
-**Conclusion:** Technical support partially functional (localized seams); persona economics not verifiable. No claim of seed-1 or reference profitability.
+Technical support: cost, denitrification/volatilization losses and quality responses are wired to ledger/NAV; `assertStateInvariants` guards terminal state. Economic result: **Not verifiable from source alone**. No seed-1 MRTN-season run was executed, and the committed reference (root README, **committed-artifact**) is unprofitable on seeds 1–3 and does not establish persona profitability. The High guidance blocker (V29-04) further prevents a source-only claim that right-rate N can be expressed through the public surface.

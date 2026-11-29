@@ -1,29 +1,22 @@
-# Stage 11 — Death, disposal and disease failure
+# Stage 11 — Death, disposal and disease failure (guardian dog, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: a dead dog is removed from the working count and immediately stops protecting on the next Night; disposal carries a cost; ledger/invariants reject a receivable. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Dead/injured dog stops protecting on next tick | `predation.ts:268-290/:406-413` | source-verified |
-| Mortality removes dog from working count; disposal carries cost | `livestock-disease.ts:151`, `engine/care.ts`, `ledger.ts` | source-verified |
-| Ledger/invariants reject receivable for dead dog | `livestock-sale-gate.ts:274`, `state/invariants.ts:104` | source-verified |
-| Rollback for chore/control registration with dead dog | `species-husbandry.ts:287`, `predation.ts:399-401` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mortality removes count | `livestock-disease.ts#advanceHerdDisease`, cohort head decrement | source-verified | pass |
+| Effect recomputed next tick | `guardianWalkReduction` (head 0 → 0); `advancePredationNight` clears stamp | source-verified | pass |
+| Disposal cost | `predation.ts#DISPOSAL_METHODS` | source-verified | pass |
+| Ledger/invariant rejection | `livestock-sale-gate.ts#livestockSaleGate`, `state/invariants.ts#assertStateInvariants` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `record_mortality`/`dispose`; `perform_species_chore` guarded by live dog.
-- **Registration/availability:** disposal requires death record; chore requires live dog.
-- **Handler:** `advanceHerdDisease`/tick mortality reduces head; `assignedGuardianReduction` reads health/head so effect vanishes.
-- **Engine mutation:** head reduced; no receivable; risk recomputed next tick.
-- **Scheduler/Night:** mortality/disposal posted at Night (`tick.ts:80`, `ledger.ts`).
-- **Persisted state/invariants:** death stamps; `state/invariants.ts:104`.
-- **Observation/alert:** mortality notices in `observe-alerts.ts`; protected herd faces higher losses.
-- **Ledger/NAV:** disposal cost once; dead dog excluded from NAV.
-- **Exact symbols:** `assignedGuardianReduction` `predation.ts:268`; `advanceHerdDisease` `livestock-disease.ts:151`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_predation action:dispose`, chore/control registration.
+- **Handler:** chore/control with a dead dog is refused; no posting.
+- **Night:** higher predation losses for the protected herd after death.
 
-## §3 checks
+## Findings / now-fixed
 
-Dead dog stops protecting (pass). No cash from dead dog (pass). Protected enterprises immediately face higher losses on next tick (pass at source). Rollback specific (pass).
+- No current finding at this stage.

@@ -1,40 +1,41 @@
-# Stage 3 — Automation rules
+# Stage 3 — Automation rules (resilient-power farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`set_automation ruleType=irrigation_timer`, `buy_automation assetKind=irrigation_controller`, `activate_work_order`; threshold/amount bounds, power gates, stale-order cancellation, proposed-order creation, real irrigation settlement.
+`set_automation ruleType=irrigation_timer`, `buy_automation assetKind=irrigation_controller`, `activate_work_order`: threshold/amount bounds, power gates, stale-order cancellation, proposed-order creation, qualified activation, real irrigation settlement.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | scheduler/operations tools registered once. | source-verified |
-| Reachable | power gate + asset prerequisites. | source-verified |
-| Executed | Night automations create proposed orders; activation binds resources. | source-verified |
-| Effective | irrigation effects reach field state. | source-verified |
-| Observable/recoverable | proposed vs active orders visible; enabling tools named. | source-verified |
-| Settled/durable | one settlement per active order. | source-verified |
-| Repeatable/economical | duplicate-night prevention. | source-verified |
+| Exposed | Automation/rule and work-order actions registered once. | source-verified |
+| Reachable | `powerAvailable:155` gates automation; activation prerequisites in `registry-work-order-activation.ts:129`. | source-verified |
+| Executed | `runNightAutomations:376` → `applyAutomationEffect:507` → proposed orders; `activateOperationWorkOrder:129`. | source-verified |
+| Effective | Effects touch field/herd state; `applyFieldOperationCompletion` at `crop-operations.ts:1208`. | source-verified |
+| Observable/recoverable | `get_automation_status` and observation expose rules and proposed orders. | source-verified |
+| Settled/durable | Orders carry ids/conditions; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Duplicate-night prevention in Night automation path; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `set_automation`, `buy_automation`, `activate_work_order`.
-- **Handler:** `tools/registry/scheduler.ts#schedulerToolEntries`; `tools/registry/infrastructure.ts`.
-- **Engine mutation:** `automation.ts#runNightAutomations` → `automation-effects.ts#applyAutomationEffect`.
-- **Scheduler/Night caller:** `scheduler/index.ts#runScheduler`.
-- **Persisted state/invariants:** bounded rules/assets; `assertInfrastructureState`.
-- **Observation/alert:** automation status; outage/failure notices.
-- **Ledger/NAV:** irrigation cost posted once.
-- Exact symbols: src/farmbench/engine/automation.ts#runNightAutomations; src/farmbench/engine/automation-effects.ts#applyAutomationEffect; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries.
+- **Tool/action/schema:** `set_automation(ruleType=irrigation_timer, ...)`, `buy_automation(assetKind=irrigation_controller)`, `activate_work_order(workOrderId)`.
+- **Registration/availability:** operations/infrastructure/scheduler/tool entries; `TOOL_REGISTRY:579`.
+- **Handler:** automation and work-order handlers.
+- **Engine mutation:** `automation.ts#runNightAutomations:376` calls `automation-effects.ts#applyAutomationEffect:507`; scheduler creates proposed orders and activation completes them.
+- **Scheduler/Night caller:** Night automation and `scheduler/index.ts` are live callers.
+- **Persisted state/invariants:** rules, proposed/active orders; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`, automation status.
+- **Ledger/NAV:** irrigation completion charges post once through `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/engine/automation.ts:376`; `src/farmbench/engine/automation-effects.ts:507`; `src/farmbench/tools/registry-work-order-activation.ts:129`; `src/farmbench/engine/crop-operations.ts:1208`.
 
 ## Positive path
-Set an irrigation timer with a powered controller; assert a proposed order activates and irrigates.
+Set an irrigation timer under available power; assert a proposed order appears and activation irrigates the field.
 
 ## Negative / guard path
-Set a stale/unpowered rule; assert cancellation with priced sunk cost and no field effect.
+Attempt activation during an outage with no generator; assert a power-gate rejection and no field mutation.
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

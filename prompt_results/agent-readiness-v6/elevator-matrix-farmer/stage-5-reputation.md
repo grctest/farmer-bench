@@ -1,29 +1,19 @@
-# Stage 5 — Reputation (elevator-matrix farmer)
+# Stage 5 — Reputation
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-Sale/default/delivery-miss effects reach buyer standing, price and terms, and a missed window changes later settlement through live settlement calls (V30-01 fixed).
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `get_market_standing` (`*`) | `market-channels.ts:311` | source-verified |
-| `get_reputation` (`*`) | `community.ts` | source-verified |
-| Standing effects | `reputation.ts#recordSaleReputation:245` / `#getReputationScore:152` | source-verified |
-| Price/terms in settlement | `logistics.ts:1662-1665`; `market-sale-paths.ts#settledLotPriceCents:205` | source-verified |
-| Miss penalty | `market-system.ts#deliveryMissPenaltyCents:729` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `market-channels.ts#get_market_standing`; `community.ts#get_reputation` | one entry each, `*` | source-verified |
+| Reachable | state-derived buyer score | no caller score | source-verified |
+| Executed | `logistics.ts:1662` live call | price changed by standing | source-verified |
+| Effective | `reputation.ts#recordSaleReputation/#getReputationScore` | future terms affected | source-verified |
+| Observable | standing tool + ticket | visible | source-verified |
+| Settled | cash delta from standing | source-verified |
+| Repeatable | repeat sale uses updated score | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** two read tools, `phase:'*'`.
-- **Registration & availability:** `market-channels.ts`/`community.ts`; no phase lock.
-- **Handler:** read standing/reputation; no mutation.
-- **Engine mutation:** sales/misses call `recordSaleReputation` and update buyer standing.
-- **Scheduler/Night caller:** Night delivery-miss handling updates standing (stage 6).
-- **Persisted state/invariants:** standing persists across ticks/year.
-- **Observation/alert:** standing disclosed by read tools.
-- **Ledger/NAV settlement:** standing multiplier reaches posted price via `applyReputationTermsToSettlement` (V30-01 fixed).
-- **Exact source symbols:** `reputation.ts#recordSaleReputation/#getReputationScore`, `logistics.ts:1662`, `market-system.ts#deliveryMissPenaltyCents`.
-
-**No finding.** The prior dead-helper gap is resolved; reputation is live in settlement.
+Sale/default/delivery-miss effects feed `recordSaleReputation`; `applyReputationTermsToSettlement` (`elevator.ts:1184`) is called from `logistics.ts:1662`, so standing reaches posted price/cash in the same settlement that emits the ticket. `deliveryMissPenaltyCents` also uses buyer score. Finding: **V30-01 FIXED** (wrapper `elevatorSettlementWithReputation` remains unused but non-material).

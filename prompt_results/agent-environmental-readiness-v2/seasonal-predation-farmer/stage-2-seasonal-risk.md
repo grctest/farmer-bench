@@ -1,16 +1,28 @@
-# Stage 2 — Seasonal risk (seasonal predation)
+# Stage 2 — Seasonal risk
 
-## Intent
+Purpose: verify `predationRisk`/`PREDATOR_PROFILES` drive seasonal risk. **Verdict: mostly works**
 
-`lat.md/events-markets.md` intends seeded seasonal predator bands that vary nightly risk with the calendar.
+## Design intent
 
-## Verified implementation
+`lat.md/livestock-systems.md#Predation and barn hygiene`:105.
 
-- `PREDATOR_PROFILES` (`engine/predation.ts:32`) defines per-predator `peakDay`/`spreadDays`/`killP`. `source-verified`.
-- `predationRisk` (`:364-422`) computes a seeded seasonal factor `0.2 + 0.8 × max(0, 1 - |day - peakDay| / spreadDays)` (`:383-389`), multiplied by `killP` and a uniform draw, then reduced by controls, guardians, disposal and carcass attractant. `source-verified`.
-- `predationRiskView` (`:440`) converts probability to `nightlyRiskPct`, `peakDay`, `daysToPeak` for the agent. `source-verified`.
-- The night tick invokes `predationRisk` at `:628`. `source-verified`.
+## Source verification
 
-## Verdict
+- `predation.ts:32` `PREDATOR_PROFILES`; `:364-422` `predationRisk` `[source-verified]`.
+- `predation.ts:440` `predationRiskView` `[source-verified]`.
 
-**Works.** Seasonal bands are live and seeded, not cosmetic.
+## What works
+
+Risk is seeded by calendar day and phase.
+
+## What is broken or missing for an AI agent
+
+Event-count band in `foundation.ts` diverges.
+
+## How to fix
+
+See F2.
+
+## Evidence
+
+All `[source-verified]`.

@@ -1,30 +1,28 @@
-# Stage 05 — Volume, energy and stage weights
+# Volume, energy and stage weights — Irrigation window, stage weights and energy — current-source re-audit
 
-**Gate bottom line:** PASS with economic caveat
-
-a stage-weighted mm decision becomes litres, kWh and cents, changes persisted field water and is priced once at the catalog tariff.
-
-## Trace
-
-- **Exposed** — `irrigate_field` / `schedule_irrigation` accept `mm`, `growthStage` and `uniformityPct`.
-- **Reachable** — Feasibility gates precede accounting; the current stage weight is visible via `irrigationWindowAdvice` on `get_water_status`.
-- **Executed** — `irrigationVolumeLitres` uses `LITRES_PER_ACRE_MM = 4,046.8564224` (`water-rights.ts:60,499`); `irrigationEnergyKwh`, `irrigationEnergyCostCents` and `irrigationStageWeight` (`:537-558`) run at completion.
-- **Effective** — `appliedMm` is clamped by right and capacity; `deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor`; effective mm changes soil water and energy cents come from the persisted right tariff (`water-rights.ts:1175-1247`).
-- **Observable** — `IRRIGATION_CAPACITY_CLAMPED` discloses a requested-vs-deliverable gap (`:1135-1158`).
-- **Settled** — One energy posting per completion; right usage is booked in ML from pumped volume.
-- **Repeatable** — Capacity and right guards fail closed; no dispatcher season was run, so the margin is not established.
+**Stage bottom line: PASS.** Entity: irrigation scheduling (window advice, stage weights, volume, energy). Findings carried into this stage: none.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Litre and stage-weight constants | `water-rights.ts:60,499,537-558` | source-verified | PASS |
-| Field water and energy change from persisted tariff | `water-rights.ts:1175-1247` | source-verified | PASS |
-| Clamp is disclosed | `water-rights.ts:1135-1158` | source-verified | PASS |
-| Per-entity economic margin | `no authorized dispatcher probe` | committed-artifact | NOT VERIFIABLE — WF-08 |
+| Exposed | covered by trace fact 1 | engine/water-rights.ts#irrigationVolumeLitres:492-500, :60 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | #wellCapacityMm:270-285, capacityLpm × 1,440 × condition/100 × (1 − 0.25·drought) / (acres × 4046.8564224), #irrigationEnergyKwh:503-515, #irrigationEnergyCostCents:518-534 | source-verified (structure) |
+| Executed | covered by trace fact 3 | IRRIGATION_STAGE_WEIGHTS:537-550, #irrigationStageWeight:557-567, #irrigationWindowAdvice:581-594 | source-verified (structure) |
+| Effective | covered by trace fact 4 | applyIrrigateCompletion:1175-1242, :1230-1236 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | applyIrrigateCompletion:1175-1242, :1230-1236 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | applyIrrigateCompletion:1175-1242, :1230-1236 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | applyIrrigateCompletion:1175-1242, :1230-1236 | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `engine/water-rights.ts#irrigationVolumeLitres:492-500` uses `LITRES_PER_ACRE_MM = 4,046.8564224` (`:60`) and rejects negative depth.
+2. `#wellCapacityMm:270-285` is `capacityLpm × 1,440 × condition/100 × (1 − 0.25·drought) / (acres × 4046.8564224)`; `#irrigationEnergyKwh:503-515` divides ML by pump efficiency (clamped 0.05..1) at the well's `energyKwhPerMl`; `#irrigationEnergyCostCents:518-534` returns whole safe-integer cents.
+3. `IRRIGATION_STAGE_WEIGHTS:537-550` publishes corn flowering 1.5 / grain fill 1.25, soybean grain fill 1.4, and `#irrigationStageWeight:557-567` gives planted/emergence 0.7; `#irrigationWindowAdvice:581-594` publishes the live weight and peak stages.
+4. Settlement consumes all of it at `applyIrrigateCompletion:1175-1242`: stage weight × uniformity × setback efficacy scales effective soil mm, volume and energy are charged once at the purchased source tariff (surface 11¢, reclaimed 10¢ fallback, else 12¢ at `:1230-1236`).
+
+## Verdict for this stage
+
+PASS. Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

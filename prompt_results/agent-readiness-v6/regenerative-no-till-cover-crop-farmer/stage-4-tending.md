@@ -1,18 +1,29 @@
 # Stage 4 — Tending
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field`, `get_amendment_status` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | Work-window, label and qualification gates apply to spray/fertilize; cover/amendment records exist on the field. | src/farmbench/engine/application-constraints.ts#checkApplicationLabel | source-verified | Pass |
-| Executed | `applyFieldOperationCompletion` consumes field operations and applies cover/amendment effects once. | src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion | source-verified | Pass |
-| Effective | `amendmentUptakeFactor`, `amendmentWaterFactor`, `intercropFactor` and slow N release feed uptake; `applyCropNutrientUptake` consumes the single nutrient ledger without per-tick inflation. | src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake | source-verified | Pass |
-| Observable / recoverable | `get_amendment_status` and observation expose uptake status; label/work-window refusals are specific. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
-| Settled / durable | Nutrient ledger balanced; invariants validate field seams at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable tending cycle; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `amendmentUptakeFactor`, `amendmentWaterFactor`, `intercropFactor` and slow N release feed a single nutrient ledger via `applyCropNutrientUptake` without per-tick inflation. | src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field`, `get_amendment_status`.
+- **Registration and availability predicate** — Work-window, label and qualification gates apply to spray/fertilize.
+- **Handler** — `applyFieldOperationCompletion` consumes operations and applies cover/amendment effects once.
+- **Engine mutation / Night caller** — Field operations settle via scheduler completion.
+- **Persisted state and invariants** — Nutrient ledger balanced; field seams validated at commit.
+- **Observation/alert** — `get_amendment_status` and observation expose uptake; refusals specific.
+- **Ledger/NAV settlement** — Nutrient postings balanced.
+- **Exact source symbol / evidence class** — engine/crop-operations.ts#applyFieldOperationCompletion, engine/application-constraints.ts#checkApplicationLabel — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source. `graze_cover_crop` is out of scope for this no-livestock persona and is not required.
+None reproduce in current source.

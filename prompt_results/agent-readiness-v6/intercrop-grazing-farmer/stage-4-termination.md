@@ -1,45 +1,41 @@
-# Stage 4: Termination — intercrop-grazing-farmer
+# Stage 4 — Termination (Intercrop-grazing farmer)
 
-## Stage verdict
+Current-source snapshot for stage 4. Verdict: **Not functional**.
 
-Not functional (direct companion path blocked) — source-verified Critical C-60-1.
+## Public surface and exact trace
 
-## Scope
-
-`terminate_intercrop` (`M/A/E`) with `fieldId`/`field_id`; minimum age, one-time termination, per-cover N credit, residue, forage removal, zoned-field behaviour, year-boundary timestamps; kept distinct from `terminate_crop` cover work orders.
+- **Public tool/action:** terminate_intercrop (M/A/E) with fieldId/field_id; distinct from terminate_crop work-order cover termination
+- **Registration / availability / phase:** Critical C-60-1: requires bound terminate_cover work order with machine
+- **Handler → engine mutation:** registry/intercropping.ts#terminate_intercrop → intercropping.ts#terminateIntercrop#coverTerminationReady; registry-work-orders.ts#createTerminateWorkOrder#COVER_TERMINATION_CROP_IDS
+- **Scheduler / Night caller:** No Night dependency once unblocked
+- **Persisted state and invariants:** termination timestamp and N/residue/forage effects persisted
+- **Observation / alert:** status discloses termination eligibility; work-order enabling tool returned
+- **Ledger / NAV settlement:** N credit and residue are the payoff, currently unreachable via direct path (C-60-1)
+- **Exact source symbols:** tools/registry/intercropping.ts#intercroppingToolEntries (:89); engine/intercropping.ts#terminateIntercrop (:390)
 
 ## Evidence matrix
 
-| Gate | Current source | Evidence |
-|---|---|---|
-| Exposed | Single `terminate_intercrop` entry, order 153, phase `M/A/E` | source-verified |
-| Reachable | **Blocked:** handler requires an active/reserved `terminate_cover` order bound to a machine; `createTerminateWorkOrder` returns `NO_CROP`/`NOT_A_COVER` for companion/cash-crop fields | source-verified |
-| Executed | Engine `terminateIntercrop` would mutate, but handler returns `ENABLING_TOOL_REQUIRED` first | source-verified |
-| Effective | `terminateIntercrop` banks `profile.nitrogenCreditKgHa` via `applyNutrients`, residue `biomassKgHa*0.6`, clears forage, stamps `terminatedYearIndex/Day` | source-verified |
-| Observable | `terminationEligible` and observation cover-ready alert exist | source-verified |
-| Settled | Engine path posts no direct cash; N enters soil pool | source-verified |
-| Repeatable | One-time via `terminatedYearIndex` guard; second call returns `PRECONDITION_FAILED` | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Positive path (engine only)
+## Seven-gate classification
 
-Given an aged companion and no gate, `terminateIntercrop` terminates once, banking N and residue with year-aware timestamps.
+- **Exposed:** single termination registration with aliases.
+- **Reachable:** bound work-order prerequisite blocks companion-only fields (C-60-1).
+- **Executed:** engine terminateIntercrop is real but unreachable from the direct tool.
+- **Effective:** N credit/residue would change soil; companion rye credit mismatches advice (L-60-4).
+- **Observable and recoverable:** ENABLING_TOOL_REQUIRED returned; observation cover_ready alert names terminate_intercrop.
+- **Settled and durable:** credit would post once if reached.
+- **Repeatable and economical:** second termination fails safely; core loop blocked until C-60-1 fixed.
 
-## Negative / guard path
+## Findings touching this stage
 
-In the public tool path an agent with an aged companion receives `ENABLING_TOOL_REQUIRED` naming `terminate_crop`/`start_work_order`, but `terminate_crop` cannot create a qualifying order (only `cover_mix`/`alfalfa`). **C-60-1:** the advertised direct path cannot complete. **L-60-4:** companion rye credit bypasses the immobilization penalty.
+- **C-60-1 [Critical]** direct companion termination is unreachable behind a work-order prerequisite — see findings-and-fixes.md.
+- **L-60-4 [Low]** companion rye termination bypasses immobilization advice — see findings-and-fixes.md.
 
-## Exact source citations
-
-- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 153)
-- src/farmbench/engine/intercropping.ts#terminateIntercrop#coverTerminationReady#INTERCROP_PROFILES
-- src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder#terminationAllowedForStand#COVER_TERMINATION_CROP_IDS#NOT_A_COVER
-- src/farmbench/engine/soil.ts#coverCropNitrogenCredit; src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **C-60-1 (Critical):** unreachable direct termination.
-- **L-60-4 (Low):** rye immobilization penalty bypass.
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

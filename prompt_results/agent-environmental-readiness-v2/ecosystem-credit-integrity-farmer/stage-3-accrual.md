@@ -1,16 +1,19 @@
 # Stage 3 — Accrual
 
-**Verdict: works.** Credits accrue from real acres/years with measurement uncertainty and a single rate authority. **[source-verified]**
+Question: do credits accrue and pay from real acres?
 
-**Design intent.** `lat.md/environmental-systems.md` expects stewardship to generate credits; `lat.md/marketing-channels.md#Ecosystem markets` expects acreage-based accrual.
+## Design intent
 
-**Current source trace.**
-- `ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR:26-33`: carbon 0.35, water_quality 12, biodiversity 1, nitrogen 8 credits/acre/year.
-- `#ecosystemCreditUnits` (111-131): `gross = acres × years × rate`, `net = gross × (1 − uncertaintyPct/100)`, rounded to 0.001; validates positive years and uncertainty.
-- `#ecosystemCreditPaymentCents` (563) is the single price authority used by verification (277, 324), settlement tools (`advanced-systems.ts:1627`) and Night auto-settlement. `#ecosystemRegistryFeeCents` charges enrollment separately. **[source-verified]**
+`lat.md/marketing-channels.md` defines the per-acre-year credit rate and payment.
 
-**Runtime probe.** `ecosystemCreditUnits({kind:'carbon'},100,1)=35`; rate table as above. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Acreage and practice are state/catalog-derived; no caller-supplied `creditsIssued` is trusted. Nuance: the generic `#verifyEcosystemCredits:261-265` uses `record.contractYears ?? program.contract_years` (3–5 years), so a single-season realization relies on the one-season enrollment option or the state-backed path. **[source-verified]**
+- `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` (`ecosystem-markets.ts:26`) and `ecosystemCreditUnits` (`:111`) compute units from enrolled acres, program kind, contract years and measurement uncertainty; `ecosystemCreditPaymentCents` (`:567`) is the single payment authority. `settle_ecosystem_credits` (`advanced-systems.ts:1752`) books the payment as other income.
 
-**Fix (Low).** Default the verify tool to one-year accrual, or surface `contractYears` in the verification result (`tools/registry/advanced-systems.ts:1514`).
+## What is broken / missing for an AI agent
+
+- No accrual defect remains. The generic verify helper can use a multi-year base (stage 4), which changes the accrued amount before payment.
+
+## How to fix
+
+Align the verify base with the one-year horizon (finding 4); keep the single payment authority.

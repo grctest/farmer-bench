@@ -1,26 +1,19 @@
 # Stage 5 — Photoperiod
 
-**Verdict: Functional only as a brake; not a bidirectional pacemaker.**
+## What the agent needs
 
-## Design intent
+Day length must actually accelerate or delay flowering-stage transitions for sensitive crops, and the factor must be observable before planting.
 
-`lat.md/crops.md#Crop development` expects day length to accelerate or delay flowering for sensitive crops.
+## What works
 
-## Traced caller chain
+- `photoperiodFactor(dayLength, critical, sensitivity)` (`src/farmbench/engine/phenology.ts:944-962`) is a real bounded function. [runtime-probed] 16 h vs 12 h critical → 1.333; 8 h → 0.667. [source-verified]
+- `effectiveGddForDay` consumes it (`:1003-1014`). [source-verified]
 
-`dayLengthHours(day, DAYLIGHT_LATITUDE_DEG)` (`agronomy.ts:641-656,719`) → `photoperiodFactor` → `Math.min(1,…)` in `effectiveGddForDay`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] `photoperiodFactor` is a correct bounded response curve (`phenology.ts:944-962`).
-- [runtime-probed] Seed-1 day length at lat 42 spans 8.93–15.07 h.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `Math.min(1, photoperiodFactor(...))` clamps out any >1 acceleration (`phenology.ts:1003-1013`).
-- [source-verified] Critical hours 12 and sensitivity 0.5 hardcoded; gating via `vernalizationIncluded || cropId === "winter_wheat"` (`agronomy.ts:185-188,703-705`).
-- [runtime-probed] `DAYLIGHT_LATITUDE_DEG=42` used at `:719`; `AMES_ANCHOR.latitudeDeg=42.03` unused.
+- **S-03 (High):** photoperiod is a one-way brake. `photoperiodFactor` can exceed 1 (up to `1+sensitivity`), but `effectiveGddForDay` clamps with `Math.min(1, …)` (`phenology.ts:1006-1013`). [runtime-probed] `effectiveGddForDay(10, undefined, {dayLengthHours:16,...}) = 10`, identical to a 12 h day — long days can never accelerate flowering. Critical hours (12) and sensitivity (1) are hardcoded at `agronomy.ts:183-188`. [source-verified]
+- **S-07 (Medium-High):** the response uses the fixed `DAYLIGHT_LATITUDE_DEG = 42`, not the field's latitude or `AMES_ANCHOR`. [source-verified][runtime-probed]
 
 ## How to fix
 
-- Allow the bounded ceiling for catalog-declared long-day crops; add a catalog response class/critical hours; pass the anchor latitude.
+Allow the bounded `1+sensitivity` ceiling for catalog-declared long-day crops; add a catalog response class and critical hours; publish the applied factor and its latitude in observation.

@@ -1,57 +1,36 @@
-# Verification — Food-safety residue lab re-run
+# Verification — Food-safety residue lab (re-run 3)
 
-## Method and persona
+## Method
 
-Source-only re-audit against current `src/`. Stale finding claims were re-verified one by one; resolved claims are relabeled FIXED rather than reported as open gaps. Prior reports were used only to preserve finding IDs and probe ideas, never to establish current status. No fixed-seed dispatcher probe, `bun test`, full check chain, or live model provider was run; **no runtime success is claimed**. Committed artifacts are dated evidence, not proof of today's source.
+Source-first re-audit of the single `food_safety_residue_lab` service. Design intent was read from non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; reality was re-derived by direct reads of the current `src/` tree, starting at `TOOL_REGISTRY` and following schema export, availability, dispatcher, handler, engine mutation, observation, ledger/scoring and invariants. No `bun test`, full check chain, live model provider, or fixed-seed dispatcher probe was run.
 
-| Parameter | Recorded value |
-|---|---|
-| Seed | `1 (fixed; used only for source-level control-flow/arithmetic reasoning)` |
-| Ruleset | `standard` |
-| Opening scenario | canonical standard opening (CANONICAL_OPENING_ID) |
-| Horizon | 365 days / 4 phases per day / 1,460 ticks |
-| Runtime re-probe | Not authorized — not performed |
+## Evidence legend
 
-## Documents read (contract §1)
-
-Direct reads of non-test Markdown at `lat.md/` root plus `README.md` and `CHANGELOG.md`, treating `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Domain docs consulted included providers.md, information-programs.md, compliance-trade.md, enterprise-economics.md, finance.md, finance-night.md, machinery-labor.md, livestock.md, livestock-systems.md, marketing-channels.md, scheduler.md, scoring.md, invariants.md, state-seams.md, entity-readiness-implementation.md and validity-evidence.md. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `lat search` returned no results in this environment, so `lat locate` and direct reads were used.
-
-## Shared source authorities inspected
-
-| Concern | Source-verified authority |
-|---|---|
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / schema | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants / observation | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-
-## Entity-specific source inspected
-
-`engine/food-safety.ts#residueTestRequired#residueTestOutcome#herdWithdrawalActive#traceabilityComplete#apiarySaleBlocked#RESIDUE_TEST_FEE_CENTS#RESIDUE_TEST_FINE_CENTS; tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries#runResidueTest#cancelResidueTest#clearHoneyResidue`
-
-## Checks performed
-
-- Every stale finding re-derived from current symbol locations; line numbers in findings refer to files as read on this re-run.
-- Single-registration / duplicate-name guard checked via `TOOL_BY_NAME`; provider schema checked via `exportToolSchemas` with `validationInputSchema ?? inputSchema`.
-- Callers searched for every named helper; a helper or new module without a live caller is reported as a finding (e.g. equipment-dealer H-1 residual).
-- Success and rejection branches traced to a persisted write or explicit no-op; fee/fine postings checked against `postLedgerEntry` and cash recomputation.
-- Stale findings resolved by source edits in recent commits are separated under 'Now-fixed items'; none is counted as an open gap.
-
-## Checks explicitly not performed
-
-- No fixed-seed public-dispatcher probe (operator authorization not given).
-- No `bun test`, `bun run check`, catalog/architecture/API gates or reference replay.
-- No live provider, season run or harvest-window feasibility simulation.
-- No modification of source, tests, config, `lat.md/`, prompts, golden/reference artifacts or folders outside the assigned deliverable folders.
-
-## Evidence labels used in this folder
-
-- **source-verified** — read directly from the cited current source file/symbol.
+- **source-verified** — read directly from the current source symbol and line.
 - **source-derived** — arithmetic or control-flow consequence of source, not executed.
-- **committed-artifact** — dated file, not runtime proof.
-- **historical** — prior report, preserved only as a pointer, never as status.
-- **runtime-probed** — none. No probe was run or claimed.
+- **committed-artifact** — a dated repository file; evidence of a past state, not proof of today's behavior.
+- **historical** — prior-report pointer only; cannot establish current status.
+- **runtime-probed** — a fixed-seed dispatcher probe. None were run on this re-run.
 
-## Contradictions with stale claims
+## Claim verification results
 
-- H-1: Agent-invocable residue test could not produce a positive screen and zeroed the fine — FIXED — source-verified — `tools/registry/food-safety-residue-lab.ts#runResidueTest` now computes `withdrawalActive` (:103-108) and passes it to `residueTestOutcome` (:128-135), so the 0.65 withdrawal risk can yield a RESIDUE outcome; it persists `fineCents: result.fineCents` (:142) and posts a once-per-lot 30,000c fine through the ledger (:168-201), with `fineCents` in `ignoredResultArgs` (:29). The engine constants RESIDUE_TEST_FEE_CENTS=1_500 and RESIDUE_TEST_FINE_CENTS=30_000 remain state-derived.
+| Claim | Source symbol / citation | Evidence class | Result |
+|---|---|---|---|
+| `residueTestRequired`/`residueTestOutcome` are not registered tools | `food-safety.ts#residueTestRequired:42`, `#residueTestOutcome:132`; registry has only three lab tools | source-verified | Confirmed — L-1 remains open |
+| Positive screen reachable and fine posted from state, once per lot | `food-safety-residue-lab.ts#runResidueTest:103-227` | source-verified | Confirmed — H-1 now-fixed |
+| `fineCents` caller-forgery blocked | `food-safety-residue-lab.ts#FORBIDDEN_RESULT_ARGS:24`, `ignoredResultArgs:33` | source-verified | Confirmed |
+| `cancel_residue_test` is a no-op on pending work | `food-safety-residue-lab.ts#cancelResidueTest:256-297` | source-verified | Confirmed — L-3 remains open |
+| Withdrawal window and apiary gate are live | `food-safety.ts#herdWithdrawalActive:54`, `#apiarySaleBlocked:517`; `observability.ts:1445`; `markets.ts:747` | source-verified | Confirmed functional |
+| Traceability gates every sale | `food-safety.ts#traceabilityComplete:310`; `registry-livestock-sales.ts:600` | source-verified | Confirmed functional |
+| Fee/fine post once and blocked lots are not counted | `ledger.ts#postLedgerEntry:141`, `accountBalanceCents:203`; `scoring.ts#computeNav:757`, `#scoreFarmRun:968` | source-verified | Confirmed functional |
+| Invariants survive tick / year boundary | `tick.ts#runTick:80` → `state/invariants.ts#assertStateInvariants:106` | source-verified | Confirmed wiring present |
+
+## Changes from prior audit
+
+- **H-1 resolved**: positive-screen generation, persisted fine and once-per-lot ledger posting are present in current `runResidueTest`; removed from open findings and retained as a now-fixed item.
+- **No regressions found** in the gates, observation, fee/fine posting or invariant wiring on the current tree.
+- **L-1 and L-3 re-confirmed** against current source and retained.
+
+## Runtime and economics
+
+No dispatcher probe was authorized or run, so no claim of runtime success is made. Fee (1,500¢) and fine (30,000¢) are rule-derived and post once from source; a fixed-seed season A/B would be required to establish economic viability, which remains **Not verifiable**.

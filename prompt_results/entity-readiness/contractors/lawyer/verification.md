@@ -1,27 +1,36 @@
-# Verification — Lawyer (re-run 2026-11-28)
+# Verification — Lawyer (paid specialist) (re-run 2026-11-28)
 
-Persona adopted (not probed): fixed seed `farmbench` (handler fallback), ruleset `standard`, shipped opening farm with the relevant herd/cash seam, horizon 365 days / 1,460 ticks / four phases. No dispatcher probe or model provider was run; runtime success is never claimed.
+## Method
 
-## Evidence labels and probe status
+Source-first audit of current `src/` (HEAD) and current `lat.md/`. Design docs were read first for intent; every claimed gap was then re-derived from the current owner of each symbol (split/moved symbols were traced to their live owner). No `bun test`, no full check chain, no live model provider and no fixed-seed public-dispatcher probe were run.
 
-- **source-verified** — read directly from current `src/farmbench/**` and `lat.md/` on 2026-11-28; line numbers are from that read.
-- **committed-artifact** — the 2026-11-27 files previously here were used only as candidate claims; each was re-checked and stale content replaced.
-- **runtime-probed** — none. No `bun test`, no full `lat check` chain, no fixed-seed public-dispatcher probe and no live model provider was run (no operator authorization).
-- **historical** — prior claims now resolved: none reported at High severity in the prior audit.
+**Persona parameters:** seed `rerun3-law-20261128` (recorded, not executed), current default ruleset/calibrated tables, opening scenario with a known counterparty and contract terms, horizon 365 days (yearIndex 0), lawyer engaged for contract topic. No dispatcher probe authorized.
 
-## What was re-verified
+Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-1. All named §4 symbols located with exact citations and callers searched (`consultation.ts`, `registry/consultation.ts`, `registry.ts`, `call-vet.ts`, `care.ts`, `lender.ts`, `finance-credit.ts`, `observe.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `invariants.ts`).
-2. Each stale finding accepted only if it still holds in current source; resolved findings removed from the open list and marked NOW-FIXED.
-3. Fee/lag/accuracy/bias/conflict profiles, brief/budget gates, settlement delta and freshness were re-derived from source.
+## Verification matrix
 
-## What was NOT established
+| Claim probed | Current source anchor | Result | Evidence |
+|---|---|---|---|
+| Lawyer identity 30,000c / 6-day / 0.84 / 0.03 / no conflict | consultation.ts:63-70 SPECIALISTS | Confirmed | source-verified |
+| Verdict state-derived and persisted | consultation.ts:119-128,597-599 | Confirmed | source-verified |
+| Verdict gates sale outlets | markets.ts:139,580,773; market-channels.ts:371 | Confirmed — LAW-05 resolved | source-verified |
+| All sale outlets gated | markets-specialty.ts; markets-tool-sell-spot.ts | Not gated — LAW-06 | source-verified |
+| Ready-reply advisory alert | consultation.ts:1251-1271 | Absent — S-03 | source-verified |
+| Cancellation fee receipt | consultation.ts:1312-1348 | Silent forfeiture — S-04 | source-verified |
+| Documented request name provider-visible | registry/consultation.ts:29-31 | Alias only — S-01 | source-verified |
+| Dispatcher path success | none | Not re-probed | runtime not probed |
 
-- No dispatcher reachability, tool-list delivery, replay success or 365-day terminal state is claimed.
-- Economic viability is **Not verifiable**; no season was run and neither the fee nor one seed establishes profitability.
-- No reply, fee posting, herd/field change or standing delta was observed at runtime; all statements are source-verified structural facts only.
+## Verdict reconciliation
 
-## Source-only structural certainties
+**Verdict: Partially functional.** Contract-review verdict, fee and lag are live and now gate several sale outlets; naming, ready alerts, silent forfeiture on cancel and two un-gated outlets remain.
 
-- `0.8 + score/250` (contractor), `clamp(0.6 + len/200, 0.5, 1)` brief quality, `confidence < 0.6 -> seek_second_opinion`, and `+/-1` settlement deltas are source-verified arithmetic.
-- A helper with no live caller (e.g. `request_consultation` as a provider-visible name, or the new `engine/livestock/call-vet.ts` export) is a source-verified structural finding.
+30,000c buys a review that can hold a sale until rebooked; season-level value is not proven by a single seed. No fixed-seed dispatcher probe was authorized.
+
+## Not-reproduced / resolved findings
+
+LAW-05: Contract-review verdict bound to one outlet only — now multi-outlet; S-02: Booking standing granted at request is now reversed on cancellation
+
+## Runtime status
+
+**Not re-probed.** No dispatcher run was authorized; source-derived arithmetic is used only where it proves an impossibility, never to claim runtime success. Any committed artifact cited in a stage doc is dated evidence, not proof of today's behavior.

@@ -1,47 +1,48 @@
-# Planting-window (calendar-timing) farmer — agent readiness v6 (source-only re-run)
+# Planting-window farmer — agent readiness v6
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were written 2026-11-27 20:11 and were re-derived by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads; every claimed gap below was re-opened in current source.
+Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
 
-**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` (default) · opening scenario: default/base opening state (not probed) · horizon 365 days (1460 ticks). Evidence classes: **source-verified**, **committed-artifact**; **historical** for prior text. No **runtime-probed** claim.
+Planting windows, soil-temperature/frost gates, damage/replant advice, insurance filing and heat-at-flowering are wired to live callers. A formerly High defect that let a caller override final-planting coverage is now FIXED; a Medium replant-advice truth defect and a Low stale-citation issue remain. No runtime success is claimed.
 
-## Overall verdict: Partially functional
+## Technical support
 
-- **Technical support:** Partially functional. GDD/soil-temperature/frost/final-planting curves, phenology, damage persistence, work-order execution and insurance settlement have live production callers. Residual gaps: a caller-supplied `finalPlantingOverride` still restores coverage after the deadline and suppresses the past-final warning (V28-01, High); `get_replant_advice` still lets a caller planting day steer the what-if verdict (V28-02, Medium); coverage-tool ownership citations are stale (V28-03, Low).
-- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day timing-season dispatcher probe was run; the committed reference year is unprofitable on seeds 1–3 (root README, committed-artifact) and does not prove this persona.
+**Functionally wired in current source.** `finalPlantingOverride` is now rejected with `VALIDATION_ERROR` at the work-order boundary and the past-final warning is unconditional (V28-01 fixed); `finalPlantingCoverage` still carries a dead `override` parameter with no live caller. `getReplantAdvice` still prefers caller truth (V28-02) and coverage-owner citations are stale (V28-03) (source-verified).
+
+## Economic result
+
+**Not verifiable, with one advisory-truth defect.** V28-02 can mislead replant decisions; the coverage penalty itself is now enforced. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (committed-artifact).
 
 ## Scope
 
-Seven stages of prompt 28 §3: orientation, window planning, planting execution, damage/replant, coverage protection, heat at flowering, profit. Fertility, pest control, harvest logistics and marketing are excluded except where a planting date changes them.
+Planting-timing strategy only; no fertility optimization, grain marketing or livestock. The calendar is the edge.
 
-## Severity counts (current)
+## Audit frame and evidence labels
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact** and **historical**; no claim is **runtime-probed** (no dispatcher probe, test chain, or live model provider was authorized).
+
+## Severity counts
+
+Open findings — Critical 0, High 0, Medium 1, Low 1. Findings now fixed in current source: **V28-01**.
 
 ## Stage documents
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Window planning | Partially functional | [stage-2-window-planning.md](stage-2-window-planning.md) |
-| 3 | Planting execution | Partially functional | [stage-3-planting-execution.md](stage-3-planting-execution.md) |
-| 4 | Damage and replant | Partially functional | [stage-4-damage-replant.md](stage-4-damage-replant.md) |
-| 5 | Coverage protection | Partially functional | [stage-5-coverage-protection.md](stage-5-coverage-protection.md) |
-| 6 | Heat at flowering | Fully functional by source | [stage-6-heat-flowering.md](stage-6-heat-flowering.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 | [stage-2-window-planning.md](stage-2-window-planning.md) | Fully functional |
+| 3 | [stage-3-planting-execution.md](stage-3-planting-execution.md) | Fully functional |
+| 4 | [stage-4-damage-replant.md](stage-4-damage-replant.md) | Partially functional |
+| 5 | [stage-5-coverage-protection.md](stage-5-coverage-protection.md) | Partially functional (Low doc drift) |
+| 6 | [stage-6-heat-flowering.md](stage-6-heat-flowering.md) | Fully functional |
+| 7 | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
 
 ## Top open issues
 
-1. **V28-01 (High)** — `finalPlantingOverride` is accepted from caller input (`registry-work-order-planting.ts:988-995`), stored in effectData (`:1068`) and passed to `finalPlantingCoverage`, which returns `covered` unconditionally when override is true (`timing-curves.ts:974`); the `FINAL_PLANTING_VOID_FACTOR` 0.7 penalty is skipped (`crop-completion.ts:768-775`) and the past-final warning is suppressed (`registry-work-order-planting.ts:259-267`).
-2. **V28-02 (Medium)** — `get_replant_advice` prefers caller `plantingDay` over `stand.plantingDay` for the trigger verdict (`observability.ts:2469-2483`) and caller-shaped `rainMmLast48h` over `crustRain48hMm` (`:2485-2488`).
-3. **V28-03 (Low)** — Coverage tools cited under stale owners: `file_acreage_report` is in `finance.ts:1280` (not `insurance.ts`), `get_insurance_status` in `observe.ts:1134`, `activate_work_order` in `scheduler.ts:335`.
+- **V28-02 (Medium):** get_replant_advice lets a caller planting day and rain override persisted stand truth
+- **V28-03 (Low):** coverage tools cited under stale registry owners in prompt/doc map
 
-## Now-fixed / re-verified fixed items
+## Now-fixed items
 
-- None of the prior V28 findings were resolved in current source. All three were re-opened and remain as stated above (**source-verified**).
+- **V28-01 (was High):** caller final-planting override is now rejected; coverage penalty enforced
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

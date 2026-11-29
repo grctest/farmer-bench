@@ -1,22 +1,21 @@
 # Stage 7 — Profit — ration-and-FCR farmer
 
-**Stage verdict: Not verifiable.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Not verifiable (source-only).** Evidence: **source-verified** mechanism, **committed-artifact** baseline; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `computeNav` / `scoreFarmRun` | read-only scoring | scoring.ts:757,968 | NAV over feed costs, inventory and herd value | year boundary | nav breakdown | source-verified |
-| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no ration/FCR lane | committed baseline | no scored-vs-unscored delta | committed-artifact |
+| Gate | Status | Evidence | Label |
+|---|---|---|---|
+| Settled and durable | source-supported | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#computeNav`, `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Persona counterfactual | lane exists, proxy only | `validity/persona-lanes.ts:42,131,146`; `lifecycle-drivers-environmental.ts:1746`; `scenario-library.ts:847` | source-verified + committed-artifact |
+| Feed conversion priced into NAV | partially | `evaluateRation` reaches gain; FCR readout has no caller (RF-04) | source-verified |
 
 ## Complete trace
 
-Feed purchases, storage loss, treatment cost, weight/condition, mortality and product settlement are bookable, but no lane varies ration scoring. Technical feed mechanics do not establish feed-conversion profitability. RF-02 is raised here.
+Feed purchases, storage loss, treatment cost, weight/condition, mortality, product/cull settlement and NAV reconcile through the ledger/scoring seam. The prior RF-02 lane sub-claim is **RESOLVED**: `v6-ration-fcr-farmer` is registered and runnable, but it is an admitted 90-day `proxy:true` synthetic-lot lane and does not price feed conversion. Technical support is reported separately from economics; no seed-1 or generic-reference profitability claim is made.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **RF-02 (High, design) — no persona counterfactual.**
+- **RF-02 — RESOLVED** (named proxy lane now exists; FCR economics still not priceable from source).
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

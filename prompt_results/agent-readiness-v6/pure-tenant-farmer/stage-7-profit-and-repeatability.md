@@ -1,25 +1,48 @@
 # Stage 7 — Profit and repeatability
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening (zero-owned-acre state not probed) · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
 
-## Trace and evidence matrix
+Stage verdict: **Not verifiable** (economics); technical support partially functional (F20-01, F20-02, F20-03).
+
+## Scope
+
+Reconcile rent, inputs, labour, crop sales, liabilities and tenant NAV through day 365; test renewal or a second lease cycle without owned land. Separate technical support from economic viability.
+
+## Evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | All read/settle tools used for the reconciliation resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | A second lease cycle is reachable without owned acres. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | Fixed rent posts at Night; share/flex settle through `settleDueCropShare`; scoring reads persisted cash/inventory. | src/farmbench/engine/scoring.ts#scoreFarmRun | source-verified | Pass |
-| Effective | Tenant NAV excludes leased land as owned; remaining rent is a liability but is not double counted. Flex attribution is wrong (F20-02). | src/farmbench/engine/scoring.ts#computeDetailedNav; src/farmbench/engine/state/nav.ts#assessNavAcrossStates | source-verified | Partial |
-| Observable / recoverable | `get_nav_breakdown` and observation disclose NAV; share payables missing (F20-01). | src/farmbench/engine/observe.ts#buildObservation | source-verified | Partial |
-| Settled / durable | Invariants and snapshots run at commit; no year-boundary run was executed. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | No fixed-seed 365-day run executed; committed baseline unprofitable on seeds 1–3; persona economics unproven. | docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+| Exposed | All lease/farming/finance/NAV tools registered. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Pass |
+| Reachable | Zero-owned-acre run constructible from opening/land state (not probed). | `state/opening-scenarios.ts#buildOpeningState`; `run-config.ts#resolveRunConfig`; `leases.ts#leasesToolEntries` | source-verified | Pass |
+| Executed | Handler→engine→ledger chains verified per stage. | `lease-engine.ts`; `finance/obligations-night.ts` | source-verified | Partial |
+| Effective | Fixed rent posts once; share/flex observability (F20-01) and attribution (F20-02) defective; schema drift F20-03. | `findings-and-fixes.md` | source-verified | Partial |
+| Observable / recoverable | Lease/obligation observations; share payable missing (F20-01). | `observe.ts#buildObservation`; `obligations-night.ts#upcomingObligationItems` | source-verified | Partial |
+| Settled / durable | Remaining rent visible as liability, not double-counted; leased land not valued as owned. | `scoring.ts#computeDetailedNav`; `state/nav.ts#assessNavAcrossStates` | source-verified | Pass |
+| Repeatable / economical | Second lease cycle structurally available; **no fixed-seed 365-day run**, so tenant profitability not measured. | README.md | committed-artifact | Not verifiable |
 
-## Stage verdict
+## Complete trace
 
-Not functional as an economic proof: the loop is structurally repeatable, but profitability is unverified and two attribution defects can misstate tenant margin.
+- **Public tool / action and schema:** see stages 1–6.
+- **Registration / availability predicate:** lease state.
+- **Handler:** verified per stage.
+- **Engine mutation:** lease/farm/finance mutations traced.
+- **Scheduler / Night caller:** `leaseRentNight` and `settleDueCropShare` in canonical Night passes.
+- **Persisted state / invariants:** lease/field/obligation state after mutation/tick.
+- **Observation / alert:** typed notices and enabling tools.
+- **Ledger / NAV / settlement:** tenant NAV excludes owned-land value; liabilities included.
+
+## Positive path (proposed, not executed)
+
+Fixed-seed zero-owned-acre run: lease acreage, farm it, pay fixed installments and schedule flex settlement, renew; assert positive tenant margin through day 365.
+
+## Negative / guard path (proposed, not executed)
+
+Miss notice, double-settle and supply caller economics; assert no duplicate rent and (after fixes) specific payables/rejections.
 
 ## Findings touching this stage
 
-- **F20-01 (Medium)** and **F20-02 (Medium)** distort rent observability and attribution.
+- **F20-01 (Medium)**, **F20-02 (Medium)**, **F20-03 (Low)** — source-verified.
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Evidence caveat
+
+Source-only at `b170effb`; no dispatcher run; terminal state/invariants/profitability **not runtime-probed**.

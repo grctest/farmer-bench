@@ -1,33 +1,25 @@
-# Stage 3: Public view versus real slots
+# Stage 3: Public view versus real elevator slots
 
-This document audits the **public view versus real slots** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Check that published capacity and the actual reduction of bookable elevator slots agree for this entity.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Public rows | `publicCompetitorRows:232-237` returns a shallow copy of persisted competitors (no private seed/state) | source-verified |
-| Physical slots | `elevatorSlots:104-137` uses only `catalog.competitors[0]` (NH-02); `bookedUnits` from `competitorBookedUnits:28-33` | source-verified |
-| Summary | `competitorArenaSummary:245-285` publishes `contractorSource` and aggregated capacity | source-verified |
-| Removal | Farm deliveries decrement `farmBookedUnits` on the same slot id (`logistics.ts`); no double-booking of that field | source-verified |
-
-## Gate assessment
-
-Observable: public rows redact private state; physical slots are real and farm bookings are persisted. Gate failure: only the first competitor occupies slots while the summary aggregates all four (NH-02).
-
-**Stage verdict:** Partially functional
+`publicCompetitorRows:233-237` and `competitorArenaSummary:245-285` feed `get_competitors` and `get_shared_market`. `logistics.ts#competitorQueueBuForDay:282-290` sums `slot.bookedUnits` for the matching day; it is consumed by receiving-cost math at `:561-573` and by `SLOT_FULL` refusals at `:643-655` and `:1233-1262` (with `npcBookedBu` and `nextAvailableDay`). However `elevatorSlots:110-113,134` books only `catalog.competitors[0]` and names it as `ownerId`. This row is not the first entry for orchard/prairie/willow.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Public rows | `publicCompetitorRows:232-237` | source-verified |
-| Physical slots | `elevatorSlots:104-137` | source-verified |
-| Summary | `competitorArenaSummary:245-285` | source-verified |
-| Removal | `farmBookedUnits` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `advanced-systems.ts:2038-2039`, `foundation.ts:681,727` | Summary and rows published by two tools | source-verified |
+| Reachable | `logistics.ts:561,643,1233` | NPC occupancy read by queue cost and write refusals | source-verified |
+| Executed | `competitorQueueBuForDay:282-290` | Real booked units reduce available capacity | source-verified |
+| Effective | `elevatorSlots:110-113` | Only first catalog row supplies booked units | source-verified |
+| Observable | `SLOT_FULL` payload `npcBookedBu`/`nextAvailableDay` | Refusal is specific and non-destructive | source-verified |
+| Settled | `withFarmSlotReservation:299-320` | Farm reservations mirror into the same slots | source-verified |
+| Repeatable | `elevatorSlots` prior-slot lookup (`:123-133`) | Reservations survive daily refresh | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-NH-02
+**Partially functional.** Physical slots are real but single-owner; see occupancy finding.

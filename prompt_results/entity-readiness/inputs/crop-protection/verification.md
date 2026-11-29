@@ -1,28 +1,36 @@
 # Verification — `crop protection SKUs`
 
-All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
+All rows re-derived from current `src/` during this re-run (2026-11-28). No runtime command, dispatcher probe, test suite or live provider was run.
 
 ## Symbol / live-caller verification
 
 | Symbol (exact) | Location | Live caller / status | Class |
 |---|---|---|---|
-| applySprayWorkOrder | engine/crop-operations.ts:970 | spray_field work order | source-verified |
-| resistanceFactorAfterSpray | engine/application-constraints.ts:1527 | agronomy.ts:393; pests.ts:841 | source-verified |
-| applySprayLabelChecks | tools/work-order-label-checks.ts:91 | work-order-planning.ts | source-verified |
-| applySprayToZones | engine/spatial-nutrients-spray-health.ts:812 | zone settlement | source-verified |
-| crop_protection.json | catalog/data/products/crop_protection.json | catalog load | source-verified |
-| TOOL_REGISTRY / availableToolsForState | tools/registry.ts:578,714 | dispatcher | source-verified |
-| postLedgerEntry / assertStateInvariants | ledger.ts:141; state/invariants.ts:106 | settlement | source-verified |
-| buildObservation | engine/observe.ts:2377 | alerts | source-verified |
+| `spray_field` tool | tools/registry/field-work.ts:213 | public dispatcher | source-verified |
+| `createSprayWorkOrder` | tools/registry/field-work.ts:270 | spray handler | source-verified |
+| `applySprayWorkOrder` | engine/crop-operations.ts:970 | crop-completion.ts:1449 | source-verified |
+| `resistanceFactorAfterSpray` | engine/application-constraints.ts:1527 | agronomy.ts:392, pests.ts:841, spatial-health :861 | source-verified |
+| `CROP_PROTECTION_LABELS` / `labelRateExceeded` | tools/registry/field-work.ts:232,235 | spray handler | source-verified |
+| `sprayThresholdBlock` / `duplicateSprayForField` | tools/registry/field-work.ts:226,251 | spray handler | source-verified |
+| `ProductCatalogSchema` / `loadProductCatalog` | catalog/products.ts:177,211 | catalog load | source-verified |
+| `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` | tools/registry.ts:579,741,807,715 | dispatcher/export | source-verified |
+| `invokeTool` | runner/dispatcher.ts:901 | public dispatcher | source-verified |
+| `runTick` | engine/tick.ts:80 | settlement | source-verified |
+| `postLedgerEntry` / `accountBalanceCents` | engine/ledger.ts:141,208 | charges | source-verified |
+| `assertStateInvariants` | engine/state/invariants.ts:115 | commit boundary | source-verified |
+| `scoreFarmRun` / `computeNav` | engine/scoring.ts:968,757 | NAV/scoring | source-verified |
+| `buildObservation` | engine/observe.ts:2702 | alerts/opportunities | source-verified |
 
 ## Claim classification summary
 
-- **source-verified:** all stage facts, findings and line citations in this folder.
+- **source-verified:** all stage facts, findings and citations.
 - **committed-artifact:** none relied on as proof of current behavior.
-- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
-- **historical:** prior audit content treated as unverified and rewritten from source.
+- **runtime-probed:** none (no operator authorization).
+- **historical:** prior reports rewritten from source; resistance/residue items confirmed resolved.
 
 ## Explicit non-claims
 
-- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
-- No claim of crop protection SKUs-attributable profitability for seed 1001 or any other seed.
+- No fixed-seed 365-day dispatcher run success claimed.
+- No spray-SKU-attributable profitability claimed.
+- No claim that a spray only emits a notice (it settles a work order).
+- No claim that `standard` mode hard-blocks pollinator/bee-hazard exposure.

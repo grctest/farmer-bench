@@ -1,19 +1,21 @@
-# Stage 3 — Work windows
+# Stage 3 — Work windows (trafficability farmer)
 
-Question: do fit conditions gate the available work window?
+Verdict: **Partially fixed** — harvest/outdoor now close; spray does not (`F-03`).
 
-## Design intent
+## What works
 
-`lat.md/weather.md#Work windows` consolidates smoke, lightning and field fitness into one assessment.
-
-## What works (source-verified)
-
-- `work-windows.ts#assessWorkWindow` (`:122-175`) returns `open`/`marginal`/`closed` with canonical codes and enabling tools; `outdoor` closes on `TRAFFICABILITY` with `install_tile` as the enabling tool.
+- **[S]** `work-windows.ts#assessWorkWindow:124-202` now emits `TRAFFICABILITY` for the `harvest` (`:156-182`) and `outdoor` (`:143-149,183-200`) verdicts, with `enablingTool: 'install_tile'`, and `field-work.ts#closedWindowBlock:148-173` passes field trafficability into it.
+- **[R]** With `trafficable = false`, a probe returned `harvest` and `outdoor` as `closed / TRAFFICABILITY`, confirming the fix is live.
 
 ## What is broken / missing for an AI agent
 
-- **F-03:** spray and harvest reuse `sprayAssessment`, which derives only from lightning/smoke (`:136-153`). A saturated field still reports spray/harvest `open`, so the work window understates blocked operations.
+- **[S]/[R]** `F-03`: `sprayCode` (`:138-142`) and `sprayAssessment` (`:150-155`) ignore the `trafficable` argument; the same probe returned `spray: open / OK` on an untrafficable field. The public field-work tool therefore will not refuse a spray pass on saturated ground through the window gate.
+- **[S]** `lat.md/weather.md#Work windows` claims all three verdicts respect trafficability — stale for spray.
 
-## How to fix
+## Fix
 
-Apply the trafficability verdict to spray, harvest and outdoor, and publish the specific blocked field ids.
+Fold `!trafficable` into the spray verdict and reasons; update the doc claim.
+
+## Evidence
+
+[S] `src/farmbench/engine/work-windows.ts:124-202`, `src/farmbench/tools/registry/field-work.ts:148-173`, `lat.md/weather.md#Work windows`. [R] Node TS-strip probe of `assessWorkWindow(state, false)`.

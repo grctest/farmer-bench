@@ -5,12 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: wear `min(5, hours×wearFactor×0.1×weatherMultiplier)` | `engine/machinery.ts#applyMachineWear:232-255` |
-| source-verified: mud ×2.5, frost ×1.6, forced ×1.5, cold factor 2 vs 0.5 | `engine/machinery.ts#weatherWearMultiplier:152` |
-| source-verified: grounding below 40 | `engine/machinery.ts#machineGrounded:578`, `#GROUNDED_CONDITION:509` |
-| source-verified: 14 L/h against 250 L tank | `catalog/data/equipment.json`; `engine/machinery.ts#machineFuelBurnL:1280` |
+| --- | --- |
+| source-verified: `wearPoints = min(5, hours × wearFactor × 0.1 × weatherMultiplier)` | `machinery.ts#applyMachineWear:232-245` |
+| source-verified: mud ≥0.85 → 2.5; frozen <2 °C → 1.6; forced → 1.5 | `machinery.ts:132-170` |
+| source-verified: cold-season wearFactor 2 / warm 0.5 | `machinery.ts` wearFactor inputs |
+| source-verified: `GROUNDED_CONDITION = 40` stops work | `machinery.ts:509,578,286` |
+| source-verified: `machineFuelBurnL` debits 14 L/h against 250 L tank | `machinery.ts#machineFuelBurnL:1280`; `equipment.json:40,55` |
 
-## Trace
+## Full implementation trace
 
-Weather is read from persisted `DailyWeather`; `applyMachineWear` caps at 5 points and recomputes resale from the stable basis. A trafficability/grounding gate refuses work before hours are consumed, and `machineFuelBurnL` debits 14 L/h against the 250 L tank. Night publishes wear, reserve and grounded notices with `refuel`/`repair_machine` enabling tools. No free work completes on a grounded or empty machine. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** Work-order tools; observation exposes trafficability.
+
+**Registration/availability.** Trafficability gate is handler-side and state-derived.
+
+**Handler → engine mutation.** `applyMachineWear` writes condition; `machineWorkRateFactor` returns 0 below 40; `machineGrounded` refuses bind.
+
+**Scheduler/Night.** A machine crossing 40 mid-order pauses with `MACHINE_GROUNDED`; dry tank pauses before wear/hours.
+
+**Persisted state/invariants.** Condition, tank, engine hours; invariant bounds.
+
+**Observation/alert.** `get_machinery_status`, trafficability alerts, pause reasons.
+
+**Ledger/NAV/settlement.** Wear changes condition → resale/NAV basis; no cash effect.
+
+## Conclusion
+
+Best/worst field conditions feed real wear and grounding. Evidence class: **source-verified**; no dispatcher probe.

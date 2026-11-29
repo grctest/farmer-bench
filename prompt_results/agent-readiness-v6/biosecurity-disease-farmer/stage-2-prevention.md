@@ -1,37 +1,40 @@
-# Stage 2 — Prevention
+# Stage 2 — Prevention (Biosecurity and reportable-disease farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 2. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/herd-health.ts#herdHealthToolEntries, tools/registry/predation.ts#predationToolEntries; schema: vaccinate and diagnostic take herdId; predation actions take site/method ids | source-verified |
-| Reachable | Partially functional | livestock/predation domains; M/A/E | source-verified |
-| Executed | Partially functional | vaccinateHerd (engine/livestock-disease.ts), installPredatorControl/checkBarnHygiene/chooseDisposalMethod (engine/predation.ts); Night caller: advancePredationNight via createLaborSystem (engine/labor-system.ts) | source-verified |
-| Effective | Partially functional | Vaccine efficacy, hygiene, disposal method and predation introduction multipliers feed disease risk | source-verified |
-| Observable and recoverable | Partially functional | Alerts derive from disease state; source symbols: tools/registry/herd-health.ts#herdHealthToolEntries, tools/registry/predation.ts#predationToolEntries | source-verified |
-| Settled and durable | Partially functional | No direct cash; prophylaxis cost via task settlement; state/invariants: Disease state persisted on herd | source-verified |
-| Repeatable and economical | Partially functional | All named helpers exist; predation Night caller is live for owner-only farms via createLaborSystem. A paid task is not itself proof of immunity (efficacy is state-derived). source-verified. | source-verified |
+- **Public tool/action:** husbandry_task task=vaccinate (M/A/E), schedule_health_programme / run_herd_diagnostic (M/A/E), manage_predation (M/A/E) register/install/hygiene/dispose
+- **Registration / availability / phase:** Livestock + predator-control domains; operator qualification gate
+- **Handler → engine mutation:** herd-health.ts#herdHealthToolEntries and predation.ts#predationToolEntries → livestock-disease.ts#vaccinateHerd and predation.ts#installPredatorControl
+- **Scheduler / Night caller:** advancePredationNight and Night disease passes via createLaborSystem
+- **Persisted state and invariants:** disease/predation state; efficacy persisted through vaccineEfficacy
+- **Observation / alert:** herdDecisionProjection and namedDeadlines surface due prevention work
+- **Ledger / NAV settlement:** task cost posted once; no private immunity credit invented
+- **Exact source symbols:** tools/registry/herd-health.ts#herdHealthToolEntries; tools/registry/predation.ts#predationToolEntries; engine/livestock-disease.ts#vaccinateHerd; engine/predation.ts#advancePredationNight
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | husbandry_task task=vaccinate, schedule_health_programme, run_herd_diagnostic, manage_predation register/install/hygiene/dispose (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | vaccinate and diagnostic take herdId; predation actions take site/method ids | source-verified |
-| Registration entry (exactly one) | tools/registry/herd-health.ts#herdHealthToolEntries, tools/registry/predation.ts#predationToolEntries | source-verified |
-| Availability predicate | livestock/predation domains; M/A/E | source-verified |
-| Handler | vaccinateHerd (engine/livestock-disease.ts), installPredatorControl/checkBarnHygiene/chooseDisposalMethod (engine/predation.ts) | source-verified |
-| Engine mutation | Vaccine efficacy, hygiene, disposal method and predation introduction multipliers feed disease risk | source-verified |
-| Scheduler / Night caller | advancePredationNight via createLaborSystem (engine/labor-system.ts) | source-verified |
-| Persisted state and invariants | Disease state persisted on herd | source-verified |
-| Observation / alert | Alerts derive from disease state | source-verified |
-| Ledger / NAV settlement | No direct cash; prophylaxis cost via task settlement | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-All named helpers exist; predation Night caller is live for owner-only farms via createLaborSystem. A paid task is not itself proof of immunity (efficacy is state-derived). source-verified.
+- **Exposed:** single registration per preventive action/alias.
+- **Reachable:** livestock/predation domains and operator checks apply.
+- **Executed:** handlers call real engine mutations; Night passes run.
+- **Effective:** vaccine efficacy and barn hygiene move persisted risk.
+- **Observable and recoverable:** status/alerts disclose due sessions and enabling tools.
+- **Settled and durable:** costs settle once; invariants survive the tick.
+- **Repeatable and economical:** second cycle works; guard paths reject unsafe input (source-derived).
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

@@ -1,17 +1,19 @@
 # `organic` — FarmBench individual-entity readiness audit (re-run)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional.**
 
-- **Technical support: Partially functional.** Enrolment, fee, record and audit/suspension gates, and sale-time premium resolution are source-wired across crop/livestock/specialty outlets. The observation sales view computes `recordsComplete` with a bare counter that contradicts the sale gate; evidence-free records post OK; the premium is prorated by sale units; and the 3-year premium is unreachable in a 365-day run (honestly disclosed).
-- **Economics: Not verifiable at runtime.** A source-derived impossibility (18% premium cannot fire in one run) is proven; no fixed-seed run was executed.
+- **Technical support: Partially functional.** Enrolment, record filing, the seeded audit/suspension path and the sale-time premium gate are source-wired across all sale outlets. Observation uses a different `recordsComplete` rule, and evidence-free record calls still post a bare counter.
+- **Economics: Not verifiable at runtime.** Published terms: 18% premium, 3,000¢/acre fee, 1 annual record(s), 25% audit, 3 transition year(s) (`certifications.json:8-32`). No paired fixed-seed run or dispatcher probe was executed. Reachability: UNREACHABLE in 365 days: transition_years 3 → certifiedAt = start+1,095 days; disclosed by CONFIRM_REQUIRED and reachableThisRun:false. Not a defect under this prompt.
 
 ## Persona / evidence record
 
-Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); horizon 365 days (yearIndex 0, days 1–365). Source-first. No dispatcher probe, `bun test`, full check chain, or provider. **source-verified** = current `src/`/`lat.md/` read; **committed-artifact** = shipped catalog/design rows as dated evidence; **runtime-probed** = none; **historical** = prior audit only for ID continuity.
+Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
 ## Entity under audit
 
-`organic` — USDA Organic: 3-year transition, 18% premium, 3,000¢/acre, 1 annual record, 25% audit probability, 15 eligible crops (`catalog/data/certifications/certifications.json:4-32`, committed-artifact; `ORGANIC_TRANSITIONAL_DEFINITION` at `certifications.ts:29-41`). `certificationUnreachableThisRun` (`certifications.ts:176-181`) is true for any start day 1–365 (`3×365 > 365−day`).
+`organic` — USDA Organic, category `organic`, 18% premium, 3,000¢/acre, 1 annual record(s), 25% audit, 3 transition year(s). Eligible crops: 15 named field crops (`certifications.json:8-32`).
 
 ## Stage index
 
@@ -29,7 +31,7 @@ Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre 
 ## Other deliverables
 
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions, now-resolved items.
-- [verification.md](verification.md) — evidence labels and limitations.
+- [verification.md](verification.md) — evidence labels, verification scope and limitations.
 
 ## Design-map documents consulted
 

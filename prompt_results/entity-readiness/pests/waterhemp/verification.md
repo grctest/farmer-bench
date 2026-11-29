@@ -1,59 +1,50 @@
-# Verification — waterhemp
+# Verification — Waterhemp (`waterhemp`)
 
-## Method
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
-Source-first re-audit of the current checkout on 2026-11-28. Design intent read from every non-test Markdown directly under `lat.md/` (notably `precision-agronomy.md`, `crops.md`, `weather.md`, `compliance-trade.md`, `enterprise-economics.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`) plus root `README.md` and `CHANGELOG.md`. No `plans/`, `deferred/`, `bun test`, full check chain or live model provider. Findings were formed from direct current-source reads before consulting the dated predecessor pack. Semantic `lat search` returned no results (no API key), so `lat locate`/direct reads were used.
+## What was read (current source, direct reads)
 
-## Persona / evidence basis
+- `src/farmbench/engine/pests.ts` (full, 1–850): profiles, `profileForCropState`, `sclerotiniaDiseasePressure`, `pestObservationAlerts`, `pestSettlementEconomics`, pressure math and the five advisory helpers.
+- `src/farmbench/engine/agronomy.ts` (300–480, 480–660, 930–990, 1100–1175, 1438–1472): `fieldMoaResistance`, `weedCompletionCharges`, `pestPressureComponents`, `fieldPestQuality`, nightly seedbank and pressure persistence.
+- `src/farmbench/engine/crop-completion-harvest.ts` (790–905, 900–1110, 1109–1178): dedicated wheat/barley, potato, corn/soy and dry-bean harvest branches; `settledValueFactor`; `pestEconomics`.
+- `src/farmbench/engine/crop-zones.ts` (1480–1529): `diseaseInfectionPressure` via `profileForCropState`.
+- `src/farmbench/engine/crop-completion.ts` (interface at :99): `settledPestProfileId` declaration only.
+- `src/farmbench/engine/application-constraints.ts` (:1420–1554): weed economics, blocking species, seedbank-after-control, resistance constants and update.
+- `src/farmbench/engine/beneficials.ts` (:18–62, :260–368): target profiles, release gate and suppression math.
+- `src/farmbench/engine/wildlife.ts` (:300–339, :455–509): economic threshold floor and `wildlifeFieldFactor`.
+- `src/farmbench/engine/soil.ts` (`advanceWeedSeedbank`), `crop-quality.ts` (:1288–1332), `drying.ts` (`mycotoxinRiskIndex`), `observe-alerts.ts` (:1048–1068), `observe-views.ts` (:2693), `field-work-advisory.ts` (full advisory block), `state/invariants.ts` (:583–604), `scoring.ts`, `tick.ts`.
+- `src/farmbench/tools/registry/field-work.ts` (:200–274, :441–695, :1339–1390), `field-work-resistance.ts` (:80–169), `registry.ts` (:270–359, :575–645), `observability.ts`, `field-work-advisory.ts`.
+- `lat.md/precision-agronomy.md` (full), `CHANGELOG.md` (head), root `README.md`; `lat.md/tests/**`, `.cache/**`, `plans/`, `deferred/` excluded.
 
-Seed `3` (documentation only), `standard` ruleset, canonical opening scenario, 365-day horizon. **No dispatcher probe was authorized**; every claim is `source-verified` or `historical`, never `runtime-probed`. `committed-artifact` applies to dated `lat.md`/test/pack text, which does not prove today's runtime.
+## Caller classification (source-verified)
 
-## Files and symbols read (current source)
+| Helper | Production caller | Classification |
+|---|---|---|
+| `pestDegreeDayPressure` | none | advisory/dead |
+| `pestDailyGrowth` | none | advisory/dead |
+| `pestLossBand` | `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075` | live settlement |
+| `pestTreatmentDecision` | `pests.ts#pestObservationAlerts:389`, `field-work-advisory.ts:163` | live advisory/alerts |
+| `projectResistanceTrajectory` | `agronomy.ts#fieldMoaResistance:332` | live settlement input |
+| `economicThresholdPressure` | `pests.ts:616`, `wildlife.ts:318` | live |
+| `diseaseInfectionPressure` | `crop-zones.ts:1505`, `pests.ts:556` | live |
+| `sclerotiniaDiseasePressure` | `crop-completion-harvest.ts:947`, `observability.ts:625,2580` | live |
+| `weedSeedBankEntryAfterControl` | tests only (`crop-protection-harvest-settlement.test.ts:60-76`) | dead in production |
+| `settledPestProfileId` | written only in two tests; read at `crop-completion-harvest.ts:1067` | unwired seam |
 
-- `src/farmbench/engine/pests.ts` — `PEST_PROFILES` (98-254), `profileForCropState` (264-311), `sclerotiniaDiseasePressure` (319-340), `pestObservationAlerts` (352-404), `pestSettlementEconomics` (423-442), `pestDegreeDaysForDay` (445-467), `leafWetnessHours` (473-498), `diseaseInfectionPressure` (504-540), `pestDegreeDayPressure` (543-564), `pestTreatmentDecision` (583-639), `economicThresholdPressure` (642-679), `pestDailyGrowth` (682-731), `pestLossBand` (755-807), `projectResistanceTrajectory` (815-850).
-- `src/farmbench/engine/agronomy.ts` — `fieldMoaResistance` (301-405), `weedCompletionCharges` (412-439), `fieldPestSuppression` (441-453), `pestPressureComponents` (494-555), `fieldPestQuality` (558-634), telemetry write (1471-1472).
-- `src/farmbench/engine/crop-zones.ts` — `leafWetnessHours` (1476), `profileForCropState` (1489), `diseaseInfectionPressure` (1500).
-- `src/farmbench/engine/crop-completion.ts` — `diseasePressure` init (1920), crop branches (1978-2083), `settlementProfile`/`pestEconomics` (2185-2202), `settledPestProfileId` read (2190).
-- `src/farmbench/engine/application-constraints.ts` — `weedToolDecision` (733), `WEED_TOOL_ECONOMICS` (1428), `weedPassChargeCents` (1446), `BLOCKING_WEED_SPECIES` (1463), `weedSeedBankEntryAfterControl` (1496), `resistanceFactorAfterSpray` (1516+).
-- `src/farmbench/engine/beneficials.ts` — `BENEFICIAL_PROFILES` (24-57), `beneficialFieldFactor` (268), `beneficialTargetsCrop` (304), `cropRelevantBeneficialSuppression` (320), `beneficialSuppression` (345).
-- `src/farmbench/engine/wildlife.ts` — `economicThresholdPressure` uses (332,450), `wildlifeFieldFactor` (430).
-- `src/farmbench/engine/soil.ts#advanceWeedSeedbank` (1134); `tools/registry/field-work-advisory.ts#pestProfileForCrop:100`, `#pestEpidemiologyAdvice:107`; `tools/registry/field-work.ts#scout_field:397-510`; `engine/observe-views.ts:2952`; `engine/observe-alerts.ts:1515`; `engine/state/invariants.ts:500`; `engine/tick.ts#runTick`; `engine/scoring.ts#scoreFarmRun`; `tools/registry.ts#availableToolsForState:714-730`.
+## Cross-checks performed
 
-## Caller searches (source-verified)
+- Source mtimes confirm `agronomy.ts` (2026-11-28 18:50), `crop-completion-harvest.ts` (17:56), `crop-zones.ts` (17:44), `wildlife.ts` (18:49), `observe.ts` (17:21), `soil.ts` (18:51) and `field-work.ts` (19:05) were all modified **after** the predecessor pack (2026-11-28 04:51–04:55), so no predecessor claim was accepted without re-derivation.
+- No duplicate tool registration: `registry.ts:635-645` throws on duplicate names at construction.
+- No caller-supplied efficacy/cost argument exists in `spray_field` required/optional args (`registry.ts:281-285`, `field-work.ts:213-274`).
+- `PEST_PROFILES` bands match the prompt values for this entity; provisional entries carry `provisional: true` and are excluded from settlement by `profileForCropState:294-295`.
 
-| Symbol | Result |
-|---|---|
-| `pestDegreeDayPressure` | zero callers in `src/` or `tests/` |
-| `pestDailyGrowth` | zero callers in `src/` or `tests/` |
-| `pestLossBand` | `pests.ts#pestSettlementEconomics:428`, `pests.ts#pestTreatmentDecision:623` (live) |
-| `projectResistanceTrajectory` | `agronomy.ts:333` (live) |
-| `pestTreatmentDecision` | `pests.ts:389`, `field-work-advisory.ts:163` (live) |
-| `economicThresholdPressure` | `wildlife.ts:332,450` (live) |
-| `pestSettlementEconomics` | `crop-completion.ts:2198` (live) |
-| `diseaseInfectionPressure` | `crop-zones.ts:1500` (live) |
-| `sclerotiniaDiseasePressure` | `crop-completion.ts:2070`, `observability.ts:625,2580` (live) |
-| `weedSeedBankEntryAfterControl` | tests only; no production caller |
-| `settledPestProfileId` | read at `crop-completion.ts:2190`; **no engine writer** |
+## Checks deliberately not performed
 
-## Profile arithmetic (source-verified)
+- `bun test`, the full `lat check`/check chain, a dispatcher probe and any live model provider — the prompt forbids them without explicit operator authorization and the audit is source-only.
+- No claim of runtime success is made. Source arithmetic is used only to establish dead callers, missing writers and mismatched bands.
 
-weed, `cropIds: [corn, corn_early, soybean]`, 10/35 °C, 250 DD, no wetness threshold, 1,800¢/acre, 0.85 efficacy, 0.30 max loss The degree-day, leaf-wetness and infection formulas are bounded and seeded by weather/field history in `crop-zones.ts`. In `agronomy.ts#pestPressureComponents` the live guild growth is hash-seeded with efficacy 0 and the profile only selects which guild counts and whether the stage is susceptible.
+## Verdict reconciliation
 
-## Impossibilities / source-derived gaps
-
-1. `settledPestProfileId` has no writer anywhere in `src/`, so a harvested lot can never book a provisional or advisory-named profile through that override.
-2. Insertion order in `profileForCropState` plus overlapping `susceptibleStages` determines which of several same-crop disease profiles can ever be selected; see stage 01 and the ranked findings.
-3. Settlement prices a flat `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000`, so two lots of different realised value price the same pressure identically.
-
-## What could not be verified
-
-No runtime dispatcher probe, no fixed-seed 365-day replay, no `bun test` and no live provider were run. Dispatcher validation/normalization success, invariant survival across a real tick/year boundary, realised loss and second-season persistence are **not** `runtime-probed`. Technical support and economics are reported separately; economic viability is **not demonstrated**.
-
-## Evidence-class inventory
-
-- `source-verified`: all profile, caller, settlement and observation claims above (direct current-source reads).
-- `committed-artifact`: dated `lat.md` design text and tests that hand-build state — context only.
-- `runtime-probed`: none.
-- `historical`: predecessor finding IDs; only the now-resolved advisory-only claim is excluded from current findings.
-
-No file outside this folder was modified by this re-audit.
+- Entity verdict: **Partially functional**; technical support partial, economics not demonstrated.
+- Top findings: F01 High; F07 High; F06 High.
+- Now-fixed items are listed in `findings-and-fixes.md` and are not counted as open gaps.

@@ -2,43 +2,43 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium M-63-1.
+Partially functional (Medium M-63-1)
 
-## Scope
+## Scope and gates
 
-Storm blowout probability, automatic repair-order creation, `repair_tile`, activation/recovery, engine-derived repair cost and duplicate-repair prevention.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `repair_tile` is a provider-visible registration; blowout notice published | source-verified |
-| Reachable | Auto repair order created but unbound; direct `repair_tile` is reachable | source-verified |
-| Executed | `applyTileBlowout` mutates drainage; notice `TILE_BLOWOUT` queued; `createWorkOrder` appends unbound order | source-verified |
-| Effective | `repairTileBlowout` restores drainage and posts engine-derived cost when invoked directly | source-verified |
-| Observable | Notice and `enablingTool: 'repair_tile'` published | source-verified |
-| Settled | Direct repair debits once; auto order has no activation alias | source-verified |
-| Repeatable | Pending order suppresses duplicate blowout rolls | source-verified |
+| Exposed | `repair_tile` + blowout notice + `activate_work_order` | source-verified |
+| Reachable | Blowout seam, cash, machine/operator | source-verified |
+| Executed | Auto-queued unbound `construct/repair_tile` order | source-verified |
+| Effective | Engine-derived repair cost; direct tool posts once | source-verified |
+| Observable | Blowout alert names `repair_tile` | source-verified |
+| Settled | Cash/ledger once on completion | source-verified |
+| Repeatable | `repairPending` suppresses duplicate rolls | source-verified |
+
+## Trace (source-verified)
+
+A storm blowout creates a notice and an unbound repair work order (`agronomy-field-weather.ts:182-195`). The agent must supply machine+operator via the generic `activate_work_order`, or call `repair_tile` directly; no `repair_tile` activation alias exists. While pending the order suppresses further blowout rolls.
 
 ## Positive path
 
-A direct `repair_tile` call restores drainage, debits the engine-derived cost and clears the throttle.
+A blowout order bound to an owner reaches completion with one engine-derived debit.
 
 ## Negative / guard path
 
-**M-63-1:** the auto order is `construct` + `effectData.kind: 'repair_tile'` with no machine and no activation alias, so it cannot complete through the order path; duplicate direct repairs must be guarded by the caller.
+With no free machine the order remains pending with drainage throttled and no double charge (M-63-1).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil (lines 131-195)
-- src/farmbench/engine/tile-drainage.ts#stormTileBlowoutProbability#applyTileBlowout#tileBlowoutRepairCostCents#repairTileBlowout
-- src/farmbench/tools/registry/infrastructure.ts#repair_tile
-- src/farmbench/tools/registry-work-order-activation.ts (no repair_tile alias)
+- `engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`
+- `engine/tile-drainage.ts#stormTileBlowoutProbability#applyTileBlowout#tileBlowoutRepairCostCents#repairTileBlowout`
+- `tools/registry-work-order-activation.ts#activateOperationWorkOrder`
+- `tools/registry/infrastructure.ts#repair_tile`
+
+## Stage finding
+
+**M-63-1 (Medium):** unbound auto-repair order, no activation alias.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-63-1 (Medium):** unbound auto repair order with no activation alias.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

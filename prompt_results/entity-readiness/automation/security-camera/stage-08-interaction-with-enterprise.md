@@ -1,25 +1,17 @@
-# Stage 8 — Interaction with the enterprise (`security_camera`)
+# Stage 8 — Interaction with the enterprise it serves (`security_camera`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: pass (with C-F1 caveat).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| control Night is a strict no-op | automation.ts#runNightAutomations guards; automation-effects.ts early returns | source-verified | pass |
-| downstream seam: `theftDeterrenceFactor` reduces cash lost on a seeded theft night; the | automation-effects.ts#applyAutomationEffect camera branch (lines 528-538); farm-security.ts#theftDeterrenceFactor (lines 425-456); finance/transfers-night.ts (line 173) | source-verified | pass |
-| second field/farm control available | state-scoped effect predicates | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Deterrence needs power+condition | `automation-assets.ts#installedSecurityCameras` (277–284) | source-verified |
+| Control Night no-op | `automation.ts#runNightAutomations` (384–391, 627–641) | source-verified |
+| Theft-night consumer | `finance/transfers-night.ts:173` | source-verified |
 
 ## Complete trace
 
-- **Control:** A control Night with no asset, no power and no rule leaves theft loss at the baseline factor 1. With a serviced, powered camera, a seeded theft night settles a reduced loss; a field/farm with no camera is the control. [source-verified]
-- **Downstream read:** `theftDeterrenceFactor` reduces cash lost on a seeded theft night; the same factor is published by `get_automation_status` and `securityStatusView`. [source-verified]
-- **Scoping:** linked assets act only on the linked herd/field; a second herd/field with no release/asset is the control and keeps its state. [source-verified]
-- **Failure transparency:** a failed or unpowered asset records a specific execution reason and notice rather than silently claiming service. [source-verified]
+Control case (no asset/power/rule) leaves state unchanged. Named downstream comparisons (feeder `inventory −kg`→`feedReserveKg +kg`, milker `missedMilkings:0`/`lastMilkDay`) confirm the real-persisted-delta pattern; the camera acts through `theftDeterrenceFactor` on realized theft loss (`finance/transfers-night.ts:173`), an indirect but live seam. A failed/unpowered camera emits a specific reason with an enabling tool and is excluded from `installedSecurityCameras`. C-F1 means the camera cannot fail via wear, weakening the condition half of the gate. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No independent finding for this stage.

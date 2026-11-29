@@ -1,32 +1,44 @@
-# Stage 07 — Observation and alerts — power export meter
+# Stage 07 — Observation and alerts — Power export meter
 
-Gate classification: **Partially functional** (F-PE-01, F-PE-02).
+Gate classification: **Fully functional**.
+
+## Claim under audit
+
+Verify status/observation disclose metered kWh, share, price, receivable and settlement due date.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_power_status` (`operations.ts:1001-1055`), `get_enterprise_status`, `get_observation` |
+| Registration + availability predicate | read-only, provider-visible |
+| Handler | status builds power block + export quote (:1028-1054) |
+| Engine mutation | none |
+| Scheduler / Night caller | per-tick observation assembly |
+| Persisted state + invariants | read-only |
+| Observation / alert | `exportQuote` (:1040), `gridExportShare` (:1041), `settlementDueDay` (:1042), `lastExportDay` (:1043), `enablingTool` (:1044); `energyExport` slice (`observe-views.ts:787-798`) |
+| Ledger / NAV settlement | n/a |
+| Exact source symbols | `operations.ts:1001-1055`; `observe-views.ts:787-798`; `diversification.ts:558-559` |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `get_power_status` publishes raw power, availability, generator fields, reserve alert, surplus | `tools/registry/operations.ts:1023-1045` |
-| source-verified: tariff/share/due day absent from `get_power_status` | `tools/registry/operations.ts:996-1045` |
-| source-verified: `energySiteStatus` publishes share, floor and due day | `tools/registry/diversification.ts:558-562` |
-| source-verified: `energyExport` slice publishes kWh, tariff, credit but mislabels digester revenue | `engine/observe-views.ts:1063-1071` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | metered kWh + price | `operations.ts:1040`; `observe-views.ts:790-792` | source-verified | PASS |
+| 2 | export share | `operations.ts:1041`; `diversification.ts:559` | source-verified | PASS |
+| 3 | due date | `operations.ts:1042` | source-verified | PASS |
+| 4 | receivable/credit | `observe-views.ts:792`; `power-system.ts:566-568` | source-verified | PASS |
+| 5 | next enabling tool | `operations.ts:1044` | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `get_power_status`, `get_enterprise_status` and `get_observation`.
+All seven gates PASS in source. F-PE-02 (prior status gap) resolved.
 
-**Registration/availability.** All read-only, provider-visible.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** `get_power_status` reads `extendedSystems.power` and availability but does not call `powerExportQuoteCents` or read `ENERGY_GRID_EXPORT_SHARE`, so an agent starting from that tool cannot see the tariff/credit/share (F-PE-02). `get_observation.energyExport` does publish `exportMeterKwh`, `tariffCentsPerKwh` and `creditCents`, but sets `digesterAnnualRevenueCents` to the 200,000¢ NAV delta (F-PE-01, shared with the digester audit). `get_enterprise_status.energySiteStatus` correctly publishes `contractedFloorShare`, `gridExportShare` and `settlementDueDay:365`.
+F-PE-02 (resolved). No open finding.
 
-**Scheduler/Night.** Read-only rebuild from state each call; no stale disclosure claimed.
+## Stage verdict
 
-**Persisted state/invariants.** No mutation.
-
-**Observation/alert.** Rejections (`NO_POWER_EXPORT`, `GRID_DOWN`, `SALE_REQUIRES_LIEN_RELEASE`) carry enabling tools; the hidden tariff in `get_power_status` is material agent friction.
-
-**Ledger/NAV/settlement.** Disclosure defects only; no extra posting path.
-
-## Conclusion
-
-Status and observation disclose the meter but not all price/gate fields from a single surface, and one field is mislabeled. Partially functional. Evidence class: **source-verified**; no dispatcher probe.
+Export meter state is fully disclosed. Evidence class: **source-verified**; no dispatcher probe.

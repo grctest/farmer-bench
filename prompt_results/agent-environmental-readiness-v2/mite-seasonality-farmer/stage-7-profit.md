@@ -1,13 +1,15 @@
-# Stage 7 — Profit (mite seasonality)
+# Stage 7 — Profit (mite-seasonality farmer)
 
-**Intent.** A fixed-seed 365-day year should reward seasonal mite timing and punish neglect/mistimed treatment.
+**Purpose.** Does a fixed-seed 365-day year reward seasonal mite timing and punish neglect or mistimed treatment, or are mites cosmetic?
 
-**Source-verified [S].** Profit is affected by mite-driven health/honey loss (`bees.ts:325`, `:1090-1115`), winter loss (`bees.ts:1388`) and condemned-lot sale blocking (`registry-apiary-harvest.ts:36`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no mite lens.
+## What works
 
-**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
+A paired priced counterfactual is committed: `lotLens('mite-seasonality-farmer','honey lot grade',{100000 A}/{30000 processing},['treated','mite-loaded'])` (`lifecycle-drivers-environmental.ts:898-905`). `committed-artifact`. Mites are not cosmetic: seasonal growth drives health/honey/winter outcomes, mistimed forced treatment condemns honey and docks standing, and clean honey settles at a better grade. Baseline seeds 1–3 are `profitable:false` in `docs/reference/scripted-year-baseline.json` (benchmark-wide property).
 
-**Findings.**
-- **High (F39-01) [S]/[C]** — no published fixed-seed proof that seasonal treatment beats neglect; no mite lens. **Fix:** add a careful/control `mite_seasonality` season with profit, mite and condemnation deltas.
-- **Medium (F39-02)/(F39-03) [S]/[R]** — season-blind alerts and split perception weaken the agent's ability to time treatment profitably. **Fix:** see F39-02/F39-03.
+## What is broken / missing
 
-**Resolved:** mites are live and consequential — gap is proof-of-profit and perception fidelity, not dead mechanics.
+No new profit finding. The lens is a priced proxy over a honey lot seam; F39-02 means the agent's primary mite signal is noisy in the very weeks when timing matters.
+
+## How to fix
+
+After F39-02 lands, drive the careful/control arms through timed treatment vs neglect in the warm brood window and publish NAV/grade/condemnation deltas from the real settlement.

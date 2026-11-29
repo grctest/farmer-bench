@@ -1,98 +1,77 @@
 # Findings and fixes — Tile drainage system (`DEFAULT_TILE_SYSTEM`)
 
-Re-audited 2026-11-28 against current `src/`, catalog data and root docs. Every gap below was re-derived from source; published baselines and prior reports are `committed-artifact` / `historical`. No `runtime-probed` claim is made.
+Re-audited 2026-11-28 against current `src/` at **HEAD `b170effb`**. Every gap below was re-derived from source; prior reports and published baselines are `committed-artifact` / `historical`. No `runtime-probed` claim is made. The previous pack was written at `b22a8a34` and described a different (water-rights) stage set; it is superseded.
 
-Scope: all 12 section-3 stages of the assigned prompt; cross-cutting drainage observation drift is recorded as WF-09.
+Scope: all 12 section-3 stages of the assigned tile prompt.
 
 | Critical | High | Medium | Low | Verdict-level |
 |---:|---:|---:|---:|---:|
-| 0 | 1 | 3 | 4 | 1 |
+| 0 | 0 | 3 | 2 | 1 |
 
-## WF-01 — High: A caller can understate acres and buy a full-field right at a discounted price
+## TD-01 — Medium: drainage status publishes a blowout probability from hardcoded slope, not the settlement inputs
 
-- **Status:** OPEN — still reproducible in current source.
-- **Why / evidence:** `tools/registry/water.ts:229` reads `acres = numberArg(input,'acres',field.acres)` and `:251-255` prices `annual_limit_ml×2,500×years + max_flow_lpm×100×years + acres×1,000`. The same handler calls `acquireWaterRight` (`:325-333`), and `engine/water-rights.ts:232` sets `right.acres = field.acres` from field state, not the paid acres. `acres:1` on a 40-acre field pays 1,000¢ for the acres component yet receives a 40-acre entitlement; capacity is the full catalog reliable flow (`:281-307`). Re-verified on current source 2026-11-28. `source-verified`.
-- **Exact fix:** In `tools/registry/water.ts#buy_water_right`, price with `field.acres` (or persist `right.acres = purchasedAcres` from the paid `acres`) and put a caller `acres` that is not the entitlement basis in `ignoredArgs`; mirror the check in `engine/water-rights.ts#acquireWaterRight` so a direct engine caller cannot mint a wider entitlement than it paid for.
-- **Positive regression:** `buy_water_right {fieldId:'F1',sourceId:'river_surface_right',years:2}` on 40 acres prices 80 ML × 2,500 × 2 + 420 × 100 × 2 + 40 × 1,000 and persists a 40-acre right.
-- **Negative regression:** The same call with `acres:1` is rejected with `VALIDATION_ERROR` or priced identically to the 40-acre call; no discounted full-field right is persisted.
+- **Status:** OPEN — reproducible in current source.
+- **Evidence (`source-verified`):** `tools/registry/infrastructure.ts#get_drainage_status:866-873` calls `stormTileBlowoutProbability({ rainMm, windMs, slopePct: 2, tileCondition })`, hardcoding slope and omitting `outletBlocked`, `outletControl` and `yearsSinceInstall`. `tools/registry/observability.ts#get_drainage_risk:2237-2247` likewise hardcodes `slopePct: 0`. The live settlement roll at `engine/agronomy-field-weather.ts:139-154` uses the field-derived `slopePct` plus `outletBlocked`, `outletControl`, `outletSetDay` and `yearsSinceInstall`. A status read and the subsequent Night roll for one field/weather can therefore disagree; `enablingTool:'repair_tile'` is published from the wrong probability.
+- **Exact fix:** In `get_drainage_status` and `get_drainage_risk`, derive `slopePct` from the same field-state accessor used by `agronomy-field-weather.ts` and forward `outletBlocked`/`outletControl`/`yearsSinceInstall`; share one probability helper so observation and settlement cannot diverge.
+- **Positive regression:** A field with 8% slope and a blocked outlet reports the same blowout probability the Night roll uses.
+- **Negative regression:** A status read and the Night roll for the same field/weather no longer differ.
 
-## WF-02 — Medium: The setback gate is live at order and settlement but its three distance inputs have no producer
+## TD-02 — Medium: the setback gate is live at order and settlement but its distance inputs have no producer
 
-- **Status:** OPEN — still reproducible in current source.
-- **Why / evidence:** `engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071` checks well<30 m & >15 mm, water<10 m & >20 mm, house<15 m & >25 mm and returns efficacy 0.7 on breach. It is called at order time (`field-work-irrigation-gates.ts:85-141`) and settlement (`water-rights.ts:1186-1199`). The three fields are optional on `FieldState` (`field-state.ts:189-191`); a repository sweep finds no writer in `scenario.ts`, `facade.ts`, `catalog/parcels.ts` or `parcels.json` — only checks, warnings and pass-through spreads. Every live check receives `undefined`, so `breach` is always false and efficacy always 1. The order-time path emits `setback_unknown:state_distances_required`, so the gap is visible but inert. `source-verified`.
-- **Exact fix:** Seed `distanceToWellM`, `distanceToWaterM` and `distanceToHouseM` from the parcel catalog in the opening-state builder (`engine/scenario.ts` / `engine/facade.ts#createRun`), or expose a bounded `set_field_setbacks` tool; keep the `setback_unknown` warning until distances are present.
-- **Positive regression:** A field seeded 8 m from a ditch with a 25 mm pass returns `setbackBreach:true` and settled soil water scaled by 0.7 at completion.
-- **Negative regression:** With all three distances absent the readout returns `setbackUnknown:true` and no silent efficacy-1 pass.
+- **Status:** OPEN — reproducible in current source.
+- **Evidence (`source-verified`):** `engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071` checks well <30 m & >15 mm, water <10 m & >20 mm, house <15 m & >25 mm and returns `efficacyFactor: 0.7` on breach. It is consumed at settlement (`water-rights.ts:1186-1199`) and at order time (`tools/registry/field-work-irrigation-gates.ts`). The three inputs are optional on `FieldState`; a sweep of `engine/scenario.ts`, `engine/facade.ts` and `catalog/` finds no assignment to `field.distanceToWellM/WaterM/HouseM` (only pass-throughs in grazing/manure modules). Every live check receives `undefined`, so `breach` is always false and efficacy always 1. The order-time path emits `setback_unknown`, so the gap is visible but inert.
+- **Exact fix:** Seed the three distances from the parcel catalog in the opening-state builder (`engine/scenario.ts` / `engine/facade.ts#createRun`) or expose a bounded `set_field_setbacks` tool; retain the `setback_unknown` warning until present.
+- **Positive regression:** A field 8 m from a ditch with a 25 mm pass returns `setbackBreach:true` and settled soil water scaled by 0.7.
+- **Negative regression:** With all distances absent the readout returns `setbackUnknown:true` and no silent efficacy-1 pass.
 
-## WF-03 — Medium: A missing or expired right at irrigation completion silently no-ops with no notice
+## TD-03 — Medium: a missing or expired right at irrigation completion silently no-ops
 
-- **Status:** OPEN — still reproducible in current source.
-- **Why / evidence:** `engine/water-rights.ts#applyIrrigateCompletion:1110-1117` calls `ensureFieldWater(...)` without parcel features; `ensureFieldWater` returns `undefined` for an expired/missing right, and `:1117` returns state unchanged with no notice, ledger posting or work-order flag. By contrast the burst branch at `:1094-1109` writes a durable notice. A queued order completing after the expiry year consumes its slot and has zero effect without an enabling hint to renew. `source-verified`.
-- **Exact fix:** In `engine/water-rights.ts#applyIrrigateCompletion`, when `resolved === undefined`, emit a typed `WATER_RIGHT_EXPIRED` / `NO_WATER_RIGHT` notice with `enablingTool:'buy_water_right'`, mirroring the burst branch, and mark the work order failed rather than silently complete.
-- **Positive regression:** A right with `expiresYearIndex = 3` completing an order in year 4 produces a durable expiry notice naming `buy_water_right` and posts no cash.
-- **Negative regression:** A live right completes and posts the usual energy debit with no spurious expiry notice.
+- **Status:** OPEN — reproducible in current source.
+- **Evidence (`source-verified`):** `engine/water-rights.ts#applyIrrigateCompletion:1110-1117` calls `ensureFieldWater(...)`; when it resolves `undefined` (expired/absent right) line 1117 returns state unchanged — no notice, ledger posting or work-order flag. The adjacent burst branch (`:1094-1109`) instead writes a durable notice with an enabling tool. A queued order completing after expiry consumes its slot with zero effect and no recovery hint.
+- **Exact fix:** In `applyIrrigateCompletion`, when `resolved === undefined`, emit a typed `WATER_RIGHT_EXPIRED` / `NO_WATER_RIGHT` notice with `enablingTool:'buy_water_right'` and mark the work order failed, mirroring the burst branch.
+- **Positive regression:** A right expiring in year 3 completing an order in year 4 produces a durable expiry notice and posts no cash.
+- **Negative regression:** A live right completes normally with the usual energy debit and no spurious notice.
 
-## WF-04 — Medium: A drought with no deliverable catalog source yields a null recommendation with no reason
+## TD-04 — Low: several documented 'dead helper' claims are stale in current source
 
-- **Status:** OPEN — still reproducible in current source.
-- **Why / evidence:** `tools/registry/water.ts#get_water_status:135-182` returns `recommendedSourceId: recommended?.id ?? null`. `catalog/water.ts#selectWaterSource:118-151` returns `undefined` when no source meets `annual_limit_ml`, drought availability >0 or `requiredDailyLpm`; at severity 1 the 75%-reliable river source is exactly zero (cutoff 0.475, `:76-78`). The tool exposes per-source `availabilityFactor`/`capacityLpm` but no `noSourceReason` or `enablingTool`. `source-verified`.
-- **Exact fix:** Extend `get_water_status` data with `recommendationBlocked` (`annualLimit` / `droughtAvailability` / `dailyCapacity` / `noCatalog`) and an `enablingTool` hint when `recommended === undefined`.
-- **Positive regression:** Under severity 1 with a 20 ML requirement the readout states river availability 0, well capacity ~138 LPM and recommends `domestic_well` with a reason.
-- **Negative regression:** With an empty catalog the readout returns an empty sources array and explicit `noCatalog` reason rather than a bare `null`.
+- **Status:** OPEN (documentation drift) — prompt premise refuted.
+- **Evidence (`source-verified`):** `lat.md/plan-prompts.md` and the prompt describe `water-rights.ts#frostGuardActiveOn` and `#fieldWaterBudgetView` as having no production caller. Current grep finds live callers: `frostGuardActiveOn` at `engine/water-operations.ts:339` and `tools/registry/water-operations.ts:215`; `fieldWaterBudgetView` at `tools/registry/observability.ts:566` (read-only). By contrast `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` really are advisory-only (`lat.md/crops.md:31` confirms), so those prompt labels are correct. `source-verified`; the 'no caller' premise is `historical`.
+- **Exact fix:** Correct the prompt/plan prose to state that `frostGuardActiveOn` is the canonical live guard and `fieldWaterBudgetView` a live read-only reader; keep the two genuine advisory labels.
+- **Positive regression:** An auditor following corrected docs finds the exact live call sites and does not file a false dead-helper finding.
+- **Negative regression:** A doc test requires each named helper to have a non-definition caller or an explicit `advisory` tag.
 
-## WF-05 — Low: Several documented 'dead helper' claims are stale in the current source
+## TD-05 — Low: the projected advisory alias `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` remain uncallable by settlement
 
-- **Status:** OPEN (documentation drift only) — source premise refuted.
-- **Why / evidence:** `lat.md/plan-prompts.md` and the audit prompts describe `water-rights.ts#frostGuardActiveOn` and `#fieldWaterBudgetView` as having no production caller. Current grep finds live callers: `frostGuardActiveOn` at `engine/water-operations.ts:339` and `tools/registry/water-operations.ts:215`; `fieldWaterBudgetView` at `tools/registry/observability.ts:566`; `waterSourceById` at `tools/registry/water.ts:65,225`; `setOutletBlocked` at `tools/registry/water-operations.ts:186`. `source-verified`; the prompt premise is `historical`.
-- **Exact fix:** Update the prompt/plan prose to state that `frostGuardActiveOn` is the canonical live guard predicate and `fieldWaterBudgetView` is a live read-only status reader; do not score these helpers as dead. (No `lat.md/` or prompt change was made by this audit.)
-- **Positive regression:** An auditor reading corrected docs finds the exact live call sites above and does not file a false dead-helper finding.
-- **Negative regression:** A doc test requires each named helper to have a non-definition caller or an explicit `advisory` tag; stale prose is flagged.
+- **Status:** OPEN — confirmed limitation matching the prompt's advisory label, not a defect.
+- **Evidence (`source-verified`):** `engine/yield.ts:89` defines `waterStressFactor`, exported at `:175` and only re-exported through `public/engine.ts:905` / `public/engine-production.ts:117`. Live water stress is `engine/soil.ts#waterStress` reached from agronomy. `engine/timing-curves.ts#lodgingLossFactor` has no production caller; live lodging loss is `yield.ts#lodgingStressFactor`. `source-verified`.
+- **Exact fix:** Rename or tag the aliases as `Advisory` and document the single settlement authority; no wiring is implied.
+- **Positive regression:** A grep for production `waterStress` resolves uniquely to `soil.ts#waterStress`.
+- **Negative regression:** No settlement code imports either advisory alias.
 
-## WF-06 — Low: `yield.ts#waterStressFactor` remains a duplicate advisory alias with no production caller
-
-- **Status:** OPEN — confirmed advisory-only duplicate.
-- **Why / evidence:** `engine/yield.ts:89` defines `waterStressFactor` and `:175` exports `waterStress = waterStressFactor`; other references are barrels (`public/engine.ts:905`, `public/engine-production.ts:117`). The live soil-water stress is `engine/soil.ts#waterStress`, called from `agronomy.ts`, `automation.ts`, `spatial-nutrients-spray-health.ts` and `tools/registry/observability.ts`. The two identically named helpers are distinct; only the soil one reaches yield. `source-verified`.
-- **Exact fix:** Rename the yield alias to `waterStressFactorAdvisory` (or delete it) and update barrels, or add an explicit advisory tag and doc note so it cannot be mistaken for settlement.
-- **Positive regression:** A grep for production `waterStress` callers resolves uniquely to `soil.ts#waterStress` and yield effect is attributed correctly.
-- **Negative regression:** No settlement code imports `yield.ts#waterStressFactor`; an orphan-export check passes after removal or explicitly exempts the alias.
-
-## WF-07 — Low: `timing-curves.ts#lodgingLossFactor` is still advisory-only
-
-- **Status:** OPEN — confirmed limitation.
-- **Why / evidence:** `engine/timing-curves.ts:694` defines `lodgingLossFactor`; the only non-definition reference is `validity/metamorphic.ts:120`. No settlement path calls it. This matches the prompt's advisory label, so it is a confirmed limitation rather than a defect. `source-verified`.
-- **Exact fix:** Either wire the factor into the published lodging settlement path or keep it explicitly labelled advisory in `lat.md/crops.md` with an orphan-export exemption.
-- **Positive regression:** A metamorphic check continues to assert `lodgingLossFactor(10) > lodgingLossFactor(50)` as an advisory property.
-- **Negative regression:** No production caller is claimed for the helper; if one is added, the metamorphic test must be updated with it.
-
-## WF-08 — Verdict-level: Economic viability is not verifiable without an authorized fixed-seed dispatcher probe
+## TD-06 — Verdict-level: economic viability is not verifiable without an authorized fixed-seed dispatcher probe
 
 - **Status:** OPEN — requires authorization.
-- **Why / evidence:** No operator authorization was given for a live dispatcher run, `bun test`, check chain or model provider. Root `README.md` and `CHANGELOG.md` publish a whole-farm scripted-year baseline that is a `committed-artifact`, not a per-entity margin. Source arithmetic proves prices, capacities and guard behavior but cannot prove a 365-day path reaches terminal state or pays. No `runtime-probed` claim is made.
-- **Exact fix:** With explicit authorization, run one fixed-seed (seed 3) 365-day public-dispatcher season per entity, with and without the proposed fixes, recording NAV/cash/energy/right/hazard deltas; repeat a second season for expiry/drought/burst/tile persistence. Do not infer entity profitability from the whole-farm reference.
-- **Positive regression:** A reproducible per-entity season shows balanced postings and a measurable water-attributable cash/NAV delta.
-- **Negative regression:** An identical seed produces a different NAV, or a defect-driven margin (discounted right, silent no-op).
+- **Evidence:** No dispatcher probe, `bun test`, check chain or model provider was run. Root `README.md`/`CHANGELOG.md` publish a whole-farm scripted-year baseline that is a `committed-artifact`, not a per-entity margin. Source arithmetic proves prices, capacities, decay floors, guard behavior and single-posting structure but not that a 365-day path reaches terminal state.
+- **Exact fix:** With authorization, run a fixed-seed (seed 3) 365-day public-dispatcher season with and without the proposed fixes, recording NAV/cash/energy/tile deltas; repeat a second season for grid state, blowout history and decay persistence.
+- **Positive regression:** A reproducible per-entity season shows balanced postings and a measurable drainage-attributable cash/NAV delta.
+- **Negative regression:** An identical seed diverges, or a defect-driven margin appears (inert setback, divergent blowout notice, silent no-op).
 
-## WF-09 — Low: Drainage status hardcodes slope while settlement uses field slope
+## Now-fixed items (previously reported gaps resolved at HEAD `b170effb`)
 
-- **Status:** OPEN — still reproducible in current source.
-- **Why / evidence:** `tools/registry/infrastructure.ts:869` calls `stormTileBlowoutProbability({slopePct: 2, ...})` on `get_drainage_status`, whereas the live settlement roll at `engine/agronomy-field-weather.ts:142` passes the field's derived `slopePct` plus `outletBlocked`. The published blowout probability can therefore disagree with the probability actually settled. `source-verified`.
-- **Exact fix:** In `tools/registry/infrastructure.ts#get_drainage_status`, derive `slopePct` from the same field-state accessor used by `agronomy-field-weather.ts` (and include `outletBlocked`) so observation and settlement share one authority.
-- **Positive regression:** A field with slope 8% reports the same blowout probability that the Night roll uses.
-- **Negative regression:** A status read and the subsequent Night roll for the same field/weather no longer diverge.
+These are **not** open findings; each was re-verified so a stale report cannot re-raise it.
 
-## Now-fixed items (previously reported gaps resolved in current source)
-
-These are **not** open findings; each was re-verified against current source and is listed with its live implementation so a stale report cannot re-raise it.
-
-- **Drought severity is applied at irrigation order time** — `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` passes `droughtSeverityForState`; confirmed live. *(source-verified)*
-- **`frostGuardActiveOn` is the canonical live guard predicate** — `engine/water-operations.ts:339` and `tools/registry/water-operations.ts:215` call it; the documented 'no production caller' premise is false. *(source-verified)*
-- **`fieldWaterBudgetView` is a live read-only status reader** — `tools/registry/observability.ts:566` publishes it as `fieldWaterBudget` on `get_field_status`; it writes no state. *(source-verified)*
-- **Burst pipe physically gates irrigation until repair** — `engine/water-rights.ts:1094-1109` blocks the pass with a durable notice; `tools/registry/infrastructure.ts:542` registers `repair_burst_pipe`. *(source-verified)*
-- **`applyWinteriseCompletion` is wired at settlement** — Live callers at `engine/crop-completion.ts:2668` and `tools/registry-work-orders.ts:1993`; the 'integration-owned' note is stale. *(source-verified)*
-- **Capacity clamp is disclosed, not silent** — `engine/water-rights.ts:1135-1158` posts `IRRIGATION_CAPACITY_CLAMPED` when requested mm exceeds deliverable mm. *(source-verified)*
-- **Caller-controlled tariff and capacity regression are guarded** — `tools/registry/water.ts:308-324,378-381` rejects/warns on regression and echoes caller tariffs in `ignoredArgs`. *(source-verified)*
-- **Water-right capital is counted in NAV once** — `engine/scoring.ts#waterRightCapitalCents:242,590`. *(source-verified)*
+- **Tile grid identity and bounds** — `tile-drainage.ts#DEFAULT_TILE_SYSTEM:68-73` (15/1.1/12/95,000) and `#TILE_DESIGN_BOUNDS`/`#validateTileSystem:82-138` reject out-of-range spacing, depth and coefficient. *(source-verified)*
+- **Installation charges once and refuses duplicates** — `tools/registry/field-work.ts#install_tile:1045-1150` rejects `field is already tiled`, prices `acres × 95,000` through `tileInstallationCostCents`, posts one ledger entry and writes the grid via `installTile`. *(source-verified)*
+- **Drainage coefficient penalties are live** — `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-195` applies condition × blowout 0.15 × blocked outlet 0.25 × control × asset-service derate. *(source-verified)*
+- **Tile drainage reaches persisted soil water** — `engine/agronomy-field-weather.ts:257-272` calls `tileDrainageForSoilWater` and `updateSoilWithFlux`; the Night seam publishes `drainedMm` only as advice (`tile-drainage.ts:710-724`). *(source-verified)*
+- **Waterlogging / trafficability relief and frost gate** — `drainedWaterloggingFactor:286-323` (WFPS 0.55→0.8), `drainageTrafficabilityGain:361-373` (cap 0.25), `tileReopensField:380-421` requires soil temperature ≥2 °C; all called from `agronomy.ts:936,1232`. *(source-verified)*
+- **Decay and annual maintenance are live at Night** — `decayTileCondition:592-605` (0.015/yr, floor 0.35); `engine/automation.ts#advanceDrainageNight:201-274` calls `drainageNightEffects` and posts one `DRAINAGE_MAINTENANCE` ledger entry on day 1. *(source-verified)*
+- **Blowout, repair and waterway are settled** — `agronomy-field-weather.ts:139-154` rolls seeded `stormTileBlowoutProbability` and calls `applyTileBlowout`; `tileBlowoutRepairCostCents:552-559` is 8% of install; `repair_tile` at `tools/registry/infrastructure.ts:885-934` posts once and restores; `waterwaySedimentLossKgHa:608-626` caps at 5,000. *(source-verified)*
+- **Burst pipe physically gates irrigation and is observable** — `water-rights.ts:1094-1109` blocks with a durable notice; `repair_burst_pipe` is registered. *(source-verified)*
+- **Drought severity is applied at irrigation order time** — `field-work-irrigation-gates.ts#assertIrrigationOrderGates` passes `droughtSeverityForState`. *(source-verified)*
+- **Capacity clamp and tariff/capacity regression are disclosed** — `water-rights.ts:1135-1158` posts `IRRIGATION_CAPACITY_CLAMPED`; `tools/registry/water.ts` echoes caller tariffs in `ignoredArgs` and guards regression. *(source-verified)*
+- **Water-right capital is counted in NAV once** — `engine/scoring.ts#waterRightCapitalCents`. *(source-verified)*
 
 ## Verdict-level limitation
 
-No operator authorization was given for a live dispatcher run, `bun test`, the full check chain or a model provider. Source reads can establish mechanics, non-destructive gates and single-posting structure, but cannot prove a 365-day path reaches terminal state or that the entity is profitable. The whole-farm scripted-year baseline in `README.md` / `CHANGELOG.md` is a `committed-artifact`, not a per-entity margin.
+No operator authorization was given for a live dispatcher run, `bun test`, the full check chain or a model provider. Source reads establish mechanics, non-destructive gates and single-posting structure, but cannot prove a 365-day path reaches terminal state or that the entity is profitable. The whole-farm scripted-year baseline is a `committed-artifact`, not a per-entity margin.

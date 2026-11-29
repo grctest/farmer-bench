@@ -1,37 +1,29 @@
-# Stage 1 — Identity Specialty Definition And How The Agent Assigns It
+# Stage 1: Identity, specialty definition and how the agent assigns it — Stockperson
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | manage_workforce once |
-| Reachable | PASS | 0.5 floor |
-| Executed | PASS | assign writes seam |
-| Effective | PARTIAL | no SPECIALTY_FOR_OPERATION entry |
-| Observable/recoverable | PASS | specialty observable |
-| Settled/durable | PASS | seam persists |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `WORKER_SPECIALTIES.stockperson` label 'Stock handling and health', minSkill 0.5 | `src/farmbench/engine/workforce.ts:31` | source-verified |
-| Specialty assigned via `manage_workforce`, persisted on `workerSeams[].specialty` | `src/farmbench/engine/workforce.ts:930-950` | source-verified |
-| `SPECIALTY_FOR_CARE_TASK` maps vaccinate/deworm/foot_trim/vet/inspect/shear to stockperson | `src/farmbench/engine/workforce.ts:104-119` | source-verified |
-| `stockperson` has NO `SPECIALTY_FOR_OPERATION` entry — work orders do not require it | `src/farmbench/engine/scheduler/index.ts:234-254` | source-verified |
-| Performance/coaching/autonomy tools once | `src/farmbench/tools/registry/labor-performance.ts:23,51,69,111` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Specialty definition & assignment | `src/farmbench/engine/workforce.ts:29-34` `WORKER_SPECIALTIES`; `:930-950` `setWorkerSpecialty` enforces minSkill and writes `state.workerSeams[].specialty`; `src/farmbench/engine/labor.ts:55-104` `WorkerState` has role/skill/wage/fatigue only. | source-verified | pass / doc drift |
+| Exposed — manage_workforce | `src/farmbench/tools/registry/workforce.ts:33-90,213-218` one `manage_workforce` entry (domain `labor`, phase M/A/E) delegates to `setWorkerSpecialty` and `attemptCertification`. | source-verified | pass |
+| Operational consumption path | `scheduler/index.ts:238-255` has no stockperson work-order operation; binding is through `src/farmbench/engine/task-assignments.ts:437-447,458,835` `SPECIALTY_TASK_REQUIREMENTS` (night_check, lambing_watch, feeding_assist) and `src/farmbench/engine/workforce.ts:110-119` `SPECIALTY_FOR_CARE_TASK`. | source-verified | partially fixed |
+| Routine husbandry authority | `src/farmbench/engine/routine-husbandry.ts:108` `ROUTINE_HUSBANDRY_SPECIALTY='stockperson'`; `:127` enforces the specialty on chore binding. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
-- **Handler.** `assignSpecialty` 0.5 floor → seam (src/farmbench/engine/workforce.ts:930-950). _[source-verified]_
-- **Scheduler.** No `src/farmbench/engine/scheduler/index.ts:234-254` entry for stockperson (SP-01). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-`stockperson` is a specialty, not a role; work-order mapping absent but care-task mapping present (SP-01).
+The prompt's `SPECIALTY_FOR_OPERATION` claim is unsupported; the real binding path is task-kinds/care tasks. Fix the prompt or add a stock work-order operation.

@@ -1,13 +1,26 @@
-# Stage 3 — Capacity in bunches and the entry gate (flower cooler)
+# Stage 3 — Capacity in bunches and the entry gate
 
-**Intent.** A cooler accepts bunches only up to remaining bunch capacity, with a specific non-destructive refusal.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Handler | `holdFlowers` (storage.ts 1034-1131) validates lot identity/positive quantity and writes setpoints, returns OK; no capacity summation, no `OVER_CAPACITY`/`COOLER_FULL` code | Fail (F-C2) |
-| Capacity unit | `FLOWER_SALE_UNIT` bunch is used for lot identity; no structure field counts bunches | Fail (F-C1/F-C2) |
-| Anti-forgery | caller cannot override quantity (lot is state-owned), good | Pass |
+| Capacity gate | `infrastructure-assets.ts#flowerCoolerCapacityGate 379-421` | source-verified |
+| Live caller | `tools/registry/storage.ts#holdFlowers 1073-1088` | source-verified |
 
-**Evidence matrix:** holdFlowers body [source-verified F-C2]; no capacity field [source-verified F-C1]; lot-derived quantity [source-verified Pass].
+## Complete trace
 
-**Findings:** F-C2 (High). **Regression:** + half-full cooler accepts only remaining bunches (post-fix); - over-capacity deposit refused, lot remains unheld.
+- **Exposed:** `hold_flowers` action
+- **Reachable:** serviceable cooler + flower lot
+- **Executed:** rejects non-integer/over-capacity with `COOLER_FULL` + `enablingTool`
+- **Effective:** accepts only remaining capacity
+- **Observable:** returns held/remaining bunches
+- **Settled:** lot state writes only on success
+- **Repeatable:** re-held lot skips capacity double count
+
+## Fix / next step
+
+No fix required; the prior F-C2 finding is resolved.

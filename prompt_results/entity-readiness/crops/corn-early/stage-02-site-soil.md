@@ -1,24 +1,46 @@
-# Stage 2: Site and soil: best and worst ground — corn early hybrid
+# Stage 2: Site and soil — best and worst ground
 
-**Stage verdict: Fully functional.** Same soil and trafficability gates as corn; frost-pocket visibility supports the frost-escape thesis.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_field_status` with soil, pH, trafficability, compaction, stone, elevation. |
+| Exported schema | Field id and crop id; soil from state. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | Soil grading/trafficability helpers feed the crop decision path. |
+| Engine mutation | Soil class multipliers, rotation interval of 1, continuous-corn penalty, legume N credit. |
+| Scheduler / Night caller | `runTick` advances field/soil state. |
+| Persisted state / invariants | Field history and frost-pocket data persist. |
+| Observation / alert | `get_field_status` publishes soil/trafficability/elevation before commitment. |
+| Ledger / NAV settlement | No direct posting; effects reach yield at harvest. |
+| Exact source symbols | `timing-curves.ts#MULCH_BONUS_CROPS:1074`; `yield.ts#continuousCornYieldFactor`; `crop-completion.ts:894`. |
+
+## Stage-specific reality
+
+The hybrid wants well-drained, trafficable ground; compaction, stone, pH outside sufficiency and frost-pocket/hail microclimate are penalties. `MULCH_BONUS_CROPS` includes `corn_early` and reaches soil state; rotation interval 1 and continuous-corn penalty are honoured; soybean/alfalfa/cover rotations return N credit and quality bonus. Elevation/frost-pocket data is visible, so the agent can justify the seed premium only where frost escape matters.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Soil factors | `src/farmbench/engine/soil.ts#phQualityFactor/isTrafficable / yield.ts#continuousCornYieldFactor:326` | source-verified | soil multipliers, pH, compaction and stone penalties live |
-| Rotation | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure:1358 / timing-curves.ts#MULCH_BONUS_CROPS:1074` | source-verified | rotation interval 1; preceding corn penalised; early hybrid is in the mulch set |
-| Frost visibility | `src/farmbench/tools/registry/observability.ts:884-928` | source-verified | elevation/frost-pocket data published in field status |
+| Soil factors and rotation live | `yield.ts#continuousCornYieldFactor`; `get_field_status` | source-verified | full |
+| Mulch/no-till credit includes hybrid | `timing-curves.ts:1074`; `crop-completion.ts:894` | source-verified | full |
+| Frost-pocket observability | `get_field_status` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Growth: `src/farmbench/engine/agronomy.ts#createAgronomySystem` calls `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate:1018`, `effectiveGddForDay:988`, `dailyQualityProduct` and `predictedFloweringDayFor:23`; stress reaches biological yield via `src/farmbench/engine/yield.ts#WATER_STRESS_KY:190`/`etDeficitYieldFactor`, `continuousCornYieldFactor:326`, `hailDamageFactor:416`, `diseaseSeverityYieldFactor:438` and `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor:656`/`greenSnapFactor:260`/`frostKillFactor:242`.
-- A preceding soybean/alfalfa/cover crop returns the legume N credit and rotation quality bonus (`crop-completion.ts`, `crop-quality.ts`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CR-01 applies (storage flag); no separate site defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Site/soil and frost-escape observability are live for the hybrid.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

@@ -1,19 +1,9 @@
-# Stage 10 — Failure modes and recovery (gate)
+# Stage 10 — Failure modes and recovery (`gate`)
 
-**Intent.** Guards reject specifically and non-destructively with an actionable path.
+**Verdict: Partially functional.** Evidence **source-verified**; runtime not re-probed.
 
-| Guard | Result | Recovery |
-|---|---|---|
-| Overdue uninspected | `INFRASTRUCTURE_INSPECTION_DUE` + Night risk | `inspect_infrastructure_asset` (notice-map gap F-04) |
-| Failed asset | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_GATE`, service derate | `repair_infrastructure_asset` (mapped for base code) |
-| Blocked field | `PASTURE_ASSET_FAILED` / field-work gate / scheduler generic reason | repair (scheduler says advance_one_day — F-03) |
-| Housing/storage capacity | N/A (no barn/bin link) | N/A |
-| Raised spoilage | N/A | N/A |
-| Storm/flood at cap | storm unwired (F-02); flood live, protection rejects ids (F-05) | `protect_flood_assets` gap |
-| Lien-blocked sale | independent of gate | `release_lien` (mapped) |
+**Evidence matrix**: overdue inspection → Night draw + repeated due notice: Partial (GAT-05). Failed asset → kind notices + field/pasture block + theft uplift: Pass (GAT-04 limits disclosure). Blocked work → structured gate with repair tool: Pass. Theft loss → live at Night: Pass. Storm damage → no live caller: Fail (GAT-01). Flood exposure → live, protection refuses id: Partial (GAT-03). Duplicate repair → `NO_REPAIR_NEEDED`/`NO_CONSTRUCT_REMAINING`: Pass.
 
-**Non-destructive (source-verified):** rejected repair returns original state (infrastructure.ts 242-310); failed construct grants no condition (582-593); duplicate/unknown registration rejected before ledger; flood protection idempotent.
+**Complete trace**: inspect/repair/protect/status + work-order tools with M/A/E or `*` gates → all rejections are coded and non-destructive (`VALIDATION_ERROR`, `UNKNOWN_ID`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`, `UNKNOWN_ASSET`, `NO_FLOOD`) → successful recovery restores condition/failure/service and deters theft; rejected repair mints neither condition nor cash because the helper no-ops when `applied === false` → Night failure/pauses/theft/observation as in stages 3-8 → invariants at night close → NAV restored once. Exact symbols: `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `infrastructureFieldGate`, `theftExposureFactor`, `protectAssetsFromFlood`.
 
-**Evidence matrix:** non-destructive rejections [source-verified Pass]; enabling-tool disclosure [source-verified Partial F-03/F-04]; protection gap [source-verified F-05].
-
-**Findings:** F-03, F-04, F-05. No money-mint/state-corruption path source-verified. **Regression:** + each guard returns named code + enabling tool; - rejected repair leaves cash/condition unchanged.
+**Findings**: GAT-01, GAT-03, GAT-04, GAT-05 open.

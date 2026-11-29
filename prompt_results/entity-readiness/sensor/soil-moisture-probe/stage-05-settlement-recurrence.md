@@ -1,14 +1,15 @@
 # Stage 5 — Settlement and recurrence
 
-Verifies zone water/energy post once and persist through tick and NAV.
+Verifies zone water/energy post once, persist through tick/year boundary and survive NAV/invariants.
 
 | Claim | Evidence | Class |
 |---|---|---|
-| Per-zone settlement | `variable-irrigation.ts#settleVariableIrrigation:99-126` returns per-zone `appliedMm`/`effectiveMm`/`acres` | source-verified |
-| Live caller, once | `engine/water-rights.ts#applyIrrigateCompletion:1200` uses settlement; capacity/clamp/right usage posted once (`:1221-1280`) | source-verified |
-| Cash/ledger | `postLedgerEntry` for energy from catalog tariff (`water-rights.ts:1230-1250`), cash recomputed | source-verified |
-| Persistence | `right.usedMl`, `irrigationEvents[]`, `field.soil.waterMm`, `vriSettlement` survive tick/year; `computeNav` counts residual | source-verified |
-| Invariants | `assertStateInvariants` covers water/energy state seams | source-verified |
+| Per-zone settlement | `engine/variable-irrigation.ts#settleVariableIrrigation:99-126` apportions applied mm by zone acres × VRI factor | source-verified |
+| Live caller once | `engine/water-rights.ts:1200` calls it from `applyIrrigateCompletion`; the work order completes once | source-verified |
+| Persisted on field | `withIrrigationSettlement:128-134` writes `field.vriSettlement` | source-verified |
+| Cash/energy once | irrigation work order posts water/energy expense through the single completion path | source-verified |
+| NAV residual once | `sensorCapitalCents` (`scoring.ts:232-238`) counts active sensors at/below cost | source-verified |
+| Invariants survive | water rights bounded by `usedMl ≤ annualLimitMl` (`lat.md/invariants.md`) | source-verified, committed-artifact |
 
-**Trace:** work order completion → setback/stage/uniformity → `settleVariableIrrigation` → soil water + energy cash → `advanceWaterOpsNight` → NAV. Repeat purchases/sensor renewals work via `buy_sensor`.
+**Trace:** completed irrigation → `settleVariableIrrigation` → field zones + expense → tick/year boundary → NAV.
 **Verdict:** PASS.

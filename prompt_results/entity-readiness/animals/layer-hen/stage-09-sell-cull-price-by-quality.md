@@ -1,7 +1,12 @@
 # Stage 9 — When to sell or cull, and price by quality
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Cull eligibility is state-derived and the quote is read-only.
 
-`livestock-cohorts.ts#cullClassForHerd:1383-1398` marks `spent_hen` from persisted `ageDays >= 400 || conditionScore <= 2 || healthPct < 70`, with `monthsLate` capped at 12; it is consumed by `get_herd_status` (`observe-views.ts:851`), `registry-livestock.ts:2047`, `animal-care.ts:974,1140` and `markets.ts:1152`. `livestockSaleGate:274-411` blocks on standstill, quarantine, withdrawal and maturity, with specific codes and enabling tools; no outlet accepts a caller grade/price override (`processorDeliveryAcceptance:738-781`).
+| Claim | Evidence | Source |
+|---|---|---|
+| `cullClassForHerd` spent rule | source-verified | `livestock-cohorts.ts:1383-1398` (age ≥400 / condition ≤2 / health <70; monthsLate cap 12) |
+| 150¢/head spent hen | source-verified | `cullQuoteForHerd` (`registry-livestock.ts:2079-2111`) + catalog floor |
+| No caller grade/price override | source-verified | `registry-livestock.ts:2240-2260` rejects upgrades; `markets.ts#spotQuoteForLot` |
+| `get_cull_quote` pre-sale read | source-verified | `tools/registry/quotes.ts:409-440` |
 
-Economics: spent hens at 150¢/head, eggs at 320¢/dozen × range premium (catalog prices), so quality/condition changes realized cash. Selling too early forfeits remaining lay; culling past the 12-month cap wastes feed. Guard paths use non-destructive rejection codes and leave state unchanged.
+Withdrawal/disease blocks shipment at every outlet. No runtime probe.

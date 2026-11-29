@@ -1,22 +1,19 @@
 # Stage 5 — Cold chain — preventive herd-health farmer
 
-**Stage verdict: Partially functional.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Partially functional.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `advanceHerdWorkNight` | engine | herd-work.ts:438, called from labor-system Night pass | power-dependent fridge warming/excursion decay | Night persistence | alert with enabling tool | source-verified |
-| `vaccineEfficacy` / `get_herd_status` | engine + read | vaccine-efficacy.ts; herd status | reads excursions when materialized | none | synthetic zero-excursion view otherwise | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Night caller | Evidence class |
+|---|---|---|---|---|
+| `advanceHerdWorkNight`, `vaccineEfficacy`, `get_herd_status`, power status | engine + `tools/registry/observe.ts` | `engine/herd-work.ts#herdWorkFor:86`, `#advanceHerdWorkNight:438` | `engine/labor-system.ts:700`; `engine/vaccine-efficacy.ts:7` | source-verified |
 
 ## Complete trace
 
-Power outages warm the fridge, excursions decay efficacy and recovery is observable when a real fridge record exists; the Night caller is live. `herdWorkFor` synthesizes a zero-excursion fridge when no record exists and Night only materializes one on outage, so a programme-only farm reports a perfect cold chain with no seam (PHH-8).
+Outage warming, excursion thresholds, efficacy decay and recovery after power returns are wired. The gap is PHH-8: a powered farm with no `extendedSystems.herdWork` seam returns a synthetic zero-excursion fridge and Night returns state unchanged, so a programme-only farm reports a perfect cold chain that was never recorded.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **PHH-8 (Low) — synthetic fridge view.**
+- **PHH-8 (Low) — synthetic zero-excursion fridge with no first-use materialization.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

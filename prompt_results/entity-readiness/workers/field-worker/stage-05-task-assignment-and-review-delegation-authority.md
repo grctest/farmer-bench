@@ -1,36 +1,36 @@
-# Stage 5 — Task Assignment And Review Delegation Authority
+# Stage 5 — Task assignment and review/delegation authority
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | delegation tool once (src/farmbench/tools/registry/delegation.ts) |
-| Reachable | PASS | owner allowlist reachable |
-| Executed | PASS | bind via TASK_KIND_SPECS |
-| Effective | PASS | rejected bind rolls back |
-| Observable/recoverable | PASS | review/backlog observable |
-| Settled/durable | PASS | state persists |
-| Repeatable/economical | PARTIAL | no full-season probe |
+Scope: verify field work binds through `TASK_KIND_SPECS` and review is live with rollback. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `FIELD_WORK_MIN_SKILL=0.5` shared by scheduler and chore gating | `src/farmbench/engine/labour-ramp.ts:13; src/farmbench/engine/scheduler/index.ts:231,328` | source-verified |
-| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
-| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Chore binding | `TASK_KIND_SPECS` (`task-assignments.ts:55-135`), `FIELD_WORK_MIN_SKILL = 0.5` | source-verified | skill gate at bind |
+| Delegation/review | `delegateWorkOrder` (`delegation.ts:590`), `verifyTask` (`:221`) | source-verified | owner/foreman review where allowed |
+| Allowlist interaction | `FOREMAN_TASK_ALLOWLIST` (`delegation.ts:428-438`) | source-verified | irrigation/fence-style chores delegable; scouting needs owner |
+| Rollback | hour accumulation only on progressed work (`labor.ts:503-534`) | source-verified | rejected bind consumes no hours |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221), `ORG_OWNER_ID` (src/farmbench/engine/delegation.ts:30). _[source-verified]_
-- **Engine mutation.** Field work binds above `FIELD_WORK_MIN_SKILL`; rejected bind consumes no hours. _[source-verified]_
-- **Observation / alert.** `readiness.reviewBacklog` in `src/farmbench/engine/observe.ts:2706-2713`. _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `delegate_work_order`, `verify_task`, `assign_task` |
+| Registration / availability | delegation/labor registries |
+| Handler | dispatcher → handler → chore/work-order gate |
+| Engine mutation | task state; hours only on progress |
+| Scheduler/Night caller | `advanceDelegationNight` in Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | `readiness.reviewBacklog` (`observe.ts:3052`) |
+| Ledger/NAV settlement | wages only for completed work |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Field work orders bind and review is live; guard paths must be runtime-probed for rollback (FW-07).
+None open; rollback runtime proof absent (FW-07). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: above-skill field work order binds and verifies under owner review.
+- Negative: sub-skill binding rejects with no hours consumed.
+- Probe status: **not run**.

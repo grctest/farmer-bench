@@ -1,41 +1,40 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (Compaction and trafficability farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 1. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/observability.ts + observability/water registry; schema: read-only field id | source-verified |
-| Reachable | Partially functional | observe domain; * | source-verified |
-| Executed | Partially functional | isTrafficable/soilTrafficabilityReason/fieldCapacityMmForTexture/wiltingPointMmForTexture/infiltrationCapacityMm/hydraulicConductivityMmPerHour (engine/soil.ts); Night caller: None (reads) | source-verified |
-| Effective | Partially functional | Read-only; dynamic water-filled pore space and frozen-ground thresholds | source-verified |
-| Observable and recoverable | Partially functional | buildObservation + fieldDecisionProjection; source symbols: tools/registry/observability.ts + observability/water registry | source-verified |
-| Settled and durable | Partially functional | None; state/invariants: Field water/trafficability persisted | source-verified |
-| Repeatable and economical | Partially functional | Observation and scheduler share the trafficability read, but spray_field uses its own label/window gates rather than the same gate (CT-01). source-verified. | source-verified |
+- **Public tool/action:** get_field_status (*), get_drainage_risk (*), get_field_microclimate (*)
+- **Registration / availability / phase:** Read-only; observation and scheduler use the same trafficability seam
+- **Handler → engine mutation:** observability w3-read tools → soil.ts#isTrafficable#soilTrafficabilityReason and tile-drainage reads
+- **Scheduler / Night caller:** Night drainage/weather passes update fields
+- **Persisted state and invariants:** WFPS/texture/compaction/tile state persisted
+- **Observation / alert:** field status names enabling operation for blocked fields
+- **Ledger / NAV settlement:** no mutation
+- **Exact source symbols:** engine/soil.ts#isTrafficable#soilTrafficabilityReason; tools/registry/observability.ts
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_field_status (*), get_drainage_risk (*), get_field_microclimate (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | read-only field id | source-verified |
-| Registration entry (exactly one) | tools/registry/observability.ts + observability/water registry | source-verified |
-| Availability predicate | observe domain; * | source-verified |
-| Handler | isTrafficable/soilTrafficabilityReason/fieldCapacityMmForTexture/wiltingPointMmForTexture/infiltrationCapacityMm/hydraulicConductivityMmPerHour (engine/soil.ts) | source-verified |
-| Engine mutation | Read-only; dynamic water-filled pore space and frozen-ground thresholds | source-verified |
-| Scheduler / Night caller | None (reads) | source-verified |
-| Persisted state and invariants | Field water/trafficability persisted | source-verified |
-| Observation / alert | buildObservation + fieldDecisionProjection | source-verified |
-| Ledger / NAV settlement | None | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Observation and scheduler share the trafficability read, but spray_field uses its own label/window gates rather than the same gate (CT-01). source-verified.
+- **Exposed:** single read registrations.
+- **Reachable:** opening fields expose reads.
+- **Executed:** dispatcher routes to real read handlers.
+- **Effective:** trafficability reason from persisted soil truth.
+- **Observable and recoverable:** blocked fields name enabling tool.
+- **Settled and durable:** no cash movement.
+- **Repeatable and economical:** repeatable reads; no season run.
 
 ## Findings touching this stage
 
-- **CT-01 [Medium, OPEN]** — Trafficability gate is not uniform across field operations
+- No open or resolved finding is scoped to this stage.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

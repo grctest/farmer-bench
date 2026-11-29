@@ -1,27 +1,18 @@
 # Stage 12 — Profit, invariants and repeatability (`irrigation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: technical partial; economics not verifiable.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| annual posted cost = capital 1,200,000c + maintenance 90,000c + labour 0.25h*365*1800c | source-derived arithmetic | source-verified | pass |
-| effect benefit is source-derived but not runtime-probed | automation-effects.ts#autoIrrigationTuning (lines 325-373) and automation.ts#runNightAutomations (lines 397-521) | source-verified | not re-probed |
-| second season persistence | state fields + chargeAutomationAnnualMaintenance | source-verified | pass |
-| assertStateInvariants at end of runTick | tick.ts#runTick (line 103) | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Capital/maintenance/labour figures | `automation-profiles.ts` (113–124), `automation.ts#chargeAutomationLabourNight` (151–194) | source-verified |
+| Real tuning effect absent at runtime | `boundAssetIdsForRules:323`, `applyAutomationEffect` caller only `executeAutomationAsset` | source-verified |
+| Invariants | `invariants.ts:133` → `assertLeverageState` | source-verified |
 
 ## Complete trace
 
-- **Cost side (source-derived):** 1,200,000c capital + 90,000c annual maintenance + 0.25h/day x 365 x 1,800c/h = 164,250c still-required hands = 1,454,250c first-year posted cost. The saved 0.5h/day is capacity headroom, not cash (`overheadReserveHoursForState`). [source-verified]
-- **Benefit side:** TWO DISTINCT PATHS: `autoIrrigationTuning` adds AUTO_IRRIGATION_UNIFORMITY_GAIN = 2 points/night to tracked pivots (AUTOMATION_NO_PIVOT when none); the separate `irrigation_timer` rule emits a proposed `irrigate_run` work order at `triggerPct ?? 40` and `amount ?? 6` mm, which needs `activate_work_order`. [source-verified]
-- **Verdict:** technical support is source-verified; **economic viability is not verifiable** from a source-only audit. No 365-day fixed-seed dispatcher run was authorized, and generic reference profitability does not establish this entity's profitability. [source-verified]
-- **Second season:** condition, `lastMaintenanceYearIndex` and rule `assetId` are persisted; a second season would carry them, but it was not re-run. [source-verified]
-- **Invariants:** `assertStateInvariants` runs every tick; no source-level counter-example was found for this entity. [source-verified]
-
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- **Technical support:** partial. Purchase/maintenance/labour/power post correctly and the work-order path can deliver water after `activate_work_order`, but the controller's own +2 uniformity effect is unreachable (I-F1), so a "standing rule with no executed effect" condition applies to the controller itself.
+- **Economic viability:** not verifiable. No fixed-seed 365-day dispatcher run was authorized; source-derived costs (1,200,000¢, 90,000¢/yr, 2 kW, 0.25 h/day hands) do not establish entity profitability.
+- **Repeatability:** year stamps and rule state persist by design; not re-run. `assertStateInvariants` validates cap, condition and rule kinds.
+- **Evidence:** source-verified; runtime not probed.

@@ -1,7 +1,12 @@
-# Stage 7 — Daily chores
+# Stage 7 — Daily and seasonal chores
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Feed/water/mineral/pasture-move chores and dehorn/castrate/tag routines are wired with capacity binding.
 
-`CARE_TASK_SPECS:54-135` covers feed/water/bedding/inspect/vet/dispose; `ROUTINE_PROCEDURES.dehorn/castrate/tag_id/hoof_trim/dental:35-89` explicitly allow `beef_cow_calf`, with operator skill and cash gates (`applyRoutineProcedure`). The stale "no dehorn/castrate/tag ids" finding is fixed. Grazing moves are real (`checkRotation`/`grazePaddock`), and `species-husbandry.ts` publishes due-work alerts; `labor-system.ts`/Night systems run them.
+| Claim | Evidence | Source |
+|---|---|---|
+| Cow-calf routines | source-verified | `routine-husbandry.ts#dehorn/castrate/tag_id:36-70` (now-fixed) |
+| `CARE_TASK_SPECS` feed/water/bedding | source-verified | `care.ts:54-135` |
+| Scheduler/Night via detail tick | source-verified | `labor-system.ts`, `livestock-detail-tick.ts` |
+| Claim-once / observable due state | source-verified | routine claim guards |
 
-A skipped or blocked chore leaves an observable due state rather than silently applying benefit; a routine cannot be claimed twice in a tick (`species-husbandry.ts:56-65`, `routine-husbandry.ts` claim guards).
+No runtime probe.

@@ -1,30 +1,40 @@
-# Stage 02 — Pressure and infection model — `waterhemp`
+# Stage 02 — Pressure and infection model — Waterhemp
 
-**Stage verdict:** Partially functional
+**Stage verdict:** partially functional. **Entity:** `waterhemp` on corn, corn_early, soybean. **Evidence:** source-verified unless a row says otherwise.
 
-`pestDegreeDaysForDay`, `leafWetnessHours` and `diseaseInfectionPressure` implement the published bounded math; determine whether that math is the live per-day pressure for this entity. Degree-day/wetness/infection math exists and is bounded for disease profiles, but waterhemp is a weed; its live pressure is the generic hash-seeded weed component in `agronomy.ts#pestPressureComponents` with efficacy 0.
-
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Degree-day math | `engine/pests.ts#pestDegreeDaysForDay:445-467` | source-verified | PASS — clamp to base/upper, mean of clamped min/max minus base. |
-| Leaf wetness | `engine/pests.ts#leafWetnessHours:473-498` | source-verified | PASS — rain `min(24, precip×2.5)`, dew `min(10, max(0,12−tMin)×humidity×1.5)`. |
-| Infection pressure | `engine/pests.ts#diseaseInfectionPressure:504-540` | source-verified | PASS — `thermal × wetness × canopy × (0.6+0.4×inoculum)`, default wet threshold 12, clamped 0..1. |
-| Live per-day pressure | `engine/agronomy.ts#pestPressureComponents:494-555` | source-verified | PARTIAL — hash-seeded growth with 0 efficacy; profile selects only guild + stage. |
-| Live weed pressure | `engine/agronomy.ts#pestPressureComponents:513-535` | source-verified | FAIL for species — hash-seeded growth, `herbicideEfficacy: 0`; profile selects guild only (WH2). |
-| Seedbank | `engine/soil.ts#advanceWeedSeedbank:1134-1151` | source-verified | FAIL for species — species-agnostic escaped/controlled/cover growth. |
+Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening scenario, horizon **365 days / one crop year**; a second season is assessed by source arithmetic only. No dispatcher probe, `bun test`, full check chain, or live model provider was run (the prompt permits a probe only with explicit operator authorization, which was not given). Evidence labels: **source-verified** = direct read of current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`; **committed-artifact** = dated checked-in claim, not proof of today's behaviour; **runtime-probed** = none in this pack; **historical** = predecessor pack retained for finding ids only. Source-derived arithmetic may establish an impossibility; it cannot establish runtime success.
 
 ## Complete trace
 
-1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `waterhemp`.
-2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
-3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
-4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
-5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
-6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
-7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
+| Trace field | Current source reality |
+|---|---|
+| Public tool/action + exact schema | `scout_field` read; `get_field_status`/observation tail carry persisted `infectionPressure` and `leafWetnessHours` (`observe-views.ts:1789-1791`). |
+| Registration / availability | Read tools are phase `*`; nightly writer runs from `agronomy.ts#advanceAgronomy` on every field. |
+| Handler | `crop-zones.ts#cropWeatherStress:1480-1527` -> `diseaseInfectionPressure` (`:1505`); `agronomy.ts#pestPressureComponents:493-554` -> `advancePestPressure:512`. |
+| Engine mutation | Persists `infectionPressure`/`leafWetnessHours` on `cropStand` (`agronomy.ts:1453-1455`); `advancePestPressure` clamps weeds/insects/disease to 0..1 (`pests.ts:23-52`). |
+| Scheduler/Night caller | `agronomy.ts#advanceAgronomy` (night tick) computes zone stress before the field update. |
+| Persisted state / invariants | `cropStand.infectionPressure`, `cropStand.leafWetnessHours`; `invariants.ts` bounds optional zone pest levels. |
+| Observation / alert | `observe-alerts.ts:1060-1067` raises `crop:infection` at >=0.5; `pests.ts#pestObservationAlerts:352-404` names the economic threshold. |
+| Ledger / NAV settlement | No cash at the pressure stage; the persisted value feeds harvest value/grade downstream. |
+| Exact source symbols | `pests.ts#pestDegreeDaysForDay:445`, `#leafWetnessHours:473`, `#diseaseInfectionPressure:504`, `#pestDegreeDayPressure:543`, `#pestDailyGrowth:682`, `crop-zones.ts:1491-1515`, `agronomy.ts:493-554`. |
 
-## Stage findings
+## Evidence matrix
 
-Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.
+| Claim | Status | Evidence class | Source |
+|---|---|---|---|
+| Pressure math is seeded and bounded | PASS | source-verified | pests.ts:23-52,445-540 |
+| Rain/dew wetness formulas match published math | PASS | source-verified | pests.ts#leafWetnessHours:473-498 |
+| Degree-day band consulted by live pressure | FAIL (see F03) | source-verified | pests.ts:543/682 dead; agronomy.ts:515-529 fixed growth |
+
+## Findings raised by this stage
+
+None beyond the shared documentation-drift note; see `findings-and-fixes.md`.
+
+## Resolved / now-fixed items relevant to this stage
+
+- **Advisory-helper status corrected (source-verified + committed-artifact).** Prior reports called `pestLossBand`, `pestTreatmentDecision`, `projectResistanceTrajectory` and `economicThresholdPressure` dead advisory helpers. Current source gives them live callers: `pests.ts#pestSettlementEconomics:428` -> `crop-completion-harvest.ts:1075`; `pests.ts#pestObservationAlerts:389` -> `observe-views.ts:2693`; `agronomy.ts#fieldMoaResistance:332`; `wildlife.ts#economicThresholdForSpecies:318`. Only `pestDegreeDayPressure:543` and `pestDailyGrowth:682` remain caller-free. `lat.md/precision-agronomy.md:45-47` and `CHANGELOG.md:5` already state this; treat the prompt's "all five advisory" premise as stale reference, not a source defect.
+- **Single profile authority (source-verified).** `pests.ts#profileForCropState:264-311` is used by scouting (`field-work-advisory.ts#pestProfileForCrop:88`), crop zones (`crop-zones.ts:1494`), harvest (`crop-completion-harvest.ts:931,1062`) and agronomy (`agronomy.ts:611`); it excludes `provisional` profiles, honours `susceptibleStages` and uses insertion order as the deterministic tie-break. The former separate insertion-order `.find` scan is gone.
+
+## Entity note
+
+Weed guild: generic seedbank/resistance/weed-ladder machinery is live; species-level economics are not.

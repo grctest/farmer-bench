@@ -1,21 +1,21 @@
-# Stage 3 — Fuel burn
+# Stage 3 — Fuel burn (storm-outage farmer)
 
-Question: does the generator burn fuel nightly and actually keep power on?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/land-water.md` describes generator fuel as the continuity resource during an outage.
-
-## What works (source-verified)
-
-- `power-system.ts#generatorBurnForNight` / `#generatorNightFuelLitres` (`:203-225`) derive litres from installed kW with a one-litre floor.
-- `advancePowerNight` (`:232-281`) burns fuel only while carrying load, posts a balanced `utilities`/`cash` ledger entry, reduces `generatorFuelL`, and restores `gridUp` at zero remaining days.
-- `powerAvailable` (`:155-163`) keeps power on when the generator can carry installed automation load.
+- **[S]** `power-system.ts#advancePowerNight:232-281` decrements `outageDaysRemaining`, computes nightly litres from installed generator capacity and available fuel (`generatorNightFuelLitres`), posts a balanced `utilities`/`cash` ledger entry when fuel is burned, and restores `gridUp` at zero remaining days (`:240-270`).
+- **[S]** `generatorUsable:124` requires an automatic-transfer generator with a sound infrastructure asset; the capacity factor is documented in `lat.md/land-water.md#Farm utilities`.
+- **[S]** `refuel_generator` is a real state mutation reachable before/during an outage.
 
 ## What is broken / missing for an AI agent
 
-- When `generatorUsable` is false, `litres = 0` is computed (`:241-245`) with no distinct `OUTAGE_FUEL_EXHAUSTED` notice, so an agent may not learn that continuity has failed until NAV moves.
+- **[S]** `F-05`: when fuel runs out, `litres = 0` is silent — no `OUTAGE_FUEL_EXHAUSTED` notice with an enabling tool, so the agent may not know to refuel until automation stops without explanation.
 
-## How to fix
+## Fix
 
-Emit a `fuel exhausted` notice with `refuel_generator` enabling tool on the first night the generator cannot carry load.
+Emit a distinct exhaustion notice with `enablingTool: 'refuel_generator'` in the no-fuel branch.
+
+## Evidence
+
+[S] `src/farmbench/engine/power-system.ts:124,232-281`, `lat.md/land-water.md#Farm utilities`.

@@ -1,38 +1,37 @@
-# Verification — cut-flower farmer audit (current-source re-run, 2026-11-28)
+# Verification — cut-flower farmer audit (current-source re-run, 2026-11-29)
 
 Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
 
 ## What was done
 
-- Direct reads of `lat.md/*.md` (non-test, incl. `flowers.md`, `agent-readiness.md`, `remediation-state.md`, `v6-remediation.md`, `tool-catalog.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Direct reads and symbol searches of current `src/farmbench/` for every symbol named in prompt sections 3-4: `TOOL_REGISTRY`, `TOOL_ARG_KEYS_BY_NAME`, `dispatcher.ts#invokeTool`, `flower-contract.ts`, `flower-quality.ts`, `crop-completion.ts#applyFlowerHarvestCompletion`, `crop-zones.ts#floweringHeatGroup`, `timing-curves.ts#FLOWERING_HEAT_RULES`, `transplants.ts#TRANSPLANT_CROPS`, `market-channels.ts#sell_direct`, `buyer-standing.ts#buyerStandingBlock`, `storage.ts#holdFlowers`, `value-added-processing.ts`, `scoring.ts`, `invariants-extra.ts` — **source-verified**.
-- Catalog JSON reads (`crops/cut_flowers.json`, `crops/sunflower_flowers.json`, `markets/markets.json`, `grain-handling.json`, `products/seed.json`) — **committed-artifact**.
-- Recent commit diffs (`d65e9624`, `b22a8a34`) checked for flower/VA changes — **committed-artifact**.
+- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `flowers.md`, `crops.md`, `crop-operations.md`, `catalog-domains.md`, `enterprise-economics.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `machinery-labor.md`, `weather.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `scheduler.md`, `invariants.md`, `scoring.md`, `state-seams.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
+- Direct source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `TOOL_ARG_KEYS_BY_NAME`, `invokeTool`, `CROP_IDS`/`FLOWER_CROP_IDS`, `varietiesForCrop`, `seedRateSeedsPerAcre`, `TRANSPLANT_CROPS`, `createPlantingWorkOrder`, `applyCropWorkOrderCompletion`, `createCropStand`, `stageForGdd`, `FLOWERING_GDD_FRACTION`, `floweringHeatGroup`, `FLOWERING_HEAT_RULES`, `yieldPotential`, `harvestedYield`, `runScheduler`, `createLaborSystem`, `buildPostharvestLine`, `processHarvestLot`, `advancePostharvestNight`, `POSTHARVEST_GRAED_SHELF_LIFE_DAYS`, `gradedLotSaleGate`, `consumeInventoryQuantity`, `marketsToolEntries`, `marketChannelsToolEntries`, `settledLotPriceCents`, `directCapacityRemaining`, `directSalePriceCents`, `buyerStandingBlock`, `traceabilityComplete`, `buildObservation`, `domainObservationAlerts`, `postLedgerEntry`, `scoreFarmRun`, `detailedNavSync`, `assertStateInvariants`, `assertHistoryAndGradedLots` — **source-verified**.
+- Catalog JSON reads (`markets/markets.json` `florist_direct`/`flower_cull`, `schemas.ts`) and `CHANGELOG.md:7` — **committed-artifact**. Prior flower folders used only as **historical** leads.
 
 ## What was NOT done
 
 - No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no explicit operator authorization) — runtime behavior is **not runtime-probed**. No claim of runtime success is made anywhere in this folder.
+- No fixed-seed public-dispatcher probe (no explicit operator authorization) — runtime is **not runtime-probed**. No claim of runtime success is made.
 - No live model provider invoked.
 - No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
 
 ## Evidence-class legend
 
-- **source-verified** — claim read directly from current `src/` or `lat.md/` on 2026-11-28.
-- **committed-artifact** — claim read from a checked-in catalog/CHANGELOG/reference artifact (dated evidence, not proof of today's runtime behavior).
+- **source-verified** — claim read directly from current `src/` or `lat.md/` on 2026-11-29.
+- **committed-artifact** — checked-in catalog/CHANGELOG artifact (dated evidence, not proof of today's runtime behavior).
 - **runtime-probed** — reserved; not used in this audit (no probe authorized).
 - **historical** — prior audit/report content, used only as a lead.
 
-## Finding-status changes versus prior (2026-11-27) audit
+## Finding-status changes versus the prior (2026-11-28) re-run
 
 | Prior finding | Status now | Evidence |
 |---|---|---|
-| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` called at `market-channels.ts:359` | source-verified |
-| HI-04 flowers absent from `TRANSPLANT_CROPS` | **FIXED** — both flower ids present | source-verified |
-| Prompt premise "no flower enterprise" | **superseded** — enterprise implemented | source-verified / committed-artifact |
-| AUD-02 floweringHeatGroup no flower branch | still open | source-verified |
-| FF-04 cooler/holding invariant absent | still open | source-verified |
-| FF-05 no flower NAV bucket | still open | source-verified |
-| FF-03 (new) no `flower_cull` channel | open | source-verified |
+| FF-03 no `flower_cull` channel | **FIXED — removed** | source-verified / committed-artifact (`markets.json:108-122`) |
+| FF-04 no cooler/holding invariant | **FIXED — removed** | source-verified (`infrastructure-assets.ts:305,379`; `storage.ts:1073`) |
+| AUD-03 sell_direct ignores standing | still fixed | source-verified (`market-channels.ts:359-370`) |
+| HI-04 flowers absent from TRANSPLANT_CROPS | still fixed | source-verified (`transplants.ts`) |
+| Prompt premise "no flower enterprise" | superseded | source-verified / committed-artifact |
+| AUD-02 floweringHeatGroup no flower branch | still open | source-verified (`crop-zones.ts:1343-1377`) |
+| FF-05 no flower NAV bucket | still open | source-verified (`scoring.ts:1490`) |
 
-Validation: `lat check` was not run because this audit made no `lat.md/` changes; no project files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.
+`lat check` was not run because this audit made no `lat.md/` changes; no files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.

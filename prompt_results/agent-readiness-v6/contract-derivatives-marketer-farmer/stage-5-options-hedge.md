@@ -1,29 +1,19 @@
-# Stage 5 — Options hedge (contract and derivatives marketer)
+# Stage 5 — Options hedge
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not functional.**
-
-Catalog contract/side/quantity/strike validation, premium/margin, engine-marked intrinsic/time value, exercise/expiry, margin release and Night mark/margin calls are source-present — but a caller-reachable money mint at settlement (V35-01, Critical) and the unenforced hedge constraint (V35-02, Medium) make this stage non-functional.
+**Verdict:** Partially functional. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `open_option` (`*`) / `settle_option` (`*`) | `advanced-systems.ts:673` / `:860-988` | source-verified |
-| Position open / premium / margin | `options.ts#openOptionPosition:201` / `#optionPremiumCentsPerUnit:136` / `#optionMarginCents:186` | source-verified |
-| Settlement cash path | `options.ts#settleOptionPosition:390-405` / `#optionSettlementCashFlowCents:469-487` | source-verified |
-| Night mark/margin | `market-system.ts#markOptionsToMarket:1540` / `#postOptionMarginCalls:1575` / `#futuresSettlementEntries:918` | source-verified |
-| Hedge gate | absent (`advanced-systems.ts:685-745`) | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `advanced-systems.ts#openOptionTool:676`, `#settleOptionTool:860`, `#get_options:170` | one entry each, `*` | source-verified |
+| Reachable | `contractId`/`side`/`quantity`/`strikeCentsPerUnit` admitted; no exposure gate | **V35-02** | source-verified |
+| Executed | `options.ts#openOptionPosition:202`, `#settleOptionPosition:392` | live | source-verified |
+| Effective | engine-marked premium/margin/intrinsic/time value; caller price ignored | source-verified |
+| Observable | `ignoredArgs` for caller mark/exercise (`:898-901`) | source-verified |
+| Settled | `optionSettlementCashFlowCents:477-483` zero guard; `ALREADY_SETTLED:879` | **V35-01 FIXED** | source-verified |
+| Repeatable | settled record clears `marginCents` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** `open_option`/`settle_option` with input schemas; caller underlying price/exercise ignored via `ignoredArgs` (`:868,888-897`) — that guard works.
-- **Registration & availability:** `advanced-systems.ts#advancedSystemsToolEntries`, `phase:'*'`.
-- **Handler:** `settle_option` resolves `positionId` only (`:876-881`), does not check `status !== 'open'`, then posts `marginReleaseCents` (`:946-964`) even for non-open shorts. **V35-01.**
-- **Engine mutation:** settled record replaces position but retains `marginCents` (`options.ts:418-435`), enabling repeat posting.
-- **Scheduler/Night caller:** `markOptionsToMarket`/`postOptionMarginCalls` operate on open positions.
-- **Persisted state/invariants:** ledger posting count grows on each repeat call; state corruption.
-- **Observation/alert:** `get_options` discloses positions but no hedge-exposure field. **V35-02.**
-- **Ledger/NAV settlement:** second settlement posts cash and margin release without a corresponding position change — money mint.
-- **Exact source symbols:** `advanced-systems.ts#settleOptionTool`, `options.ts#settleOptionPosition/#optionSettlementCashFlowCents`, `options.ts#openOptionPosition`.
-
-**Findings:** V35-01 (Critical, money mint/state corruption), V35-02 (Medium, hedge constraint unenforced). This stage cannot be called functional in current source.
+Catalog contract/side/quantity/strike validation, premium and short margin are engine-derived; `settle_option` marks to `marketPrice` and ignores caller `underlyingPriceCents`/`exercise`. The prior money-mint path is fixed by three independent guards. The advertised physical-grain hedge constraint is still not enforced (`open_option` has no exposure check). Findings: **V35-01 FIXED**, **V35-02 (Medium)**.

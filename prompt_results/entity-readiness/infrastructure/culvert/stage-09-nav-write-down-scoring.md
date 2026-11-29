@@ -1,26 +1,16 @@
-# Stage 09 — NAV, write-down and scoring
+# Stage 9 — NAV, write-down and scoring (`culvert`)
 
-Verify a single-authority write-down and correct NAV treatment. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Partially functional** (one dead pricer). Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Aggregator | scoring.ts:557 `infrastructureAssetNavValueCents(state)`; :564,:626,:725 | source-verified | single live path |
-| Pricer | scoring-nav-helpers.ts:35-48 condition x basis minus repairCost when failed | source-verified | live |
-| Divergent pricer | infrastructure-service.ts:299-305 `infrastructureAssetNavCents` (failed -> condition 0) re-exported, uncalled | source-verified | gap |
-| Spoilage | `FAILED_BIN_SPOILAGE_STEP=0.25` (:691) reaches the sale side for bin/silo | source-verified | live |
+| Gate | Source | Result |
+|---|---|---|
+| Live pricer | `scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48`, called `scoring.ts:557` | Pass |
+| Single write-down | condition × 100,000c basis minus one `repairCostCents` step when failed | Pass |
+| Divergent helper | `infrastructure-service.ts#infrastructureAssetNavCents:306-312` no value caller | Fail (CUL-08) |
+| Restore | repair → condition 100 → bucket recovers | Pass |
 
-## End-to-end trace
+**Complete trace**: read-only NAV tools → no handler mutation → scoring reads persisted assets at night close/terminal state → `assertNavBreakdownReconciles` and `assertStateInvariants` validate → `get_nav_breakdown` publishes the signed bucket in both bases → ledger cash/debt unaffected by the mark itself; failed asset reduces NAV once, repair restores it. Exact symbols: `infrastructureAssetNavValueCents`, `computeNav`, `computeDetailedNav`, `infrastructureAssetNavCents`, `scoring.ts:555-564,626,725`. Registration asymmetry is CUL-06.
 
-- **Exposed**: NAV read via scoring/observation
-- **Reachable**: n/a (derived)
-- **Executed**: computeNav consumes persisted assets
-- **Effective**: failed asset reduces NAV once; repair restores once
-- **Observable**: NAV buckets reported
-- **Settled / durable**: survives tick and year boundary
-- **Repeatable**: no double count
-
-## Verdict
-
-Partially functional — single live aggregator, one dead divergent pricer. Finding: CUL-05 (Low, open).
+**Finding**: CUL-08 (Low). Power-continuity bucket has no producer and is not credited.

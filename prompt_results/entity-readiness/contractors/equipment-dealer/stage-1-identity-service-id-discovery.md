@@ -1,58 +1,46 @@
-# Stage 1: Identity, service ID and discovery
+# Stage 1: Identity, service id and discovery
 
-Re-audit of the equipment_dealer against current source for stage 1 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `infoAdviceToolEntries#get_advice` and machinery/loan/auction tools publish the dealer surface; no dedicated quote tool consumes equipmentDealerQuote (M-1 residual). |
-| Exported schema | info-advice and machinery schemas admit topic/equipment/loan actions; `registry.ts#exportToolSchemas` publishes them once; the seller conflict is discoverable via adviceSource. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
-| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
-| Handler | `info-network.ts#PUBLISHED_ADVICE_SOURCES` carries equipment_dealer (0.65/0.20/0c/0d/0.25h, seller conflict); `equipment-advice.ts#dealerEquipmentRecommendation` picks catalog stock; `quote.ts#equipmentDealerQuote:55` composes price/repair/relist/financing and ignores caller price keys. |
-| Engine mutation | `machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays#resolveFactoryOptions` compute state-derived economics; `credit.ts#creditRateBps` prices dealer_financing at prime+rating spread over 1,095 days. |
-| Scheduler / Night caller | New-machine lead-time queues (7/14/21/28/35/42 days) advance through runTick; used machines are immediate at condition 58 / 2,000 hours. |
-| Persisted state / invariants | Machine assets and loan liabilities persist in machinery/finance state; invariant hub checks ledger and NAV. |
-| Observation / alert | buildObservation publishes advice confidence, lead-time delivery day and quote/loan terms; enabling tools named for purchase. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
-| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
-| Exact source symbols | engine/info-network.ts#PUBLISHED_ADVICE_SOURCES#get_advice; engine/quote.ts#equipmentDealerQuote; engine/equipment-advice.ts#dealerEquipmentRecommendation; engine/machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays; engine/credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRateBps; engine/negotiation.ts#counterpartyKind |
+| Public tool / action | `get_advice` with `source=equipment_dealer` and `topic=equipment`; `buy_machine` consumes its recommendation. |
+| Exported schema | `info-advice.ts#infoAdviceToolEntries:232` registers `get_advice` once (order 54, phase `*`, `readOnly:false`); schema admits `source`/`sourceId`/`topic`/`adviceReadId`/`recommendationId` fallbacks. |
+| Registration / availability | Spread once into `registry.ts#TOOL_REGISTRY:579`; `#TOOL_BY_NAME:636` rejects duplicates; `#exportToolSchemas:807` publishes the schema. |
+| Handler / dispatcher | `dispatcher.ts#invokeTool` → validation/normalization → `get_advice` handler; alias `stringArgAny(input,'source','sourceId','source_id')` (:273). |
+| Engine mutation | `adviceSource('equipment_dealer')` resolves profile (:105-113); `dealerEquipmentRecommendation` builds a new/used recommendation. |
+| Scheduler / Night caller | None for discovery; financing term read at `buy_machine` (:394-395). |
+| Persisted state / invariants | `AdviceRead` with `recommendation` persisted; `adviceRequestKeys` dedupe. |
+| Observation / alert | `get_advice` returns `conflictOfInterest:source.sellsRecommendation` (:352,646) — visible before commitment. |
+| Ledger / NAV settlement | Advice fee 0¢; owner-hours charged; no cash posting. |
+| Exact source symbols | `info-network.ts#PUBLISHED_ADVICE_SOURCES#adviceSource`; `info-advice.ts#infoAdviceToolEntries`. |
 
 ## Stage-specific reality
 
-PUBLISHED_ADVICE_SOURCES.equipment_dealer carries 0.65/0.20/0c/0d/0.25h and a seller conflict; get_advice/infoAdviceToolEntries expose it once, not aliased to analyst/weather.
+The `equipment_dealer` entry carries exactly the published 0.65 accuracy, 0.20 bias, 0¢ fee, 0-day lag, 0.25 owner-hours and `sellsRecommendation:true`. No alias collapses it into the analyst or weather source (distinct `kind:'dealer'`). The seller conflict is published in tool data before the agent acts.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Dealer source identity and seller conflict discoverable | `info-network.ts#PUBLISHED_ADVICE_SOURCES; info-advice.ts#infoAdviceToolEntries` | source-verified | full |
-| Single caller-proof quote authority is used by tools | `engine/quote.ts#equipmentDealerQuote:55-117` | source-verified | partial — H-1 residual (no caller) |
-| 800 bps / 365-day equipment loan exists | `credit.ts#CREDIT_PRODUCT_TERM_DAYS:647#creditRateBps` | source-verified | partial — M-2 |
-| Seller conflict is a graded bias draw | `equipment-advice.ts#dealerEquipmentRecommendation:47` | source-verified | partial — M-3 |
-| Lead times exact and integer | `machinery.ts#equipmentLeadTimeDays` | source-verified | full |
-| Machine assets and loan liabilities settle once | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
-| Standing-neutral by construction | `reputation.ts#COUNTERPARTY; negotiation.ts#counterpartyKind` | source-verified | full |
+| Published profile matches prompt | `info-network.ts:105-113` | source-verified | full |
+| Exposed once with schema | `info-advice.ts:232,270`; `registry.ts:579,807` | source-verified | full |
+| Conflict discoverable before acting | `info-advice.ts:352,646` | source-verified | full |
 
 ## Gate assessment
 
-| Gate | Status |
-|---|---|
-| Exposed | full |
-| Reachable | partial |
-| Executed | full |
-| Effective | full |
-| Observable | full |
-| Settled | partial |
-| Repeatable | partial |
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
 ## Findings
 
-None specific to this stage.
+- None at this stage.
 
 ## Stage verdict
 
-Dealer source is discoverable once with a seller conflict; not aliased to other advisors.
+Dealer identity and conflict are exposed once and discoverable.
 
-Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

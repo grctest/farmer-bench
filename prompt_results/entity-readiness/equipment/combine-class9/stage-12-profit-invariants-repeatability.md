@@ -1,16 +1,22 @@
 # Stage 12 — Profit, invariants and repeatability — Combine (class 9)
 
-Gate classification: **Technical pass / economics not established**.
+**Stage verdict: Technical pass (source-verified); economic viability not established.** No fixed-seed 365-day run.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| Ledger/NAV/invariants survive tick/year | `tick.ts#runTick`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `state/invariants.ts` | source-verified |
+| 35-day lead and 45 L/h burn are source facts affecting viability | `catalog/data/equipment.json`; `machinery.ts#machineFuelBurnL:1280` | source-verified |
+| Second-season persistence of hours/condition/calibration | `MachineState` stamps; `calibration.ts#calibrationOverdue:302` | source-verified |
+| Guard paths fail safely | Stage 11 | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: hours/condition/365-day calibration clock persist | `engine/machinery.ts`; `engine/machinery-system.ts:516-529` |
-| source-verified: ledger/scoring/invariants include asset and losses | `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants` |
-| source-derived: 35-day lead and 45 L/h burn plus losses/maintenance/repair/lay-up/sale | `catalog/data/equipment.json`; `engine/machinery.ts:1152,1374,1403,223,855`; `harvest.ts:394` |
-| not re-probed: fixed-seed 365-day run | none |
-
-## Trace
-
-A second season sees carried hours, condition and the 365-day calibration clock; Night maintenance/lay-up/odometer/cold exposure and loss application run each season. All mutations are state-derived and integer, and guard paths fail safely (Stages 3, 6, 8, 11). `assertStateInvariants` bounds machine fields and `scoreFarmRun` includes the asset and losses. F-EQ-01/F-EQ-03 remain Low residual caveats. Economic viability is not established by source-derived costs alone and no fixed-seed season was probed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.
+## Complete trace
+- **Public tool/action:** full season loop via dispatcher (not runtime-probed).
+- **Registration/availability:** all stages source-verified.
+- **Handler:** source arithmetic closes acquisition→fuel→loss→service→repair→lay-up→sale.
+- **Engine mutation:** balanced postings, one settlement per asset.
+- **Scheduler/Night:** 4-phase/365-day clock at `tick.ts`.
+- **Persisted state/invariants:** invariants hold across tick/year.
+- **Observation/alert:** notices disclose losses/deadlines.
+- **Ledger/NAV:** `scoreFarmRun` includes asset and losses.
+- **Evidence class:** source-verified; **runtime-probed: none.** Technical and economic results reported separately.

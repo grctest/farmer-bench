@@ -1,14 +1,9 @@
-# Stage 11 — Profit, invariants and repeatability (gate)
+# Stage 11 — Profit, invariants and repeatability (`gate`)
 
-**Intent.** Reconcile a fixed-seed year and repeat it; costs vs field access/theft/NAV benefit.
+**Verdict: Not verifiable at runtime; technical support partial.** Evidence **source-verified** (structural) only.
 
-| Item | Current source | Evidence |
-|---|---|---|
-| Costs | registration 100,000c, repair 15% of basis, inspection free | source-verified |
-| Benefits | theft-loss reduction (`theftExposureFactor`), field access (`infrastructureBlocksField`), NAV restoration | source-verified |
-| Multi-year | `infrastructureOverdueDays` carries due clock/failure stamps across year boundary; `assertInfrastructureState` validates | source-verified |
-| Tick survival | immutable updates, unique notice ids, coherent service derates | source-verified |
+**Evidence matrix**: fixed-seed season not executed → Not re-probed. Repeatable state (`registeredYearIndex`, `lastInspectedYearIndex`, `failedYearIndex`, unique ids): Pass (source). Invariants (`assertInfrastructureState`, `assertStateInvariants`): Pass (source). Economics (100,000c registration, 15,000c repair, live theft uplift 0.2): Partial (GAT-06).
 
-**Economic result: Not verifiable.** Source identifies cost/benefit channels and F-07, but no fixed-seed dispatcher run was executed; one seed or a generic reference margin would not establish entity profitability. Technical support: **Partially functional** (F-01..F-05). **Evidence matrix:** channels [source-verified Pass]; year boundary [source-verified Pass]; invariants [source-verified Pass]; profitability [not probed — Not verifiable].
+**Complete trace**: all stage tools remain callable in later years → year rollover via `clock.ts#advancePhase`; `infrastructureOverdueDays` uses stored year stamps; failure history persists in `failedYearIndex`/`failedDay`; `advanceInfrastructureNight` permits one inspection per year → invariants run at night close and on snapshot reads, bounding ids/due days/condition/cost → status tool still reports the asset in year 2 with repeated due notices within a year (GAT-05) → registration and repair post balanced single entries; NAV uses persisted condition with no year reset. Exact symbols: `assertInfrastructureState`, `assertStateInvariants`, `infrastructureOverdueDays`, `theftNight`, `scoring-nav-helpers.ts`.
 
-**Findings:** F-07 (Medium). **Regression:** + two-year path keeps stamps/invariants; - corrupted due day/failure date/unknown field rejected.
+**Economics statement**: no fixed-seed 365-day reconciliation of cost against avoided theft/field-access loss was run. Source arithmetic proves the opening asymmetry (GAT-06) and the missing storm leg (GAT-01), but neither generic reference profitability nor one seed establishes gate profitability. Technical and economic results are reported separately.

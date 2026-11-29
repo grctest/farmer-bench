@@ -1,35 +1,29 @@
-# Stage 1 — Identity Role And Reachability
+# Stage 1: Identity, role and reachability — Machine operator specialty
 
-**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | manage_workforce once |
-| Reachable | PASS | 0.6 floor reachable |
-| Executed | PASS | WorkerState/seam built |
-| Effective | PASS | all ops mapped |
-| Observable/recoverable | PASS | specialty observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `WORKER_SPECIALTIES.machine_operator` minSkill 0.6, 'Field and harvest machinery' | `src/farmbench/engine/workforce.ts:32` | source-verified |
-| All till/plant/fertilize/harvest/haul/transport/roll/mulch/stone_pick/bale/forage/irrigate/construct map to machine_operator | `src/farmbench/engine/scheduler/index.ts:238-253` | source-verified |
-| `operatorQualifiedForOperation` checks specialty, 0.6 floor, fatigue/injury, daily shift cap, spend authority | `src/farmbench/engine/scheduler/index.ts:270-393` | source-verified |
-| Machine hours/condition/operator state survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Specialty identity | `workforce.ts:29-34` `machine_operator` label 'Field and harvest machinery', `minSkill=0.6`. | source-verified | pass |
+| Exposed — manage_workforce | `src/farmbench/tools/registry/workforce.ts:33-90,213-218` one `manage_workforce` entry (domain `labor`, phase M/A/E) delegates to `setWorkerSpecialty` and `attemptCertification`. | source-verified | pass |
+| No alias collapse | `scheduler/index.ts:238-255` machine ops map to `machine_operator`; `spray` to `spray_hand`; contractor is `machineId='CONTRACTOR'` (`coop-system.ts:619-620`), not a specialty alias. | source-verified | pass |
+| Reachability | `labour-management.ts#hireWorker/#hireMarketCandidate` + `setWorkerSpecialty` assign from opening state. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
-- **Handler.** Specialty floor 0.6 (src/farmbench/engine/workforce.ts:32); mapping (src/farmbench/engine/scheduler/index.ts:238-253). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-`machine_operator` is distinct, provider-visible and maps every listed operation.
+The role is a distinct specialty and reachable without forged qualifications.

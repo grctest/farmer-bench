@@ -1,28 +1,9 @@
-# Stage 10 — Failure modes and recovery
+# Stage 10 — Failure modes and recovery (`field_entrance`)
 
-Enumerate guards and confirm non-destructive rejection with an actionable path. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+**Verdict: Partially functional.** Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**: overdue inspection → Night draw + repeated due notice: Partial (FENT-05). Failed asset → kind notices + field/work block: Pass (FENT-04 limits disclosure). Blocked work → structured gate with repair tool: Pass. Lost drainage service → tiled only: Partial (FENT-07). Storm damage → no live caller: Fail (FENT-01). Flood exposure → live, protection refuses id: Partial (FENT-03). Duplicate repair → `NO_REPAIR_NEEDED`/`NO_CONSTRUCT_REMAINING`: Pass.
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Overdue inspection | Night failure + due notice | source-verified | recover via inspect |
-| Failed asset | specific block code with enabling tool | source-verified | recover via repair |
-| Blocked field | `infrastructureFieldGate` names ids | source-verified | clear on repair |
-| Storm at cap | 40% storm / 15% flood cap present but unreachable for assets | source-verified | {pre}-01 |
-| Lien-blocked sale | `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` at sale outlets | source-verified | independent |
-| No mint | rejected repair posts no cash or condition | source-verified | safe |
+**Complete trace**: inspect/repair/protect/status + work-order tools with M/A/E or `*` gates → all rejections are coded and non-destructive (`VALIDATION_ERROR`, `UNKNOWN_ID`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`, `UNKNOWN_ASSET`, `NO_FLOOD`) → successful recovery restores condition/failure/service; rejected repair mints neither condition nor cash because the helper no-ops when `applied === false` → Night failure/pauses/observation as in stages 3-8 → invariants at night close → NAV restored once. Exact symbols: `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `infrastructureFieldGate`, `protectAssetsFromFlood`.
 
-## End-to-end trace
-
-- **Exposed**: rejection codes from tools and scheduler
-- **Reachable**: guards reachable except asset storm path
-- **Executed**: rejections are synchronous and non-destructive
-- **Effective**: no state change on rejection
-- **Observable**: codes name enabling tool
-- **Settled / durable**: ledger unchanged on rejection
-- **Repeatable**: retry after repair succeeds
-
-## Verdict
-
-Partially functional. Finding: ENT-01, ENT-02, ENT-04 (open).
+**Findings**: FENT-01, FENT-03, FENT-04, FENT-05, FENT-07 open.

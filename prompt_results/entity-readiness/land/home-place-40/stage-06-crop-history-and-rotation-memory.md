@@ -1,31 +1,37 @@
-# Stage — Crop history and rotation memory (home_place_40 (Home place 40))
+# Stage — Crop history and rotation memory — Home place 40 — Partially functional
 
-`withFieldHistory` (last 4 seasons), `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance` (0.12·gap interval, 0.04/yr consecutive capped 0.15, floor 0.7), `rotationDiversityIndex`, `plantingRotationQuality` and `ROTATION_INTERVAL_YEARS` persist and change the next crop; repeated corn is penalised, legume/alfalfa/cover returns an N/quality credit.
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| History | field-history.ts#withFieldHistory, #cropHistorySequence, #yearsSinceHistoryCrop | source-verified | present |
-| Rotation | #rotationAcceptance, #rotationDiversityIndex, #plantingRotationQuality | source-verified | present |
+| withFieldHistory last 4 seasons live | SV | `field-history.ts:15-24; crop-completion.ts:1391/2427` | PASS |
+| rotationAcceptance 0.12·gap / 0.04·yr cap 0.15 / floor 0.7 | SV | `field-history.ts#rotationAcceptance; crop-quality.ts#ROTATION_INTERVAL_YEARS` | PASS |
+| Field-level quality reaches stand | SV | `crop-quality.ts#refinedRotationQualityFactor; agronomy.ts:1503` | PASS |
+| Zoned penalty live at quality | SV | `agronomy.ts:1507; field-history.ts#zonedRotationPenaltyFactor` | PASS (FIXED) |
+| Harvest→zoneHistories refresh | SV | `crop-zones.ts:1084 has no consumer; field-zones.ts:504 only at commit` | GAP — L-04 |
+| Dedup helper / history invariant | SV | `field-history.ts:55 unwired; invariants.ts no history check` | GAP — L-05, L-06 |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_field_status`, `record_farm_plan`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** History read at planting.
-- **Engine mutation:** Rotation factor in yield.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Rotation advisory disclosed.
-- **Ledger/NAV:** n/a
+- **Tool**: Plant/harvest work orders carry `cropId`, `seedUnits`, `yearIndex`; history reads through get_field_status.
+- **Schema**: Year and crop id are required; optional `priorHistory`/`yieldPerAcre` admitted.
+- **Availability**: No hidden prerequisite; rotation is advisory (agent free will) with a priced penalty.
+- **Handler**: `withFieldHistory` appends and slices to four; `rotationAcceptance` computes the penalty; `harvestZone` appends `priorCropHistory`.
+- **Mutation**: Field history persists on harvest; zone histories mirror at explicit zone commit; quality factor reaches stand at agronomy.ts:1503-1510.
+- **Night**: Crop-completion writes field history at crop-completion.ts:1391/2427; crop-zone-commit writes per-zone history at 131-157.
+- **State**: Four-season bound enforced by slice(-4); no ordering/duplicate invariant (L-06).
+- **Observation**: get_field_status publishes last-four fieldHistory; zoneBriefingAlerts exposes zonal history under realism_v1.
+- **Ledger**: Rotation affects quality and NAV through yield, not a direct cash posting.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- `L-04` (see `findings-and-fixes.md`)
+- `L-05` (see `findings-and-fixes.md`)
+- `L-06` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

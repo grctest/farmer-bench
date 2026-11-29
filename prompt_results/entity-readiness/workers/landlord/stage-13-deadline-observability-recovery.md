@@ -1,29 +1,28 @@
-# Stage 13 — Deadline observability and negotiation recovery
+# Stage 13: Deadline observability and negotiation recovery — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Expiry/rounds published in status | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:20-41` | source-verified |
-| `RENT_RENEGOTIATION_EXPIRY_DAYS = 14` | `src/farmbench/engine/lease-engine.ts:976` | source-verified |
-| `expireRentRenegotiations` closes pending | `src/farmbench/engine/lease-engine.ts:1358+` | source-verified |
-| `EXPIRED` result on late offer | `src/farmbench/engine/negotiation.ts:380-385` | source-verified |
-| No reopen tool in registry | `src/farmbench/tools/registry.ts:124-205` (no `reopen_*` registration) | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Deadlines published | `get_negotiation_status` (`advanced-systems.ts:137-162`) publishes expiry/rounds; `lease-shared.ts` publishes notice day. | source-verified | pass |
+| Bounded outcome | `negotiation.ts` 35% relationship weight and 8% reservation spread produce a bounded counter-quote. | source-verified | pass |
+| Recovery gap | An unanswered rent call posts through obligations-night; an expired negotiation has no reopen tool (LD-04). | source-verified | open gap |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Deadlines: offer expiry from profile (`expiry_days=14` for landlord), renegotiation deadline from `rentRenegotiationDeadline` (`lease-engine.ts:979-991`); both persisted.
-- Observation: `get_negotiation_status`, `get_lease_status` and `buildObservation` expose deadlines; rejection codes `EXPIRED`/`PRECONDITION_FAILED` are non-destructive.
-- Recovery: a fresh `open_negotiation` or new `negotiate_lease` is possible; reopening the same lapsed session is not (LD-04).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- 14-day expiry and notice published — yes. Missed offer returns specific code — yes.
-- Lapsed offer reopenable through public tool — no (LD-04). Unanswered rent call recoverable — via new request only.
-
-## Findings raised here
-
-- LD-04 (Medium).
+Deadlines are observable; reopening a lapsed offer is not reachable through a public tool.

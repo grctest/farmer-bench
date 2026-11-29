@@ -1,23 +1,19 @@
 # Stage 1 — Orientation — preventive herd-health farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**. Parameters (not probed): `--seed 1`, `standard`, default opening scenario, 365 days / 1,460 ticks.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `get_herd_health_status` | phase `*`, read-only | herdHealthToolEntries | reads task schedules, results, programme coverage, fridge state | none | due/overdue work and enabling tools | source-verified |
-| `get_herd_status` | phase `*`, read-only | livestock registries | reads disease/quarantine and care ages | none | herd state observable | source-verified |
-| `get_observation` | phase `*`, read-only | observeToolEntries | `buildObservation` projects due tasks and alerts | none | named deadlines and enabling tools | source-verified |
+| Public tool / action | Registration & availability | Handler → engine mutation | Observation / recovery | Evidence class |
+|---|---|---|---|---|
+| `get_herd_health_status`, `get_herd_status`, `get_observation` | `tools/registry/herd-health.ts`, `tools/registry/observe.ts`, `*` | `engine/herd-health-programme.ts#dueHealthTasks:423`, `engine/observe.ts#buildObservation` | task schedules, due/overdue work, results, programme coverage, care ages, fridge state, disease/quarantine, enabling tools | source-verified |
 
 ## Complete trace
 
-Schedules, due/overdue work, results, coverage, care ages, fridge state and disease/quarantine are all read through single registrations; `buildObservation` names the next enabling tool. The synthetic fridge state (PHH-8) is disclosed but not materialized.
+Status reads disclose schedules, due work, coverage and alerts. The synthetic fridge caveat is PHH-8.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **PHH-8 (Low) — fridge view is synthetic until an outage.**
+- **PHH-8 (Low) — synthetic zero-excursion fridge visible in status without recorded state.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

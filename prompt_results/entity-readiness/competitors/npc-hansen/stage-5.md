@@ -1,31 +1,25 @@
-# Stage 5: Reachability
+# Stage 5: Reachability, disclosure and refusal
 
-This document audits the **reachability** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify the agent can discover the entity and gets a specific, non-destructive refusal when capacity is full.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Discovery | `get_competitors` `advanced-systems.ts:1850-1914`, domain `competitors`, phase `*`, `readOnly:true` | source-verified |
-| Refusal | `SLOT_FULL` `logistics.ts:648,1253` names `npcBookedBu`, `nextAvailableDay`, `schedule_delivery` | source-verified |
-| Disclosure | Arena summary plus `publicCompetitorRows` and published contractor quotes are returned on every read (NH-04) | source-verified |
-
-## Gate assessment
-
-Reachable: discovery is a phase-`*` read and the write gate emits a specific, non-destructive `SLOT_FULL` with next-day guidance; attribution of the refusal to the read tool is documentation drift (NH-04).
-
-**Stage verdict:** Partially functional
+`get_competitors` is defined at `advanced-systems.ts#competitorsTool:2003-2070` (order 112, domain `competitors`, action `get_status`, phase `*`, readOnly true) and registered in `advancedSystemsToolEntries:2084`. It always returns `OK`. The `SLOT_FULL` refusal with `npcBookedBu`, `nextAvailableDay` and a `schedule_delivery`-style enabling hint lives in `logistics.ts:643-655,1233-1262`. `noticeEnablingTool` (`observe-alerts.ts`) carries actionable tool names in alerts.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Discovery | `get_competitors` | source-verified |
-| Refusal | `SLOT_FULL` | source-verified |
-| Disclosure | `publicCompetitorRows` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `advancedSystemsToolEntries:2084` | Exactly one get_competitors entry | source-verified |
+| Reachable | `availableToolsForState:715-734` | Phase `*` read is available in all phases | source-verified |
+| Executed | `competitorsTool.invoke:2013-2068` | Read-only; never mutates state | source-verified |
+| Effective | `logistics.ts:643-655` | Write path refuses full slots | source-verified |
+| Observable | `SLOT_FULL` data + notices | Specific code and next day disclosed | source-verified |
+| Settled | readOnly invocation | No state change on read | source-verified |
+| Repeatable | source-only | No dispatcher probe authorised | not re-probed |
 
-## Findings raised by this stage
+## Stage verdict
 
-NH-04
+**Partially functional.** Discovery and refusal both exist, but in different tools (naming drift).

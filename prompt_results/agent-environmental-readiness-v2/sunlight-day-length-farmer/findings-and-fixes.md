@@ -1,85 +1,69 @@
-# Findings and fixes — sunlight / day-length farmer
+# Findings and fixes — sunlight / day-length farmer (current re-run)
 
-Source-first v2 re-audit against the **current** source. `[source-verified]` = current-tree file/symbol evidence; `[runtime-probed]` = probes executed with Node 26 type-stripping (no `bun`); `[committed-artifact]` = checked-in reference file. No live provider; no source/`lat.md/`/golden/reference changes. Findings that no longer reproduce are explicitly marked **RESOLVED** in the last section.
+Re-audit of every stale finding against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping, seeds 1–3), **[A] committed-artifact**. No live provider; no source, `lat.md/`, golden or reference files modified.
+
+## Verdict
+
+Nine findings remain open (2 Critical, 3 High, 2 Medium-High, 1 Medium, 1 Low). None of the stale findings was fixed this pass; four previously-reported items remain resolved (listed below). GDD/vernalization/photoperiod helpers are real, but light is not a development driver and no light-sensitive crop can finance in-year.
 
 ## Summary table
 
-| ID | Severity | Finding | Status | Stages |
+| ID | Severity | Finding | Status | Evidence |
 |---|---|---|---|---|
-| S-01 | **Critical** | Solar never paces crop development | OPEN | 1,3,6,7 |
-| S-02 | **Critical** | Light-sensitive crop cannot mature in-year | OPEN | 2,7 |
-| S-03 | **High** | Photoperiod is a one-way brake | OPEN | 1,5 |
-| S-04 | **High** | Vernalization has no hard stage gate | OPEN | 4 |
-| S-05 | **High** | No light-driven profit proof | OPEN | 7 |
-| S-06 | **Medium-High** | Perception/schema gaps | OPEN | 1,2 |
-| S-07 | **Medium-High** | Day length not anchored | OPEN | 1,5 |
-| S-08 | **Medium** | Observed GDD is the wrong accumulator | OPEN | 6 |
-| S-09 | **Low** | Dead/duplicate light helpers | OPEN | 3,6 |
+| S-01 | Critical | Solar never paces crop development | OPEN | [S] |
+| S-02 | Critical | Light-sensitive crop cannot mature in-year | OPEN | [R][S] |
+| S-03 | High | Photoperiod is a one-way brake | OPEN | [R][S] |
+| S-04 | High | Vernalization has no hard stage gate | OPEN | [S] |
+| S-05 | High | No light-driven profit proof | OPEN | [A][S] |
+| S-06 | Medium-High | Perception/schema gaps | OPEN | [S] |
+| S-07 | Medium-High | Day length not anchored | OPEN | [R][S] |
+| S-08 | Medium | Observed GDD is the wrong accumulator | OPEN | [S] |
+| S-09 | Low | Dead/duplicate light helpers | OPEN | [S] |
 
-## S-01 — Critical — Solar never paces crop development (OPEN)
+### S-01 — Solar never paces development
+`DailyWeather.solarMj` (`weather.ts:322-364`) is consumed only by `diversified-enterprises.ts#solarEnergyKwh` and observation; `gddForDay`/`effectiveGddForDay`/`quarterlyCropGdd` read temperature only. [S]
+**Fix:** bounded catalog-declared solar modifier in `effectiveGddForDay` or `dailyQualityProduct`, isolating the weather RNG stream.
 
-- **Evidence [source-verified]:** DailyWeather.solarMj (`weather.ts#dailyWeather:319-364`) is consumed only by `diversified-enterprises.ts#solarEnergyKwh` and observation; `gddForDay`/`effectiveGddForDay`/`quarterlyCropGdd` read temperature only.
-- **Why it blocks:** The persona edge is zero — sunny vs overcast changes panel output and a readout, not flowering, quality or yield.
-- **Fix:** Add a bounded, catalog-declared solar modifier consumed by `effectiveGddForDay` or `dailyQualityProduct`, isolating the weather RNG stream.
+### S-02 — Light-sensitive crop cannot mature in-year
+[R] Seed 1 winter wheat (base 0/upper 25, target 1650, planted day 250) accrues ~249 GDD by day 365; `stageForGdd(249,1650) = 'vegetative'`. [S] `winter_wheat.json`: vernalization, 1650 GDD, Aug–Oct window, `year_offset:1`.
+**Fix:** lower target, add a vernalized spring-sensitive crop, or bounded cross-year carry-over.
 
-## S-02 — Critical — Light-sensitive crop cannot mature in-year (OPEN)
+### S-03 — Photoperiod one-way brake
+`photoperiodFactor` bounds to `1+sensitivity` (`phenology.ts:944-962`) but `effectiveGddForDay` clamps `Math.min(1,…)` (`:1006-1013`); critical hours/sensitivity hardcoded (`agronomy.ts:183-188`). [R] long-day factor 1.333 → applied GDD 10 (same as 12 h). [S]
+**Fix:** allow the bounded ceiling for catalog long-day crops; publish response class, critical hours and applied factor.
 
-- **Evidence [runtime-probed]:** Seed "1" winter wheat (base 0/upper 25, target 1650) accumulates 249 GDD from day 250 and 471 from day 230; `stageForGdd(249,1650)=vegetative` (flowering 825). [source-verified] `winter_wheat.json` sets vernalization, 1650 GDD, Aug–Oct window, year_offset 1.
-- **Why it blocks:** No saleable lot exists for a light strategy to improve inside the horizon.
-- **Fix:** Lower the target, add a vernalized spring-planted sensitive crop, or support bounded cross-year carry-over.
+### S-04 — No hard vernalization gate
+Chill cumulative (`agronomy.ts:1494-1501`); `vernalizationSatisfied` is a readout; `stageForGdd` has no `vernalized` flag (`phenology.ts:433-447`); 600 h hardcoded (`agronomy.ts:178`) plus elapsed-days fallback. [S]
+**Fix:** persist a `vernalized` boolean on `CropStand` and gate `vegetative → flowering`.
 
-## S-03 — High — Photoperiod is a one-way brake (OPEN)
+### S-05 — Proxy profit
+`cropLens('sunlight-day-length-farmer', …, 160, 60, …)` (`lifecycle-drivers-environmental.ts:747-750`); artifact seed 3 delta 1,600,000, `pass:true`; seeds 1/2/3 all `profitable:false`. [A][S]
+**Fix:** real light driver + paired NAV band + profitable seed.
 
-- **Evidence [source-verified]:** `photoperiodFactor` bounds to `1+sensitivity` (`phenology.ts:944-962`) but `effectiveGddForDay` clamps `Math.min(1,…)` (`:1003-1013`); critical hours/sensitivity hardcoded (`agronomy.ts:185-188`).
-- **Why it blocks:** Long days can never accelerate flowering; only short-day delay exists.
-- **Fix:** Allow the bounded ceiling for catalog-declared long-day crops; add a catalog response class and critical hours; publish the factor.
+### S-06 — Perception/schema gaps
+`FieldObservation` (`observe.ts:713-824`) lacks day length, latitude, base/upper temp, vernalization fraction, photoperiod factor; `get_planting_thermal_advice` is phantom (fallback JSON only, no handler); `get_climate` registered (`advanced-systems.ts:1950`) but absent from fallback JSON. [S]
+**Fix:** extend observation; register/remove phantom tool; add `get_climate` to fallback.
 
-## S-04 — High — Vernalization has no hard stage gate (OPEN)
+### S-07 — Day length not anchored
+`dayLengthHours` correct but always called with `DAYLIGHT_LATITUDE_DEG = 42` (`agronomy.ts:181,719`); `AMES_ANCHOR.latitudeDeg = 42.03` unused. [R] day 172: 15.0654 vs 15.0688 h. [S]
+**Fix:** pass anchor latitude (or field location); add solstice/equinox bands.
 
-- **Evidence [source-verified]:** Chill is cumulative (`agronomy.ts:1494-1501`); `vernalizationProgress` is a continuous multiplier (`:996-1014`); `stageForGdd` has no `vernalized` flag (`:433-447`); 600 h hardcoded and an elapsed-days fallback remain.
-- **Why it blocks:** A satisfied boolean is published but never blocks stem extension.
-- **Fix:** Persist a catalog-derived `vernalized` boolean on `CropStand` and gate `vegetative → flowering`; retire the elapsed-days fallback.
+### S-08 — Wrong GDD accumulator
+`observe-views.ts` copies `field.gddAccrued` (incremented for bare fields at `agronomy.ts:941-944`); stage driver is `stand.gddAccrued`. [S]
+**Fix:** publish `standGddAccrued`/`gddFraction`.
 
-## S-05 — High — No light-driven profit proof (OPEN)
+### S-09 — Dead/duplicate helpers
+`advanceStandDay*`, `vernalizationFraction`/`daylightResponseFactor` aliases (`phenology.ts:965-967`) have no production callers; `agronomy.ts.new` duplicates the module. [S]
+**Fix:** collapse to one wiring path or delete.
 
-- **Evidence [committed-artifact]:** Seeds 1/2/3 all `profitable:false`; `cropLens("sunlight-day-length-farmer", …, 160, 60, …)` injects 160 vs 60 bu/ac (`runner/lifecycle-drivers-environmental.ts:744-747`).
-- **Why it blocks:** The counterfactual prices a yield the engine never produced from light.
-- **Fix:** Real light driver + paired scenario with a NAV band; rebalance seed economics.
+## Previously reported — now resolved (verified, do not reproduce)
 
-## S-06 — Medium-High — Perception/schema gaps (OPEN)
+Chill is cumulative and irreversible (`phenology.ts:912-941`, `agronomy.ts:1494-1501`); `get_field_status` publishes `vernalizationProgress`/`vernalizationSatisfied` (`tools/registry/observability.ts:899-925`); predicted flowering day derived and published (`observe-views.ts:2070-2072`); solar generation seeded/cloud-coupled/Ames-anchored with `solarMjToday` observed (`weather.ts#dailyWeather`, `observe-views.ts:1620`). [S]
 
-- **Evidence [source-verified]:** `FieldObservation` lacks day length, latitude, base/upper temp, GDD target/fraction, vernalization fraction and photoperiod factor; `get_planting_thermal_advice` is only in fallback JSON (no handler); `get_climate` registered but absent from it.
-- **Why it blocks:** An agent cannot read light inputs or call the advice tool before committing.
-- **Fix:** Extend observation, register/remove the phantom tool, add `get_climate` to fallback JSON.
+## Confirmed working (not findings)
 
-## S-07 — Medium-High — Day length not anchored (OPEN)
-
-- **Evidence [runtime-probed]:** `dayLengthHours` is correct astronomy (`agronomy.ts:641-656`) but always called with `DAYLIGHT_LATITUDE_DEG=42` (`:719`); `AMES_ANCHOR.latitudeDeg=42.03` unused; range 8.93–15.07 h at both.
-- **Why it blocks:** The anchor is decorative for light; field location cannot change day length.
-- **Fix:** Pass the anchor latitude (or field location) and add solstice/equinox bands.
-
-## S-08 — Medium — Observed GDD is the wrong accumulator (OPEN)
-
-- **Evidence [source-verified]:** `observe-views.ts:1653` copies `field.gddAccrued`; `agronomy.ts:941-944,1059` increments it even for bare fields; the stage driver is `stand.gddAccrued`.
-- **Why it blocks:** An agent pacing by published GDD reads field heat, not stand development.
-- **Fix:** Publish `standGddAccrued`/`gddFraction`.
-
-## S-09 — Low — Dead/duplicate light helpers (OPEN)
-
-- **Evidence [source-verified]:** `advanceStandDay*`, `vernalizationFraction`/`daylightResponseFactor` aliases have no live callers; `agronomy.ts.new` duplicates the module.
-- **Why it blocks:** Wrong wiring targets invite patching dead code.
-- **Fix:** Route through `quarterlyCropGdd → effectiveGddForDay → advanceCropStandTick` or delete; remove the `.new` artifact.
-## Previously reported — now resolved (verified in current source)
-
-- Chill is cumulative and irreversible (`phenology.ts:605-611`, `agronomy.ts:1494-1501`) rather than a pure elapsed-days proxy.
-- `get_field_status` is registered and publishes `vernalizationProgress`/`vernalizationSatisfied` (`observability.ts:899-925`).
-- Predicted flowering day is derived and published (`phenology.ts:23-50`, `observe-views.ts:2070-2072`).
-- Solar generation is seeded/cloud-coupled/Ames-anchored and `solarMjToday` is observed (`weather.ts#dailyWeather`, `observe-views.ts:1845`).
+`dayLengthHours` correct astronomy [S][R]; `gddForDay` bounded trapezoid with base/upper cutoff [S]; `effectiveGddForDay` integrates vernalization × photoperiod [S]; `get_field_harvest_outlook` predicts moisture from field-resolved weather (`quotes.ts:1043-1085`) [S].
 
 ## Recommended fix order
 
-1. S-01, S-02 — make solar consequential and a light-sensitive crop financeable in-year.
-2. S-03, S-04 — data-driven bidirectional photoperiod and a hard vernalization gate.
-3. S-06, S-07, S-08 — perception/schema parity, anchor latitude, correct GDD readout.
-4. S-05 — real light driver and counterfactual, seed economics.
-5. S-09 — collapse duplicates.
+S-01 + S-02 → S-03 + S-04 → S-06 + S-07 + S-08 → S-05 → S-09.

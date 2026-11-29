@@ -1,28 +1,19 @@
-# Stage 4 — Servicing (liquidity-manager farmer)
+# Stage 4 — Servicing
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-`repay_operating_line`, `refinance_loan`, Night interest accrual, term service, emergency-micro period charges, automatic line draws and overdraft distress reconcile principal/interest/cash/debt once.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `repay_operating_line` / `refinance_loan` (M/A/E) | `finance.ts:341` / `:437` | source-verified |
-| Interest accrual / service | `finance.ts#accrueInterest:324/#accrueTermLoanInterest:424/#accrueEmergencyMicroInterest:477/#serviceDueTermLoans:543` | source-verified |
-| Night order | `finance/lending-night.ts#interestAccrualNight/#settlementSweepsNight` | source-verified |
-| Overdraft distress | `credit.ts#applyOverdraftDistress:529` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `finance.ts#repay_operating_line`, `#refinance_loan`; Night lending systems | one entry each | source-verified |
+| Reachable | `loanId` admitted; debt/cash gates | source-verified |
+| Executed | `engine/finance.ts#repayOperatingLine/#serviceDueTermLoans/#syncDebt` | live postings | source-verified |
+| Effective | `accrueInterest/#accrueTermLoanInterest/#accrueEmergencyMicroInterest` | principal/interest/cash reconcile | source-verified |
+| Observable | `ALREADY_SETTLED`, insufficiency notices | non-destructive | source-verified |
+| Settled | one posting; due dates cross years | source-verified |
+| Repeatable | second pass does not re-post | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** two M/A/E tools; Night helpers are engine-internal.
-- **Registration & availability:** `finance.ts#financeToolEntries`; gated by cash/debt.
-- **Handler:** repayment/refinance mutate debt and cash; insufficient cash defers/fails observably.
-- **Engine mutation:** `syncDebt` reconciles once; interest posted at Night.
-- **Scheduler/Night caller:** `createFinanceSystem` Night order accrues interest then settlement sweeps.
-- **Persisted state/invariants:** due dates cross year index; unique scheduled IDs.
-- **Observation/alert:** `get_financial_report`/`get_upcoming_obligations` disclose due items.
-- **Ledger/NAV settlement:** one posting per charge; liabilities in NAV.
-- **Exact source symbols:** `finance.ts#repayOperatingLine/#accrueInterest/#serviceDueTermLoans`, `credit.ts#applyOverdraftDistress`.
-
-**No finding.** Reconciliation and recovery are source-supported.
+Night order in `finance-system.ts`/`finance/lending-night.ts` accrues interest and sweeps/settles term loans and emergency-micro charges; automatic line draws and overdraft distress (`credit.ts#applyOverdraftDistress`) are wired. No source-verified finding.

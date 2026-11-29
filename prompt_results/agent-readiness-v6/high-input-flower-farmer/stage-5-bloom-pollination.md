@@ -1,27 +1,18 @@
-# Stage 5 — Bloom pollination — high-input flower farmer
+# Stage 5 — Bloom pollination (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Flower crops now have explicit hive-density/sensitivity mappings, so rented bloom hives change yield/quality and bloom sprays register apiary risk.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `assess_hive_siting`, `manage_livestock` (apiary) | `engine/bees.ts`, `engine/apiary-gates.ts#contractBloomSpray` | generic apiary tools live | source-verified |
-| Effective | pollination factor | `engine/bees.ts#requiredHivesPerAcre`, `#pollinationFactor`, `POLLINATION_EFFECT_SENSITIVITY` | flower ids present with generic weights (`:529-530`) | source-verified |
-| Effective | bloom overlap | `engine/bees.ts#apiaryBloomActive`, `#bloomSprayHiveRisk` | no flower/`flowering`-specific branch | source-verified |
-| Settled | bloom spray gate | `engine/apiary-gates.ts#contractBloomSpray` | generic crop gate; no flower contract | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| hive requirement / factor | `engine/bees.ts#requiredHivesPerAcre`, `pollinationFactor`, `CROP_POLLINATION` | source-verified | supported |
+| flower sensitivity present | `CROP_POLLINATION` flower keys (`bees.ts:534-535`), `POLLINATION_EFFECT_SENSITIVITY` (`:495`) | source-verified | **HI-05 fixed** |
+| bloom-active calendar | `engine/bees.ts#apiaryBloomActive` (`:567`) | source-verified | supported |
+| bloom-spray/apiary risk | `engine/bees.ts#bloomSprayHiveRisk` (`:554`) keys on flower sensitivity | source-verified | **HI-05 fixed** |
+| contract bloom-spray evidence | `engine/apiary-gates.ts#contractBloomSpray` (`:144`) — crop-agnostic | source-verified | supported |
+| apiary siting tools | `assess_hive_siting`, `manage_livestock` species `apiary` | source-verified | supported |
 
-## Trace
+**Trace:** siting → hive placement → `canonicalPollinationFactor` (`agronomy-field-weather.ts:8`) at flowering tick and at harvest → `phenology.ts` quality accumulator → grade/yield → observation. A spray inside bloom sets `bloomSprayHiveRisk` true for sensitive flower crops; `contractBloomSpray` derives breach from persisted work orders, not caller labels.
 
-- **Exposed / reachable:** hives can be rented/placed on flowering fields.
-- **Executed / effective:** `pollinationFactor` reaches yield through generic sensitivity; no flower-specific grade/contract effect (HI-05).
-- **Observable:** no flower-pollination readout.
-- **Repeatable:** generic apiary path; no runtime replay.
-
-## Gaps
-
-- HI-05 (Medium): add a flower pollination seam keyed on `FLOWER_CROP_IDS` and `stage === 'flowering'`.
-
-## Verdict rationale
-
-Generic pollination exists and has flower ids in its weight table, but the premium "flower pollination contract" is not implemented.
+**Verdict: supported (HI-05 resolved; no open finding).** Economics not verifiable from source.

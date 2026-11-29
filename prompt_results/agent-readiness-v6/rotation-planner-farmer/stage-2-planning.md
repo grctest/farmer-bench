@@ -1,26 +1,18 @@
-# Stage 2: planning
+# Stage 2: planning (rotation-planner, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `record_crop_plan` records caller-assumption budgets | `record_crop_plan` (M/A/E) | registered in field-work registry | `recordCropPlan` persists plan | n/a | plan seam | n/a | assumption-only budget | crop-plan.ts#recordCropPlan | source-verified |
-| `get_field_budget` reads the latest plan | `get_field_budget` | published read | n/a | n/a | plan seam | n/a | n/a | crop-plan.ts#latestCropPlan | source-verified |
-| Whole-farm plan is a separate surface | `record_farm_plan` | amend:true forwarded | `recordFarmPlan` persists | n/a | farm-plan seam | n/a | assumption-only | farm-plan.ts#recordFarmPlan | source-verified |
-| Per-field amendment is not forwarded | `record_crop_plan` | handler sends no amend/supersedes | n/a | n/a | n/a | n/a | n/a | field-work.ts:1357-1373 | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `record_crop_plan`, `set_tillage_system`, `get_field_budget`, `record_farm_plan` | `tools/registry/field-work.ts`, `tools/registry/farm-plan.ts`, `engine/crop-plan.ts`, `engine/farm-plan.ts` | M/A/E | source-verified |
+| Executed | `recordCropPlan`, `cropPlanBudget`, `latestCropPlan` | `engine/crop-plan.ts` | bounded assumption-only record | source-verified |
+| Executed (parity) | `recordFarmPlan amend:true` | `tools/registry/farm-plan.ts:46` | whole-farm re-baseline | source-verified |
+| Reachable (gap) | per-field `amend` | `tools/registry/field-work.ts:1405-1419` builds `recordCropPlan(...)` from field/crop/acres/yield/cost/price only | no `amend`/`supersedes`/`revision` forwarded | source-verified |
 
-## Complete source trace
+## Trace
 
-`record_crop_plan` persists a caller-authored field plan and budget; `get_field_budget` reads the latest plan. Numeric fields are validated as numbers (default 0) and budgets remain explicitly assumption-only. The whole-farm `record_farm_plan` path forwards `amend:true` and re-baselines with a `supersedes` link, but the per-field handler does not forward `amend`/`supersedes` (R-04), so an agent cannot revise a filed field plan through the public crop-plan tool.
+`invokeTool` → `fieldWorkToolEntries` → `recordCropPlan` persists a caller-assumption budget keyed by field/crop/year, and `get_field_budget` reads the latest plan; `set_tillage_system` records whole-field strategy; `record_farm_plan` is a separate whole-farm surface that DOES forward `amend:true` (`farm-plan.ts:46`). Numeric/unit integrity is validated, but plan IDs/revisions are not exposed by the per-field tool — R-04. Caller yields/prices remain assumptions, never engine truth.
 
-## Stage findings
-
-- R-04: per-field amendment not forwarded.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [R-04](../findings-and-fixes.md#r-04--record_crop_plan-does-not-forward-amend-or-revision-fields).

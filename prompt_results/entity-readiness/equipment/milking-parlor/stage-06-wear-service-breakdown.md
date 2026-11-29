@@ -1,33 +1,21 @@
-# Stage 6 — Wear, service and breakdown (milking parlor)
+# Stage 06 — Wear, service and breakdown — Milking parlor
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Wear/hazard | source-verified | `applyMachineWear` (`:232-255`), `machineHoursUntilService` 100 h/500 km, `breakdownHazard` cap 0.6, `machineWorkRateFactor` (`:286-293`) slows/grounds throughput. |
+| Service at 100 h / 500 km; 2% + 12,000¢ | `machinery.ts:213,223` | source-verified |
+| `breakdownHazard` min(.25, …), cap 0.6 | `machinery.ts#breakdownHazard:266` | source-verified |
+| `machineWorkRateFactor`/grounding caps real milking throughput | `machinery.ts:286`, `#machineGrounded:578`; `registry-livestock.ts:1124` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `schedule_maintenance`, `repair_machine`.
+- **Registration/availability:** machinery domain; parlor condition gate at `registry-livestock.ts:1124`.
+- **Handler:** Night roll sets `outOfService`; collect refuses a grounded/broken parlor.
+- **Engine mutation:** `applyMachineWear` at collect (`:1485-1512`); one service post.
+- **Scheduler/Night:** `runScheduledMaintenance`.
+- **Persisted state/invariants:** `lastServiceEngineHours`/`readyTick`/`linerHours` persist.
+- **Observation/alert:** `infrastructure.machines.available`/`readyTick`.
+- **Ledger/NAV:** service/repair balanced once.
+- **Evidence class:** source-verified.

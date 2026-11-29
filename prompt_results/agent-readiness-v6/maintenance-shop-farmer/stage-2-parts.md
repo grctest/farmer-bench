@@ -1,17 +1,15 @@
 # Stage 2 — Parts — maintenance-shop farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class |
 |---|---|---|---|---|---|---|
-| `manage_shop action=order partId=... quantity=...` | partId, integer quantity | shopToolEntries; single entry | `orderParts` (`shop.ts:124`) validates catalog ids, integer quantity, lead days, cost and line caps | arrival gating at Night; cross-year arrivals persist | on-hand and in-transit views; duplicate-id guard | source-verified |
+| `manage_shop action=order` (partId, quantity) | shop tool, integer quantity, line caps | `tools/registry/shop.ts#shopToolEntries` | `engine/shop.ts#orderParts:124` debits cash, queues with lead time | arrival gating against `onHandParts:182`; year-boundary safe | `shopAlerts` exposes ETAs | source-verified |
 
 ## Complete trace
 
-Catalog part ids, integer quantities, lead-time arithmetic, cost and arrival gating are enforced in `orderParts`; on-hand stock is read from `onHandParts`. A repeat order creates a distinct order id rather than double-settling stock, and arrival-year boundaries are handled by the persisted ETA. No finding.
+Catalog part IDs, integer quantities, lead-day arithmetic, cost, line caps and on-hand gating are state-derived in `orderParts`/`onHandParts`; duplicate orders post once. No stage-2 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,36 +1,40 @@
-# Regulator counterparty — audit index
+# Regulator counterparty — agentic readiness (source-first re-audit)
 
-**Overall verdict: Partially functional (source-verified).** Technical support: partial — regulator standing is now genuinely consequential, and violations post a bounded hit, but the one-hit-per-day suppression branch is still unreachable and there is no regulator-specific observation slice. Economics: **not verifiable** — no runtime probe was authorized.
+**Overall verdict: Partially functional.** Technical support: partial (regulator standing now prices every buyer, but the one-hit-per-day suppression seam is unreachable and there is no regulator status slice). Economic viability: not verifiable from source alone.
 
-**Audit frame:** seed `farmbench-audit-052` (fixed), ruleset `standard`, opening `buildStartingState(catalog)` default opening, day 1 morning, horizon 365 days / 1460 phase ticks. No `bun test`, check chain, live provider or dispatcher probe. Runtime behavior is **not re-probed**.
+## Recorded context
 
-## Stage documents
+- Seed: `b041-reaudit` (fixed; no public-dispatcher probe authorized).
+- Ruleset: shipped catalog (`reputation.ts`, `compliance.ts`, `buyer-standing.ts`).
+- Opening scenario: day 1 morning from `buildStartingState(catalog)`; agent files/obeys obligations, triggers a compliance breach and checks price/term consequences and standing observability.
+- Horizon: 365-day crop year / 1460 phase ticks; second-year paths source-only.
+- Evidence: **source-verified** direct reads of current `src/`; runtime **not re-probed**; prior reports **historical**/**committed-artifact** leads only.
 
-- [Stage 1 — Identity and catalog](stage-01-identity-and-catalog.md)
-- [Stage 2 — Discovery and interaction](stage-02-discovery-and-interaction.md)
-- [Stage 3 — Standing and effect](stage-03-standing-and-effect.md)
-- [Stage 4 — Spatial and setback interaction](stage-04-spatial-and-setback-interaction.md)
-- [Stage 5 — Reputation consequences](stage-05-reputation-consequences.md)
-- [Stage 6 — Observation and alerts](stage-06-observation-and-alerts.md)
-- [Stage 7 — Failure modes and recovery](stage-07-failure-modes-and-recovery.md)
-- [Stage 8 — Profit, invariants and repeatability](stage-08-profit-invariants-and-repeatability.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification ledger](verification.md)
+## Stage index
 
-## Top current findings
-
-| ID | Severity | Finding |
+| Stage | File | Verdict |
 |---|---|---|
-| R-01 | Medium | `adjustReputation`'s one-hit-per-day regulator suppression never matches the `violation: <kind>` reason written by `recordViolationReputation` |
-| R-02 | Low | Observation exposes a generic counterparty slice but no regulator-specific obligations/filing status slice |
+| 1 Identity and catalog | `stage-01-identity-and-catalog.md` | Fully functional |
+| 2 Discovery and interaction | `stage-02-discovery-and-interaction.md` | Mostly functional |
+| 3 Standing and effect | `stage-03-standing-and-effect.md` | Mostly functional |
+| 4 Spatial and setback interaction | `stage-04-spatial-and-setback-interaction.md` | Mostly functional |
+| 5 Reputation consequences | `stage-05-reputation-consequences.md` | Partially functional |
+| 6 Observation and alerts | `stage-06-observation-and-alerts.md` | Partially functional |
+| 7 Failure modes and recovery | `stage-07-failure-modes-and-recovery.md` | Partially functional |
+| 8 Profit, invariants and repeatability | `stage-08-profit-invariants-and-repeatability.md` | Not verifiable (source-only) |
 
-## Now-fixed since the prior (stale) audit
+## Open findings
 
-- **Regulator standing is no longer write-only:** `buyer-standing.ts#regulatorComplianceFactor` (`:60-72`) folds the persisted regulator score into every priced buyer's `priceMultiplier`/`termsMultiplier` (`:100,112,115`), live through `getBuyerStanding` used by all sale outlets. [source-verified]
-- **Violation hits are bounded and marked:** `reputation.ts#recordViolationReputation` now applies −12 severe / −4 otherwise and writes a `violationMarks` record keyed by violation kind (`:270-293`). [source-verified]
-- **Double-counting a filing penalty is avoided:** `compliance.ts:366-373` deliberately reports the schedule row's `reputationDelta` without re-applying it on top of the violation hit. [source-verified]
-- **Regulator identity is pre-seeded:** `COUNTERPARTY.regulator` is in `Object.values(COUNTERPARTY)` and pre-seeded by `createReputationState`. [source-verified]
+| ID | Severity | Summary |
+|---|---|---|
+| R-01 | Medium | One-hit-per-day regulator suppression is unreachable (reason format never matches mark key) |
+| R-02 | Low | No regulator-specific status slice names the score, band, obligations or next filing tool |
 
-## Evidence labels
+## Now-fixed items
 
-`source-verified` = read directly from current `src/`; `committed-artifact` = dated doc evidence; `runtime-probed` = none here; `historical` = stale report lead only. No runtime-success claim is made.
+- **Regulator standing now changes price and terms** [source-verified] — `buyer-standing.ts#regulatorComplianceFactor:60-72` (weight `REGULATOR_COMPLIANCE_WEIGHT=0.25`) applied at `:100`, `:112`, `:115` to every buyer's multipliers via `getBuyerStanding`. Neutral 50 yields exactly 1, so untouched saves/golden state do not drift.
+- **Violation hit magnitude and marking** [source-verified] — `reputation.ts#recordViolationReputation:270-293` (−12 severe, −4 otherwise, keyed marks).
+- **Filing penalty double-count avoidance** [source-verified] — `compliance.ts#sweepComplianceFilings` reports but does not re-apply the schedule `reputationDelta`.
+- **Identity/catalog** [source-verified] — `COUNTERPARTY.regulator` pre-seeded by `createReputationState`.
+
+See `findings-and-fixes.md` and `verification.md`.

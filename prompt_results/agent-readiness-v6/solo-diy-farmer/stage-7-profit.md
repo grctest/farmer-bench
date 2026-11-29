@@ -1,33 +1,21 @@
-# Stage 7 — Profit — solo do-it-yourself farmer
+# Profit — solo DIY farmer
 
-**Verdict: Not verifiable (runtime). Evidence: source-verified for wiring; committed-artifact for reference.**
-
-Reconcile a fixed-seed 365-day solo year through owner hours, machinery/fuel, inputs, injury downtime and sales to cash and NAV; repeat and verify terminal state without treating the scripted year as proof.
+**Verdict: Not verifiable — no no-hire fixed-seed reconciliation (SOLO-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Ledger | `engine/ledger.ts#postLedgerEntry` | balanced; cash from accounts | source-verified |
-| NAV | `engine/scoring.ts#scoreFarmRun` | inventory, debt, receivables, machinery included | source-verified |
-| Invariants | `engine/state/invariants.ts#assertStateInvariants` | commit boundaries | source-verified |
-| Scripted artifact | `runner/scripted.ts#runScriptedFarmYears` | mixed-enterprise, dated | committed-artifact |
-| Reference | `README.md:3` | unprofitable seeds 1–3 | committed-artifact |
-| Advice | `crewHint` | points at `hire_worker` without `optionalAdvice` flag (SOLO-05) | source-verified |
+| Reference | `runner/scripted.ts#runScriptedFarmYears`, `scripted-year-baseline.json` | mixed artifact unprofitable seeds 1–3 | committed-artifact |
+| Technical loop | owner capacity/clock/sale live | source-verified | source-verified |
+| Persona margin | no published band/driver | SOLO-01 | source-verified |
+| Invariants / NAV | `assertStateInvariants`, `scoreFarmRun` | live generic paths | source-verified |
+| Runtime probe | none | not re-probed | runtime-probed: none |
 
 ## Trace
 
-- **Exposed / reachable / executed:** full no-hire loop wired; owner hours and injury downtime are real capacity constraints.
-- **Effective / settled:** costs and revenues from state; one posting per event; invariants hold.
-- **Repeatable:** second cycle mechanically available.
-- **Economic:** no no-hire margin published; the shipped scripted year is dated artifact, unprofitable. Persona profitability **not established** (SOLO-01).
-- **Advice gap:** `crewHint` reads as a prerequisite for an out-of-scope tool (SOLO-05).
-
-## What works
-Owner-only capacity is sufficient mechanically; no silent crew supplementation found.
-
-## What is broken or missing
-SOLO-01 (High) economics evidence; SOLO-05 (Low) `crewHint` labelling.
+Technical support for a no-hire year is strong; the shipped scripted year is only a dated artifact and no fixed-seed no-hire margin exists.
 
 ## How to fix
-With operator approval, run a seed-1 no-hire season and assert balanced ledger, terminal day 365 and positive NAV. Label `crewHint` entries `optionalAdvice: true` in `engine/observe.ts#buildObservation`.
+
+Add a seed-1 no-hire driver with positive NAV assertion and terminal-state check.

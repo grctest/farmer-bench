@@ -1,26 +1,18 @@
-# Stage 3: gestation
+# Stage 3: gestation (conception-to-weaning, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `advanceHerdGestation` runs at Night | Night livestock tick | live caller in livestock-tick.ts | `daysBred` advances | Night | breeding seam | due-date alerts | n/a | livestock-breeding.ts#advanceHerdGestation | source-verified |
-| Species `BREEDING_WINDOWS` is the authority | read tools / engine | `gestationDays` from window | due date derived | n/a | breeding seam | `dueInDays` | n/a | livestock-breeding.ts#advanceGestation | source-verified |
-| Timed-AI parturition row is forecast-only | `get_advanced_reproduction_status` | `forecastOnly` + `dueDay` published | advisory only | Night | protocol seam | labelled forecast | n/a | observe-views.ts:2136-2144 | source-verified |
-| Loss risks apply before term | Night tick | loss ordering in advance | head change | Night | herd head | n/a | n/a | livestock-tick.ts | source-verified |
+| Gate | Symbol | Current source | Clock authority | Evidence |
+|---|---|---|---|---|
+| Effective | `BREEDING_WINDOWS` | `engine/livestock-breeding.ts` | species gestation authority | source-verified |
+| Executed | `advanceHerdGestation`, `advanceGestation` | `livestock-breeding.ts:233`, called by `livestock-tick.ts:706` | Night livestock tick advances `daysBred` | source-verified |
+| Observable | due-date readout | `engine/observe-views.ts:1872-1873`, `tools/registry/foundation.ts:571-572` | publishes `forecastOnly` with `dueDay` | source-verified |
+| Gap | timed-AI parturition item | `engine/advanced-reproduction.ts:415` writes `forecastOnly: true` | not the birth trigger | source-verified |
 
-## Complete source trace
+## Trace
 
-The authoritative birth clock is `daysBred` advanced by `advanceHerdGestation` against `BREEDING_WINDOWS`, called from the Night livestock tick. The timed-AI `parturition` scheduled item is forecast-only; `advanceReproductionNight` resolves timed AI at the protocol AI day and never overwrites an already-bred herd. The readout now discloses `calvingDue.dueDay` with `forecastOnly` (C-02 partially closed), so an agent can distinguish the forecast from the authoritative clock.
+The live birth clock is `daysBred` advanced by `advanceHerdGestation` in the Night livestock tick, using `BREEDING_WINDOWS` as authority; loss risks and rebreeding state are part of that pass. `scheduleSyncProtocol` also writes a `parturition` schedule item flagged `forecastOnly: true` (`advanced-reproduction.ts:415`), which the readout now explicitly publishes (`observe-views.ts:1872`, `foundation.ts:571`). An agent treating that item as the birth trigger will mis-time observation and rebreeding — C-02 (Medium, partially closed by the `forecastOnly` label). Natural service in the interim prevents the timed AI from overwriting `bred`.
 
-## Stage findings
-
-- C-02: parturition forecast-only; `daysBred` remains the birth clock.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [C-02](../findings-and-fixes.md#c-02--timed-ai-parturition-rows-are-forecast-only-the-real-birth-clock-is-daysbred-partially-closed).

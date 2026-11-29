@@ -2,27 +2,35 @@
 
 ## Method
 
-Source-first re-derivation from `TOOL_REGISTRY` (`tools/registry.ts:578`), `providerVisibleTools` (`:736`), `exportToolSchemas` (`:802`), `availableToolsForState` (`:714`), `validateToolArgs` (`runner/tool-validation.ts:39`), `normalizeToolArgKeys` (`tools/registry-types.ts:325`) and `invokeTool` (`runner/dispatcher.ts:835`), then handler → engine → Night → observation → ledger → invariants. Named helpers were checked for live callers by direct source search.
+Source-first re-derivation: `TOOL_REGISTRY` → provider-visible/schema export → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → Night → observation → ledger/scoring → invariants, plus a caller search for every named helper. Design docs (`lat.md/*.md` non-test, root `README.md`, `CHANGELOG.md`) read before findings were re-derived.
 
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+Persona (analytical): seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay. Evidence **source-verified** = direct read of current `src/` (HEAD `b170effb`, 2026-11-28 mtimes); **committed-artifact** = prior 2026-11-27 18:45 pack (IDs only); **runtime-probed = none**.
 
-## Evidence classes used
+## Evidence classes
 
 | Class | Used for |
 |---|---|
-| source-verified | All constants, schemas, handlers, call sites, invariants and arithmetic in this rewrite |
-| source-verified (arithmetic) | Overflow-fine, fee/fine and mass-balance derivations that prove a mechanic or impossibility |
-| committed-artifact | Prior 2026-11-27 18:45 reports in this folder (IDs only; not status evidence) |
-| Historical | Fixed findings M-01 — retained with current-source proof of resolution |
-| runtime-probed | **None.** No dispatcher probe was run; no runtime success is asserted |
+| source-verified | All constants, schemas, handlers, call sites, invariants and arithmetic |
+| source-verified (arithmetic) | Fine/fee and mass-balance derivations |
+| committed-artifact | Prior pack IDs only |
+| Historical | M-01, M-02, M-03 — retained with current-source proof of resolution |
+| runtime-probed | **None** |
+
+## Key re-verification results
+
+- **M-09 reproduced:** `automation.ts:320-327` omits rider args; `waste-system.ts:648,656-670,687-724`; no activation tool found.
+- **M-10 reproduced (partial):** `livestock-husbandry.ts:1496-1497` realism gate; `finance/lifecycle-night.ts:47-52`; `finance-system.ts:136`.
+- **M-04 reproduced:** `tools/registry/field-work.ts` has no manure seam read.
+- **M-05 reproduced:** `invariants-extra.ts:1132-1137`.
+- **M-06 reproduced:** `manure-storage.ts:85-89`, `manure-application.ts:37`, `waste-system.ts:552`.
+- **M-01/M-02/M-03 fixed:** `observe-alerts.ts:2310-2311`; `manure-invariants.ts:207`; `finance/household-night.ts:13,42-50` + `scoring-nav-helpers.ts:58-70`.
+- Live callers: `advanceWasteNightTick` ← `finance/lending-night.ts:166`; `wasteInspectionOutcome` ← `automation.ts:320`; `advanceManureStorageNight` ← `finance-system.ts:147`; `manureAlerts` ← `observe-views.ts:2679`.
+- Guardrail premise (`manureStorageSafe`/`manureReconciliation` uncalled) resolved as false.
 
 ## Checks deliberately not run
 
-`bun test`, the full check chain, live model providers and fixed-seed dispatcher probes were not run, per the prompt's guardrail (no explicit operator authorization). Therefore no claim of runtime reachability, idempotency at runtime, or 365-day terminal-state success is made.
+`bun test`, the full check chain, live model providers and fixed-seed dispatcher probes (no explicit operator authorization). No runtime success claimed.
 
-## Verification summary
+## Summary
 
-- Verdict: **Partially functional**; technical support partial, economic viability not established.
-- Open findings: 7 (M-02, M-03, M-04, M-05, M-06, M-09, M-10).
-- Now-fixed findings: 1 (M-01).
-- Guardrail premise (`manureStorageSafe` / `manureReconciliation` uncalled): resolved as **false** in current source; both have live callers.
+Verdict **Partially functional**; economic viability not established. Open findings: 5 (M-04, M-05, M-06, M-09, M-10). Now fixed: 3 (M-01, M-02, M-03).

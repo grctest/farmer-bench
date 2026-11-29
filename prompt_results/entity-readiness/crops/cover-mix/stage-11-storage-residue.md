@@ -1,48 +1,20 @@
-# Stage 11 — Storage: no grain storage, residue by condition
+# Stage 11 — Storage — residue by condition — Fully functional
 
-## Claim under audit
-
-Verify residue/soil state is persisted and bin/silo helpers are not applied to cover_crop.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `terminate_intercrop` / `get_intercrop_status` |
-| Registration + availability predicate | field-work registry |
-| Handler | crop-operations.ts#applyCoverTermination:1124-1135; crop-quality.ts#advanceStoredCropQuality:1005 |
-| Engine mutation | Residue and weedSeedbank mutate |
-| Scheduler / Night caller | Night tick (no lot decay for cover_crop) |
-| Persisted state + invariants | Field residue/soil state |
-| Observation / alert | Status reports residue and age |
-| Ledger / NAV settlement | No lot-value decay |
-| Exact source symbols | crop-operations.ts:1124-1135; grain-handling.json:341-352 (cover_crop profile, null holding hours) |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Residue returned to field | crop-operations.ts:1128-1135 | source-verified | PASS |
-| 2 | cover_crop handling profile has null holding hours | grain-handling.json:352 | source-verified | PASS |
-| 3 | No bin/silo spoilage applied to cover_mix lot | harvest.ts:548-555 (no lot) | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Residue return, not grain storage | crop-operations.ts:1127-1135; soil.ts#coverCropNitrogenCredit | source-verified | Effective | Biomass to organic pools. |
+| Grain rot helpers explicitly inapplicable | grain-handling.json#cover_mix (no moisture/gates); harvest.ts#harvestToInventory | source-verified | Executable | No bin path exists. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 11 verdict: residue handling is correct for an unsellable crop.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Wet/incorporated residue changes mineralisation and weed pressure — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

@@ -1,33 +1,40 @@
-# Stage 3: Work enabled and compatibility — Mulcher
+# Stage 3 — Work enabled and compatibility (Mulcher)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-Entity facts: `mulcher`, mulcher, tier T1, operation(s) `mulch + terminate_cover`, 75 hp tractor, 4.6 m, 8 ac/h (published acres_per_hour), 0 days (yard-immediate) lead, 1,200,000¢ new / 630,000¢ used / 27,000¢ lease.
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
+
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `get_field_status`/observation publish soil temperature, moisture and `trafficabilityReason` before an order is committed. | `src/farmbench/tools/registry/observability.ts; src/farmbench/engine/soil.ts#soilTrafficabilityReason` | source-verified |
-| Reachable | Trafficability/work-window gate at order creation; forced work needs a disclosed `trafficOverride`. | `src/farmbench/tools/registry-work-orders.ts:415-430; src/farmbench/engine/soil.ts#isTrafficable:630` | source-verified |
-| Executed | `workWeatherContext` derives water fraction/temperature/override from persisted field + weather for the tick's wear/fuel pass; a field that freezes mid-order is paused (`FROZEN_GROUND`). | `src/farmbench/engine/machinery-system.ts#workWeatherContext:114-157,#createMachinerySystem:234-266,492-503` | source-verified |
-| Effective | `weatherWearMultiplier` = mud ×2.5, frozen ×1.6, forced ×1.5 (product); cold-season `wearFactor` 2 vs 0.5 in mild conditions. | `src/farmbench/engine/machinery.ts#weatherWearMultiplier:152-175; src/farmbench/engine/machinery-system.ts:387` | source-verified |
-| Observable/recoverable | `FROZEN_GROUND`, `MACHINE_GROUNDED` notices name `get_field_status`/`repair_machine`; no partial wear is charged on a paused order. | `src/farmbench/engine/machinery-system.ts:492-515` | source-verified |
-| Settled/durable | Wear is written through `withRecomputedResale`; condition/hours persist across ticks. | `src/farmbench/engine/machinery.ts#applyMachineWear:232-255` | source-verified |
+- **Public tool / exact schema:** `configure_machine`, `create_work_order` — schema {machineId, operation, fieldId, acres, workerId, implementId, ...}
+- **Registration & availability predicate:** `configureMachineToolEntry` (single entry; `configureToolEntries` alias at `:90-97`); work orders via `registry-work-orders.ts#createOperationWorkOrder`
+- **Handler:** `registry/machinery-configure.ts#configureMachineToolEntry`; activation `registry-work-order-activation.ts`
+- **Engine mutation:** `engine/machinery.ts#checkMachineConfigure` (`:701`), `#headerCoversCrop` (`:797`), attach/travel accrual
+- **Scheduler / Night caller:** `engine/scheduler/machine-capability.ts#machineCanRunOperation`; Night executes queued orders
+- **Persisted state & invariants:** `state.workOrders`, `machine.configure`; invariants hold post-invoke
+- **Observation / alert:** `buildObservation` discloses prerequisites and next enabling tool
+- **Ledger / NAV settlement:** no cash at configure; engine hours/fuel accrue at progress
+- **Exact source symbols:** `machinery.ts#checkMachineConfigure`, `#headerCoversCrop`, `registry-work-orders.ts#createOperationWorkOrder`, `scheduler/machine-capability.ts`
+- **Entity-specific reality at this stage:** No entity-specific deviation re-verified at this stage; the shared machinery loop applies.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
+| Gate | Current-source determination | Evidence class |
 |---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
 
-## Findings in this stage
+## Findings open at this stage
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+No open finding is attributed to this stage on this re-run.
 
-## Recently fixed items relevant to this stage
+## Non-claims
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

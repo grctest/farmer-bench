@@ -1,23 +1,19 @@
 # Stage 4 — Damage
 
-**Verdict: Functional, brittle threshold.**
+## What the agent needs
 
-## Design intent
+Swath intensity must convert into real stand damage with harder-hit fields losing more.
 
-`lat.md/crops.md#Yield and harvest` expects swath intensity to become real stand damage.
+## What works
 
-## Traced caller chain
+- `hailDamageFactor({intensity, stage})` (`yield.ts:416-435`) is applied at `agronomy.ts:1214-1222`; damage enters physical quality and can kill young stands above `HAIL_KILL_THRESHOLD = 0.6` (`agronomy.ts:170`). [source-verified]
+- `FieldObservation.hailDamagePct` and stand telemetry publish the damage. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/weather.md#Weather and climate#Field weather`. [source-verified]
 
-`hailFieldIntensity >= HAIL_KILL_THRESHOLD=0.6` → binary kill (`agronomy.ts:1369-1376`) → `hailDamageFactor` (`yield.ts:416`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Stage-weighted hail damage reduces realized yield (`yield.ts:416-435`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `HAIL_KILL_THRESHOLD=0.6` is a binary cliff; harvest report omits the hail factor (`crop-completion.ts:2250-2256`).
+- **H-07 (Medium):** the kill is a binary cliff at 0.6 (`agronomy.ts:170`) with graded survival above/below only via the quality factor; harvest reports omit a hail breakdown (`crop-completion.ts`), limiting attribution. [source-verified]
 
 ## How to fix
 
-- Publish the threshold and a graded survival factor; add `hailDamagePct`/`hailQualityFactor` to the report.
+Publish the threshold and graded survival; add hail factor and `deathCause` to the harvest report.

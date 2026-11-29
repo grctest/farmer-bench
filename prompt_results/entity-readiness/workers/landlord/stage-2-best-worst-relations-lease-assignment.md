@@ -1,31 +1,28 @@
-# Stage 2 — Best and worst relations and lease assignment
+# Stage 2: Best and worst relations and lease assignment — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `landlordStandingDelta` rewards paid/fulfilled duties | `src/farmbench/engine/lease-shared.ts:21-32` | source-verified |
-| `leaseRentMultiplier` keyed by landlord score | `src/farmbench/engine/lease-engine.ts:609-619` | source-verified |
-| `negotiate_lease` discount only when score ≥ 65 | `src/farmbench/tools/registry/community.ts:1468-1474` | source-verified |
-| Renewal reads `landlordReputationKey` | `src/farmbench/engine/lease-engine.ts:1189+` | source-verified |
-| `counterpartyKind` landlord classification | `src/farmbench/engine/negotiation.ts:51-56` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Standing moves terms | `negotiation.ts#createNegotiationSession` blends `relationshipScore` (weight 35% from profile) into counter-quotes; `lease-engine.ts#landlordStandingDelta` (`lease-shared.ts:26-32`) rewards on-time payment and obligation fulfilment. | source-verified | pass |
+| Profile selected | `neg-landlord-standard` in `catalog/data/negotiation/profiles.json`: 5 rounds, 1%/1% concession, 35% weight, 8% spread, 14-day expiry — matches prompt. | source-verified | pass |
+| Worst relation | Late payment docks named standing (`finance/obligations-night.ts:310-315`) and worsens renewal terms. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Best/worst path: timely rent + conservation fulfilment → standing gain; breach/late → loss (`landlordStandingDelta`). Rent multiplier and renewal terms consume the persisted score (`lease-engine.ts:609-640`).
-- Negotiation path: `open_negotiation` uses generic `landlord` score (`advanced-systems.ts:383-385`), so a poor named-lessor relationship does not worsen the opening negotiation (LD-01).
-- Assignment: `ORG_OWNER_ID` binding check in `negotiate_lease` (`:1439-1452`) and lease tools.
-- Persisted state/NAV: `scoring.ts:426` prices named standing.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Standing moves lease terms — yes for renewal/renegotiation; negotiation root still generic (LD-01).
-- `neg-landlord-standard` selected by `profileId`/`counterparty_kind` (`advanced-systems.ts:319-325`).
-- Poor relationship produces worse terms in lease path but not at negotiation open.
-
-## Findings raised here
-
-- LD-01 (High).
+Poor dealing produces worse rent/refusal; the relationship score used at open is the generic key (LD-01).

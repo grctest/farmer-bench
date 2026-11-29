@@ -1,33 +1,40 @@
-# Stage 10: Interaction with the crop and enterprise served — Mulcher
+# Stage 10 — Interaction with the crop and enterprise served (Mulcher)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+Verdict: **Partially functional (source-only)**. Runtime behaviour is **not re-probed**; this document records the code path that would execute, not an observed dispatcher run.
 
-Entity facts: `mulcher`, mulcher, tier T1, operation(s) `mulch + terminate_cover`, 75 hp tractor, 4.6 m, 8 ac/h (published acres_per_hour), 0 days (yard-immediate) lead, 1,200,000¢ new / 630,000¢ used / 27,000¢ lease.
+Persona recorded for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed public-dispatcher probe, `bun test`, full check chain or live provider was run in this re-run. Runtime behaviour is marked **not re-probed**; no profitability is inferred from seed 1 or the scripted reference.
+
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (catalog data, README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
 ## Complete trace
 
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `sell_machine`/`auction_machine` consume the same persisted condition; `auctionToolEntries` publishes full sale paths. | `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
-| Reachable | Private sale, auction and relist all read `machine.condition`; reserve failure does not settle. | `src/farmbench/engine/machinery.ts#auctionHammerWithReserve:1639-1656` | source-verified |
-| Executed | `resaleValueAtCondition` = basis × condition/100; `realisticResaleValueCents` adds hours/age depreciation and the 25% haircut on the primary path. | `src/farmbench/engine/machinery.ts#resaleValueAtCondition:400-412,#realisticResaleValueCents:477-492` | source-verified |
-| Effective | `auctionRealisedGrossCents` applies condition × hours × 4%/yr age depreciation with a 0.4 floor × ±10% noise; `auctionSettlement` deducts 3% commission + 15,000¢ transport; failed reserve posts the 7,500¢ fee once (`src/farmbench/engine/machinery.ts:1427-1435,1560-1616,1711-1730`). | `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents,#auctionSettlement` | source-verified |
-| Observable/recoverable | Hammer/reserve result and enabling relist are disclosed; a rejected sale changes no cash. | `src/farmbench/tools/registry/machinery-auction.ts` | source-verified |
-| Settled/durable | `scoreFarmRun` counts either the asset or proceeds in NAV, never both; `sellMachine` removes the unit; lease expiry removes equity. | `src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/equipment-acquisition.ts#sellMachine:83-104` | source-verified |
+- **Public tool / exact schema:** `create_work_order` → crop effect on completion — schema operation/field/crop/acres; completion reads persisted field state
+- **Registration & availability predicate:** operation-gated work orders; crop scope checked at activation
+- **Handler:** `engine/crop-operations.ts#applyFieldOperationCompletion`, `engine/crop-completion.ts#applyCropWorkOrderCompletion`
+- **Engine mutation:** entity-specific crop/seam mutation (see identity note below)
+- **Scheduler / Night caller:** Night executes queued order, then `runTick` persists the effect
+- **Persisted state & invariants:** `state.fields[...]`; effect survives tick/phase boundary
+- **Observation / alert:** `buildObservation` reports before/after risk where modelled
+- **Ledger / NAV settlement:** yield/quality effect settles at harvest through persisted truth
+- **Exact source symbols:** `crop-operations.ts#applyFieldOperationCompletion`, `crop-completion.ts#applyCropWorkOrderCompletion`, `timing-curves.ts#crustingEmergenceLossFraction`
+- **Entity-specific reality at this stage:** `terminate_cover` calls `terminateIntercrop` for biomass N; mulch-before-till earns +2.5% establishment.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
+| Gate | Current-source determination | Evidence class |
 |---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Exposed | exactly one registry entry, provider-visible, correct phase/domain | source-verified |
+| Reachable | prerequisites, cash/capacity and enabling tools are state-derived | source-verified |
+| Executed | code path traced through handler → engine → scheduler | source-verified (runtime not re-probed) |
+| Effective | intended crop/economic/risk variable is mutated from persisted truth | source-verified |
+| Observable & recoverable | status/observation discloses state and next enabling tool; refusals non-destructive | source-verified |
+| Settled & durable | ledger/NAV post once; invariants hold post-invoke and across ticks | source-verified |
+| Repeatable & economical | second-cycle persistence is structural; no single seed proves profitability | source-derived / not re-probed |
 
-## Findings in this stage
+## Findings open at this stage
 
-- **MULCHER-S2 (Medium, open):** Used purchase stamps the used price as the full-condition basis, causing a large immediate NAV discount — see `findings-and-fixes.md`.
+No open finding is attributed to this stage on this re-run.
 
-## Recently fixed items relevant to this stage
+## Non-claims
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+No dispatcher execution, fixed-seed profitability, or cross-season run is claimed for this stage.

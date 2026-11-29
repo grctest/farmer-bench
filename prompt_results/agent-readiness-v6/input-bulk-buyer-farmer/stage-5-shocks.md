@@ -1,42 +1,43 @@
-# Stage 5: Shocks — input bulk-buyer farmer
+# Stage 5: Shocks — input-bulk-buyer-farmer
 
 ## Stage verdict
 
-Not functional in standard ruleset — source-verified IB-01.
+Not functional in standard ruleset (High IB-01)
 
-## Scope
+## Scope and gates
 
-Price shocks, strikes, rationing, revised ETAs and inventory bridging without duplicate deliveries or caller-forged availability.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Shock reads exist but are regime-gated | source-verified |
-| Reachable | `catalogSystemOptions` creates `supplyShocks` only for `realism_v1` | source-verified |
-| Executed | `supplyShockPriceMultiplier`/`rationedSupplyQuantity` live when present | source-verified |
-| Effective | Standard quotes and fills never see shocks | source-verified |
-| Observable | No shock/strike/rationing notice in standard | source-verified |
-| Settled | No shock settlement in standard | source-verified |
-| Repeatable | N/A in standard | source-verified |
+| Exposed | Shock seam only when created | source-verified |
+| Reachable | Created only for `realism_v1` (IB-01) | source-verified |
+| Executed | Shock TickSystem runs only when created | source-verified |
+| Effective | Helpers exist but no standard caller | source-verified |
+| Observable | No shock warning in standard | source-verified |
+| Settled | No shock-driven settlement in standard | source-verified |
+| Repeatable | Shock seam absent in standard | source-verified |
 
-## Positive path (realism_v1 only)
+## Trace (source-verified)
 
-A seeded shock raises quotes and rations delivery; inventory bridges until restock.
+Supply-shock helpers and signal advice exist, but `catalogSystemOptions` creates no shock system in standard, so price shocks, strikes and rationing never reach live quotes or deliveries. The persona's buy-low-through-shocks edge is absent in standard play.
+
+## Positive path
+
+A standard-equivalent shock-enabled run shows raised quotes and rationed fills.
 
 ## Negative / guard path
 
-**IB-01:** the recorded `standard` persona has no shock to time purchases against.
+A neutral standard run shows unchanged quotes (IB-01).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/systems.ts#catalogSystemOptions (line 87)#createStandardSystems
-- src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity
+- `engine/systems.ts#catalogSystemOptions#createStandardSystems`
+- `engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity`
+- `engine/info-network.ts#adviceObservation`
+
+## Stage finding
+
+**IB-01 (High):** standard runs have no shocks.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **IB-01 (High):** standard ruleset has no shock seam.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

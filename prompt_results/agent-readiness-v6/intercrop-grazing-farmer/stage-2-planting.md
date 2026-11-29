@@ -1,38 +1,40 @@
-# Stage 2: Planting — intercrop-grazing-farmer
+# Stage 2 — Planting (Intercrop-grazing farmer)
 
-## Stage verdict
+Current-source snapshot for stage 2. Verdict: **Fully functional**.
 
-Fully functional (source-verified).
+## Public surface and exact trace
 
-## Scope
-
-`plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and closed `companionId`/`companion_id` (`clover`, `vetch`, `cereal_rye`); one active companion per field, engine-priced seed, initial forage, rejection when a prior companion is active.
+- **Public tool/action:** plant_intercrop (M/A/E) with fieldId/field_id and closed companionId/companion_id (clover/vetch/cereal_rye)
+- **Registration / availability / phase:** One active companion per field; engine-priced seed; direct mutation, not a work order
+- **Handler → engine mutation:** registry/intercropping.ts#plant_intercrop → intercropping.ts#plantIntercrop
+- **Scheduler / Night caller:** No scheduler binding; competition applied through createAgronomySystem
+- **Persisted state and invariants:** companion plantedYearIndex/Day and initial forage persisted
+- **Observation / alert:** status discloses companion identity/age; prior-active rejection
+- **Ledger / NAV settlement:** seed cost priced from engine, not caller
+- **Exact source symbols:** engine/intercropping.ts#plantIntercrop#INTERCROP_PROFILES; engine/agronomy.ts#createAgronomySystem
 
 ## Evidence matrix
 
-| Gate | Current source | Evidence |
-|---|---|---|
-| Exposed | Single `plant_intercrop` entry, order 151, phase `M/A/E`, domain `field_work` | source-verified |
-| Reachable | No hidden prerequisite; active `field_work` domain | source-verified |
-| Executed | Direct mutation via `plantIntercrop`, not a work order | source-verified |
-| Effective | Seeds cost from `INTERCROP_PROFILES[companionId]`, one active companion guard, initial `forageKgHa` | source-verified |
-| Observable | Companion appears in `get_intercrop_status` and observation projection | source-verified |
-| Settled | Seed cost posts through the handler's cash/ledger path | source-verified |
-| Repeatable | Second companion on same field refused until prior terminated | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Positive path
+## Seven-gate classification
 
-An agent plants clover on a bare field: seed cost is engine-priced, initial forage is set, and the field reports one active companion.
+- **Exposed:** single plant registration with aliases/closed ids.
+- **Reachable:** field prerequisite applies.
+- **Executed:** handler mutates field.intercrop directly.
+- **Effective:** one active companion enforced; initial forage set.
+- **Observable and recoverable:** rejection data names prior companion.
+- **Settled and durable:** seed cost posts once.
+- **Repeatable and economical:** replant after termination works; no season run.
 
-## Negative / guard path
+## Findings touching this stage
 
-Unknown field/companion returns a specific code with unchanged state; a still-active prior companion is refused. No caller-supplied credit or forage value is accepted (values are state/profile-derived).
+- No open or resolved finding is scoped to this stage.
 
-## Exact source citations
-
-- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 151)
-- src/farmbench/engine/intercropping.ts#plantIntercrop#INTERCROP_PROFILES
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** claim.
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

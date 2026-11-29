@@ -1,7 +1,13 @@
-# Stage 8 — Products and grading
+# Stage 8 — Products and quality grading
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified); C-F4.** Grades derive from persisted weight/EPD/health; cull quote is exposed, calf pre-sale grade is not.
 
-Products: beef-calf at 150,000¢/head and cull-cow at 140,000¢/head (`catalog/data/products/livestock.json`), plus manure at 2¢/kg. `processorDeliveryAcceptance:738` derives calf/cull grades from persisted weight, EPD-driven frame, welfare and health (`livestock-processing.ts:792-800`), and `livestockSaleGate:274-411` gates shipment; caller grade/price labels are ignored. A withdrawn or diseased animal cannot ship as a premium calf/cull cow.
+| Claim | Evidence | Source |
+|---|---|---|
+| Calf/cull grade from persisted truth | source-verified | `livestock-processing.ts#processorDeliveryAcceptance:738,792-800` |
+| 150,000¢ calf / 140,000¢ cull cow | source-verified | catalog + cull curves |
+| `get_cull_quote` pre-sale | source-verified (now-fixed) | `tools/registry/quotes.ts:409-440` |
+| No caller override | source-verified | `registry-livestock.ts:2240-2260` rejects upgrades |
+| Pre-sale calf grade | **gap** | C-F4 |
 
-Gap (C-F4): the agent cannot see the grade or quote before sale — `get_herd_status` exposes condition/readiness but no `calfGrade`/`cullQuote` field.
+Withdrawal/disease blocks premium shipment. No runtime probe.

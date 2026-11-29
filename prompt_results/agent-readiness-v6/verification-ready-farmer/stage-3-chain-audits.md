@@ -1,26 +1,18 @@
-# Stage 3: chain audits
+# Stage 3: chain audits (verification-ready, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Functional (source-only); structural note V-04. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Latest row per duty is reported | `get_chain_audit` | Read entry in foundation registry | n/a | n/a | audit seam | report rows | n/a | chain-audit.ts#chainAuditReport | source-verified |
-| Manual rows persist with status | `record_chain_audit` | chain/duty validated | `recordChainAudit` writes one row | n/a | bounded audit rows | n/a | n/a | chain-audit.ts#recordChainAudit | source-verified |
-| Missing/waived counts and dates exposed | `get_chain_audit` | report roll-up | n/a | n/a | n/a | counts in readout | n/a | chain-audit.ts | source-verified |
-| Duplicate-id and record-cap handling | `record_chain_audit` | dedup by id | cap eviction in audit seam | n/a | invariants | n/a | n/a | chain-audit.ts, invariants-extra.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `record_chain_audit`, `get_chain_audit` | both in `tools/registry/foundation.ts` | phase M/A/E | source-verified |
+| Executed | `recordChainAudit`, `chainAuditReport`, `loggedActionsFor` | `engine/chain-audit.ts:105,115` (`loggedActionsFor` imported at `:4`) | latest row per duty; missing/waived counts | source-verified |
+| Effective | `status` enum | `complete|missing|waived` validated before mutation | bounded retention/eviction | source-verified |
+| Recoverable | unknown duty id | rejected without mutating the audit seam | non-destructive | source-verified |
 
-## Complete source trace
+## Trace
 
-`record_chain_audit` persists a bounded row after validating the chain/duty pair; `get_chain_audit` reports the latest row per duty with missing/waived counts and dates. The production-action auto rows and manual rows share the same seam, so an agent should not assume a manual row overwrites an auto row (dedup is by id). The read and write helpers are both in the foundation registry but are distinct functions (V-04, Low).
+`invokeTool` → `foundationToolEntries` → `recordChainAudit` persists a bounded evidence row keyed by chain/duty; `chainAuditReport` reads the latest row per duty and reports missing/waived counts with dates. `loggedActionsFor` (`engine/operations-log.ts`) supplies automatic evidence from completed work orders. Caller-supplied evidence strings are NOT bound to a work-order id, which is where V-01 enters this stage: a hand-typed action string can be counted as evidence. The read and write helpers are split within the same registry group (V-04, Low) — a documentation clarity issue, not a defect.
 
-## Stage findings
-
-- V-04: chain-audit read/write helpers are split; no single aggregate helper.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding links: [V-01](../findings-and-fixes.md#v-01--agent-filed-log-strings-can-satisfy-verification-record-checks), [V-04](../findings-and-fixes.md#v-04--chain-audit-read-and-write-are-split-across-helpers-in-one-registry-group).

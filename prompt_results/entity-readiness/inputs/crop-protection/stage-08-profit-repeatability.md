@@ -1,31 +1,41 @@
-# Stage — Profit, invariants and repeatability (crop protection SKUs)
+# Stage 8 — Profit, invariants and repeatability (`crop protection SKUs`)
 
-Persistence and invariants hold; SKU-attributable profit cannot be isolated from source alone (F-03).
+Spray work orders, resistance and residues persist across ticks and repeat seasons; entity-attributable profitability is not verifiable from source alone.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Persistence | `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484). | source-verified | present |
-| Entity profit | no SKU counterfactual | source-verified | not verifiable |
+| Tick settlement | `runTick` (tick.ts:80) | source-verified | present |
+| Ledger/cash | `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:208) | source-verified | present |
+| Invariants | `assertStateInvariants` (state/invariants.ts:115) | source-verified | present |
+| NAV/scoring | `computeNav` (scoring.ts:757), `scoreFarmRun` (:968) | source-verified | present |
+| Resistance/residue persistence | work-order settlement + sprayer hygiene record | source-verified | present |
+| Profit attribution | no source-only counterfactual | source-verified | gap (F-03) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** status tools.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Engine-derived economics.
-- **Engine mutation:** Persisted.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Observation slice.
-- **Ledger/NAV:** Posted once.
+- **Public tool/action:** `order_input`, `spray_field`, scouting/status reads.
+- **Registration/availability:** shared registry chain.
+- **Handler:** one posting per purchase; spray consumes inventory once at settlement.
+- **Engine mutation:** resistance/stamps persist across ticks.
+- **Scheduler/Night caller:** work-order settlement and Night agronomy/pests.
+- **Persisted state/invariants:** `assertStateInvariants` at commit.
+- **Observation/alert:** scouting discloses accumulated resistance.
+- **Ledger/NAV:** persisted assets/liabilities consumed by NAV/scoring.
+
+## Economic result
+
+**Not verifiable.** No source-only method isolates spray-SKU margin; the published reference is whole-farm and was not runtime-probed.
 
 ## Related findings
 
-- F-03.
+F-03 (economics not attributable).
+
+## Resolved / now-fixed
+
+Residues and resistance confirmed to survive settlement. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; economics **not verifiable** at source-only depth.

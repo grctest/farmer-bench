@@ -1,21 +1,19 @@
-# Stage 7 — Solvency (liquidity-manager farmer)
+# Stage 7 — Solvency
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
+**Verdict:** Not verifiable. **Evidence:** source-verified + committed-artifact. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source / evidence | Evidence class |
-|---|---|---|
-| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
-| Solvency mechanics | `finance.ts#borrowOperatingLine/#serviceDueTermLoans`; `lender.ts#checkLenderCovenants`; `credit.ts#applyOverdraftDistress`; `scoring.ts#bankruptcyReason:1422` | source-verified |
-| Ledger/NAV/invariants | `ledger.ts#assertLedgerBalanced`; `scoring.ts#computeNav`; `state/invariants.ts#assertStateInvariants` | source-verified |
-| Fixed-seed 365-day persona probe | Not executed | not re-probed |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `scoring.ts#computeNav/#scoreFarmRun/#bankruptcyReason` | live | source-verified |
+| Reachable | no seeded treasury-season run | not re-probed |
+| Executed | n/a | not re-probed |
+| Effective | debt/liability postings source-supported | source-verified |
+| Observable | both NAV bases in reads | source-verified |
+| Settled | ledger/invariants helpers live | source-verified |
+| Repeatable / economical | **Not verifiable**; reference unprofitable seeds 1–3 | committed-artifact |
 
 ## Complete trace
 
-- **Technical support:** source-supported with two Medium what-if disclosure gaps (V34-01/V34-02) that affect read-tool interpretation, not mutating underwriting. No core-loop blocker source-verified.
-- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day treasury run; disciplined borrowing/repayment survival to day 365 was not measured. Committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona solvency.
-- **Repeatability:** a second tight-window cycle cannot be confirmed without a probe; guard paths source-supported.
-- **Terminal state:** terminal ledger, both NAV bases, liabilities, bankruptcy classification and invariants source-present but not runtime-probed.
-
-**Conclusion:** Technical support partially functional; persona solvency/profitability not verifiable. No claim of seed-1 or reference profitability.
+Technical support for disciplined borrowing/repayment is source-supported. Economic result: **Not verifiable from source alone** — no fixed-seed 365-day treasury run, and the committed reference (root README, **committed-artifact**) is unprofitable on seeds 1–3 and does not establish persona solvency/profitability.

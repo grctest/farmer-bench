@@ -1,9 +1,15 @@
 # Stage 5 — Stale lime ceiling drag
 
-Old lime must stop lifting pH and yield response within the audited season.
+Old lime must stop lifting pH and drag yield response.
 
-**Design intent:** `lat.md/crops.md#Soil` documents the three-season published rule and the within-horizon default; `lat.md/precision-agronomy.md#Variable rate` covers lime prescriptions.
+## What works
+`limeStaleStatus` and `LIME_STALE_SEASONS = 3` (`src/farmbench/engine/soil-grading.ts:301-303,347-365`) now default to a within-horizon window while honoring an explicit three-season request. `crop-completion-harvest.ts:630-640` passes lime state to grading, and `limeStalenessYieldFactor` (`:412,461`) applies the drag; `lat.md/crops.md#Soil` documents the rule. A runtime probe of the field observation found `limeStale`, confirming the state is agent-visible. The former unreachable-within-horizon finding is fixed.
 
-**Previously reported now resolved (source-verified + runtime-probed):** old H-1 ("stale-lime drag unreachable in the 365-day horizon") no longer reproduces. `soil-grading.ts:312-314` defines `LIME_STALE_DAYS_WITHIN_HORIZON = round(365 × 0.75) = 274`; `limeStaleStatus:358` defaults `staleAfterDays` to it, and `crop-completion.ts:1756-1772` passes no override while `soilGradingQualityFactor:461` applies `limeStalenessYieldFactor` (0.97). Runtime probe at clock day 300 with default returned `{stale:true, ceilingDragRetained:true, reason:'lime_stale_within_horizon_without_retest', paybackBeyondHorizon:false}`; the explicit three-season request returned `PAYBACK_BEYOND_HORIZON` disclosure as designed. `get_soil_report` (`observe.ts:1052`) and alerts (`observe-alerts.ts:1975`) surface the status.
+## What is broken or missing for an agent
+No tool exposes the exact staleness deadline as a countdown; the agent sees a status but cannot plan a re-test precisely.
 
-**Verdict:** stale-lime drag is reachable and consequential within one season.
+## Fix
+Publish `limeStaleDueDay` and `limePaybackBeyondHorizon` on the field observation, reusing the existing status helper.
+
+## Evidence
+[S] source-verified, [R] runtime-probed.

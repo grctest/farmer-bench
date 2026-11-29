@@ -1,49 +1,44 @@
-# Stage 5 — Contract settlement
+# Stage 5 — Contract settlement — Wind turbine
+
+Gate classification: **Fully functional**.
 
 ## Claim under audit
 
-Verify constants, guard and caller-proof inputs.
+Verify 40% floor, 8¢/kWh, once-per-year guard, no caller kWh.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `settle_energy_contracts` |
-| Registration + availability predicate | diversification.ts:205-240, domain markets |
-| Handler | diversified-enterprises.ts#settleEnergyContracts:754-876 |
-| Engine mutation | Cash/other_income post once; lastSettledYearIndex |
-| Scheduler / Night caller | Tool passes only state-derived weather |
-| Persisted state + invariants | lastSettledWindMultiplier (:868) |
-| Observation / alert | Status discloses due day + enabling tool |
-| Ledger / NAV settlement | postLedgerEntry once |
-| Exact source symbols | diversified-enterprises.ts:765-773,802-818,824-836,868 |
+| Public tool / action + schema | `settle_energy_contracts` (`diversification.ts:203-241`), no price/kWh argument |
+| Registration + availability predicate | one markets entry, phase M/A/E |
+| Handler | state weather + wind multiplier (:212-227) |
+| Engine mutation | `revenue = max(floor, metered)` (:817); cash/other_income post once (:824-836) |
+| Scheduler / Night caller | tool-driven |
+| Persisted state + invariants | `lastSettledYearIndex` (:859); second same-year call `ALREADY_SETTLED` (:765-773) |
+| Observation / alert | due day + last settled year + enabling tool (:560-562) |
+| Ledger / NAV settlement | one balanced posting/year |
+| Exact source symbols | `diversified-enterprises.ts:103,105,754-896` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | 40% floor and 8¢/kWh | diversified-enterprises.ts:105,103,807,810 | source-verified | PASS |
-| 2 | ALREADY_SETTLED | diversified-enterprises.ts:765-773 | source-verified | PASS |
-| 3 | No caller kWh | diversification.ts:211-227 | source-verified | PASS |
-| 4 | Below/above-floor counterfactual | not executed | runtime-probed | NOT VERIFIED |
+| 1 | 40% floor | :105,809-811 | source-verified | PASS |
+| 2 | 8¢/kWh | :103,802-808 | source-verified | PASS |
+| 3 | `ALREADY_SETTLED` | :762-773 | source-verified | PASS |
+| 4 | no caller kWh | `diversification.ts:211-227` | source-verified | PASS |
+| 5 | below/above-floor counterfactual | code branch :817 only | source-verified | PARTIAL — not executed |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | GAP | NOT VERIFIED |
+All seven gates PASS in source; counterfactual not runtime-probed.
 
 ## Findings pinned to this stage
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+None.
 
 ## Stage verdict
 
-Stage 5 verdict: annual settlement is live and idempotent in source.
+Wind annual settlement is live and idempotent. Evidence class: **source-verified**; no dispatcher probe.

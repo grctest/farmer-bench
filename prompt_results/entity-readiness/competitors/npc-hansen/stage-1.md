@@ -1,35 +1,25 @@
-# Stage 1: Catalog identity
+# Stage 1: Catalog identity — npc-hansen
 
-This document audits the **catalog identity** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify that `npc-hansen` / Hansen Family Farm — 640 acres, `contractor_capacity_pct: 35`, `labour_crew: 3`, `machine_count: 6`, crops corn/soybean/winter_wheat, behaviour `conservative`, NAV 420,000,000c. It is the **first** row of `catalog/data/competitors/competitors.json` (`competitors.json:5-17`). loads exactly once and that no caller can forge its opening economics.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Openings | `competitorOpeningEconomics` `competitor-arena.ts:51-73` — ±2% NAV jitter, standing 50±5, cash 12%/22% of NAV | source-verified |
-| No caller strength | `competitorState:75-95` derives all fields from the catalog definition and seed; no tool argument is read | source-verified |
-| Catalog | `catalog/data/competitors/competitors.json`; `npc-hansen` loads once via `catalog.competitors.map` (`:149-151`) | source-verified |
-
-## Gate assessment
-
-Exposed/executed: catalog loads once from the validated competitor catalog; opening economics are bounded and seed-derived; no caller-supplied strength is accepted. No gap.
-
-**Stage verdict:** Fully functional (source-only)
+The catalog is validated at load; `engine/facade.ts#createRun:164-172` maps every definition into `state.competitors` via `createCompetitorArenaState`. `competitorState:75-95` copies catalog fields into NpcCompetitorState. `publicCompetitorRows:232-237` returns a shallow copy to `get_competitors` (`advanced-systems.ts:2039`) and `get_shared_market` (`foundation.ts:727`). No tool argument reaches the definition: `competitorsTool.invoke` ignores `_args` (`advanced-systems.ts:2013`).
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Openings | `competitorOpeningEconomics` | source-verified |
-| No caller strength | `competitorState:75-95` | source-verified |
-| Catalog | `catalog/data/competitors/competitors.json` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `catalog/data/competitors/competitors.json`, `TOOL_REGISTRY` via `advancedSystemsToolEntries:2084` | One row per id; `get_competitors` is provider-visible, readOnly, phase `*` | source-verified |
+| Reachable | `facade.ts#createRun:164-172` | Arena created at run open whenever the catalog defines competitors | source-verified |
+| Executed | `competitorState:75-95` | Catalog fields copied into live state; no placeholder | source-verified |
+| Effective | `advanced-systems.ts#competitorsTool:2013` | `_args` ignored; no caller-supplied strength accepted | source-verified |
+| Observable | `publicCompetitorRows:233-236` | Rows and summary published by two read tools | source-verified |
+| Settled | `invariants-extra.ts#assertScheduledItems`, `facade.ts:185` | Invariant scan runs after arena install | source-verified |
+| Repeatable | `catalog.hash` in `facade.ts:190` | Catalog hash pins the row | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-None.
-
-## Now-fixed / resolved (not current defects)
-
-No recently fixed item was found for this entity: `competitor-arena.ts`, `scoring.ts` and the competitor tool entries are unchanged relative to the dated report, and all four findings remain source-verified against current symbols.
+**Fully functional.** Catalog identity and non-forgeable opening inputs are present.

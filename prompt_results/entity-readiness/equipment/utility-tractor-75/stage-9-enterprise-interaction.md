@@ -5,28 +5,28 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: storage capacity gate | `engine/storage-logistics.ts#storageCapacityAvailable:481` |
-| source-verified: contractor fallback for unqualified/grounded work | `engine/scheduler/index.ts:1198-1201`; `profit-opportunities.ts:311` |
-| source-verified: work-order binding requires qualified machine | `engine/scheduler/machine-capability.ts` |
-| source-verified: grounded machine cannot progress | `engine/machinery.ts#machineWorkRateFactor:286` |
+| --- | --- |
+| source-verified: `storageCapacityAvailable` and work orders see the tractor as real capacity | `scheduler/capacity.ts#capacityResourcesForState`; `entity-readiness-implementation.md:36-38` |
+| source-verified: `hire_contractor` is a genuine fallback | contractor capacity substitute path |
+| source-verified: grounded machine fails safe, not free completion | `machinery.ts#machineGrounded:578`, `#machineWorkRateFactor:286`; `entity-readiness-implementation.md:49-51` |
+| source-verified: capability gate binds only qualified machines | `scheduler/machine-capability.ts#machineCapabilityVerdict` |
 
 ## Full implementation trace
 
-**Public tool/action.** Operation work-order tools, `hire_contractor`, storage/grain tools.
+**Public tool/action.** Work-order tools, `hire_contractor`, `get_machinery_status`.
 
-**Registration/availability.** Work orders bind only machines that are delivered, qualified, powered and not grounded; otherwise they queue with `hire_contractor` as the named fallback.
+**Registration/availability.** Capacity derives from the serviceable delivered fleet (`capacityResourcesForState`); no phantom slots.
 
-**Handler → engine mutation.** `transport_machine` capability is read as real capacity by the storage/handling chain; `storageCapacityAvailable` gates receiving bins. A tractor-dependent job fails closed when the machine is grounded or empty, rather than completing for free.
+**Handler → engine mutation.** A tractor-dependent job binds the machine or queues; if grounded, the order pauses with `MACHINE_GROUNDED`, or a contractor supplies capacity.
 
-**Scheduler/Night.** Scheduler emits actionable alerts for breakdown/weather pauses and contractor fallback.
+**Scheduler/Night.** Paused orders resume when the machine is repaired/fuelled (`scheduler/carry-over.ts#autoResumeDecision` per `agent-readiness.md:15`).
 
-**Persisted state/invariants.** No work hours or inventory consumed on a rejected order.
+**Persisted state/invariants.** Bound machine, order status, contractor booking persist.
 
-**Observation/alert.** Alerts name `hire_contractor`, `refuel` or `repair_machine`.
+**Observation/alert.** Status/alerts disclose capacity and pause reasons.
 
-**Ledger/NAV/settlement.** No phantom production from a job that never ran.
+**Ledger/NAV/settlement.** No free completion; contractor cost posts when hired.
 
 ## Conclusion
 
-Enterprise interaction is real and fails safe. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+The tractor is real capacity with a safe fallback. Evidence class: **source-verified**; no dispatcher probe.

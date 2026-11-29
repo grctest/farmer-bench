@@ -1,29 +1,17 @@
-# Stage 6 — Channel separation — mixed flower + oilseed farmer
+# Stage 6 — Channel separation (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Flowers route to florist/cull bunch channels; sunflower to IP oil/spot grain; each rejects the other's lot.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | flower channel | `tools/registry/market-channels.ts#marketChannelsToolEntries`, `florist_direct` | crop scope `cut_flowers`/`sunflower_flowers`, `bunch` unit | committed-artifact |
-| Exposed | oilseed channels | `tools/registry/markets-specialty.ts#specialtyMarketToolEntries`, `oil_crush`, `engine/specialty-contracts.ts#identityPreservedSettlementCents`, `#cleanoutComplete` | lb oilseed sale and IP gates | source-verified |
-| Reachable | standing gate | `market-channels.ts:359` `buyerStandingBlock`, `engine/buyer-standing.ts#buyerStandingBlock` | blacklisted buyer blocked — **now fixed (AUD-03)** | source-verified |
-| Effective | caller-price rejection | `engine/market-sale-paths.ts#settledLotPriceCents` | state-derived prices | source-verified |
-| Effective | cross-enterprise rejection | `engine/markets.ts#sellSpotLot`, `engine/direct-channels.ts#isCullChannel` | bushel-only paths reject bunches; oil_crush rejects non-`sunflower` | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| channel set | `tools/registry/markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries`, `markets-specialty.ts#specialtyMarketToolEntries` | source-verified | supported |
+| IP settlement / cleanout | `specialty-contracts.ts#identityPreservedSettlementCents` (`:323`), `cleanoutComplete` (`:247`), wired in `markets-specialty.ts:1380` | source-verified | supported |
+| caller-price rejection | `market-sale-paths.ts#settledLotPriceCents` (`:205`) | source-verified | supported |
+| standing / wrong-lot gates | `buyerStandingBlock` (`market-channels.ts:359`), grade gate (`:542`), unit gate (`markets.ts:557`) | source-verified | **AUD-03 fixed** |
+| cull outlet | `flower_cull` channel (`markets.json:108-122`) | source-verified | **MX-06 fixed** |
 
-## Trace
+**Trace:** `sell_direct`/`sell_product`/`sell_spot`/`sign_specialty_contract` → standing + grade + unit gates → state-derived price → one-time inventory consumption → receivable/ledger → NAV. `oil_crush` is restricted to oilseed `sunflower` in pounds, so a flower bunch cannot enter by alias; `florist_direct`/`flower_cull` require flower crops in bunches.
 
-- **Exposed / reachable:** each channel enforces crop scope and unit; caller price ignored.
-- **Executed / effective:** a bunch cannot enter `oil_crush` by alias; a sunflower oilseed lot cannot enter `florist_direct`.
-- **Settled:** single cash post per outlet.
-- **Repeatable:** no runtime replay.
-
-## Gaps / now-fixed
-
-- **Now-fixed AUD-03:** standing block live in `sell_direct`.
-- MX-06 (High): no `flower_cull` outlet; cull bunches unsellable.
-
-## Verdict rationale
-
-Cross-enterprise channel gates are sound; the cull tail and unprobed runtime keep this partial.
+**Verdict: supported (AUD-03/MX-06 resolved; no open finding).** Economics not verifiable from source.

@@ -1,15 +1,27 @@
-# Stage 03 — Application mechanics (nitrogen fertilizer)
+# Stage 3 — Application mechanics
 
-**Intent.** N moves into the soil pool with the published rate/units and efficacy; not just a notice.
+**Stage verdict:** Functional with gaps
+**Findings:** F-I1, F-I2
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Work order | `createFertilizerWorkOrder` (registry-work-orders.ts 900-1100): product/rate/window/growth-stage gates | Pass with F-I1/F-I2 |
-| Conversion | `fertilizerNutrientApplication` (fertilizer.ts 32-67): lb/ac -> kg/ha, N basis with optional retention factor | Pass/F-I3 |
-| Soil mutation | `applyFieldOperationCompletion` (crop-operations.ts 238-276) -> `applyNutrients` (soil.ts 636-645) -> `applyNutrientFlux` | Pass |
-| Efficacy | split-N + urea-incorporation factors derived from state at completion (248-275) | Pass |
-| Expiry authority | caller `expiredStock`/`expiredOverride` (1040-1065) | F-I1 |
+| Application helper | `fertilizer.ts#fertilizerNutrientApplication 32-66` | source-verified |
+| Soil pool write | `soil.ts#applyNutrients 637-645` | source-verified |
+| Live completion | `crop-operations.ts 248-275` | source-verified |
 
-**Evidence matrix:** conversion [source-verified Pass]; applyNutrients [source-verified Pass]; state-derived efficacy [source-verified Pass]; caller expiry [source-verified F-I1]; no max rate (942-985) [source-verified F-I2]; retention default [source-verified F-I3].
+## Complete trace
 
-**Findings:** F-I1 (High), F-I2 (Medium), F-I3 (Medium). **Regression:** + correct rate/window -> soil N rises with efficacy; - expired/forged override, out-of-window, over-max -> specific rejection with no mutation.
+- **Exposed:** fertilize work order
+- **Reachable:** inventory + field
+- **Executed:** rate converted lb/ac→kg/ha; N applied to soil
+- **Effective:** real soil N changes
+- **Observable:** status shows application
+- **Settled:** one posting
+- **Repeatable:** second season persists soil pool
+
+## Fix / next step
+
+Derive expiry from persisted lots and add a published max rate.

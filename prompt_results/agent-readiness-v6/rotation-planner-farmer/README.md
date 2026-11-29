@@ -1,57 +1,39 @@
-# Agent readiness v6 — the rotation-planner farmer (prompt 89)
+# Agent readiness v6 re-run — the rotation-planner farmer (prompt 89)
+
+Audit control (re-run 2026-11-29): seed **1** (recorded, **not executed**); ruleset **`standard`** (README.md:13; `realism_v1` opt-in adds zones); opening scenario **`standard`** (`CANONICAL_OPENING_ID`); opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe or live model provider was run (no operator authorization); runtime is **not runtime-probed**. Claims are **source-verified**, **committed-artifact** or **historical**.
 
 ## Overall verdict
 
-Partially functional.
-
-### Technical support
-
-Source-verified: crop plans and farm plans, four-season field history, acceptance/diversity readouts, tight-rotation quality/yield penalties and zone handling are live. Four gaps remain: `rotationAcceptance` is advisory with no planting gate, the live harvest path drops the continuous-corn ceiling context, diversity is a proxy readout, and per-field plan amendment is not forwarded. Several formerly-dead zone-history helpers now have live callers (R-05 partially resolved). No runtime probe was run.
-
-### Economic viability
-
-Not established for this persona. The committed reference (`docs/reference/scripted-year-baseline.json`, README) reports seeds 1–3 unprofitable; no diverse-versus-tight persona A/B exists.
+- **Technical support: Partially functional.** History, planning surfaces, zone parity and penalty factors are live in current source, but rotation acceptance is advisory (R-01), the live harvest path drops the continuous-corn ceiling context (R-02), and diversity is a `proxyLens` readout rather than a settlement path (R-03). `record_crop_plan` still does not forward `amend` (R-04); most zone-history helpers now reach live quality (R-05 partially closed).
+- **Economic viability: Not verifiable.** No persona-pure fixed-seed A/B; the published scripted driver is unprofitable on seeds 1–3 (`README.md:3`).
 
 ## Scope
 
-Prompt 89 stages 1–7; scope limited to rotation sequence and its persisted quality/yield effects. Fertility, pest control and marketing are out of scope except where a rotation decision changes them.
+Prompt 89 stages 1–7: rotation planning, acceptance, diversity, penalties, amendment and profit. Fertility, pest control, enterprise pivots and marketing are out of scope except where a rotation decision changes them.
 
-## Method and evidence labels
-
-Source-first audit of the current tree. Prior agent-readiness, code-quality, sales and environmental audits were treated as leads only. Labels: **source-verified**, **committed-artifact**, **historical**. Nothing is labelled **runtime-probed**.
-
-## Severity counts
-
-| Severity | Open | Partially closed | Closed in source |
-|---|---|---|---|
-| Critical | 0 | 0 | 0 |
-| High | 2 | 0 | 0 |
-| Medium | 2 | 0 | 0 |
-| Low | 0 | 1 | 0 |
+## Severity counts — Critical 0, High 2, Medium 2, Low 1
 
 ## Stage documents
 
-| Stage | File | Verdict | Top issue |
+| Stage | Verdict | Document | Top issue |
 |---|---|---|---|
-| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | R-01: acceptance is a readout, not a gate. |
-| 2 planning | [stage-2-planning.md](stage-2-planning.md) | Partially functional | R-04: per-field amendment not forwarded. |
-| 3 acceptance | [stage-3-acceptance.md](stage-3-acceptance.md) | Partially functional | R-01: no live planting path consumes acceptance as a refusal. |
-| 4 diversity | [stage-4-diversity.md](stage-4-diversity.md) | Partially functional | R-03: diversity is a proxy readout. |
-| 5 penalties | [stage-5-penalties.md](stage-5-penalties.md) | Partially functional | R-02: continuous-corn ceiling dropped at harvest. |
-| 6 amendment | [stage-6-amendment.md](stage-6-amendment.md) | Partially functional | R-04: `record_crop_plan` does not forward `amend`. |
-| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No persona-pure fixed-seed A/B. |
+| 1 Orientation | Functional (source-only) | [stage-1-orientation.md](stage-1-orientation.md) | Field/zone history visible before planting. |
+| 2 Planning | Partially functional | [stage-2-planning.md](stage-2-planning.md) | R-04: `record_crop_plan` drops `amend`/revisions. |
+| 3 Acceptance | Not functional as a gate | [stage-3-acceptance.md](stage-3-acceptance.md) | R-01: `rotationAcceptance` never refuses a planting. |
+| 4 Diversity | Partially functional | [stage-4-diversity.md](stage-4-diversity.md) | R-03: proxy lens, not a settlement path. |
+| 5 Penalties | Partially functional | [stage-5-penalties.md](stage-5-penalties.md) | R-02: harvest drops continuous-corn ceiling. |
+| 6 Amendment | Partially functional | [stage-6-amendment.md](stage-6-amendment.md) | R-04: no per-field amendment through public tool. |
+| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) | No persona-pure fixed-seed A/B. |
 
 ## Top open issues
 
-- R-01 (High): `rotationAcceptance` is advisory and never refuses a planting
-- R-02 (High): the live harvest path drops the continuous-corn ceiling context
-- R-03 (Medium): diversity is a readout with a scripted proxy consumer, not a settlement path
-- R-04 (Medium): `record_crop_plan` does not forward `amend` or revision fields
+1. **R-01 (High):** acceptance is a number on a read, never a planting gate.
+2. **R-02 (High):** fourth `rotation` argument never passed at harvest, so the continuous-corn ceiling is unpriced.
+3. **R-03 (Medium):** diversity moves a proxy counterfactual, not crop quality/yield on its own.
+4. **R-04 (Medium):** `record_crop_plan` cannot revise a filed plan.
 
 ## Now-fixed / resolved items
 
-- **R-05 partially resolved in source:** `historyForFieldZone` (`field-history.ts:394,462`), `mergeFieldZoneHistoriesToField` (`:370,531`) and `rotationPenaltyForFieldZone` (`:485`) now have live callers through `zonedRotationPenaltyFactor`, which `agronomy.ts:1525` consumes. The stale "all zone-history helpers are pure/dead" claim is no longer accurate; `rotationPenaltyForZone` (`crop-zones.ts:1104`) and `plantingRotationQuality`/`withPlantingHistoryQuality` remain without external callers, so the finding is retained at reduced scope.
+None of R-01–R-04 are resolved. R-05 is **further partially closed**: `zonedRotationPenaltyFactor` (`field-history.ts:474`) is live via `agronomy.ts:1507`, and `rotationPenaltyForZoneHistory`/`Rounded` helpers exist (`:411,433`), but `rotationPenaltyForZone` (`crop-zones.ts:1109`) and `plantingRotationQuality`/`withPlantingHistoryQuality` (`field-history.ts:567,589`) still have no external caller. `v6-rotation-diversity-farmer` is a `proxyLens` (`runner/lifecycle-drivers-environmental.ts:1659-1666`, **committed-artifact**).
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

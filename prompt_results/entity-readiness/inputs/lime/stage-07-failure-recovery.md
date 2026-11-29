@@ -1,17 +1,25 @@
-# Stage 07 — Failure modes and recovery (lime)
+# Stage 7 — Failure modes and recovery
 
-**Intent.** Insufficient inventory/cash, out-of-window, wrong unit, over-rate, duplicate -> specific non-destructive rejection.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Guard | Result | Recovery |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Insufficient cash/inventory | cash/inventory gates | `order_input` |
-| Rate >10 or <=0 | `VALIDATION_ERROR` (registry-work-order-lime.ts 57-60) | corrected rate |
-| Wrong unit/product | catalog validation | corrected product |
-| Duplicate application | work-order/effect guards | replay-safe |
-| Stale credit | pending incorporation requires tillage | `start_work_order` tillage |
+| Rejection codes | `registry-work-orders.ts / registry-work-order-lime.ts` | source-verified |
 
-**Non-destructive (source-verified):** validation returns original state; delivery-lot guard prevents double posting; no cash posted on rejection.
+## Complete trace
 
-**Evidence matrix:** rate/state guards [source-verified Pass]; non-destructive [source-verified Pass].
+- **Exposed:** work-order tool
+- **Reachable:** all guards reachable
+- **Executed:** rejections post nothing
+- **Effective:** no minted effect on rejection
+- **Observable:** specific codes
+- **Settled:** no destructive side effect
+- **Repeatable:** guards fail closed
 
-**Findings:** none. **Regression:** + each guard named + enabling tool; - rejected application leaves soil pH/cash unchanged.
+## Fix / next step
+
+No fix required.

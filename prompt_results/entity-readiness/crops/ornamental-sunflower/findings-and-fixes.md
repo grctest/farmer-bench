@@ -1,53 +1,63 @@
 # Findings and fixes — Ornamental/sunflower cut flowers (`sunflower_flowers`)
 
-Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
+Severity rubric: **Critical**, **High**, **Medium**, **Low** as defined by the prompt. Every current finding is **source-verified** against the current tree; prior folder text is a `committed-artifact` (2026-11-28) used only to preserve IDs. No runtime probe was run.
 
-Every finding below was re-derived from the **current working-tree source** by direct reads. Prior audit text in this folder was treated as a dated committed artifact only, never as proof of current status. No runtime probe was run (no operator authorization for a dispatcher/model probe); no source, test, catalog, config, prompt or `lat.md/` file was modified.
+## OS-01 — Cooler now exists, but no hard cooling gate at stem cut
 
-## Open findings
+**Severity:** Medium. **Evidence class:** source-verified.
 
-### OS-01 — No cooler asset kind or bunch-capacity gate; warm-held stems price only after decay (Medium)
+**Evidence:** The prompt's 'no cooler state' premise is resolved: `flower_cooler` is an `INFRASTRUCTURE_ASSET_KINDS` entry (infrastructure-assets.ts:137-152) with `flowerCoolingGate` (:305), `flowerCoolerCapacityGate` (:379) and `hold_flowers` action of `manage_storage` (storage.ts:1518,1537; handler :1043-1143). But `applyFlowerHarvestCompletion` (crop-completion.ts:1190-1417) mints the stem lot without a cooling call, and an unheld stem decays from `NO_COOLER_TEMPERATURE_C = 24` / `NO_COOLER_RH_PCT = 55` (flower-quality.ts:130-131). The gate exists after the cut, not immediately after it.
 
-**Status:** open
+**Exact fix:** Return `COOLING_REQUIRED` with an enabling tool in `crop-completion.ts#applyFlowerHarvestCompletion` unless a persisted serviceable cooler is bound; keep the capacity gate on `hold_flowers`.
 
-**Evidence (source-verified):** `INFRASTRUCTURE_ASSET_KINDS` has no cooler/cold-store kind (infrastructure-assets.ts:134-147); flower decay is lot-local (crop-quality.ts:1019-1079) and capacity helper is unit-agnostic (storage-logistics.ts:371-376). A bloom cut can be booked without a persisted cooler booking, so the first warm night is a price loss, not a rejection. Source-verified.
+**Regression scenarios:**
 
-**Exact fix:** Add a `flower_cooler` kind to `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` and a bunch-keyed `storageCapacityAvailable` gate in `src/farmbench/engine/storage-logistics.ts`, called from `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`.
+- Positive: A cut booked into a 2 °C cooler keeps florist_a through the first night.
+- Negative: A cut with no cooler booking is refused non-destructively and the stand remains available.
 
-**Positive regression scenario:** An over-capacity warm-cooler cut is refused with an enabling tool and the stand remains available.
+## OS-02 — Source identity and cut count differ from the prompt; absence premise resolved
 
-**Negative regression scenario:** A warm-held stem lot downgrades a/b/c/cull and settles strictly less; no oilseed self-heating path engages.
+**Severity:** Low. **Evidence class:** source-verified.
 
-### OS-02 — Source name/cut count differ from the prompt identity (Low)
+**Evidence:** Prompt says `sunflower_flowers` does not exist and uses the name 'Ornamental/sunflower cut flowers'. Current source has `CROP_IDS` (schemas.ts:60), `FLOWER_CROP_IDS` (:68) and catalog name 'Ornamental sunflowers (cut stems)' with 3 cut windows (Jul/Aug/Sep 5–25), 6.7/38 °C, 720 per-cut °C-days, 5,400 bunch/ac, 900¢/bunch, 18,000 seeds/ac, 0.86 stand (sunflower_flowers.json). The absence premise is historical.
 
-**Status:** open
+**Exact fix:** Update the prompt identity table and remove the absence premise; keep the explicit non-alias checks.
 
-**Evidence (source-verified):** sunflower_flowers.json#name is "Ornamental sunflowers (cut stems)" (:3), not "Ornamental/sunflower cut flowers"; 3 cuts (7/5–7/25, 8/5–8/25, 9/5–9/25) (:6-14), 6.7/38 °C, 720 per-cut GDD (:15-21), 5,400 bunch/ac (:40), 900¢/bunch (:43-47), 18,000 seeds/ac, 0.86 stand (:32-33). Source-verified drift.
+**Regression scenarios:**
 
-**Exact fix:** Update `prompts/plan-prompt/crops-17-ornamental-sunflower.md` to the current catalog identity and keep the alias-non-regression checks.
+- Positive: `get_crop_guide` publishes the distinct id/name and three cut windows.
+- Negative: A caller cannot relabel the ornamental crop as oilseed `sunflower` or a bushel lot.
 
-**Positive regression scenario:** get_crop_guide publishes the exact distinct id/name and 3 cut windows.
+## OS-03 — Per-bunch dried-flower line aliases exceed the stated no-processing scope
 
-**Negative regression scenario:** A caller cannot relabel the ornamental crop as oilseed sunflower or a bushel lot.
+**Severity:** Low. **Evidence class:** source-verified.
 
-### OS-03 — Per-bunch processing aliases exist for flowers but no processing line is in scope (Low)
-
-**Status:** open
-
-**Evidence (source-verified):** `value-added-processing.ts:155-182,218-219` accepts `cut_flowers`/`sunflower_flowers` as flower input aliases for dried-flower lines and converts bunch counts via `flowerBunchesToPounds`. This is a separate flower unit conversion, not an oilseed bushel alias; `SEED_BUSHEL_CROP` (seed-populations.ts:89-98) contains neither flower id and `market-sale-paths.ts:38-71` refuses bushel settlement for bunch lots. Source-verified; no defect found in the alias check, but the prompt's "no processing line" boundary does not match the catalog surface.
+**Evidence:** `value-added-processing.ts:155-182,218-219` accepts both flower ids as dried-flower line inputs and converts bunch counts via `flowerBunchesToPounds`. No oilseed bushel alias is involved (`SEED_BUSHEL_CROP` in seed-populations.ts:89-98 excludes both flower ids; `market-sale-paths.ts#bushelOnlyLotBlock` refuses bunches at bushel outlets). The prompt's 'no processing line' boundary does not match the catalog surface.
 
 **Exact fix:** Clarify the prompt scope to permit the flower-only dried-bunch line, or gate those aliases behind an explicit enterprise if the persona must remain processing-free.
 
-**Positive regression scenario:** A flower bunch entering a dried-flower line converts through catalog net weight, not bushels.
+**Regression scenarios:**
 
-**Negative regression scenario:** No `sunflower` oilseed test-weight, 25¢/lb price or self-heating bin path is reachable from a sunflower_flowers lot.
+- Positive: A flower bunch entering a dried-flower line converts through catalog net weight, never bushels.
+- Negative: No oilseed test weight, 25¢/lb crush price or self-heating bin path is reachable from a `sunflower_flowers` lot.
 
-## Resolved / now-fixed since the prior audit
+## OS-04 — Persisted flower cut counter is not published in get_field_status
 
-- **OS-R1 — sunflower_flowers exists and is distinct from oilseed sunflower** (source-verified): CROP_IDS schemas.ts:60; FLOWER_CROP_IDS :68; sunflower_flowers.json:1-61 (category flowers, bunch unit, fs25_boosted pollination); SEED_BUSHEL_CROP seed-populations.ts:89-98 excludes both flower ids.
-- **OS-R2 — Shared Sclerotinia rotation seam is now wired** (source-verified): ROTATION_PATHOGEN_HOST_GROUPS includes `sunflower_flowers: "sclerotinia"` alongside sunflower and dry_bean (crop-quality.ts:1310-1312); `rotationPathogenPressure` (:1358-1385) treats them as one host group. Prior omission resolved.
-- **OS-R3 — Pollination boost is a live quality mechanic, not a notice** (source-verified): bees.ts:525-530 maps sunflower_flowers to fs25_boosted sensitivity; agronomy.ts:899-909 canonicalPollinationFactor at flowering; bees.ts:892+ bloom-overlap accounting.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-## Finding count
+**Evidence:** `createFlowerCuttingState` persists `cutsThisYear` (flower-contract.ts:162-185) and the cut handler increments it (crop-completion.ts:1325-1356), but `get_field_status` publishes no flower-specific cut counter or GDD-to-next-cut (observability.ts:635,877 — `cutIndex` there belongs to the perennial/alfalfa branch). The prompt requires pollination status and bloom/cut readiness in observation.
 
-Open: **3**. Resolved/now-fixed: **3**.
+**Exact fix:** Add a flower-specific slice to `tools/registry/observability.ts#get_field_status` (and matching `observe-views` output) publishing `cutsThisYear`, `expectedCutsPerYear`, GDD-to-next-cut, predicted bloom and pollination status with an enabling tool.
+
+**Regression scenarios:**
+
+- Positive: Field status shows cut 2/3, predicted bloom and a `harvest_field` enabling tool.
+- Negative: Removing the persisted flowerCutting state makes the gate throw rather than silently allowing a fourth cut.
+
+## Now-fixed items (removed from the current finding count)
+
+- **Prompt premise resolved (source-verified):** `sunflower_flowers` exists as a distinct `CROP_IDS` entry (schemas.ts:60), `FLOWER_CROP_IDS` member (:68) and complete catalog row (sunflower_flowers.json). The former Critical/High absence findings are removed.
+- No oilseed alias: `SEED_BUSHEL_CROP` (seed-populations.ts:89-98) excludes both flower ids; `market-sale-paths.ts#bushelOnlyLotBlock` refuses bunches at bushel outlets; `flower-contract.ts#isFlowerCropId` rejects oilseed `sunflower` — source-verified.
+- Shared Sclerotinia rotation seam is wired: `ROTATION_PATHOGEN_HOST_GROUPS` groups `sunflower_flowers` with `sunflower` and `dry_bean` (crop-quality.ts:1298-1312) and `rotationPathogenPressure` consumes it — source-verified.
+- Pollination response is a live quality mechanic: `bees.ts:535` maps `sunflower_flowers` to `fs25_boosted`; `canonicalPollinationFactor` reaches harvest value (crop-completion-harvest.ts:1004,1047) — source-verified.
+- **Old OS-01 resolved:** `flower_cooler` asset kind, cooling/capacity gates and `hold_flowers` are live (infrastructure-assets.ts:137,305,379,423; storage.ts:1518,1537,1043-1143). Only the immediately-after-cut gate remains open (current OS-01).

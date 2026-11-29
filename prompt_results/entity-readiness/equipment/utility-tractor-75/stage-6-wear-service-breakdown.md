@@ -5,28 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: service at 100 engine-hours or 500 km | `engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS:208`, `#MACHINE_SERVICE_DISTANCE_KM:515`, `#machineHoursUntilService:213` |
-| source-verified: maintenance = 2% of value + 12,000¢ | `engine/machinery.ts#machineMaintenanceCostCents:223` |
-| source-verified: hazard `min(.25, .01+.15×((100−c)/100)×min(1,h/10))`, combined cap .6 | `engine/machinery.ts#breakdownHazard:266`; `engine/machinery-system.ts` |
-| source-verified: breakdown sets out-of-service 2 days (5 if <20), pauses bound orders | `engine/machinery-system.ts:508-514`; `schedule_maintenance` alerts |
+| --- | --- |
+| source-verified: service at 100 h / 500 km | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS:208`, `#MACHINE_SERVICE_DISTANCE_KM:515`, `#machineHoursUntilService:213` |
+| source-verified: maintenance = 2% of value + 12,000¢ | `machinery.ts#machineMaintenanceCostCents:223-228` |
+| source-verified: `breakdownHazard = min(.25, .01 + .15×((100−condition)/100)×min(1,hours/10))`; combined cap .6 | `machinery.ts#breakdownHazard:266-276` |
+| source-verified: breakdown sets `outOfService`, readiness 2 days (5 if condition <20) | `machinery.ts#rollBreakdown`; `machinery-system.ts` |
+| source-verified: `schedule_maintenance` is the recovery tool | `machinery.ts#schedule_maintenance:1551` |
 
 ## Full implementation trace
 
-**Public tool/action.** `schedule_maintenance`, `get_machinery_status`, work-order tools.
+**Public tool/action.** `schedule_maintenance` (`machinery.ts:1551`), work-order tools.
 
-**Registration/availability.** Service due is derived from persisted hours/km; alerts name `schedule_maintenance`.
+**Registration/availability.** Maintenance tool registered once; breakdown pauses bound orders with an actionable notice.
 
-**Handler → engine mutation.** `machineHoursUntilService` compares hours/km against the 100 h / 500 km thresholds; `machineMaintenanceCostCents` charges 2% of the stable value basis plus 12,000¢. `breakdownHazard` computes the condition/hours probability capped at 0.25; the Night roll adds neglect/cold uplift under a 0.6 combined cap. A breakdown sets readiness in 2 days (5 if condition <20) and pauses bound work orders.
+**Handler → engine mutation.** `machineHoursUntilService` and odometer thresholds trigger service; `breakdownHazard` rolls `outOfService` and readiness day; maintenance quotes/debits from a stable value basis.
 
-**Scheduler/Night.** `runScheduledMaintenance` and the Night failure roll are invoked inside `createMachinerySystem` (`machinery-system.ts:520-522`).
+**Scheduler/Night.** `runScheduledMaintenance` and the night fleet pass advance service/wear (`machinery-system.ts:218`).
 
-**Persisted state/invariants.** Hours, km, condition, out-of-service stamp and readiness day persist.
+**Persisted state/invariants.** Hours, odometer, service stamps, out-of-service/readiness persist.
 
-**Observation/alert.** Grounded/breakdown notices name `repair_machine` or `schedule_maintenance`.
+**Observation/alert.** Status and alerts disclose service due and breakdown recovery.
 
-**Ledger/NAV/settlement.** Maintenance cash posts from state-derived cost; no free service.
+**Ledger/NAV/settlement.** Maintenance debits match quotes; repair uses full-condition basis (`machinery.ts:400,477,912`).
 
 ## Conclusion
 
-Wear, service and breakdown clock are live and actionable. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Service, breakdown and recovery are live with exact constants. Evidence class: **source-verified**; no dispatcher probe.

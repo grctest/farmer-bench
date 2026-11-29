@@ -1,105 +1,107 @@
-# Findings and fixes — `combine_harvest` custom hire
+# Findings and fixes — `combine_harvest` (Custom combine harvest)
 
-Verdict: **Partially functional**. Service `combine_harvest` is exposed, capacity-gated, priced from state and settles once; the finding set below records the current gaps. Source-only; no runtime probe.
+Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
----
+## CH-01 — High: Catalogless hire charges 3500–8750¢/acre without harvesting
 
-## CH-01 — High: catalogless hire charges 3500–8750¢/acre without harvesting
+**Where.** `tools/registry/machinery/hire-contractor.ts:782-904` wraps the entire synthetic `WO-CONTRACTOR-HARVEST` / `applyCropWorkOrderCompletion` block in `if (crops !== undefined)`; when absent, `effectNote` stays `recorded` (`:773`), but the ledger (`:1114-1126`), work-order append (`:1178`) and `+2` reputation (`:1170-1183`) still execute.
 
-**Where.** `tools/registry/machinery.ts:2645-2772` skips the harvest/header/quality block when `context.catalog?.crops` is undefined, but the ledger at `:2987-2999`, reputation at `:3043-3056` and work-order append at `:3051` still run with `effectNote='recorded'` (`:2641`).
+**Impact.** A caller that invokes `hire_contractor{service:"combine_harvest"}` without a crops catalog pays the locked cost for a mature stand that is never cut. This is a pay-without-effect core-loop defect on that invocation path.
 
-**Impact.** A caller invoking `hire_contractor` without a crops catalog pays the full locked cost for a mature stand that is never cut; no capacity/maturity/header gate is evaluated. This is a pay-without-effect core-loop defect on that invocation path.
-
-**Fix.** Refuse before booking when `operation==='harvest'` and `context?.catalog?.crops === undefined`, mirroring `machinery.ts:885-896` (`CATALOG_UNAVAILABLE`), so no cash moves and no capacity is consumed.
+**Fix.** In `hire-contractor.ts`, refuse before booking when `operation==="harvest"` and `context?.catalog?.crops === undefined` (mirroring the `CATALOG_UNAVAILABLE` guard elsewhere), so no cash, capacity or reputation moves.
 
 - **Positive regression:** With a catalog, a mature stand is harvested through `applyCropWorkOrderCompletion` and charged once.
-- **Negative regression:** Without a catalog, `hire_contractor{service:'combine_harvest'}` returns `CATALOG_UNAVAILABLE` with unchanged state, cash and bookings.
+- **Negative regression:** Without a catalog, the call returns `CATALOG_UNAVAILABLE` with unchanged cash and bookings.
 
 **Evidence class:** source-verified.
 
 ---
 
-## CH-Q9 — Low: published quote surface is nine weeks, not the documented eight
+## CH-Q9 — Low: Published quote surface is nine weeks, not eight
 
-**Where.** `machinery.ts:727` (`contractorMarketView(state, seed, 9)`), `:1985-1992` (`weekCount = 9`); descriptions at `:711,1986`. The compact observation publishes eight weeks (`observe-views.ts:3255,3278,3311,3339`).
+**Where.** `machinery.ts#contractorMarketView` is called with `9` at `:630` and `:1899-1900`; the compact observation publishes eight weeks (`observe-views.ts:2996`). Booking horizon is `currentWeek + 8` (`hire-contractor.ts:454`).
 
-**Impact.** A provider reading `get_machinery_status`/`get_contractor_market` sees nine weeks while the prompt and observation specify eight; booking horizon is `currentWeek+8` (`machinery.ts:2319`), so the extra week is real but undocumented.
+**Impact.** A provider reading `get_machinery_status`/`get_contractor_market` sees nine weeks while the documented/observation surface advertises eight; the extra week is real and bookable.
 
-**Fix.** Make `weekCount` and the booking horizon consistent with the published eight-week contract, or correct docs to nine weeks.
+**Fix.** Make `weekCount`, the booking horizon and the published contract agree on one count.
 
-- **Positive regression:** Both read tools publish the same documented count and a booking at the last published week is accepted.
-- **Negative regression:** A start day beyond the published horizon still returns `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek`.
-
-**Evidence class:** source-verified.
-
----
-
-## CH-BELOW — Medium: below-quote offered rate is rejected only on future bookings
-
-**Where.** `machinery.ts:2388-2405` enforces integer offered rate ≥ quote in the `bookOnly` branch; the immediate branch at `:2549-2554` merely echoes a discarded lower offer and prices from the state quote.
-
-**Impact.** The economics are safe (no cash mint, quote is authoritative), but the validation asymmetry is material agent friction and contradicts stage 7/6 guard expectations for both paths.
-
-**Fix.** Apply the same integer/≥quote validation to `offeredImmediateRate` before the immediate booking is priced, while still ignoring above-quote offers for pricing.
-
-- **Positive regression:** A hire at or above the quote succeeds on both the booked and immediate paths.
-- **Negative regression:** A below-quote offer on either path returns `VALIDATION_ERROR` with unchanged state, cash and crew-days.
+- **Positive regression:** Both read tools publish the documented count and a booking at the last published week is accepted.
+- **Negative regression:** A day beyond it returns `CONTRACTOR_UNAVAILABLE`.
 
 **Evidence class:** source-verified.
 
 ---
 
-## CH-ROUND — Low: per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
+## CH-BELOW — Medium: Below-quote offered rate rejected only on future bookings
 
-**Where.** `engine/commercial-helpers.ts#contractorRate:16-29` uses `Math.round`; `machinery.ts:569-581` republishes it unchanged; the floor check compares the offered integer to that value.
+**Where.** Future branch enforces integer offer ≥ quote at `hire-contractor.ts:526-543`; immediate branch (`:682-687`) merely echoes a discarded lower offer and prices from the state quote.
 
-**Impact.** Quote and floor check share one authority but differ from the published dime-rounding contract by up to 5¢/acre.
+**Impact.** Economics are safe (quote authoritative, no cash mint), but the validation asymmetry is agent friction and contradicts the guard contract on both paths.
 
-**Fix.** Implement the advertised dime rounding once in `contractorRate` (or correct the documentation); keep quote and floor on that single helper.
+**Fix.** Apply the same integer/≥quote validation to `offeredImmediateRate` before pricing, while still ignoring above-quote offers for price.
 
-- **Positive regression:** Quote and floor check agree on a single published rounding rule.
-- **Negative regression:** An offer one cent below the published quote is rejected.
+- **Positive regression:** A hire at or above the quote succeeds on both paths.
+- **Negative regression:** A below-quote offer fails on both with unchanged state.
 
 **Evidence class:** source-verified.
 
 ---
 
-## CH-PENALTY — Low: `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
+## CH-ROUND — Low: Per-acre quote rounds to whole cents, not `ceil(rateCents/10)`
 
-**Where.** `engine/contractor-capacity.ts:277,393` computes `cancellationPenaltyCents(rateCents, crewDays)`; handlers use `cancellationPenaltyFromCostCents(lockedCost)` (`machinery.ts:2513-2514,3121`; `coop-system.ts:487-491`).
+**Where.** `engine/commercial-helpers.ts#contractorRate:16-29` uses `Math.round`; `machinery.ts#publishedRatePerAcreCents:425-437` republishes it; the floor check compares the integer offer to that value.
+
+**Impact.** Quote and floor share one authority but differ from the prompt's dime-rounding contract by up to 5¢/acre.
+
+**Fix.** Implement the advertised rounding once in `contractorRate` (or correct the contract) and keep quote and floor on that helper.
+
+- **Positive regression:** Quote and floor agree on one published rounding rule.
+- **Negative regression:** An offer one cent below is rejected.
+
+**Evidence class:** source-verified.
+
+---
+
+## CH-PENALTY — Low: `ContractorBooking.cancellationPenaltyCents` has no live reader
+
+**Where.** `contractor-capacity.ts:277,393` computes `cancellationPenaltyCents(rateCents, crewDays)`; all live charges use `cancellationPenaltyFromCostCents(lockedCost)` (`hire-contractor.ts:646`, `machinery.ts:1947`, `coop-system.ts:487-491`, `observe-views.ts:2981`).
 
 **Impact.** The field can disagree with the authoritative 25%-of-locked-cost forfeiture if a future caller starts reading it; today it is inert.
 
-**Fix.** Drop the field from `ContractorBooking` or recompute it from `rateCents * acres` to match `cancellationPenaltyFromCostCents`.
+**Fix.** Remove the field from `ContractorBooking` or recompute it from locked cost.
 
 - **Positive regression:** Every penalty path reads one value derived from locked cost.
-- **Negative regression:** A high caller offer cannot change the forfeiture on any path.
+- **Negative regression:** An over-market offer cannot change it.
 
 **Evidence class:** source-verified.
 
 ---
 
-## CH-OBSSEED — Medium: compact-observation booking capacity uses hardcoded seed `farmbench`
+## CH-OBSSEED — Medium: Observation booking capacity uses hardcoded seed `farmbench`
 
-**Where.** `observe-views.ts:3204-3211` calls `contractorWeekQuote('farmbench', ...)` and `:3228-3232` uses `options.seed`; the tool surfaces use the run seed (`machinery.ts:719,1989-1992`).
+**Where.** `observe-views.ts:2946-2952` calls `contractorWeekQuote("farmbench", service, weekIndex)` for `remainingCapacityPct`, while `:2969-2973` uses `options.seed` for `quotedRateCents` and the tools use the run seed.
 
-**Impact.** For any non-`farmbench` seed the observation's `remainingCapacityPct`/`bookingsRemainingCapacityPct` can disagree with `get_contractor_market` and the quote the agent actually booked against, so a recovery decision is made on wrong numbers.
+**Impact.** For non-`farmbench` seeds the observation can disagree with `get_contractor_market` and the quote actually booked, so a recovery decision uses wrong numbers.
 
-**Fix.** Pass `options.seed` (falling back to `farmbench`) into the `contractorWeekQuote` call at `observe-views.ts:3206`, identical to the neighbouring quote at `:3229`.
+**Fix.** Pass `options.seed ?? "farmbench"` into the quote at `observe-views.ts:2947`, as the neighbouring quote already does.
 
-- **Positive regression:** Observation and `get_contractor_market` report identical remaining capacity for the same service/week/seed.
-- **Negative regression:** With a non-default seed the old hardcoded value is absent from every observation field.
+- **Positive regression:** Observation and market read agree for the same service/week/seed.
+- **Negative regression:** The hardcoded value disappears from every observation field.
 
 **Evidence class:** source-verified.
 
 ---
 
-## Now-fixed items (recently resolved — not current findings)
+## Now-fixed items (verified resolved — removed from the active finding set)
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+- **Synthetic harvest maturity gate and real completion** — `hire-contractor.ts:756-904` refuses non-mature stands (`CROP_NOT_MATURE`) and builds `WO-CONTRACTOR-HARVEST` → `applyCropWorkOrderCompletion` with header scope and combine settings. Evidence: `source-verified`.
+- **Future booking maturity deferral** — `coop-system.ts:1059-1106` defers immature harvest bookings with a specific notice and no charge. Evidence: `source-verified`.
+- **Compact observation contractor slice** — `observe-views.ts:2920-2995,3146-3192` publishes quotes, bookings, score and enabling tools. Evidence: `source-verified`.
+- **Night +2/−3 and expiry forfeiture** — `coop-system.ts:501-559,886-1200` applies honour/forfeit exactly once with idempotency keys. Evidence: `source-verified`.
+- **Whole-field integer acres and zero owned-machine wear/fuel** — `hire-contractor.ts:300-323`, `:1127-1129`, `:1212-1214`. Evidence: `source-verified`.
 
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

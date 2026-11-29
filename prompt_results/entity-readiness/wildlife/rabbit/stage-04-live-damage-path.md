@@ -1,42 +1,42 @@
-# Stage 4: Live damage path
+# Stage 4 — Live damage path (rabbit)
 
-## Auditor stance
-
-Seed `farmbench-audit-049-rabbit`, ruleset `standard`, planted host field, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
+Scope: verify hidden damage reaches persisted crop quality, the optional seam is an identity when absent, and noise never publishes hidden truth. Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Seam-absent identity | `wildlifeFieldFactor` (`wildlife.ts:435-437`) | source-verified | exactly 1 without seam or unplanted |
-| Seam-present damage | `wildlife.ts:438-461` | source-verified | pressure × 0.035 × remaining, capped 0.18, 3 dp |
-| Suppression | `wildlifeDamageRemainingForSpecies` (`:357-376`) | source-verified | best single active efficacy |
-| Vulnerability | `wildlifeVulnerableOnDay` (`:412-424`) | source-verified | planted stand + days 0–90 |
-| Agronomy feed | `agronomy.ts:126,571,590,1141,1171,1516` | source-verified | trailing factor into `fieldPestQuality` → persisted `pestQuality` |
-| Observation privacy | `wildlifeObservation` (`:227-259`) | source-verified | noisy values only |
+| Seam-absent identity | `wildlifeFieldFactor` (`wildlife.ts:465-472`) | source-verified | exactly 1 when seam absent or stand unplanted |
+| Seam-present damage | `:473-486` | source-verified | `Σ pressure × damagePerAnimalDay × remaining`, capped 0.18, 3 dp |
+| Suppression | `wildlifeDamageRemainingForSpecies` (`:398-417`) | source-verified | best single active efficacy |
+| Vulnerability | `wildlifeVulnerableOnDay` (`:447-459`) | source-verified | planted stand + days 0–90 |
+| Agronomy feed | `agronomy.ts:1153` → `fieldPestQuality` (`:557-626`) | source-verified | trailing factor validated 0..1 (`:576-582`), applied `:588-589` |
+| Observation privacy | `wildlifeObservation` (`wildlife.ts:227-259`) | source-verified | noisy 2-dp values only |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | Engine helper with live caller `agronomy.ts:1171`; not a tool. |
-| Reachable | Seam from `recordWildlifeObservation` (`:668-707`) or `installWildlifeControl` (`:632-639`). |
-| Executed | `wildlifeFieldFactor` called inside `fieldPestQuality`, validated 0..1 (`:578-580`) and multiplied (`:590`). |
-| Effective | `pestQuality: pestQ` persisted in `advanceFieldCrop` (`:1516`). |
-| Observable/recoverable | Quality via crop/harvest reads; stale sighting does not restore damage (`:426-429`). |
-| Settled/durable | Recomputed from persisted seam + clock; no runtime probe. |
-| Repeatable/economical | Deterministic; unscouted fields bit-identical (factor 1). |
+| Public tool/action + schema | no tool for the factor itself; scout/install create the seam |
+| Registration / availability | three wildlife tools registered once (Stage 1) |
+| Handler | inline scout/install handlers (`tools/registry/wildlife.ts:35,118`) |
+| Engine mutation | `recordWildlifeObservation` (`:701`), `installWildlifeControl` (`:595`) |
+| Scheduler/Night caller | `agronomy.ts:1153` during crop completion / pest-quality settlement |
+| Persisted state / invariants | pest quality stored on field yield; factor in [0,1] enforced |
+| Observation / alert | stale sighting does not restore damage (hidden pressure stays authoritative) |
+| Ledger/NAV settlement | quality affects harvested-lot value via normal sale path |
+| Evidence class | source-verified (no runtime probe) |
 
 ## Stage-specific trace
 
-Rabbit at day 60 with pressure `p ≥ 0.068` and no control: `damage = p × 0.035 × 1`, capped at 0.18. With `repellent` (0.38 − 0.009/day), remaining ≈ 0.62 at day 0 and forced 0 past 30 days (`controlEfficacy`, `:262-281`). The 0–90 vulnerability window is the binding late-season limit, so a scout on day 91 produces damage neither from the curve nor the window.
+Rabbit at day 60 with pressure `p ≥ 0.024` and no control: `damage = p × 0.035 × 1`, capped 0.18. With `repellent` at day 0, remaining ≈ `1 − 0.38 = 0.62`; `controlEfficacy` (`:261-281`) forces 0 after 30 days. The 0–90 window is binding: a scout on day 91 produces damage neither from the curve (still 0.636 at day 100) nor from the window.
 
-## Stage findings and fixes
+## Findings
 
-No engine defect here; cap/threshold findings WLD-rabbit-01/03. See `findings-and-fixes.md`.
+No engine defect at this stage. Cross-stage: WLD-rabbit-01 (cap), WLD-rabbit-02 (formula). See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: scouted planted wheat field at day 60, pressure 0.60 → factor `1 − min(0.18,0.021) = 0.979`, persisted quality reduced.
-- Negative: unscouted field, fallow field, or day 91 → factor exactly 1.
+- Positive: scouted planted wheat field at day 60, pressure 0.60 → factor `1 − min(0.18,0.021) = 0.979`, reduced persisted quality.
+- Negative: unscouted / fallow field or day 91 → factor 1.
 - Probe status: **not run**.

@@ -1,37 +1,42 @@
-# Weather–fly–lameness farmer — audit index (re-run)
+# weather-fly-lameness farmer — audit index (re-run)
 
-## Scope and evidence basis
+**Lens:** Hot months drive fly-strike and wet months drive footbath/lameness pressure; shearing gives heat and fly relief.
 
-Re-run of prompt 27 against current source at commit `b22a8a34`. Narrow lens: hot months drive fly-strike, wet months drive footbath/lameness pressure, and shearing gives heat and fly relief. Breeding/genetics, ration formulation and marketing are out of scope.
+**Verdict:** Husbandry penalties and shear relief are live, but a footbath can silently opt a herd into the full parasite programme, unmanaged fly-strike is sheep-only, hygiene does not touch lameness, and no lameness risk is observed. 4 open findings (1 high, 3 medium); three prior items resolved.
 
-**Evidence labels**
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
 
-- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
-- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
-- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
+## Evidence legend
 
-## Verdict
+- `[source-verified]` — direct read of the cited symbol in current `src/` at commit `b170effb`.
+- `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
+- `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-The husbandry penalty engine is **live and consequential**: `programmePenalties` runs in the nightly tick, hot and wet gates come from real weather, shearing relief is computed and settled, and condition drift diverges. But the most important mitigation path is booby-trapped: a footbath silently opts a herd into the full parasite programme and can *increase* total penalties, and the wet-month/lameness pressure never reaches observation.
-
-**Current open finding count: 4** (1 HIGH, 3 MEDIUM). See `findings-and-fixes.md`.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
 
 ## Stage map
 
-| Stage | Document | Bottom line |
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fly band surfaces; lameness/footbath band does not. |
-| 2. Fly pressure | [stage-2-fly-pressure.md](stage-2-fly-pressure.md) | Hot-month fly gate live; unmanaged worst-case is sheep-only. |
-| 3. Lameness pressure | [stage-3-lameness-pressure.md](stage-3-lameness-pressure.md) | Wet-month footbath penalty live; hygiene does not feed it; not observed. |
-| 4. Shearing | [stage-4-shearing.md](stage-4-shearing.md) | `shearReliefActive` and `SHEAR_HEAT_RECOVERY_SHARE` live; month band now used in a tool result. |
-| 5. Hygiene | [stage-5-hygiene.md](stage-5-hygiene.md) | `checkBarnHygiene` is a paid mutation feeding disease only, not lameness or kills. |
-| 6. Condition | [stage-6-condition.md](stage-6-condition.md) | Condition drift and BCS trend are live; BCS trend now observed. |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired `fly-controlled` vs `lame` lens exists. |
+| Stage 1 — Orientation | Partial | Fly band is visible; lameness/footbath pressure is not (F4). |
+| Stage 2 — Fly pressure | Broken | Footbath opts into the full programme (F1); unmanaged strike is sheep-only (F2). |
+| Stage 3 — Lameness pressure | Partial | Wet-month footbath upkeep is live, but hygiene does not feed it (F3). |
+| Stage 4 — Shearing | Works | Shear relief is live and delivers heat/fly recovery. |
+| Stage 5 — Hygiene | Partial | Hygiene is a paid mutation but only feeds disease, not lameness or kills (F3). |
+| Stage 6 — Condition | Works | Managed and unmanaged herds diverge in body condition. |
+| Stage 7 — Profit | Works-with-caveat | Husbandry is consequential, but F1 can invert the value of a footbath action. |
 
-## Previously reported, now fixed
+## Design docs consulted
 
-- **`SHEAR_HEAT_RELIEF_MONTHS` was dead (was LOW).** Now read at `tools/registry/animal-care.ts:735` to label shear results with `heatRelief`. `source-verified`.
-- **`bcsTrend` absent from observation (was LOW).** Now published at `tools/registry/foundation.ts:342` and `animal-care.ts:776`. `source-verified`.
-- **No committed husbandry counterfactual (implied by scope).** Lens `weather-fly-lameness-farmer` is declared at `lifecycle-drivers-environmental.ts:838` and present in the committed reference artifact. `committed-artifact`.
+`lat.md/livestock-systems.md#Welfare and husbandry`:37, `#Species-specific husbandry`:85, `#Predation and barn hygiene`:105; `lat.md/environmental-systems.md#Worker safety`:31; `lat.md/nutrient-herd-detail.md#Body condition and hazards`:47; `lat.md/weather.md#Daily weather`:7; `lat.md/tool-domains.md#Schema fallbacks`:47, `lat.md/tool-catalog.md#Field and animals`:17; `README.md`.
 
-Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-fly-pressure.md` — Stage 2 — Fly pressure.
+- `stage-3-lameness-pressure.md` — Stage 3 — Lameness pressure.
+- `stage-4-shearing.md` — Stage 4 — Shearing.
+- `stage-5-hygiene.md` — Stage 5 — Hygiene.
+- `stage-6-condition.md` — Stage 6 — Condition.
+- `stage-7-profit.md` — Stage 7 — Profit.
+- `findings-and-fixes.md` — severity-ranked findings, exact file/symbol fixes, and re-verified resolved items.

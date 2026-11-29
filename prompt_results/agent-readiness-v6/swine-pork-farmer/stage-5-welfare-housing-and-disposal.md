@@ -1,48 +1,48 @@
 # Stage 5 — Welfare, housing and disposal
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · `herd` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_welfare_report`, housing/pasture tools, `manage_predation` where applicable; confinement/range effects, heat and stocking pressure, mortality, disposal compounding and recovery.
+`get_welfare_report`, housing/pasture tools, `manage_predation` actions where applicable; confinement/range effects, heat and stocking pressure, mortality, disposal compounding and recovery tools. No welfare label is assumed to create a premium.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `get_welfare_report`, `manage_predation`, housing tools registered once. | source-verified |
-| Reachable | Domain and herd prerequisites; herd-size/structure gates. | source-verified |
-| Executed | `welfareBand`, `checkHousingCapacity`, `overstockingConditionPenalty` feed live state. | source-verified |
-| Effective | Heat/stocking pressure changes condition and mortality; disposal compounding charges persist. | source-verified |
-| Observable/recoverable | Welfare band and disposal duties observable with enabling tools. | source-verified |
-| Settled/durable | Disposal charges post once; mortality changes herd value in NAV. | source-verified |
-| Repeatable/economical | No welfare label creates an unearned premium; recovery tools gate on state. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Welfare and predation tools registered once with their action sets. | `src/farmbench/tools/registry/animal-care.ts`; `src/farmbench/tools/registry/predation.ts` | source-verified | Pass |
+| Reachable | Housing/pasture state and herd presence gate the tools; capacity checked. | `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty` | source-verified | Pass |
+| Executed | Welfare band and mortality/disposal effects reach observations and settlement. | `src/farmbench/engine/livestock-welfare.ts#welfareBand`; `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge` | source-verified | Pass |
+| Effective | Overstocking penalty and disposal compounding change persisted condition/cost, not just a label. | `housing-grazing.ts#overstockingConditionPenalty`; `livestock-husbandry.ts#disposalCompoundCharge` | source-verified | Pass |
+| Observable / recoverable | Welfare report and notices disclose condition and next recovery tool. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Disposal charges post once; condition state survives ticks. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Repeatable / economical | Recovery tools re-runnable; premium economics not verifiable. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `get_welfare_report`, housing/pasture tools, `manage_predation register/install/dispose/hygiene/risk/status`.
-- **Registration and availability predicate:** Hazard/domain prerequisites; housing requires a structure.
-- **Handler:** `managePredation` and housing handlers mutate live records.
-- **Engine mutation:** `welfareBand`, `checkHousingCapacity`, `overstockingConditionPenalty`, `disposalCompoundCharge`, `arrivalStandstill` reach live herd condition.
-- **Scheduler / Night caller:** Predation/health Night passes apply mortality and notices.
-- **Persisted state and invariants:** `assertPredationState`/`assertLivestock` bound records.
-- **Observation / alert:** Welfare band, crowding and disposal notices with enabling tools.
-- **Ledger / NAV / settlement:** Disposal and control charges post once; mortality in NAV.
-
-Exact source symbols: src/farmbench/engine/livestock-welfare.ts#welfareBand; src/farmbench/engine/housing.ts#checkHousingCapacity; src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty; src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge / #arrivalStandstill.
+- **Public tool / action and schema:** `get_welfare_report`, housing/pasture tools, `manage_predation` (`register`/`install`/`dispose`/`hygiene`/`risk`/`status`).
+- **Registration / availability predicate:** livestock/structures domains; capacity and herd prerequisites.
+- **Handler:** welfare and predation handlers project/mutate persisted state.
+- **Engine mutation:** condition, mortality and disposal charges recorded.
+- **Scheduler / Night caller:** overstocking and mortality effects applied in Night livestock pass.
+- **Persisted state / invariants:** condition bounded by invariants after mutation.
+- **Observation / alert:** welfare report with enabling tools for recovery.
+- **Ledger / NAV / settlement:** disposal compounding posts once; herd NAV reflects condition.
 
 ## Positive path
 
-Maintain confinement capacity and timely disposal; assert welfare band and no compounding charge.
+Maintain stocking within housing capacity; welfare report shows a healthy band with no disposal compounding.
 
 ## Negative / guard path
 
-Overstock or leave a carcass undisposed; assert condition penalty and a compounding charge with no unearned premium.
+Overstock or a death triggers a condition penalty and a disposal charge; recovery tools are named in the observation.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

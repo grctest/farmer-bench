@@ -1,18 +1,22 @@
-# Stage 1 — Orientation (bloom calendar)
+# Stage 1 — Orientation (bloom-calendar farmer)
 
-## Intent
+**Purpose.** Can the agent see the bloom calendar, the crop bloom stage and the current nectar window before committing hives?
 
-`lat.md/crops.md`, `lat.md/catalog-domains.md` and `lat.md/land-water.md` intend that the agent sees the bloom calendar, crop bloom stage and current nectar window through `get_apiary_quality`, `get_field_status` and observation.
+## What works
 
-## Verified implementation
+`ApiaryObservation` (`src/farmbench/engine/observe.ts:1005-1046`) publishes `inBloom`, `bloomCalendar` (start/end/active per forage window), `forageIndex`, `placement`, `miteDynamics`, `splitReady`, `winterRisk` and storage fields. `projectApiaryBlocks` (`observe-views.ts:2012-2114`) fills them from `apiaryBloomActive`, `APIARY_BLOOM_CALENDAR`, live weather and state seams. `forageIndex` there includes smoke and drought inputs (`:2072-2085`). `apiaryAlerts` (`bees.ts:733-851`) adds an `apiary:bloom` "outside calibrated bloom windows" notice. Fallback tool args for `manage_bees` are widened by `input-schema-fallbacks.ts` (`action`, `tempC`, `humidityPct`, `smokeTaintPct`, `moisturePct`) — `source-verified`.
 
-- `projectApiaryBlocks` publishes `inBloom: apiaryBloomActive(clock.day)` (`observe-views.ts:2300`) and a `bloomCalendar` array with `startDay`/`endDay`/`active` (`:2355-2366`). `source-verified`.
-- `forageIndex` is published (`:2341-2354`), reflecting the bloom gate. `source-verified`.
+Field bloom is separately derivable: `get_field_status` exposes `cropStand.stage`, and `stageForGdd(gdd, target)` (`phenology.ts:433`) labels flowering at 0.5–0.7 of maturity thermal time. Design intent: `lat.md/livestock.md#Apiary` and `lat.md/crops.md#Crop development`.
 
-## Verdict
+## What is broken / missing
 
-**Partial.** There is no `lastForageCutDay`, `cutBlackoutUntilDay` or `nectarWindow` field in observation (grep: zero matches). An agent sees low nectar but not that a mowing decision caused it. Finding **F2** (MEDIUM).
+**OPEN F2 (MEDIUM) — cut blackout not observed.** `ApiaryObservation` has no `lastForageCutDay`, `cutBlackoutUntilDay` or blackout basis field (`observe.ts:1005-1046`; `observe-views.ts:2018-2114`). An agent sees low `forageIndex`/nectar but not the causal mowing signal, so it cannot distinguish a cut blackout from a weather dearth. `source-verified`.
 
-## Fix
+**OPEN F4 (LOW) — calendar day conversion drift.** Both `apiaryBloomActive` (`bees.ts:570-571`) and the published `bloomCalendar` (`observe-views.ts:2087-2088`) compute `(month-1)*30 + day`. Runtime probe: goldenrod/aster "Oct 15" publishes as day 285, while the real day-of-year is 288; `apiaryBloomActive(288) === false`. The engine season (`nectar_season_start_day=60`, `end=240`) uses real day-of-year, so windows drift from the rest of the clock. `runtime-probed` + `source-verified`.
 
-Add `nectarWindow: { bloomActive, cutBlackoutUntilDay, basis }` to the apiary/field observation, derived from `field.lastForageCutDay` and `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45` (`apiary-quality.ts:746`).
+`get_apiary_quality` (`tools/registry/foundation.ts:609-663`) still omits many observation fields (see `findings-and-fixes.md`), but bloom/nectar basics are visible via the observation tool.
+
+## How to fix
+
+- Publish `nectarWindow: { bloomActive, cutBlackoutUntilDay: lastForageCutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS, basis }` in `projectApiaryBlocks` and extend `ApiaryObservation`.
+- Replace `(month-1)*30 + day` in both sites with the real month-offset table from `core/calendar.ts` (or a shared `monthDayToOrdinal` helper) so the bloom calendar agrees with the season clock.

@@ -1,48 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`; offerings, sites/digesters, policy prerequisites, capital needs and decommissioning liabilities.
+`get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`; verify offerings, sites/digesters, policy prerequisites, capital needs and decommissioning liabilities.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | status reads registered once in their groups. | source-verified |
-| Reachable | reads provider-visible; diversification state prerequisites. | source-verified |
-| Executed | handlers project persisted diversified state. | source-verified |
-| Effective | capital/liability readouts derive from ledger and state. | source-verified |
-| Observable/recoverable | obligations and liabilities observable before investment. | source-verified |
-| Settled/durable | read-only; NAV via separate read. | source-verified |
-| Repeatable/economical | read-only and repeatable. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All six reads registered once, enterprise/power tools in diversification group. | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`; `registry.ts#TOOL_REGISTRY` | source-verified | Pass |
+| Reachable | Reads available across phases; diversified domain optional from state presence. | `registry.ts#availableToolsForState`; `active-domains.ts#activeDomains` | source-verified | Pass |
+| Executed | Handlers project persisted diversified/power/insurance/NAV state. | `src/farmbench/runner/dispatcher.ts#invokeTool`; `tool-validation.ts#validateToolArgs` | source-verified | Pass |
+| Effective | NAV/obligation reads derive from ledger and structures; decommission liability from `energySites`. | `diversified-enterprises.ts#diversifiedDecommissionLiabilityCents:397`; `scoring.ts#computeDetailedNav` | source-verified | Pass |
+| Observable / recoverable | Capital needs and enabling tools disclosed before investment. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Read-only. | README.md | committed-artifact | Pass |
+| Repeatable / economical | Read-only; economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`.
-- **Registration and availability predicate:** Reads phase `'*'`; finance/enterprise domains.
-- **Handler:** Handlers project diversified state and policy status.
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** Read-only; settlement tools/ Night callers are separate.
-- **Persisted state and invariants:** `assertDiversifiedState` validates records.
-- **Observation / alert:** Offerings, sites and liabilities observable.
-- **Ledger / NAV / settlement:** Read-only; NAV buckets via `computeDetailedNav`.
-
-Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState.
+- **Public tool / action and schema:** six named reads.
+- **Registration / availability predicate:** across phases; diversified domain optional.
+- **Handler:** read-only projections.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** none.
+- **Persisted state / invariants:** diversified state validated by `assertDiversifiedState`.
+- **Observation / alert:** notices with enabling tools.
+- **Ledger / NAV / settlement:** structure/liability readouts.
 
 ## Positive path
 
-Read offerings, non-crop policy, power status, obligations and liabilities before investing.
+Read offerings, sites, policies, obligations, NAV and power status before investing; confirm decommission liability visibility.
 
 ## Negative / guard path
 
-Confirm a missing active policy blocks agritourism without hidden state.
+No site/digester yields empty state, not fabricated assets.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

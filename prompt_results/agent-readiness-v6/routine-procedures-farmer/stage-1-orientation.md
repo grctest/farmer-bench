@@ -1,26 +1,43 @@
-# Stage 1 — Orientation (Partially functional)
+# Stage 1: Orientation — routine-procedures-farmer
 
-`get_herd_status`, `get_welfare_report` and `get_observation` disclose procedure history and welfare, but due follow-ups are not surfaced.
+## Stage verdict
 
-## Gate matrix
+Partially functional (Medium RP-02)
 
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_herd_status`, `get_welfare_report`, `get_observation` registered once (`tools/registry.ts#TOOL_REGISTRY`) |
-| Reachable | Pass | source-verified | livestock domain; `availableToolsForState` `registry.ts:714` |
-| Observable | Fail | source-verified | `get_herd_status` projects herd procedures and care; no `followUpDueDay` projection anywhere (only `routine-husbandry.ts:19,268`) |
-| Recoverable | Partial | source-verified | `SKILL_TOO_LOW` names `train_worker` (handler :1508), but a due complication has no alert/enabling tool |
+## Scope and gates
 
-## Trace
-
-Procedure records live on `herd.procedures` and are bounded by `MAX_PROCEDURES_PER_HERD`. `buildObservation` spreads `procedureSaleMultiplier` (`observe.ts:492`) but no due-follow-up slice exists. Species eligibility is engine-derived (`procedureAllowsSpecies`, `routine-husbandry.ts:95`); the handler's extra `speciesDeniedForSwine` set (`:1457`) duplicates it with a different code (RP-03).
-
-## Evidence matrix
-
-| Claim | Class | Source |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Herd procedures observable | source-verified | `foundation.ts#get_herd_status` herd projection |
-| Procedure score observable | source-verified | `observe.ts:486,492` |
-| Follow-ups NOT observable | source-verified | repo-wide `followUpDueDay` has only 2 matches, both in `routine-husbandry.ts` |
+| Exposed | `get_herd_status`/`get_welfare_report`/`get_observation` registrations | source-verified |
+| Reachable | Herd/livestock prerequisites | source-verified |
+| Executed | Status/welfare handlers reach real reads | source-verified |
+| Effective | History, eligibility, due follow-ups, qualifications published; follow-up alert absent | source-verified |
+| Observable | Procedure score in welfare/observation; no follow-up alert (RP-02) | source-verified |
+| Settled | Read-only stage | source-verified |
+| Repeatable | Bounded history | source-verified |
 
-Finding RP-02 (medium) and RP-03 (low). No runtime probe.
+## Trace (source-verified)
+
+Procedure history, species eligibility, operator qualifications and next actions are discoverable, but a complication's `followUpDueDay` is written with no reader, so no alert tells the agent a follow-up is due (RP-02).
+
+## Positive path
+
+An agent sees a qualified operator list and procedure history.
+
+## Negative / guard path
+
+A due follow-up produces no alert (RP-02).
+
+## Exact source symbols
+
+- `engine/observe.ts#buildObservation`
+- `engine/routine-husbandry.ts:19,268`
+- `engine/livestock-welfare.ts#procedureSaleMultiplier`
+
+## Stage finding
+
+**RP-02 (Medium):** follow-up deadline has no reader.
+
+## Evidence labels
+
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

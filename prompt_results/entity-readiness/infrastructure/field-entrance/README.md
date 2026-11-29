@@ -1,34 +1,21 @@
-# FarmBench individual-entity audit — field entrance
+# Entity-readiness audit — `field_entrance` (infrastructure asset, due day 180)
 
-Audit target: the single `field_entrance` infrastructure asset (inspection due every 180 days). Full rewrite against current source on 2026-11-28; all prior content replaced.
+Full rewrite against current `src/` and `lat.md/` on 2026-11-28; every finding re-derived from current source.
 
 ## Verdict
 
-- **Overall**: **Partially functional**.
-- **Technical support**: Partial — registration, inspection, night failure, field blocking, repair, observation and NAV are live; storm damage never reaches the asset, flood protection rejects its id, drainage consequence is confined to tiled fields, and the due notice repeats nightly.
-- **Economics / repeatability**: Not established — source-only audit, **no runtime probe**.
+- **Overall: Partially functional.**
+- **Technical support: Partial.** Registration, inspection, Night failure, work-order/field blocking, direct repair, status and one-authority NAV are live; storm damage, construct-work-order repair, flood protection and full observation are incomplete.
+- **Economics: Not verifiable** (source-only; no dispatcher probe).
 
-## Findings
+Persona: seed `context.seed` (required by `inspect_infrastructure_asset`, supplied by `automation.ts`); ruleset `standard`; canonical opening with an agent-registered field entrance (engine derives due 180, cost 100,000c); horizon 365 days. Claims **source-verified**; prior packs **historical/committed-artifact**; runtime **not re-probed**.
 
-5 open: ENT-01 (High), ENT-02/ENT-03/ENT-04 (Medium), ENT-05 (Low). Top: ENT-01 live storm damage never reaches infrastructure assets; ENT-02 flood tool rejects asset ids; ENT-03 drainage consequence only on tiled fields. **Now-fixed this re-run: none** — every prior finding was re-verified against current source.
+## Findings summary
+
+8 open: FENT-01/FENT-02 (High), FENT-03/FENT-04/FENT-05/FENT-06/FENT-07 (Medium), FENT-08 (Low). Top: storm damage never reaches the asset; construct work orders cannot restore it; flood tool rejects its id.
+
+**Now-fixed:** scheduler now emits `infrastructureFieldGate` with failed asset ids and `repair_infrastructure_asset` (`scheduler/index.ts:826-862`); fallback schema no longer advertises ignored registration keys (`input-schema-fallbacks.ts:174`). Premise correction: live field-work consumer is `field-work-irrigation-gates.ts`.
 
 ## Stage index
 
-| # | Stage | Verdict | Finding |
-|---|---|---|---|
-| 1 | Identity, registration and discovery | Fully functional | none |
-| 2 | Inspection and condition decay | Fully functional | none |
-| 3 | Night failure and notices | Partially functional — failure itself is live; the due notice repeats nightly | {pre}-04 (Medium, open) |
-| 4 | Field blocking and work gating | Fully functional | none |
-| 5 | Build, repair and condition restoration | Fully functional | none |
-| 6 | Interaction with the enterprise it serves | Partially functional — consequence exists only on tiled fields | {pre}-03 (Medium, open) |
-| 7 | Storm, flood and weather damage | Partially functional — damage mechanic exists but has no live asset caller; flood tool rejects asset ids | {pre}-01 (High, open), {pre}-02 (Medium, open) |
-| 8 | Observation and alerts | Partially functional | {pre}-04 (Medium, open) |
-| 9 | NAV, write-down and scoring | Partially functional — single live aggregator, one dead divergent pricer | {pre}-05 (Low, open) |
-| 10 | Failure modes and recovery | Partially functional | {pre}-01, {pre}-02, {pre}-04 (open) |
-| 11 | Profit, invariants and repeatability | Not verifiable at runtime; technical support partial | open findings above |
-
-| — | findings-and-fixes.md | detail + regressions | all |
-| — | verification.md | audit posture and scope | — |
-
-All material claims in this folder are **source-verified** against direct reads of current `src/farmbench/**` and `lat.md/`. No `bun test`, check chain, model provider or dispatcher probe was run.
+1 [Identity/registration](stage-01-identity-registration-discovery.md) · 2 [Inspection/decay](stage-02-inspection-condition-decay.md) · 3 [Night failure/notices](stage-03-night-failure-notices.md) · 4 [Field blocking](stage-04-field-blocking-work-gating.md) · 5 [Build/repair](stage-05-build-repair-condition-restoration.md) · 6 [Enterprise service](stage-06-enterprise-service-interaction.md) · 7 [Storm/flood](stage-07-storm-flood-weather-damage.md) · 8 [Observation](stage-08-observation-alerts.md) · 9 [NAV/scoring](stage-09-nav-write-down-scoring.md) · 10 [Failure/recovery](stage-10-failure-modes-recovery.md) · 11 [Profit/invariants](stage-11-profit-invariants-repeatability.md) · [Findings](findings-and-fixes.md) · [Verification](verification.md)

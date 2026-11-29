@@ -1,27 +1,9 @@
-# Stage 05 — Build, repair and condition restoration
+# Stage 5 — Build, repair and condition restoration (`lane`)
 
-Verify cash repair, construct work-order repair and no free condition. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+**Verdict: Partially functional.** Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**: direct repair `repairInfrastructureAsset` (`infrastructure-assets.ts:745-803`): Pass. Construction helper `applyInfrastructureConstruction` (813-899), gain 10 (92): Partial (LANE-02). Work-order creation requires `structureId` (`registry-work-orders.ts:300-341`): Fail. Completion dispatches only `construct_structure` (`crop-operations.ts:1216-1225`): Fail. Idempotency `lastConstructWorkOrderId`/`NO_REPAIR_NEEDED`: Pass.
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Cash repair | infrastructure-assets.ts:498-519 `repairInfrastructureAsset` -> condition 100, `failed:false` | source-verified | exact |
-| Linked storage | `clearLinkedStorageFailure:470` mirrors the repair for linked bin/silo | source-verified | live |
-| Construct gain | `CONSTRUCT_CONDITION_GAIN_PCT = 10` at :89; `applyStructureConstruction:940` | source-verified | published constant |
-| Idempotency | `lastConstructWorkOrderId` stamp at :596 | source-verified | no double grant |
-| Failed job | no condition posted for an unbound/failed work order | source-verified | fail-safe |
+**Complete trace**: `repair_infrastructure_asset` (`infrastructure.ts:227-331`, `assetId` + optional `work_order_id`) → with an order, requires `complete`/`construct` then calls the helper (+10, no second cash charge); otherwise checks health/cash and posts `repairs`/`cash` for 15,000c → state condition 100, `failed:false`, inspection stamps → no Night/work-order effect arm for non-structure assets (LANE-02) → invariants bound condition/failure dates → status tool offers repair → NAV restored to full basis. The repair tool never checks the order's bound asset, so an unrelated completed structure order grants free condition.
 
-## End-to-end trace
-
-- **Exposed**: `repair_infrastructure_asset` and `construct` work orders
-- **Reachable**: cash or bound work order required
-- **Executed**: handler calls engine repair; ledger posts once for cash path
-- **Effective**: condition restored and gate cleared
-- **Observable**: status shows restored condition
-- **Settled / durable**: NAV bucket restored once
-- **Repeatable**: idempotency stamp prevents repeat grants
-
-## Verdict
-
-Fully functional. Finding: none.
+**Finding**: LANE-02 (High).

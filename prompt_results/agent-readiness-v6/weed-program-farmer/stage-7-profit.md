@@ -1,40 +1,41 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (weed-program farmer)
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
+Stage verdict: **Not verifiable** (source-only). Evidence: **source-verified** mechanics; **committed-artifact** baseline.
 
 ## Scope
-Trace chemical/mechanical/tillage/fuel/labour/yield into grade, lot value, sale cash and NAV; compare rotated chemistry, mechanical control and treadmill-chemistry control.
+Trace chemical, mechanical, tillage, fuel, labour and yield effects into harvest grade, lot value, sale cash and NAV; compare rotated chemistry, mechanical control and treadmill-chemistry controls.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | scoring reads exposed. | source-verified |
-| Reachable | terminal state needs a full run. | source-verified |
-| Executed | no fixed-seed run executed. | not re-probed |
-| Effective | weed effects reach yield/grade. | source-verified |
-| Observable/recoverable | NAV reads available. | source-verified |
-| Settled/durable | `scoreFarmRun`, invariants. | source-verified |
-| Repeatable/economical | three arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
+| Exposed | `get_nav_breakdown`, field/market reads registered. | source-verified |
+| Reachable | State derived from passes, seedbank and harvest. | source-verified |
+| Executed | Charges and sales post once; seedbank effects reach quality. | source-verified |
+| Effective | `refinedRotationQualityFactor:582`, `harvestGrade:172`, `sellSpotLot:794`, `scoreFarmRun:968`. | source-verified |
+| Observable/recoverable | Status/market reads disclose state. | source-verified |
+| Settled/durable | `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | **Not established**: no authorized fixed-seed persona run; baseline belongs to scripted driver. | committed-artifact |
 
 ## Complete trace
-- **Tool/action and schema:** terminal scoring reads.
-- **Handler:** `scoreFarmRun`, `computeNav`.
-- **Engine mutation:** none at read.
-- **Scheduler/Night caller:** Night seedbank/quality passes feed yield.
-- **Persisted state/invariants:** unique lot/order ids; `assertStateInvariants`.
-- **Observation/alert:** terminal observation.
-- **Ledger/NAV:** cash once per sale; NAV from persisted grade.
-- Exact symbols: src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor; src/farmbench/engine/harvest.ts#harvestGrade; src/farmbench/engine/markets.ts#sellSpotLot; src/farmbench/engine/scoring.ts#scoreFarmRun.
+- **Tool/action/schema:** `get_nav_breakdown`, `get_field_status`, `get_market_prices`, `sell_spot`.
+- **Registration/availability:** observability/market registry; `TOOL_REGISTRY:579`.
+- **Handler:** read handlers; sale handlers.
+- **Engine mutation:** pass charges, seedbank changes, harvest lots, sales.
+- **Scheduler/Night caller:** Night soil/agronomy systems; scoring at `scoreFarmRun:968`.
+- **Persisted state/invariants:** `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** `postLedgerEntry:141`; `scoreFarmRun:968`.
+- **Exact symbols:** `src/farmbench/engine/crop-quality.ts:582`; `src/farmbench/engine/harvest.ts:172`; `src/farmbench/engine/markets.ts:794`; `src/farmbench/engine/scoring.ts:968`; `docs/reference/scripted-year-baseline.json` (committed-artifact).
 
-## Positive path
-A fixed-seed rotation-aware season yields higher NAV than treadmill chemistry.
+## Positive path (proposed, not executed)
+Fixed-seed rotation/mechanical season: assert lower resistance and higher NAV than treadmill chemistry.
 
-## Negative / guard path
-Seed-1 reference loss is not attributed to this persona (proposed probe required).
+## Negative / guard path (proposed, not executed)
+Treadmill control: assert resistance penalties reach grade/cash; M-41-1/M-41-2 distort pass charges and streaks.
 
 ## Findings raised in this stage
-E-41-1 (economic, not verifiable). No runtime success claimed.
+E-41-1 (economic not verifiable). Weed-control support is source-verified; persona profitability is not claimed.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

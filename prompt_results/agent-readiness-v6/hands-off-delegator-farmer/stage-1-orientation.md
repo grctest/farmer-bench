@@ -1,25 +1,17 @@
-# Stage 1: orientation
+# Stage 1: orientation (hands-off delegator, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Functional (source-only). Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Org chart, task queue, delegation status, performance and capacity are readable | `get_org_chart`, `get_task_queue`, `get_delegation_status`, `get_worker_performance`, `get_action_capacity`, `get_observation` | Published in delegation/labor registries | n/a (read-only) | n/a | hierarchy + task seams | `buildObservation` | n/a | delegation.ts, labor-performance.ts | source-verified |
-| Write-side tools unlock after a real hire | `promote_worker`, `assign_report` | gated on employment/foreman role | hierarchy mutated | n/a | org seam | enabling hints | n/a | delegation.ts#canSupervise | source-verified |
-| Rankability reads do not reflect delegated reviews | n/a (read-only telemetry) | telemetry producer is verify checks | n/a | n/a | verification seam | n/a | ranking gate | rankability.ts#verificationRankabilityConsequence | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `get_org_chart`, `get_task_queue`, `get_delegation_status`, `get_worker_performance`, `get_action_capacity`, `get_observation` | `tools/registry/delegation.ts`, `labor-performance.ts`, `observability.ts` | read-only | source-verified |
+| Reachable | write-side delegation tools | `availableToolsForState` (`tools/registry.ts`), first-hire gate | M/A/E | source-verified |
+| Observable | hierarchy/review backlog/spend authority | `orgChart` (`engine/delegation.ts`), `workerPerformanceReport`, `buildObservation` | `assertOrgHierarchy` | source-verified |
 
-## Complete source trace
+## Trace
 
-Orientation reads expose supervisors, direct reports, review backlog, quality/reliability, spend authority and owner capacity; write-side delegation tools unlock only after a real hire and foreman role. However, the review telemetry that feeds rankability comes only from behind-the-machine checks (D-01), so the reads do not show a ranking consequence for delegated-task quality.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the six reads expose supervisors, direct reports, task status, review backlog, quality/reliability, spend authority and owner capacity. `orgChart` derives from persisted hierarchy, so reads do not imply a hierarchy the state lacks, and write-side tools unlock only after a real hire. `noticeEnablingTool` and `buildObservation` carry actionable alerts. `get_delegation_status` is registered exactly once (`delegation.ts:330`); the shadow filter at `registry.ts:200` (D-03) is vestigial, not a second entry.
 
-## Stage findings
-
-- D-01: delegated review outcomes absent from rankability telemetry.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [D-03](../findings-and-fixes.md#d-03--vestigial-shadow-filter-for-get_delegation_status).

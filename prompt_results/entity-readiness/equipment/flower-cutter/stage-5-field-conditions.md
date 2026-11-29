@@ -1,37 +1,17 @@
-# Stage 5: Best and worst field conditions — `flower_cutter`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 5 — Best and worst field conditions
 
-Trafficability, bloom stage, weather and cooler state reach the work-order gates; wear and rate use persisted condition.
-## Gate classification
+**Entity:** `flower_cutter` · **Verdict: Functional**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | pass | source-verified | See trace/evidence matrix. |
-| Reachable | pass | source-verified | See trace/evidence matrix. |
-| Executed | pass | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** none.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public readouts | `get_field_status`, `get_weather_forecast`, `get_machinery_status`, `buildObservation`. |
-| Handler | `machine-capability.ts` trafficability gate; `machinery.ts#weatherWearMultiplier`, `#machineGrounded`, `#machineWorkRateFactor`. |
-| Engine mutation | Wear multiplier and rate factor persist on the machine; rain/bloom damage flows into cut grade. |
-| Night caller | Daily wear and weather pass. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Wear from persisted condition/weather | `machinery.ts#applyMachineWear:232`, `#weatherWearMultiplier` | source-verified | Effective | PASS |
+| `machineGrounded` / trafficability gate | `machinery.ts#machineGrounded` | source-verified | Executed | PASS |
+| `machineWorkRateFactor` scales cut rate | `machinery.ts` | source-verified | Effective | PASS |
+| Bloom/rain/cooler reach observation | `observe.ts#buildObservation`, `observe-alerts.ts` | source-verified | Observable | PASS |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Weather/grounded gates use persisted state | source-verified | engine/machinery.ts#weatherWearMultiplier, #machineGrounded | present |
-| Condition scales cut rate | source-verified | engine/machinery.ts#machineWorkRateFactor | present |
-| Bloom/cooler facts reach observation | source-verified | engine/observe.ts#buildObservation | present |
-## Stage verdict
+**Full trace:** weather + field state → wear/rate helpers → observation. **Gates:** all PASS. **Findings:** none.
 
-**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

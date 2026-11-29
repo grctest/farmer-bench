@@ -1,13 +1,15 @@
-# Stage 7 — Profit (smoke and bees)
+# Stage 7 — Profit (smoke-and-bees farmer)
 
-**Intent.** A fixed-seed 365-day year should reward avoiding smoke and punish ignoring it.
+**Purpose.** Does a fixed-seed 365-day year reward avoiding smoke and punish ignoring it, or is smoke entirely inert for bees?
 
-**Source-verified [S].** Smoke affects profit through reduced honey gain (`forageIndex` smoke factor at `bees.ts:1096`), tainted/downgraded lots (`honeyGrade`), colony health debits (`bees-winter-storage.ts:99-105`) and reduced pollination settlement (`bees.ts:1516`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no smoke lens.
+## What works
 
-**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
+A paired priced counterfactual is committed: `lotLens('smoke-and-bees-farmer','honey lot grade',{100000 A}/{28000 processing},['smoke-clear','smoke-tainted'])` (`lifecycle-drivers-environmental.ts:866-873`). `committed-artifact`. Smoke is not inert: it curtails flight/nectar, taints honey into lower price multipliers (1/0.9/0.72/0.4), debits colony health and restricts work windows. Baseline seeds 1–3 are `profitable:false` in `docs/reference/scripted-year-baseline.json` (benchmark-wide property).
 
-**Findings.**
-- **High (F40-01) [S]/[C]** — no published fixed-seed proof that smoke avoidance beats ignoring smoke; no smoke lens. **Fix:** add a careful/control `smoke_and_bees` season with taint/grade/profit deltas.
-- **Medium (F40-02)/(F40-03) [S]** — smoke taint hidden from the primary quality tool and stale in the food-safety view weaken the agent's ability to avoid smoke-profitably. **Fix:** see F40-02/F40-03.
+## What is broken / missing
 
-**Resolved:** smoke is mechanically consequential for bees/honey — the gap is proof-of-profit and perception, not an inert flag.
+No new profit finding. The lens is a priced proxy over a honey lot seam; F40-02/F40-03 mean the agent's tools under-report the taint/grade it is being scored on.
+
+## How to fix
+
+After F40-02/F40-03 land, drive the careful/control arms through actual smoke days plus clean/cool storage and publish NAV/grade deltas from the real settlement.

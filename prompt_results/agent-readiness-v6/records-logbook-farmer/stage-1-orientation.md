@@ -1,40 +1,41 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (records farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**; runtime not re-probed.
 
 ## Scope
-`get_records_status`, `get_observation`, `get_upcoming_obligations`; coverage, retained entries, due work, filing deadlines and enabling tools.
+`get_records_status`, `get_observation`, `get_upcoming_obligations`: coverage, retained entries, due work, filing deadlines, enabling tools before an audit samples them.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | status/observation/obligation tools registered once. | source-verified |
-| Reachable | phase `'*'` reads. | source-verified |
-| Executed | read-only projections. | source-verified |
-| Effective | coverage/due derive from `operations-log.ts`. | source-verified |
-| Observable/recoverable | `operationsLogAlerts` names missing records. | source-verified |
-| Settled/durable | no cash effect. | source-verified |
-| Repeatable/economical | stable repeated reads. | source-verified |
+| Exposed | `get_records_status` at `records.ts:55`; obligations/status reads in finance/compliance registries. | source-verified |
+| Reachable | Read tools are provider-visible under `registry.ts:741,715`. | source-verified |
+| Executed | Dispatcher `invokeTool:901` routes reads; no mutation. | source-verified |
+| Effective | `recordsToolEntries` exposes `operationsLogCoverage` (`records.ts:69`), plus audit-readiness fields. | source-verified |
+| Observable/recoverable | `operationsLogAlerts:265` and `buildObservation:2702` disclose gaps and enabling tools. | source-verified |
+| Settled/durable | Read-only; no posting. | source-verified |
+| Repeatable/economical | Pure reads; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `get_records_status`, `get_observation`, `get_upcoming_obligations`.
-- **Handler:** `registry/info-records.ts` / `registry/observability.ts` entries.
+- **Tool/action/schema:** `get_records_status`, `get_observation`, `get_upcoming_obligations`.
+- **Registration/availability:** `records.ts:55`; `finance.ts` obligations entries; `TOOL_REGISTRY:579`.
+- **Handler:** records/finance read handlers.
 - **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** `assertOperationsLogState`.
-- **Observation/alert:** `buildObservation` + `operationsLogAlerts:265`.
-- **Ledger/NAV:** none.
-- Exact symbols: src/farmbench/engine/operations-log.ts#operationsLogCoverage:250 / #recordsDue:245 / #operationsLogAlerts:265; src/farmbench/engine/observe.ts#buildObservation.
+- **Scheduler/Night caller:** obligations derived from compliance sweep (`compliance.ts:245,557`) and finance entries (`finance.ts:203-207`).
+- **Persisted state/invariants:** log entries and filed reports; `assertOperationsLogState` (`invariants-extra.ts:1750`).
+- **Observation/alert:** `operationsLogAlerts:265`, `buildObservation:2702`.
+- **Ledger/NAV:** none at read time.
+- **Exact symbols:** `src/farmbench/tools/registry/records.ts:55,69`; `src/farmbench/engine/operations-log.ts:265`; `src/farmbench/engine/observe.ts:2702`.
 
 ## Positive path
-Read records status before an audit; see coverage and due work.
+Open status after filing all due work; assert 100 coverage and no gap alerts.
 
 ## Negative / guard path
-Read with no completed work; assert coverage 100 and empty due list.
+Open status with a completed unrecorded order; assert a per-work-order gap alert (subject to M-38-1/M-38-2 in stage 3).
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

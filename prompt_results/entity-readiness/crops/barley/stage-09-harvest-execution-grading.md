@@ -1,35 +1,26 @@
-# Stage 9: Harvest execution and quality grading
+# Stage 9 — Harvest execution and grading — Fully functional
 
-**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-barley`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Verdict: Fully functional.** All claims below are labelled **source-verified** from direct reads of the current working tree; `runtime-probed: NOT RUN` where a dispatcher path would be needed. Design-map context came from the permitted `lat.md/` implementation docs (committed-artifact), never from `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
-|---|---|---|---|
-| Header/combine settings, rotor loss, cracked grain, mismatch/rock wired | `harvest.ts#checkMachineConfigure,#combineLossFromSettings,#combineRotorLossPct,#crackedGrainDockPct,#applyCombineLoss,#headerMismatchOutcome,#rockIngestionOutcome; crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | confirmed |
-| 48 lb/bu, ~15% severe gate, grade/protein/germination/DON persisted, rollback | `harvest.ts#harvestToInventory; crop-completion.ts#harvestCompletion; crop-quality.ts#maltingBarleyQuality` | source-verified | confirmed |
-| maltingBarleyQuality enforces 9-12.5% protein, <=13.5% moisture, >=95% germination, >=0.75 quality | `crop-quality.ts#MALTING_PROTEIN_BAND_PCT,#maltingBarleyQuality (DON reject at >=50)` | source-verified | confirmed (plan 11.5-13.5% spec historical, out of scope) |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Header scope and combine settings | engine/scheduler/machine-capability.ts#headerCoversCrop; engine/harvest.ts#combineLossFromSettings,#headerMismatchOutcome,#rockIngestionOutcome | source-verified | Executed | Wrong header refused at order creation. |
+| Malting vs feed from persisted inputs | engine/crop-quality.ts#maltingBarleyQuality:1561; crop-completion-harvest.ts:669-700 | source-verified | Effective | 9–12.5%, ≤13.5%, ≥95%, ≥0.75, DON reject. |
+| Integer bushels at 48 lb/bu and severe gate | engine/harvest.ts#harvestToInventory; grain-handling.json#barley | source-verified | Settled | 15% severe gate is a spot rejection threshold. |
+| Rejected work rolls back | runner/dispatcher.ts#invokeTool#invokeBatch | source-verified | Recoverable | runtime-probed NOT RUN. |
 
 ## Complete trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (src/farmbench/tools/registry.ts:715) filters by phase, active domain and farm state; tool args are normalized and validated before any handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → tool handler → engine mutation → scheduler (`createSchedulerSystem`, src/farmbench/engine/scheduler/index.ts) → Night (`runTick`, src/farmbench/engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Grade, protein, germination and DON status persist on the lot — source-verified.
+- **observable** — `buildObservation` (src/farmbench/engine/observe.ts:2702), `get_field_status` (src/farmbench/tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `L-<order.id>` lot id is the idempotency key — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); a second-season or terminal-state claim is `runtime-probed: NOT RUN` and is not asserted. Source paths for replay guards are listed per stage.
 
-### Tool / action and availability
+## Stage findings
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
-
-## Stage conclusion
-
-Harvest execution and the dual malting/feed grade are fully wired.
+- F-BAR-04 (High): straw byproduct ledger entry at creation.

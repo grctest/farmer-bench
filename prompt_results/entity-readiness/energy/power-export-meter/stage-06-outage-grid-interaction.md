@@ -1,33 +1,43 @@
-# Stage 06 — Outage and grid interaction — power export meter
+# Stage 06 — Outage and grid interaction — Power export meter
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Verify `reportGridOutage`, `powerAvailable`, `advancePowerNight`, `stormOutageDays` gate export; grid-down mints no cash and is observable.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | grid/weather outage tools; `sell_power_export` |
+| Registration + availability predicate | outage precondition in `settlePowerExport` |
+| Handler | `reportGridOutage` (:167), `stormOutageDays` (:293) set outage days; `powerAvailable` (:155) checks state |
+| Engine mutation | `settlePowerExport` returns `GRID_DOWN` and leaves the meter intact (:490-500); `advancePowerNight` (:232) ticks outage |
+| Scheduler / Night caller | Night power pass advances outages |
+| Persisted state + invariants | `outageDaysRemaining`, `gridUp` persisted |
+| Observation / alert | `get_power_status` `available`, `power`, enabling tool; `GRID_DOWN` reason |
+| Ledger / NAV settlement | no posting during outage |
+| Exact source symbols | `power-system.ts#powerAvailable:155`, `#reportGridOutage:167`, `#advancePowerNight:232`, `#stormOutageDays:293`, settlement :490-500 |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `reportGridOutage` sets `gridUp=false` with bounded days | `engine/power-system.ts:167-196` |
-| source-verified: `powerAvailable` derives from grid/generator/load | `engine/power-system.ts:155-164` |
-| source-verified: settlement refuses export while grid down, meter intact | `engine/power-system.ts:490-500` |
-| source-verified: storm outage path calls `reportGridOutage`; Night calls `advancePowerNight` | `engine/power-system.ts:293-318,232`; `engine/automation.ts:640` |
-| source-verified: outage tool publishes `powerAvailable` and notices | `tools/registry/operations.ts:979-986` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | outage helpers live | `power-system.ts:155,167,232,293` | source-verified | PASS |
+| 2 | settlement gated by grid | :490-500 | source-verified | PASS |
+| 3 | no cash mint grid-down | rejection before ledger :532 | source-verified | PASS |
+| 4 | outage observable | `operations.ts:1032-1039` | source-verified | PASS |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `report_grid_outage` (`operations.ts:979`) and the storm event path (`engine/events.ts:678`) mark the grid down; `get_power_status` discloses availability.
+All seven gates PASS in source.
 
-**Registration/availability.** Outage reporting is handler-validated (`MAX_OUTAGE_DAYS`, integer days); export settlement remains callable but fails closed.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** `reportGridOutage` sets `gridUp:false` and `outageDaysRemaining`; `powerAvailable` returns generator-derived availability only when the grid is down. `settlePowerExport` returns `GRID_DOWN` with the intact meter balance and `get_power_status` as enabling tool before any ledger write. `advancePowerNight` burns generator fuel and decrements outage days; `stormOutageDays` maps a storm event to a bounded outage.
+None.
 
-**Scheduler/Night.** Outage recovery runs at Night through the power/automation systems.
+## Stage verdict
 
-**Persisted state/invariants.** Meter balance is preserved during an outage — no cash is minted from a grid-down meter.
-
-**Observation/alert.** `get_power_status` publishes availability, generator fields and low-reserve alert; settlement rejection names the status tool.
-
-**Ledger/NAV/settlement.** No posting while grid down; the same kWh can settle once the grid returns.
-
-## Conclusion
-
-Outages gate export rather than merely publishing a notice. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Outages gate export without minting cash. Evidence class: **source-verified**; no dispatcher probe.

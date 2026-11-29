@@ -1,28 +1,34 @@
-# Verification — the verification-ready farmer
+# Verification — verification-ready farmer audit (v6 re-run, 2026-11-29)
 
-## Audit parameters
+Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
 
-- **Seed:** 1 (recorded example seed; no probe executed). Committed reference covers seeds 1–3.
-- **Ruleset:** standard (default); `realism_v1` where a stage names it.
-- **Opening scenario:** canonical `survivalist-year` opening state; 365 days / 1,460 ticks, phases M/A/E/N.
-- **Horizon:** 365 days / one crop year, terminal phase N.
-- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. Behavioral claims are **source-verified**; reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
+## What was done
 
-## Method
+- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `compliance-trade.md`, `enterprise-economics.md`, `scheduler.md`, `machinery-labor.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
+- Source reads/symbol searches for all prompt section-4 symbols: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `w3ReadToolEntries`, `observabilityToolEntries`, `foundationToolEntries`, `LIFECYCLE_CHAINS`, `allDuties`, `chainTimeCostMinutes`, `recordChainAudit`, `chainAuditReport`, `createEventSystem`, `operationsLogAlerts`, `buildObservation`, `schedulerToolEntries`, `VERIFY_CHECK_OPERATIONS`, `evaluateVerificationCheck`, `recordVerificationOutcome`, `priceMissingRecord`, `recordsToolEntries`, `fileOperationsLog`, `autoLoggedEntries`, `recordCompletedWorkOrder`, `loggedActionsFor`, `recordsDue`, `deriveConductProfile`, `verificationProfile`, `verificationRankabilityConsequence`, `isRankable`, `laborToolEntries`, `compileInspectionPacket`, `certificationRecordsComplete`, `suspendCertification`, `cleanAuditCreditCents`, `stewardshipSignals`, `scoreFarmRun`, `assertStateInvariants`, `assertOperationsLogState`, `assertDelegationState`, `assertAdvancedSystemsState` — **source-verified**.
+- Counterfactual harness (`runner/lifecycle-drivers-environmental.ts:1649-1657`) and `CHANGELOG.md:16` — **committed-artifact**. Prior v6 folder used only as **historical** lead.
 
-Read the full prompt and the current non-test `lat.md/` design map (including `compliance-trade.md`, `enterprise-economics.md`, `scheduler.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`) plus root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/farmbench`. Every cited symbol was checked for a definition and for callers outside its defining file.
+## What was NOT done
 
-Current-source checks performed: `evaluateVerificationCheck` record matching; `loggedActionsFor` raw action strings; `file_log_entry` forwarding; rankability telemetry producer; `executeCommand` log append and callers; chain-audit read/write helpers.
+- No `bun test`, full check chain, CLI command or scripted driver run.
+- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
+- No live model provider invoked.
+- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
 
-## Evidence classification
+## Evidence-class legend
 
-- **source-verified** — read directly in current `src/farmbench` during this audit.
-- **committed-artifact** — a dated repository artifact; dated evidence, not proof of today's runtime.
-- **historical** — a prior audit report used only as a lead.
-- **runtime-probed** — none in this audit.
+- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
+- **committed-artifact** — checked-in CHANGELOG/reference/catalog artifact (dated evidence).
+- **runtime-probed** — reserved; not used.
+- **historical** — prior report, used only as a lead.
 
-## Limitations
+## Finding-status changes versus the prior audit
 
-- Source-only analysis establishes defects, not runtime success or persona profitability.
-- No clean-audit-versus-neglected persona A/B exists; seed-1 reference profitability does not establish this persona.
-- V-03 is partially closed in source (command log append added); the other three findings remain open.
+| Prior finding | Status now | Evidence |
+|---|---|---|
+| V-01 log strings satisfy record checks | still open | source-verified |
+| V-02 delegated review not in rankability | still open | source-verified |
+| V-03 command log producer | still partially closed (no caller) | source-verified |
+| V-04 chain-audit split | still open | source-verified |
+
+No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.

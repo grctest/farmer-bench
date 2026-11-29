@@ -1,30 +1,20 @@
-# Stage 6 — Hazards: condition drift and heat-hazard warnings before losses
+# Stage 6 — Hazards
 
-Purpose: verify warnings precede heat losses. **Verdict: warnings exist but can be truncated.**
+**Verdict: Losses settle; warnings can be truncated and weather can disagree.**
 
 ## Design intent
 
-`lat.md/nutrient-herd-detail.md#Body condition and hazards`:47; `lat.md/environmental-systems.md#Worker safety`:31.
-
-## Source verification
-
-- `livestock-tick.ts:236-253` applies heat to thermal health/mortality; `livestock-husbandry.ts:214-248` appends heat notices `[source-verified]`.
-- `livestock-husbandry.ts:577` slices notices to 3, so appended heat notices can be dropped (M2) `[source-verified]`.
-- `get_herd_status` regime-blindness (H1) means the warning can be computed from neutral weather `[source-verified]`.
+Condition drift and heat-hazard triggers should warn before losses, per `lat.md/nutrient-herd-detail.md#Body condition and hazards`.
 
 ## What works
 
-Heat-driven condition drift and mortality are applied in the nightly herd pass with notice codes the agent can read through `get_observation`.
+- [source-verified] `bodyConditionScore`/`bcsTrend` (`livestock-depth.ts`) and `mitigateThermalLoad` (`livestock-ration.ts:861-889`) settle health and mortality effects; observation publishes hot-weather notices via `observe-views.ts:2144`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M2:** a 3-notice cap can hide the very warning that precedes a loss `[source-verified]`.
-- **H1:** the warning source tool may use the wrong weather regime `[source-verified]`.
+- [source-verified] `notices.slice(0, 3)` (`livestock-husbandry.ts:577`) can hide the very heat notice that explains a loss (M2).
+- [source-verified] `get_herd_status` uses neutral/regime-blind weather (H1), so the warned band can differ from the tick's band.
 
 ## How to fix
 
-Prioritise mortality-causing notices and make `get_herd_status` regime-aware. See `findings-and-fixes.md` M2, H1.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Prioritise safety notices in the slice and unify the weather source.

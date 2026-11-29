@@ -1,31 +1,18 @@
-# Stage 7 — Florist sale — cut-flower farmer
+# Stage 7 — Florist sale — cut-flower farmer (v6 re-run)
 
-Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime behavior **not runtime-probed**. Audit control: seed 1 (not executed), ruleset `standard`, opening scenario `standard`, horizon 365 days / 1460 ticks.
+**Verdict:** Functional (source-only); FF-03 and AUD-03 resolved. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
 |---|---|---|---|---|
-| Exposed | `sell_direct` | `tools/registry/market-channels.ts#marketChannelsToolEntries` | single entry; `florist_direct` channel in catalog | source-verified / committed-artifact |
-| Reachable | standing gate | `market-channels.ts:359` `buyerStandingBlock(state, channelId)` | blacklisted buyer blocked before pricing — **now fixed (AUD-03)** | source-verified |
-| Effective | caller-price rejection | `market-channels.ts:728` `getBuyerStanding`, `engine/market-sale-paths.ts#settledLotPriceCents` | state-derived price; caller price echoed as ignored | source-verified |
-| Effective | channel acceptance | `engine/direct-channels.ts#directCapacityRemaining`, `#isCullChannel` | `bunch` capacity, `florist_a/b/c` grades; no cull channel exists | source-verified |
-| Settled | cash / inventory | `engine/ledger.ts#postLedgerEntry`, `engine/markets.ts#sellSpotLot` | one-time cash posting; bushel-only paths reject flower lots | source-verified |
+| Exposed | `sell_direct`, `sell_product`, `get_market_channels`, `get_market_standing` | `tools/registry/market-channels.ts#marketChannelsToolEntries`, `tools/registry/markets.ts` | M/A/E | source-verified |
+| Effective | channel acceptance | `markets.json:florist_direct` (florist_a/b/c), `:108-122#flower_cull` (cull only, -60%, bunch) | committed-artifact / source-verified | — |
+| Effective | standing + caller-price gates | `market-channels.ts:359-370#buyerStandingBlock`, `engine/market-sale-paths.ts#settledLotPriceCents`, `engine/buyer-standing.ts`, `engine/direct-channels.ts#directCapacityRemaining` | one-time inventory consumption | source-verified |
+| Effective | non-bushel gate | `market-sale-paths.ts#bushelOnlyLotBlock`/`NON_BUSHEL_LOT_CODE` | bunch never read as bushel | source-verified |
 
 ## Trace
 
-- **Exposed / reachable:** seller can address `florist_direct`; standing and capacity are checked before price.
-- **Executed:** dispatcher routes to the real handler; standing block returns `code` + `enablingTool`.
-- **Effective:** prices/quantities come from persisted lot state, not caller labels.
-- **Observable / recoverable:** enabling tool on standing block; no runtime probe.
-- **Settled / durable:** single cash post; no duplicate consumption source-verified.
-- **Repeatable:** a second sale follows the same gate.
+`florist_direct` accepts graded florist bunches and `flower_cull` now accepts only cull bunches (prior FF-03 resolved), so auctioned cull stems have a live liquidation outlet. `sell_direct` calls `buyerStandingBlock` before price/capacity logic (prior AUD-03 resolved); `settledLotPriceCents` rejects caller prices, `directCapacityRemaining` enforces per-day bunch capacity, and `bushelOnlyLotBlock` fails closed on unit mismatch. Cash posts once and inventory is consumed once. No open finding at this stage.
 
-## Gaps / now-fixed
-
-- **Now-fixed AUD-03:** `buyerStandingBlock` is called in `sell_direct`; do not re-report.
-- FF-03 (High): no `flower_cull` channel — `cull` bunches cannot be sold at any outlet (`isCullChannel` false for all catalog channels).
-
-## Verdict rationale
-
-The primary florist sale gate is now sound; the missing cull outlet and unprobed runtime keep the stage partial.
+Finding link: none (FF-03/AUD-03 resolved — see [findings-and-fixes.md](../findings-and-fixes.md#resolved-in-current-source-do-not-re-report)).

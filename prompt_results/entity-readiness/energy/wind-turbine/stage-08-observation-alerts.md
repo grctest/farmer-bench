@@ -1,48 +1,44 @@
-# Stage 8 — Observation and alerts
+# Stage 8 — Observation and alerts — Wind turbine
+
+Gate classification: **Partially functional** (WI-02).
 
 ## Claim under audit
 
-Verify status readouts and alerts.
+Verify status/observation disclose condition, capacity, floor, share, due day, enabling tools.
 
-## End-to-end trace (direct source read; runtime not re-probed)
+## End-to-end trace (source-verified; runtime not re-probed)
 
 | Trace field | Current-source finding |
 | --- | --- |
-| Public tool / action + schema | `get_enterprise_status`, `get_power_status` |
-| Registration + availability predicate | diversification.ts:488; operations.ts:996 |
-| Handler | diversification.ts:527-563; observe.ts#buildObservation; observe-views.ts:1889 |
-| Engine mutation | Read-only |
-| Scheduler / Night caller | Status includes energySiteStatus + lastSettledYearIndex |
-| Persisted state + invariants | No mutation |
-| Observation / alert | alerts name settlement/export tools |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | diversification.ts:527-563; observe-alerts.ts:739 |
+| Public tool / action + schema | `get_enterprise_status`, `get_power_status`, `get_observation` |
+| Registration + availability predicate | read-only, provider-visible |
+| Handler | `energyWeather`/`energySiteStatus` (`diversification.ts:527-563`); `energyExport` slice (`observe-views.ts:787-798`) |
+| Engine mutation | none |
+| Scheduler / Night caller | per-tick observation assembly |
+| Persisted state + invariants | read-only |
+| Observation / alert | condition/capacity (:544-557), floor/share (:558-559), due day (:560), enabling tools (:538,562), `exportQuote` (`operations.ts:1040`) |
+| Ledger / NAV settlement | n/a |
+| Exact source symbols | `diversification.ts:527-563`; `operations.ts:1001-1054`; `observe-views.ts:787-798,1620` |
 | Evidence class | source-verified |
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| # | Claim | Exact symbol / location | Evidence class | Result |
 | --- | --- | --- | --- | --- |
-| 1 | Condition/capacity/floor/export disclosed | diversification.ts:540-563 | source-verified | PASS |
-| 2 | Enabling tools named | diversification.ts:538,562 | source-verified | PASS |
-| 3 | Applied wind multiplier disclosed | diversification.ts:540-563 | source-verified | GAP — WI-02 |
+| 1 | condition + capacity | :544-557 | source-verified | PASS |
+| 2 | floor + share + due day | :558-560 | source-verified | PASS |
+| 3 | enabling tools | :538,562; `operations.ts:1044` | source-verified | PASS |
+| 4 | `solarMjToday` / windMs | :532-533; `observe-views.ts:1620` | source-verified | PASS |
+| 5 | applied settlement multiplier visible | absent from :540-563 | source-verified | GAP — WI-02 |
 
 ## Gate assessment
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PARTIAL | WI-02 |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+Observable gate partial on the applied wind multiplier only; all other disclosures pass.
 
 ## Findings pinned to this stage
 
-- **WI-02 (Medium, open (partially resolved))** — Published wind regime multipliers reach settlement only indirectly
+WI-02 (open, Medium). Prior observation-mislabel (F-PE-01/F-BG-01) is resolved on current source.
 
 ## Stage verdict
 
-Stage 8 verdict: observation good except the applied wind multiplier.
+Wind status discloses core state but hides the applied settlement multiplier. Evidence class: **source-verified**; no dispatcher probe.

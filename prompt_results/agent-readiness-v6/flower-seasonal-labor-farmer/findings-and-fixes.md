@@ -1,38 +1,27 @@
-# Findings and fixes — The flower seasonal-labor farmer (peak cutting crew)
+# Findings and fixes — The flower seasonal-labor farmer
 
-Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`**; horizon **365 days / 1460 ticks**. No probe or live provider (no authorization) — runtime **not runtime-probed**. Labels: **source-verified**, **committed-artifact**, **historical**. Economics separate and **not verifiable**. No fix applied during this audit.
+Re-run against current source on 2026-11-29. Control: seed **1** (recorded, not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, horizon **365 days / 1460 ticks**; runtime **not runtime-probed**. Labels: source-verified / committed-artifact / historical. Economics reported separately and not verifiable from source. No fix applied during this audit.
 
 ## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-- **AUD-03 — FIXED.** `sell_direct` calls `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359-370`). Do not re-report.
-- Prompt premise (no flower enterprise) is false in current source — see AUD-01.
+- **SL-04 — FIXED.** `applyFlowerHarvestCompletion` posts a `Flower cut labour (…)` ledger line debiting `labor` / crediting `cash` (`engine/crop-completion.ts:1359-1399`), sized by `handHarvestLabourRequirementForCrop` and divided by `workerSkillFactor`. Crew skill/fatigue therefore changes both cut value and a real per-cut cash charge. (`postFlowerCutLabour` in `engine/labor.ts:195` has no caller — a doc-helper drift only; the live posting is inline.)
+- **SL-06 — FIXED.** `flower_cull` channel (`markets.json:108-122`) accepts cull bunches from rushed cuts.
+- **AUD-03 — FIXED.** `buyerStandingBlock(state, channelId)` before pricing (`market-channels.ts:359`).
 
-## AUD-01 — High — stale premise, not a source defect
+## SL-05 — Medium — florist delivery exists but is not bound to cutting-crew availability (partially resolved)
 
-**source-verified.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), `flower-contract.ts`, `markets.json` `florist_direct`, `CHANGELOG.md:7` (**committed-artifact**) confirm the enterprise; `lat.md/flowers.md` is the map. Prior reports are **historical**.
+**source-verified.** A recurring florist programme now exists with published delivery slots, per-bunch premium, grade gate and priced shortfall (`engine/specialty-contracts.ts:933-966`; `specialtyShortfallCents` `:1036`; `markets-specialty.ts:1380-1409,1598-1599`). However `setStandingDuty` (`engine/workforce.ts:296-366`) only accepts generic `CareTask` values (care/spray), and `reserveHoursForState` (`:851`) reserves generic hours. No seam binds a booked florist delivery window to cutter availability, so an under-crewed cutting day cannot emit a priced delivery miss tied to cutting; the shortfall is priced from committed quantity, not crew capacity. The prior "no florist delivery commitment" finding is half-resolved.
 
-**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` (out of scope here). **Positive:** source scan resolves every cited flower symbol. **Negative:** pre-flower commit resolves none.
+**Fix (exact symbol):** add a flower-cut standing duty in `src/farmbench/engine/workforce.ts#setStandingDuty` and link it to `FLORIST_PROGRAMME_ID` delivery slots in `src/farmbench/tools/registry/markets-specialty.ts`. **Positive regression:** a booked florist slot with an under-crewed cutting duty emits a priced shortfall alert before settlement. **Negative:** a short cutting crew settles the full contract with no crew-linked alert (current behavior).
 
-## AUD-02 — Medium — flowering heat rule has no flower branch
+## AUD-02 — Medium — flowering heat rule has no flower branch (still reproduces)
 
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) and `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) have no flower branch/key, so the bloom peak that sets cutting demand is only generically heat-modelled.
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1343-1377`) and `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595-653`) have no flower key, so the bloom peak that sets cutting demand is only generically heat-modelled.
 
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive:** hot bloom lowers flower grade/price. **Negative:** unchanged.
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive regression:** hot bloom lowers flower grade/price. **Negative:** unchanged.
 
-## SL-04 — High — no flower cutting task or per-cut labour charge
+## AUD-01 — Low — stale prompt premise (not a source defect)
 
-**source-verified.** `applyFlowerHarvestCompletion` (`engine/crop-completion.ts:1250-1435`) stamps lot value with `workerSkillFactor(state, order.operatorId)` (`:1363`) — so `performanceScore`, skill and fatigue are economically visible at settlement — but posts no labour ledger line and charges no per-stem/per-bunch rate. There is no flower-specific cutting work-order task; payroll is a separate `pay_payroll` seam. The persona's core claim that each cut carries a real labour charge is therefore only half true.
+**source-verified / committed-artifact.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), the inline per-cut labour posting (`crop-completion.ts:1359-1399`), and `CHANGELOG.md:7` confirm the enterprise; `lat.md/machinery-labor.md` and `lat.md/flowers.md:47` are the maps. Prior reports are **historical** leads only.
 
-**Fix (exact symbol):** add a flower-cutting task in `src/farmbench/tools/registry-work-order-harvest.ts`, bind a qualified worker via `bindRunnableCropWorkOrder`, and post a per-bunch labour charge in `engine/crop-completion.ts#applyFlowerHarvestCompletion`. **Positive:** a fatigued crew both lowers graded lot value and posts a higher per-cut labour charge. **Negative:** crew fatigue changes lot value but no labour line posts.
-
-## SL-05 — Medium — no florist delivery commitment tied to a cutting crew
-
-**source-verified.** `FLORIST_PROGRAMME_ID` (`engine/specialty-contracts.ts`) has delivery slots and priced shortfall, but `setStandingDuty` (`engine/workforce.ts`) reserves generic care/spray duties, not a cut crew. `reserveHoursForState` reserves generic hours; no seam binds a booked florist window to cutter availability, so a short crew cannot emit a priced delivery miss tied to cutting.
-
-**Fix (exact symbol):** add a flower-cut standing duty in `src/farmbench/engine/workforce.ts#setStandingDuty` and link it to `FLORIST_PROGRAMME_ID` delivery slots in `tools/registry/markets-specialty.ts`. **Positive:** a booked florist slot with an under-crewed cutting duty emits a priced shortfall alert before settlement. **Negative:** a short cutting crew settles the full contract with no alert.
-
-## SL-06 — High — no cull outlet for crew-cut rejects
-
-**source-verified.** No channel in `markets.json` accepts `cull`; `lat.md/flowers.md:43,47` advertises a nonexistent `flower_cull` channel. Cull stems from a rushed/under-crewed cut have no live outlet.
-
-**Fix (exact symbol):** add a `flower_cull` bunch channel in `catalog/data/markets/markets.json`. **Positive:** cull bunch sells once. **Negative:** rejected (current behavior).
+**Fix (exact symbol):** regenerate the premise of the scenario prompt (out of scope here). **Positive:** source scan resolves every cited flower/labor symbol. **Negative:** pre-flower commit resolves none.

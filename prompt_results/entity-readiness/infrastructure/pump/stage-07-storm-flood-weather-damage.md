@@ -1,15 +1,28 @@
-# Stage 07 — Storm, flood and weather damage (pump)
+# Stage 7 — Storm, flood and weather damage
 
-**Intent.** Storm/flood damage the pump through the same condition gates, capped and idempotent.
+**Stage verdict:** Partial
+**Findings:** F-02, F-05
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Storm authority | `applyStructureWeatherDamage` (751-866), cap 40, per-event stamp, accepts `assetIds` | Pass in isolation |
-| Live storm caller | `events.ts` 621-635 omits ids/field; asset loop untouched (811-817); constant uncalled | F-02 |
-| Flood caller | `events.ts` 650 -> `applyFloodAssetExposure` (1142-1290), cap 15 — reaches pump | Pass |
-| Protection tool | `protect_flood_assets` rejects asset ids (745-756) | F-05 |
-| Persistence/NAV | condition/storm stamps + service derates; single NAV bucket | Pass (flood) |
+| Damage function/caps | `infrastructure-assets.ts#applyStructureWeatherDamage` | source-verified |
+| Caller omits asset ids | `events.ts 818-832` | source-verified |
+| Flood exposure live | `events.ts#applyFloodAssetExposure 846-852` | source-verified |
+| Flood tool id gate | `tools/registry/infrastructure.ts 745-748` | source-verified |
 
-**Evidence matrix:** 40% cap [source-verified Pass]; caller omission [source-verified F-02]; flood [source-verified Pass]; protection rejection [source-verified F-05].
+## Complete trace
 
-**Findings:** F-02 (High), F-05 (Medium). **Regression:** + storm on pump's field reduces condition <=40; sandbagging protects; - replay/protected asset no second damage; unknown id `UNKNOWN_ASSET`.
+- **Exposed:** `applyStructureWeatherDamage` accepts `assetIds`/`fieldId`; `protect_flood_assets` accepts comma ids
+- **Reachable:** severity>0 and a seeded storm event
+- **Executed:** asset loop skips when no `assetIds` and no `fieldId`; flood path is live but tool rejects pump ids
+- **Effective:** no condition/service change from storm; flood can change state only via engine callers
+- **Observable:** `STRUCTURE_STORM_DAMAGE` / `FLOOD_ASSET_DAMAGE` notices exist
+- **Settled:** write-down uses one condition path when damage is applied
+- **Repeatable:** `lastStormDamageEventId` blocks a second hit
+
+## Fix / next step
+
+Pass exposed asset ids/`fieldId` from events.ts; add infrastructure ids to `knownIds` and return `protectedInfrastructureAssetIds`.

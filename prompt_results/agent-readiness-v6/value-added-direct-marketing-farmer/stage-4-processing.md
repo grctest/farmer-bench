@@ -6,19 +6,18 @@
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
-| Batch processing | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:578`; `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries:44` | source-verified | pass |
-| Harvest-lot processing | `src/farmbench/engine/postharvest.ts#processHarvestLot:397`; `#buildPostharvestLine:320` | source-verified | pass |
-| Source draw / trim loss | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity:481` | source-verified | pass |
-| Prices / grades | `value-added-processing.ts#finishedGoodPriceCentsPerKg:195`; `src/farmbench/engine/grade-discounts.ts` | source-verified | pass |
-| Duplicate guard | `processValueAddedBatch` one batch per source lineage (tightened in `d65e9624`) | source-verified | pass (recent change) |
+| Batch processing | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`; `registry/value-added-processing.ts#valueAddedToolEntries` | source-verified | pass |
+| Harvest-lot processing | `src/farmbench/engine/postharvest.ts#processHarvestLot` | source-verified | pass |
+| Source draw / trim loss | `engine/storage-logistics.ts#consumeInventoryQuantity` | source-verified | pass |
+| Prices / grades | `value-added-processing.ts#finishedGoodPriceCentsPerKg`; `engine/grade-discounts.ts` | source-verified | pass |
+| Duplicate guard | `processValueAddedBatch` `DUPLICATE_BATCH` at `:602-605` | source-verified | pass (recent fix) |
 
 ## Complete trace
 
-- **Exposed:** two processing tools with schemas admitting raw input aliases, kg/lb conversion and line ids; no shadow registration.
-- **Reachable:** requires a live source lot, installed line, remaining daily capacity and cash for labor/energy.
-- **Executed:** handler → engine mutation draws source quantity via `consumeInventoryQuantity`, validates kg/lb, bounds batches, creates positive graded output lot with provenance/withdrawal stamps.
-- **Effective:** output value uses engine price, not caller price; `recordChainAudit` evidence persists; rejection rolls back without zeroing or duplicating inventory.
-- **Observable/recoverable:** capacity alerts (`postharvestAlerts`) name the next tool; duplicate/zero-quantity rejections are specific and non-destructive.
-- **Settled/durable:** transformation ledger postings balance; bounded lot/batch ids; persisted through Night.
-- **Repeatable/economical:** a second batch cycle works (duplicate guard prevents re-processing the same lineage); profitability unverified.
+- **Exposed:** two processing tools with schemas admitting raw input aliases, kg/lb conversion and line ids; no shadow.
+- **Reachable:** requires live source lot, installed line, remaining daily capacity and cash for labor/energy.
+- **Executed:** source quantity drawn via `consumeInventoryQuantity`; kg/lb validated; batches bounded; positive graded output with provenance/withdrawal stamps.
+- **Effective:** output value uses engine price, not caller price; chain-audit evidence persists; rejection rolls back without zeroing/duplicating inventory.
+- **Observable/recoverable:** capacity alerts name next tool; duplicate/zero-quantity rejections specific and non-destructive.
+- **Settled/durable / repeatable:** transformation postings balance; bounded lot/batch ids; second cycle works. Profitability unverified.
 - No open finding in this stage.

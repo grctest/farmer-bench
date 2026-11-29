@@ -1,29 +1,37 @@
-# Stage 5 — Operation and capacity
+# Stage 5: Operation and capacity — Barn / machine shed (re-audit)
 
-**Entity:** `barn` / `machine_shed` · **Verdict: Functional**
+Stage gate assessment for `barn` / `machine_shed` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool / action | `place_livestock`, `lay_up_machine`, `draw_machine_from_layup` | source-verified |
-| Handler | `registry/housing.ts:326,332`; `registry/machinery-logistics.ts:1104,1349,1479` | source-verified |
-| Engine mutation | `machinery-system.ts#coveredShedForNightLayUp:1564` (footprint cap); lay-up/return handlers clear stamps without minting condition | source-verified |
-| Scheduler | `scheduler/capacity.ts:149,216,257` | source-verified |
-| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
-| Claim | Symbol / line | Class | Gate | Result |
+
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| Stocking refuses over capacity | `registry/housing.ts:326,332` | source-verified | Executed | PASS |
-| Lay-up consumes shed space, idempotent | `machinery-system.ts:1564` | source-verified | Executed | PASS |
-| Work-order binding required; queues when busy | `scheduler/capacity.ts`; `registry/machinery-logistics.ts` | source-verified | Executed | PASS |
-| Lay-up removes machine from field availability | `scheduler/capacity.ts:149,216,257` | source-verified | Effective | PASS |
-| Draw-out restores availability without minting condition | `registry/machinery-logistics.ts:1479` | source-verified | Settled | PASS |
+| Integer throughput and idempotent completion | `engine/crop-completion-harvest.ts; tools/registry-work-order-harvest.ts:340` | source-verified | pass | — |
+| Mismatch loss reaches lot | `engine/harvest.ts#headerMismatchOutcome:347; engine/machinery-system.ts#applyCombineLoss` | source-verified | pass | — |
+| Wet/unsafe lot gating | `engine/storage-logistics.ts#storageCapacityAvailable; engine/drying.ts#binEntryAllowed:1000` | source-verified | pass | — |
+| Switch hours consumed | `engine/machinery.ts#HEADER_SWITCH_HOURS; tools/registry-work-order-activation.ts` | source-verified | pass | — |
 
-**Gates:** all PASS.
+## Complete trace
 
-**Findings:** none.
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/crop-completion-harvest.ts; tools/registry-work-order-harvest.ts:340`; `engine/harvest.ts#headerMismatchOutcome:347; engine/machinery-system.ts#applyCombineLoss`; `engine/storage-logistics.ts#storageCapacityAvailable; engine/drying.ts#binEntryAllowed:1000`; `engine/machinery.ts#HEADER_SWITCH_HOURS; tools/registry-work-order-activation.ts`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

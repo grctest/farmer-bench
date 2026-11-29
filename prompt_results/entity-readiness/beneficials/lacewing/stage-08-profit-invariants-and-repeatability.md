@@ -1,18 +1,16 @@
 # Stage 8 — Profit, invariants and repeatability (`lacewing`)
 
-**Verdict: Not verifiable at runtime (technical support partially functional).** No paired fixed-seed 365-day run was executed; source arithmetic shows the charge and the quality seam but cannot establish entity profitability.
+**Gate: technical partial; economics not verifiable.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
-|---|---|---|---|
-| Charge | `beneficials.ts:157-160` | source-verified | `88,000¢` on opening 40-acre field (per-acre × 40) |
-| Quality effect | `agronomy.ts:1166-1170`, `beneficials.ts:345-368` | source-verified | factor `0.700` reaches `fieldPestQuality` |
-| Settlement once | `beneficials.ts:174-204` | source-verified | single balanced ledger entry; cash from `accountBalanceCents` |
-| Invariants survive tick | `tick.ts#runTick` → `invariants.ts#assertStateInvariants` | source-verified | validation runs after systems each tick |
-| NAV/scoring | `scoring.ts` | source-verified | cash/receivables from ledger; releases are not themselves NAV assets |
-| Second season | `beneficials.ts:78-87,137-143` | source-verified | winter-kill + active-only cap unblock the next year; no run executed |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Release cost single-posted | `beneficials.ts#releaseBeneficials` (157–186) | source-verified |
+| Quality response live | `agronomy.ts#fieldPestQuality` (586–587, 1148) | source-verified |
+| Lot path unreachable | BEN-02 evidence | source-verified |
+| Invariants | `invariants.ts#assertStateInvariants` | source-verified |
 
 ## Complete trace
 
-Cost → ledger (`crop_protection` debit / `cash` credit) → cash → settlement quality via `fieldPestQuality` → sale price → finance night → NAV. A second cycle is structurally permitted (active-only cap, no year carryover). Technical support and economics reported separately: **technical = partially functional; economics = not verifiable**. No runtime-probed evidence in this pack.
+Technical support: partial. The cash release posts one balanced charge, persists a bounded active release, and changes harvested quality through a live suppression seam; expiry/cap are deterministic. But BEN-02 removes the persisted input-lot path from the agent's reach, and BEN-07 leaves provenance unexposed. Economic viability: not verifiable — no authorized fixed-seed 365-day run; 2,200¢/acre and source-derived quality response do not establish profitability (BEN-01 basis caveat). Repeatability designed via active-only cap and year-stamped windows, not re-run. Evidence: source-verified; runtime not probed.

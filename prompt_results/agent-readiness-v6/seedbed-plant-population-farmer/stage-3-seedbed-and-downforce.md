@@ -1,41 +1,40 @@
-# Stage 3 — Seedbed and downforce
+# Stage 3 — Seedbed and downforce (Seedbed and plant-population farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 3. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry-work-order-planting.ts#createPlantingWorkOrder; schema: plate/meter/cleanout accepted as warnings | source-verified |
-| Reachable | Partially functional | *; M/A/E mutation | source-verified |
-| Executed | Partially functional | plantingSeedbedFactor (engine/crop-interventions.ts); Night caller: Work-order activation | source-verified |
-| Effective | Partially functional | Effect fields persisted on work order; no hard refusal on plate/meter mismatch | source-verified |
-| Observable and recoverable | Partially functional | Observed warnings; source symbols: tools/registry-work-order-planting.ts#createPlantingWorkOrder | source-verified |
-| Settled and durable | Partially functional | No direct cash on warning; state/invariants: Plant-effect fields on order | source-verified |
-| Repeatable and economical | Partially functional | registry-work-order-planting.ts:282-288 pushes plate_mismatch warnings only; no source path refuses a mismatched plate/meter or unverified cleanout (SP-02). There is no separate public seedbed-preparation tool. source-verified. | source-verified |
+- **Public tool/action:** plant_field args planterDepthIn/planterDepth, downForcePsi/down_force_psi/downForce, seedPlateId, meterSetting, tenderCleanoutVerified, implementWeightKg, tyrePressureKpa
+- **Registration / availability / phase:** No separate seedbed-prep tool; mismatch warnings only
+- **Handler → engine mutation:** crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor consume depth/population/downforce/saturation
+- **Scheduler / Night caller:** establishment applied at work-order completion
+- **Persisted state and invariants:** establishment factors persisted on stand
+- **Observation / alert:** plate/meter/cleanout warnings returned in result (SP-02)
+- **Ledger / NAV settlement:** no direct cost beyond seed/operation settlement
+- **Exact source symbols:** engine/crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor; tools/registry-work-order-planting.ts (:275-292)
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | plant_field args planterDepthIn, downForcePsi/down_force_psi/downForce, seedPlateId, meterSetting, tenderCleanoutVerified, implementWeightKg, tyrePressureKpa | source-verified |
-| Exact schema (aliases / required / alternatives) | plate/meter/cleanout accepted as warnings | source-verified |
-| Registration entry (exactly one) | tools/registry-work-order-planting.ts#createPlantingWorkOrder | source-verified |
-| Availability predicate | *; M/A/E mutation | source-verified |
-| Handler | plantingSeedbedFactor (engine/crop-interventions.ts) | source-verified |
-| Engine mutation | Effect fields persisted on work order; no hard refusal on plate/meter mismatch | source-verified |
-| Scheduler / Night caller | Work-order activation | source-verified |
-| Persisted state and invariants | Plant-effect fields on order | source-verified |
-| Observation / alert | Observed warnings | source-verified |
-| Ledger / NAV settlement | No direct cash on warning | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-registry-work-order-planting.ts:282-288 pushes plate_mismatch warnings only; no source path refuses a mismatched plate/meter or unverified cleanout (SP-02). There is no separate public seedbed-preparation tool. source-verified.
+- **Exposed:** single planting registration admitting all aliases.
+- **Reachable:** field/seed prerequisites apply.
+- **Executed:** handler builds effect data; warnings do not refuse (SP-02).
+- **Effective:** depth/downforce/saturation change establishment.
+- **Observable and recoverable:** warnings surfaced; no hard gate.
+- **Settled and durable:** costs settle with the work order.
+- **Repeatable and economical:** repeatable; no season run.
 
 ## Findings touching this stage
 
-- **SP-02 [Medium, OPEN]** — Plate/meter mismatch and cleanout claims are warnings, not enforced gates
+- **SP-02 [Medium]** Plate/meter mismatch and cleanout claims are warnings, not enforced gates — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

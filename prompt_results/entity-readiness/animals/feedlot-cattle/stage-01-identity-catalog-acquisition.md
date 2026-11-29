@@ -1,7 +1,12 @@
 # Stage 1 — Identity, catalog and acquisition
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified); FF-F1.** Feedlot placeable 0–60 head, but the calibrated alias resolves at the tool layer, not the catalog loader.
 
-`parseAnimalCatalog:17-46` loads `feedlot` / "Feedlot" from `catalog/data/animals/animals.json`: `units:"0-60"`, `purchase_price_cents_per_head:120000`, feed cattle-grain/hay/silage, products graded-carcass/manure. The calibrated alias `beef_feedlot` is resolved by `canonicalSpeciesId:1373-1376` on the buy/tool path and exists as a separate calibrated species key (`calibrated-livestock.ts:27,52-57`), not by the catalog loader (FF-F1).
+| Claim | Evidence | Source |
+|---|---|---|
+| `feedlot` catalog id | source-verified | `catalog/animals.ts#parseAnimalCatalog:17-46` |
+| 0–60 cap @ 120,000¢ | source-verified | `registry-livestock-sales.ts:1316`, `buyLivestock:1459` |
+| `beef_feedlot` alias | **partial** | `canonicalSpeciesId:1361-1376` (tool layer), `calibrated-livestock.ts:27,52-57` (FF-F1) |
+| Cash debit + inventory | source-verified | `buyLivestock` ledger/inventory writes |
 
-`buyLivestock:1403+` enforces `HERD_CAPACITY_CAPS.feedlot = 60`, derives placement age from `FEEDLOT_PURCHASE_WEIGHT_KG = 380` and wean floor (`:1537-1547`), rejects unfunded purchases, binds an optional `facilityId`, and posts cash/inventory. `createLivestockSystem` is only the tick system.
+`createLivestockSystem` is only the tick system. Over-cap/unfunded placement rejected. No runtime probe.

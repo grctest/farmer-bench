@@ -1,22 +1,19 @@
-# Lender-covenant and collateral farmer — agent readiness v6
+# Lender-covenant and collateral farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads. Note that `guaranteePricingCents` now lives in `lender.ts` and `creditDecision`/`creditRateBps` in `credit.ts`; current owners were used.
+**Re-run metadata:** Re-audited 2026-11-29 from direct reads at HEAD `b170effb` (prior snapshot `b22a8a34`). `lender.ts` (+49), `finance-credit.ts` (+23), `finance.ts`, `credit.ts` and `markets.ts` were re-opened in current owners. Prior text is **historical** only.
 
 ## Overall verdict: Partially functional
 
-Technical support: covenant tests, collateral pledging/lien guards, review windows, guarantees, distress tools and credit settlement are source-supported. Two Medium defects remain: two advertised collateral classes are hardcoded to zero in the borrowing base, and pledge/lien notice ids derive from the applications array length. The guarantee-fee preview and duplicate package-status read path are now fixed.
+Technical support (**source-verified**): covenant inputs/results, pledge/lien guards, review windows, guarantees, distress events and scheduled disbursements are wired through the public surface. Two Medium findings persist: `eligibleCollateralFromState` hardcodes identified-livestock and insured-growing-crop collateral to zero (`lender.ts:163,165`), and pledge/lien notice ids reuse array length (`finance-credit.ts:741,828`), so a release then re-pledge on one day reuses an id. Guarantee fee preview (M-43-3) and duplicate package-status reads (L-43-4) remain fixed.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
+Economic viability: **Not verifiable from source alone**; no fixed-seed persona run (no probe authorization).
 
 ## Persona parameters and evidence policy
-
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
+- Seed `--seed 1` recorded, **not executed**; ruleset `standard`; default opening; 365-day horizon (1,460 ticks).
+- Evidence: **source-verified**, **committed-artifact**, **historical**; **no runtime-probed** claim.
 
 ## Scope
-
-Covenant keeper: satisfy lender tests, pledge/release collateral, guard liened assets, file packages in review windows, price guarantees. No daily cash positioning, production depth or marketing audit.
+Covenant keeper: satisfy lender tests, pledge/release collateral, guard liened assets, file packages in review windows, price guarantees. Daily cash positioning, production and marketing out of scope.
 
 ## Severity counts
 
@@ -24,9 +21,9 @@ Covenant keeper: satisfy lender tests, pledge/release collateral, guard liened a
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
+| Medium | 2 (M-43-1, M-43-2) |
 | Low | 0 |
-| Economic (not verifiable) | 1 |
+| Economic (not verifiable) | 1 (E-43-1) |
 
 ## Stage documents
 
@@ -41,14 +38,13 @@ Covenant keeper: satisfy lender tests, pledge/release collateral, guard liened a
 | 7 | Credit access | Not verifiable | [stage-7-credit-access.md](stage-7-credit-access.md) |
 
 ## Top open issues
+1. **M-43-1 (Medium)** — `eligibleCollateralFromState` (`lender.ts:143-169`) hardcodes `livestockWithIdCents:0`, `insuredGrowingCropCents:0`; owned land equity is derived (`:154`).
+2. **M-43-2 (Medium)** — notice ids use `${applications.length}` (`finance-credit.ts:741,828`); a monotonic `credit_request_seq` already exists in the same handler (`:351,438`).
+3. **E-43-1** — persona economics not verifiable.
 
-1. M-43-1 (**Medium**) — `eligibleCollateralFromState` (`lender.ts:158-165`) hardcodes `livestockWithIdCents:0` and `insuredGrowingCropCents:0`; those advertised classes cannot raise `borrowingBaseFromState`. Owned-land equity is now state-derived.
-2. M-43-2 (**Medium**) — pledge/lien-release notice ids use `NOTICE-PLEDGE-<year>-<day>-${applications.length}` (`tools/registry/finance-credit.ts:726,813`), reusing ids after a release shrinks the applications array.
-3. E-43-1 — persona economics not verifiable without a fixed-seed run.
-
-## Now-fixed / re-verified fixed items
-
-- **M-43-3 — FIXED (re-verified).** `get_lender_status whatIf=true guaranteePct=...` now returns `extras.guarantee` from `lenderReadoutExtras` → `guaranteePricingCents`, including `feeCents`, matching the cash posted by `request_credit` (`finance.ts:1095,1174`; `lender.ts:1081-1116`). **source-verified.**
-- **L-43-4 — FIXED (re-verified).** Both `finance.ts#get_lender` (`:294` helper, `:1099`) and `finance-credit.ts:570` route through the single `lender.ts#lenderPackageStatus:97`; duplicate display paths unified. **source-verified.**
+## Now-fixed / resolved items
+- **M-43-3 — FIXED.** `lenderReadoutExtras:1106` returns `guaranteePricingCents:1032` including `feeCents`; `get_lender_status` passes caller `guaranteePct`.
+- **L-43-4 — FIXED.** `lenderPackageStatus:99` is the single helper called from `finance.ts:301,1130` and `finance-credit.ts:585`.
+Both **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

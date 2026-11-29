@@ -1,25 +1,34 @@
 # Stage 3 — Booking
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `quote_custom_job`, `accept_custom_job`, `post_custom_offer`, `record_ancillary_income`, `hire_contractor`, `cancel_contractor_booking` resolve once. | src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries; src/farmbench/tools/registry/finance.ts#financeToolEntries | source-verified | Pass |
-| Reachable | Acceptance requires a published offer, owner hours and capacity; bookings require `startDay`/`bookOnly` semantics. | src/farmbench/engine/custom-job-market.ts#customJobOwnerHours; src/farmbench/engine/contractor-capacity.ts#bookContractor | source-verified | Pass |
-| Executed | `acceptCustomJob` settles revenue, applies standing and creates a work order; `bookContractor` reserves capacity. | src/farmbench/engine/custom-job-market.ts#acceptCustomJob | source-verified | Pass |
-| Effective | Offer terms are neighbour-authored and engine-priced; per-offer idempotency and caps enforced; field-service operation is wrongly hardcoded to `till` (F26-01). | src/farmbench/engine/custom-job-market.ts#customJobFieldEffect | source-verified | Partial |
-| Observable / recoverable | Offers/deadlines published; cancellation terms specific; schema aliases rely on common keys (F26-02). | src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS | source-verified | Partial |
-| Settled / durable | Revenue posts once; bookings settle/expire in Night; invariants at commit. | src/farmbench/engine/coop-system.ts#settleDueContractorBookings | source-verified | Pass |
-| Repeatable / economical | Second job cycle available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Offer idempotency, capacity and cancellation terms enforced; revenue acceptance is distinct from field work; bookings settle at Night. | src/farmbench/engine/custom-job-market.ts#acceptCustomJob; src/farmbench/engine/contractor-capacity.ts#bookContractor; src/farmbench/engine/coop-system.ts#settleDueContractorBookings | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `quote_custom_job` then `accept_custom_job` (M/A/E); `post_custom_offer`, `record_ancillary_income`; `hire_contractor` with `startDay`/`bookOnly`; `cancel_contractor_booking`.
+- **Registration and availability predicate** — Market channels registry; offer id, capacity and season caps.
+- **Handler** — Handlers accept offers, book capacity and schedule `contractor_booking` items.
+- **Engine mutation / Night caller** — `settleDueContractorBookings` runs Night.
+- **Persisted state and invariants** — Booking state validated; one posting per acceptance.
+- **Observation/alert** — Offers/deadlines published in observation.
+- **Ledger/NAV settlement** — Revenue/receivable posted once.
+- **Exact source symbol / evidence class** — engine/custom-job-market.ts#acceptCustomJob, engine/contractor-capacity.ts#bookContractor, engine/coop-system.ts#settleDueContractorBookings — source-verified
 
 ## Stage verdict
 
-Partially functional: booking and revenue wiring are sound, but the delivered operation is wrong (F26-01) and schema surface is implicit (F26-02).
+Fully functional.
 
 ## Findings touching this stage
 
-- **F26-01 (High)** and **F26-02 (Low)**.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+None reproduce in current source.

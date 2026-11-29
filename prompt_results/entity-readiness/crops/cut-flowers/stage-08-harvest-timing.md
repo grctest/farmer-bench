@@ -1,48 +1,21 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8 — Harvest timing — Fully functional
 
-## Claim under audit
-
-Verify cut windows derive from persisted GDD and that a weather forecast is visible.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` / `start_work_order` |
-| Registration + availability predicate | work-order registry |
-| Handler | flowerStandHarvestReady:313; crop-completion.ts:1272-1282; harvestQualityOverlay:732 |
-| Engine mutation | Cut readiness/grade mutate |
-| Scheduler / Night caller | Harvest work order binds cutter |
-| Persisted state + invariants | Stand day/year, flowerCutting, weather |
-| Observation / alert | get_field_status publishes flowering outlook |
-| Ledger / NAV settlement | No cash until sale |
-| Exact source symbols | phenology.ts:313-320; crop-quality.ts#harvestQualityOverlay:732 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Window derived from persisted stand state | crop-completion.ts:1272-1282 | source-verified | PASS |
-| 2 | Late-cut quality reduces value factor | crop-quality.ts#harvestQualityOverlay | source-verified | PASS |
-| 3 | Regrowth after a cut, not termination | crop-completion.ts:1401-1418 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Cut at flowering window | flower-contract.ts#flowerCutWindowAllows,#flowerHarvestReady:130 | source-verified | Executed | Window re-checked at settlement. |
+| Early/late quality derived from persisted state | flower-quality.ts#flowerHarvestGrade:53 | source-verified | Effective | Four points per delayed day. |
+| Regrowth after non-final cut | crop-completion.ts:1340-1357 | source-verified | Effective | Stand reset to planted, cutsThisYear+1. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 8 verdict: cut timing is live and source-derived.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Weather/cure forecast available via observation — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

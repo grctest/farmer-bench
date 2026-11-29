@@ -1,26 +1,30 @@
-# Stage 02 — Opening and eligibility
+# Stage 2 — Opening and eligibility — futures position
 
-Verify eligibility/capacity gates, single cash charge, unique id and non-posting rejection. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Opening checks cash/margin and records unique positions and dates; rejected opens post nothing. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Open tool | tools/registry/markets.ts `buy_futures` -> sets `expiryYearIndex = yearIndex+1` when delivery day passed | source-verified | live |
-| Margin | markets.ts:899-952 charges 8% initial margin once | source-verified | single debit |
-| Id/dates | unique position id and dated entry stored in `state.market.positions` | source-verified | unique |
-| Rejection | non-bushel / insufficient cash returns specific code and posts nothing | source-verified | non-destructive |
+| Initial margin 8% from state mark | source-verified | `quotes.ts` readout, `markets.ts` constant | present |
+| Unique id and dates | source-verified | futures opening handler | present |
+| Insufficient cash posts nothing | source-verified | handler cash check | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `buy_futures` in markets domain
-- **Reachable**: requires cash and eligible lot
-- **Executed**: handler mutates market state once
-- **Effective**: position persisted with margin
-- **Observable**: read tool lists it
-- **Settled / durable**: ledger debit once
-- **Repeatable**: second position gets a new id
+| Gate | Trace |
+|---|---|
+| Public tool/action | `open_futures` |
+| Exact schema | crop, side, quantityBu, price args rejected where authority is caller-owned |
+| Registration / availability | markets domain |
+| Handler | resolves market price from state |
+| Engine mutation | appends position with entry mark |
+| Scheduler/Night caller | Night marking |
+| Persisted state / invariants | positions |
+| Observation / alert | positions readout |
+| Ledger / NAV settlement | initial margin posted once |
+| Exact source symbols | `open_futures`, `FUTURES_INITIAL_MARGIN_RATE` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None.

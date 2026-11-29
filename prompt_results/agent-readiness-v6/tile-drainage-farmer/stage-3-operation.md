@@ -2,39 +2,42 @@
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-`manage_water_ops action=outlet|block|unblock` and the live agronomy soil-water path: controlled-drainage retention, actual drainage, trafficability and Night effects.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `manage_water_ops` entry with exact outlet modes and `manage_water` action metadata | source-verified |
-| Reachable | Requires a drainage seam | source-verified |
-| Executed | `setDrainageOutlet`/`setDrainageBlocked` mutate field drainage | source-verified |
-| Effective | `tileDrainageForSoil`/`controlledDrainageRetention` alter soil water and `isTrafficable`/`assessWorkWindow` | source-verified |
-| Observable | Outlet state in status/observation | source-verified |
-| Settled | `drainageNightEffects` has a live Night caller in `automation.ts` | source-verified |
+| Exposed | `manage_water_ops action=outlet|block|unblock` with `manage_water` metadata | source-verified |
+| Reachable | Phase locks, exact outlet modes, required alternatives | source-verified |
+| Executed | Handlers call `setDrainageOutlet`/`setDrainageBlocked` | source-verified |
+| Effective | Settings change soil water and schedulable work via live agronomy path | source-verified |
+| Observable | Outlet state published | source-verified |
+| Settled | Night effects live via `drainageNightEffects` | source-verified |
 | Repeatable | Settings persist across ticks | source-verified |
+
+## Trace (source-verified)
+
+Outlet/block/unblock settings feed `effectiveDrainageCoefficientMmPerDay`, `settleFieldWeatherAndSoil` soil water, `isTrafficable` and `assessWorkWindow`; they are not stored-only settings. `drainageNightEffects` has a live Night caller (TD-03 closed).
 
 ## Positive path
 
-Setting a controlled outlet retains water; unblocking drains soil and improves trafficability and work windows.
+A controlled-drainage setting changes soil water and opens work windows.
 
 ## Negative / guard path
 
-Invalid outlet modes are refused; no drainage record stays neutral.
+A blocked outlet throttles drainage and cannot claim a trafficability gain.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries
-- src/farmbench/engine/water-operations.ts#setDrainageOutlet#setDrainageBlocked#controlledDrainageRetention
-- src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil; src/farmbench/engine/soil.ts#isTrafficable; src/farmbench/engine/work-windows.ts#assessWorkWindow
-- src/farmbench/engine/automation.ts#runNightAutomations (line 212)
+- `engine/water-operations.ts#setDrainageOutlet#setDrainageBlocked#controlledDrainageRetention`
+- `engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay#drainageTrafficabilityGain`
+- `engine/automation.ts#runNightAutomations`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

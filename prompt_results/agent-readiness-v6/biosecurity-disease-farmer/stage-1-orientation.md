@@ -1,41 +1,40 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (Biosecurity and reportable-disease farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 1. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/livestock/livestock.ts#livestockToolEntries, tools/livestock/registry-livestock-followups.ts; schema: inspect takes herdId; standstill takes herdId/order args | source-verified |
-| Reachable | Partially functional | livestock domain; M/A/E mutations, * reads | source-verified |
-| Executed | Partially functional | manageLivestock followups, advanceHerdDisease (engine/livestock-disease.ts); Night caller: None for reads | source-verified |
-| Effective | Partially functional | Read-only status; standstill writes order state | source-verified |
-| Observable and recoverable | Partially functional | buildObservation + herdDecisionProjection (engine/observe-alerts.ts); source symbols: tools/livestock/livestock.ts#livestockToolEntries, tools/livestock/registry-livestock-followups.ts | source-verified |
-| Settled and durable | Partially functional | None; state/invariants: Herd disease/quarantine/withdrawal/movement seams persisted | source-verified |
-| Repeatable and economical | Partially functional | Status reads are live and name the next containment action; sale gates now consistent. source-verified. | source-verified |
+- **Public tool/action:** get_herd_status (*), get_livestock_movements (*), manage_livestock inspect/standstill_status/standstill (M/A/E)
+- **Registration / availability / phase:** Livestock domain; active opening herd(s); no standstill phase lock
+- **Handler → engine mutation:** registry-livestock.ts#livestockToolEntries → inspect/standstill handlers read persisted disease/quarantine/treatments
+- **Scheduler / Night caller:** Read-only; Night disease ticks update the same fields
+- **Persisted state and invariants:** state.livestock[].disease/movements/treatments; safe-integer invariants
+- **Observation / alert:** observe.ts#buildObservation and observe-alerts.ts#herdDecisionProjection name next containment action
+- **Ledger / NAV settlement:** None (read-only)
+- **Exact source symbols:** tools/livestock/livestock.ts#livestockToolEntries; engine/observe.ts#buildObservation; engine/observe-alerts.ts#herdDecisionProjection
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_herd_status (*), get_livestock_movements (*), manage_livestock action=inspect/standstill_status/standstill (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | inspect takes herdId; standstill takes herdId/order args | source-verified |
-| Registration entry (exactly one) | tools/livestock/livestock.ts#livestockToolEntries, tools/livestock/registry-livestock-followups.ts | source-verified |
-| Availability predicate | livestock domain; M/A/E mutations, * reads | source-verified |
-| Handler | manageLivestock followups, advanceHerdDisease (engine/livestock-disease.ts) | source-verified |
-| Engine mutation | Read-only status; standstill writes order state | source-verified |
-| Scheduler / Night caller | None for reads | source-verified |
-| Persisted state and invariants | Herd disease/quarantine/withdrawal/movement seams persisted | source-verified |
-| Observation / alert | buildObservation + herdDecisionProjection (engine/observe-alerts.ts) | source-verified |
-| Ledger / NAV settlement | None | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Status reads are live and name the next containment action; sale gates now consistent. source-verified.
+- **Exposed:** single provider-visible registration admits inspect/standstill aliases.
+- **Reachable:** opening herd and livestock domain expose reads.
+- **Executed:** dispatcher routes to real handlers.
+- **Effective:** orientation surfaces persisted disease/quarantine/withdrawal truth.
+- **Observable and recoverable:** status tools and enabling tools name next action.
+- **Settled and durable:** no cash/inventory mutation at this stage.
+- **Repeatable and economical:** repeatable reads; no season run.
 
-## Now-fixed items recorded here
+## Findings touching this stage
 
-- **BF-01 [RESOLVED]** — Outlets processing inventory rather than live herd no longer bypass the standstill gate
+- No open or resolved finding is scoped to this stage.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

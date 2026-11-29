@@ -1,23 +1,25 @@
-# Stage 6 — Calving (Fully functional)
+# Stage 6 — Calving (advanced-reproduction farmer)
 
-Assisted conceptions enter the normal gestation/birth path once, producing live births and colostrum reserves.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Executed | Pass | source-verified | `labor-system.ts#createLaborSystem`, `systems.ts#createStandardSystems` wire the Night reproduction pass |
-| Effective | Pass | source-verified | `livestock-breeding.ts#advanceHerdGestation` with `BREEDING_WINDOWS`; `livestock-tick.ts#advanceHerdForTick`; `livestock-nutrition.ts#recordHerdBirth` |
-| Durable | Pass | source-verified | breeding record `BREED-ET-` / sync conception sets status bred exactly once (`advanced-reproduction.ts:405`) |
-
-## Trace
-
-Night conception sets the recipient/sire breeding status to bred; the shared gestation pass advances it and `recordHerdBirth` books the calf, colostrum and value. Because conception flips `completed:true`, a protocol resolves once. No double-counting found in current source.
+**Stage verdict: Fully functional.** Assisted conceptions enter the ordinary gestation/birth path exactly once, with colostrum reserves and herd value.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Assisted pregnancy enters shared gestation | source-verified | `engine/livestock-breeding.ts#advanceHerdGestation`, `engine/livestock-nutrition.ts#recordHerdBirth` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Gestation window and birth processing | `livestock-breeding.ts#BREEDING_WINDOWS`, `#advanceHerdGestation` | source-verified | pass |
+| Birth recorded through live tick | `livestock-tick.ts#advanceHerdForTick`, `livestock-nutrition.ts#recordHerdBirth` | source-verified | pass |
+| Assisted pregnancy enters path once | parturition row `forecastOnly:true` in `transferEmbryo` (`advanced-reproduction.ts:405`); real authority is `breeding.daysBred` | source-verified | pass |
+| colostrum reserves | `livestock-nutrition.ts#giveColostrum`, `COLOSTRUM_WINDOW_DAYS` | source-verified | pass |
 
-No open finding at this stage. No runtime probe.
+## Complete trace
+
+- **Public tools:** no calving tool; result observed via `get_herd_status`.
+- **Registration / availability:** n/a (Night/tick systems).
+- **Handler → engine:** `advanceHerdGestation` → `recordHerdBirth` within `advanceHerdForTick`.
+- **Scheduler / Night caller:** Night breeding pass; labour system `createLaborSystem`/`runNightDomainPasses`.
+- **Persisted state / invariants:** breeding days, calf records, colostrum; `assertStateInvariants:115`.
+- **Observation / alert:** herd status reflects productive head.
+- **Ledger / NAV:** herd value via `scoreFarmRun:968`.
+- **Repeatability:** second protocol cycle can produce a second conception.
+
+No open finding at this stage. AR-03 concerns only the *probability* of conception, not the birth path.

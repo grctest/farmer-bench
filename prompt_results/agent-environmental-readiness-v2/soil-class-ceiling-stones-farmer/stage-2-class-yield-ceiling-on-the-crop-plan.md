@@ -1,11 +1,15 @@
 # Stage 2 — Class yield ceiling on the crop plan
 
-The class cap must apply to real settled yields rather than documentation only.
+The class cap must apply to real settled yields, not just documentation.
 
-**Design intent:** `lat.md/enterprise-economics.md#Varieties and soil grading` says soil class caps yield; `lat.md/crops.md#Yield and harvest` defines settlement.
+## What works
+`applyCropWorkOrderCompletion` computes `soilClassMultiplier = soilClassYieldMultiplier(field.soilClass)` (`src/farmbench/engine/crop-completion.ts:690`) and feeds it into harvest yield (`:889,970`). `soilGradingQualityFactor` multiplies the ceiling with compaction, stone and lime factors (`soil-grading.ts:437-462`). A runtime probe confirmed the field observation publishes `stoneCeiling`/`stoneBruiseRiskPct`; the multiplier itself is settled rather than cosmetic.
 
-**What works (source-verified):** `soilClassYieldMultiplier` (`soil-grading.ts`) is called inside `soilGradingQualityFactor` (`:457`), which `crop-completion.ts:1742` passes into harvest settlement; `yieldPotential` (`yield.ts:17`) is called at `crop-completion.ts:947`. The published marker table is `SOIL_CLASS_YIELD_MULT`, and `soilClassYieldTableProvenance()` (`soil-grading.ts`) is surfaced in `get_soil_report` (`observe.ts:1034`).
+## What is broken or missing for an agent
+No tool previews the class ceiling on a proposed crop plan; the agent discovers it only after harvest. Observation provenance is the gap in Stage 1.
 
-**No new finding:** the ceiling reaches settled yield through the grading factor, not just docs.
+## Fix
+Publish the class multiplier in `get_field_status` so the crop plan can be chosen against a known ceiling.
 
-**Verdict:** ceiling is live at settlement.
+## Evidence
+[S] source-verified; design basis `lat.md/enterprise-economics#Varieties and soil grading`.

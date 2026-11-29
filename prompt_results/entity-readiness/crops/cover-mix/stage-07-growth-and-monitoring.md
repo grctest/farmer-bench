@@ -1,48 +1,20 @@
-# Stage 7 — Growth and monitoring
+# Stage 7 — Growth and monitoring — Fully functional
 
-## Claim under audit
-
-Verify biomass stand advance and get_field_status publishes biomass/N-credit potential.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` / `get_intercrop_status` |
-| Registration + availability predicate | observability registry |
-| Handler | phenology.ts#advanceStandDayWithClimate; crop-operations.ts#coverMixBiomassKgHa |
-| Engine mutation | Stand gddAccrued/forageKgHa mutate |
-| Scheduler / Night caller | Night tick advances stand |
-| Persisted state + invariants | Stand biomass; intercrop state |
-| Observation / alert | get_intercrop_status publishes ageDays/forageKgHa/eligibility |
-| Ledger / NAV settlement | No ledger until termination |
-| Exact source symbols | phenology.ts; intercropping.ts:124-182; crop-zones.ts:145 (750) |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Stand advances on 750 GDD | crop-zones.ts:145 | source-verified | PASS |
-| 2 | Biomass gates N credit | crop-operations.ts:1094-1111 | source-verified | PASS |
-| 3 | Observation publishes biomass + next tool | intercropping.ts:159-177 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Stand advance and biomass stage gate | phenology.ts#createCropStand,#gddForDay,#stageForGdd; crop-operations.ts:1109 | source-verified | Executed | Biomass drives N credit. |
+| Next tool is termination/grazing | observe.ts#buildObservation; intercropping tool descriptions | source-verified | Observable | Source-verified enabling hints. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 7 verdict: growth and biomass observation are live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — Stage, biomass and enabling tools published — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

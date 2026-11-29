@@ -1,16 +1,19 @@
 # Stage 2 — Enrollment
 
-**Verdict: works, but two distinct enrollment paths exist.** Ecosystem credit enrollment is practice-gated; `enrollLandEnterprise` is a separate land-enterprise payment seam. **[source-verified]**
+Question: can the agent enroll land and does it mutate state?
 
-**Design intent.** `lat.md/marketing-channels.md#Ecosystem markets` expects enrollment to mutate state; the prompt asks whether it is gated by practice.
+## Design intent
 
-**Current source trace.**
-- `ecosystem-markets.ts#ecosystemEnrollmentRecord` calls `ecosystemPracticeEligible` (~89-100), requiring the program's exact practice and eligible crop id; ineligible input is rejected. `#ecosystemRegistryFeeCents` charges the enrollment fee separately. `#ecosystemEnrollmentRecordForSeason` (287-294) derives a one-year contract so settlement is reachable in 365 days (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1`).
-- Tool entries write records into `state.ecosystemMarkets.records`: `enroll_ecosystem_market` (`tools/registry/advanced-systems.ts:1385`) and the season variant (`tools/registry/programs.ts`).
-- `land-enterprises.ts#enrollLandEnterprise` (132+) validates field/acres, sweeps expired enrollments and books an annual payment with no credits issued; its tool is `tools/registry/land-enterprises.ts:44`. **[source-verified]**
+`lat.md/marketing-channels.md` and `lat.md/environmental-systems.md` define credit enrollment and the stewardship practices that qualify.
 
-**Runtime probe.** `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` = `{carbon:0.35, water_quality:12, biodiversity:1, nitrogen:8}`; `ecosystemCreditUnits({kind:'carbon'},100,1)=35`. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Both paths are real and gated. Gap: an agent could call `enrollLandEnterprise` believing it enrolled credits and receive an annual payment with no credits. **[source-verified]**
+- `enroll_ecosystem_market` (`advanced-systems.ts:1541`) issues credits gated by `ecosystemPracticeEligible`; `enrollLandEnterprise` (`land-enterprises.ts:132`, tool at `registry/land-enterprises.ts:44`) books a real annual land-enterprise payment. Both mutate state.
 
-**Fix (Low).** Add a `programKind` discriminator to both tool descriptions/results so the paths cannot be confused.
+## What is broken / missing for an AI agent
+
+- **Low finding:** the two paths are easily confused — one issues credits, the other books an annual payment with no credits — and neither description carries a `programKind` discriminator. An agent can enroll via the land-enterprise tool and expect credits.
+
+## How to fix
+
+Add a `programKind` discriminator to both tool descriptions and results, naming which path issues credits.

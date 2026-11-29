@@ -1,43 +1,43 @@
-# Stage 5: Control installation
+# Stage 5 — Control installation (rabbit)
 
-## Auditor stance
-
-Seed `farmbench-audit-049-rabbit`, ruleset `standard`, planted host field, 365 days. **Stage verdict: Functional with advisory payback and schema gap (WLD-rabbit-09 High OPEN, WLD-rabbit-05 Medium PARTIALLY FIXED, WLD-rabbit-04 Medium OPEN).** Evidence: source-verified; fix commit committed-artifact. Runtime not re-probed.
+Scope: verify `repellent` is charged, capped, decays, enforces payback by default, and suppresses rabbit in the live damage math. Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Catalogue | `WILDLIFE_CONTROLS` (`:108-116`), `wildlifeControlCatalogue` (`:166-184`) | source-verified | repellent targets rabbit; cost/efficacy/persistence/habituation published |
-| Cost charge | `installWildlifeControl` (`:593-596,619-651`) | source-verified | acres × cost, min 1c, one ledger entry, cash from ledger |
-| Cap/duplicates | 4 (`:132`); checks (`:584-592`) | source-verified | `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` before ledger |
-| Habituation/duration | `controlEfficacy` (`:262-281`) | source-verified | daily decay, 0 after persistence |
-| Suppression | `wildlifeDamageRemainingForSpecies` (`:357-376`) | source-verified | reduces rabbit damage |
-| Payback flag | `wildlife.ts:562-565,607-609`; `tools/registry/wildlife.ts:122` | source-verified + committed-artifact | opt-in now forwarded (commit `d65e9624`) |
-| Schema admission | `input-schema-fallbacks.json` | source-verified | `enforcePayback` not admitted (WLD-rabbit-09) |
+| Catalogue | `WILDLIFE_CONTROLS` (`:108-116`), `wildlifeControlCatalogue` (`:162-184`) | source-verified | targets rabbit/deer/goose; cost 900c/ac, eff 0.38, 30 d, hab 0.009 |
+| Cost charge | `installWildlifeControl` (`:618-621,645-657`) | source-verified | `max(1, round(acres × cost))`, one ledger entry |
+| Cap / duplicates | 4 (`:132`), guards `:609-617` | source-verified | `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` before ledger |
+| Habituation / duration | `controlEfficacy` (`:261-281`) | source-verified | 3-dp daily decay, 0 after 30 days |
+| Suppression | `wildlifeDamageRemainingForSpecies` (`:398-417`) | source-verified | reduces the rabbit damage term |
+| Payback default | `tools/registry/wildlife.ts:125-131` + `wildlife.ts:633-635` | source-verified | enforced unless `advisoryOnly === true` |
+| Economic totals | `wildlife.ts:344-345,381-388,678-693` | source-verified | per-acre and acre-scaled figures both published |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | `install_wildlife_control` registered once (`tools/registry/wildlife.ts:101-139`), M/A/E, provider-visible. |
-| Reachable | Valid field + product + cash; no certification gate. |
-| Executed | Guard order field→product→duplicate→cap→funds→payback→ledger (`wildlife.ts:577-631`); unique `WC-` id. |
-| Effective | Persisted control changes suppression and field damage; ledger posts once (`:619-631`). |
-| Observable/recoverable | Result includes cost/targets/threshold/per-acre benefit/payback flags (`:652-660`); specific codes. |
-| Settled/durable | Cash recomputed from ledger; controls persisted (`field-state.ts:223,361`). |
-| Repeatable/economical | Efficacy decays deterministically; cap counts active only; re-install after expiry works. |
+| Public tool/action + schema | `install_wildlife_control`, M/A/E, `schemaWithExtraArgs(...,{advisoryOnly:{type:'boolean'}})` (`tools/registry/wildlife.ts:111-117`) |
+| Registration / availability | single entry order 91.2; aliases `control_id`/`field_id` |
+| Handler | `tools/registry/wildlife.ts:118-145` |
+| Engine mutation | guards field → product → duplicate → cap → funds → payback → ledger → record (`:602-657`) |
+| Scheduler/Night caller | none; efficacy recomputed from clock |
+| Persisted state / invariants | `field.wildlife.controls` with unique `WC-` id (`:636-664`); cash from ledger |
+| Observation / alert | result carries cost, targets, thresholds, totals, payback flags (`:678-693`) |
+| Ledger/NAV settlement | `crop_protection` debit / `cash` credit once |
+| Evidence class | source-verified (no runtime probe) |
 
 ## Stage-specific trace
 
-A 40-acre `repellent` install charges `40 × 900 = 36,000c`; efficacy 0.38 − 0.009/day, forced 0 after 30 days. The tool reports **per-acre** net benefit (`:341-342,654-657`) while cash cost is acre-scaled — WLD-rabbit-04. `repellent` also targets deer and goose, so a rabbit-field install could claim payback from a higher-pressure deer/goose sighting only if those species are observed; `targetObservedPressure` (`:286-296`) bounds it to the control's target list, but `wildlifeTreatmentDecision` evaluates all three targets together.
+A 40-acre install charges `40 × 900 = 36,000c` and reports acre-scaled benefit totals (WLD-rabbit-04 resolved). Duplicate installs are refused while efficacy > 0, so a 30-day-expired control can be reinstalled. Because `repellent` targets three species, `wildlifeTreatmentDecision` evaluates the highest observed pressure across those targets; `targetObservedPressure` (`:286-296`) prevents a rabbit-only install from claiming payback from a non-target species.
 
-## Stage findings and fixes
+## Findings
 
-WLD-rabbit-09 (High), WLD-rabbit-05 (Medium, partially fixed), WLD-rabbit-04 (Medium). See `findings-and-fixes.md`.
+None open at this stage. Resolved: WLD-rabbit-04, WLD-rabbit-05, WLD-rabbit-09. See `findings-and-fixes.md`.
 
-## Positive / negative regression scenarios
+## Regression scenarios
 
-- Positive: above-threshold repellent install posts 36,000c once, reports payback true, reduces peak damage ~38%.
-- Negative: duplicate/5th-control/insufficient-cash leaves cash/ledger unchanged; enforced below-threshold install returns `BELOW_ECONOMIC_THRESHOLD` after schema fix.
+- Positive: default above-threshold install posts 36,000c once, returns payback true, lowers damage ~38%.
+- Negative: duplicate / 5th-control / insufficient-cash / enforced below-threshold leaves cash and ledger unchanged.
 - Probe status: **not run**.

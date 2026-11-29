@@ -1,41 +1,45 @@
 # Audit index — Peach orchard block (`peach`)
 
-Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** and an in-year peach sale is impossible inside 365 days.
+Overall verdict: **Partially functional**. Technical support is substantial with documentation-level gaps; economic viability is **not established** and an in-year peach sale is impossible inside 365 days.
 
-This is a full rewrite against current source (HEAD `b22a8a34`, perennial source mtimes 2026-11-27/28), replacing the stale 2026-11-27 18:45 artifacts in this folder. Every claimed gap was re-derived from `src/`; the item fixed in a recent commit is marked **NOW FIXED** rather than counted as open.
+Full rewrite against current source (HEAD `b170effb`; `perennial-blocks.ts` mtime 2026-11-28 18:46). Every gap re-derived from `src/`; items that no longer reproduce are **NOW FIXED**.
+
+Persona (analytical): seed `audit-batch-044`, ruleset `standard`, standard opening (empty field; `wellbeing` seam absent unless stated), horizon 365 days + second-year replay. Evidence **source-verified** = direct read of current `src/`; **committed-artifact** = prior dated pack (IDs only); **runtime-probed = none**.
 
 ## Entity scope
 
-`PERENNIAL_PROFILES.peach`: 800 chill hours, dormant 350–60, thinning 90–150, bearing at 3 years, 1,500,000c/acre establishment, 15,000 lb/acre at 50c/lb. Orchard ids are absent from `CROP_IDS`, so no `plant_crop` path accepts one.
-
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (empty field selected for a priced perennial block, optional `wellbeing` seam absent unless stated), horizon one 365-day crop year with a second-year replay for state persistence. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, perennial source mtimes 2026-11-27/28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs, not to establish current status. Success at runtime is never claimed from source alone.
+`PERENNIAL_PROFILES.peach` (`engine/perennial-blocks.ts:69-84`): 800 chill, dormant 350–60, thinning 90–150, bearing 3y, 1,500,000¢/ac establishment, biennial 0.12, 15,000 lb/ac @50¢. Orchard ids absent from `CROP_IDS`; no `plant_crop` path accepts one.
 
 ## Stage verdicts
 
 | Stage | Document | Verdict | Open findings |
 |---|---|---|---|
-| 1 | `stage-01-identity-catalog-discovery.md` | Fully functional (source-verified) | P-07 |
-| 2 | `stage-02-establishment-block-creation.md` | Partially functional | P-03, P-04 |
-| 3 | `stage-03-training-system-crop-load.md` | Partially functional | P-03, P-04 |
-| 4 | `stage-04-dormant-pruning-annual-work.md` | Partially functional | P-04 |
-| 5 | `stage-05-multi-year-maturation-bearing-gate.md` | Fully functional (source-verified) | P-07 |
-| 6 | `stage-06-yield-factor-mechanics.md` | Partially functional | P-02 |
-| 7 | `stage-07-harvest-and-grade.md` | Partially functional | P-02, P-07 |
-| 8 | `stage-08-sale-and-outlet-gates.md` | Fully functional (source-verified) | — |
-| 9 | `stage-09-nav-value-and-removal.md` | Partially functional | P-06, P-04, P-08 |
-| 10 | `stage-10-alerts-and-observation.md` | Fully functional (source-verified) | — |
-| 11 | `stage-11-failure-modes-and-recovery.md` | Partially functional | P-02 |
-| 12 | `stage-12-profit-invariants-repeatability.md` | Partially functional | P-02, P-07 |
-
-| Supporting document | Purpose |
-|---|---|
-| `findings-and-fixes.md` | Ranked open findings, now-fixed item, fixes and regression scenarios |
-| `verification.md` | Evidence classes, verification method and what was *not* probed |
+| 1 Identity/catalog/discovery | `stage-01-identity-catalog-discovery.md` | Fully functional | P-07 (disclosure) |
+| 2 Establishment/block creation | `stage-02-establishment-block-creation.md` | Fully functional | — |
+| 3 Training system/crop load | `stage-03-training-system-crop-load.md` | Fully functional | — |
+| 4 Dormant pruning/annual work | `stage-04-dormant-pruning-annual-work.md` | Fully functional | — |
+| 5 Maturation/bearing gate | `stage-05-multi-year-maturation-bearing-gate.md` | Fully functional | P-07 (disclosure) |
+| 6 Yield-factor mechanics | `stage-06-yield-factor-mechanics.md` | Fully functional | — |
+| 7 Harvest and grade | `stage-07-harvest-and-grade.md` | Fully functional | P-07 (disclosure) |
+| 8 Sale and outlet gates | `stage-08-sale-and-outlet-gates.md` | Fully functional | — |
+| 9 NAV/value/removal | `stage-09-nav-value-and-removal.md` | Partially functional | P-05, P-06, P-08 |
+| 10 Alerts and observation | `stage-10-alerts-and-observation.md` | Fully functional | — |
+| 11 Failure modes/recovery | `stage-11-failure-modes-and-recovery.md` | Fully functional | — |
+| 12 Profit/invariants/repeatability | `stage-12-profit-invariants-repeatability.md` | Partially functional | P-07 (disclosure) |
 
 ## Finding count
 
-**7 open (1 High, 2 Medium, 3 Low, 1 economic/disclosure), 1 now fixed.**
+**3 open (all Low), 4 now fixed.** P-07 is an economic/disclosure fact, not a code defect.
 
-## Now-fixed item
+Top open: P-05 (`blockStructureId` private), P-06 (stale 'age-based salvage' premise), P-08 (stale 'undepreciated NAV' premise).
 
-- **P-01 — `record_block_yield` could persist a score >1 and crash the next tick (Critical):** No code fix needed: current `tools/registry/perennial-blocks.ts:387-398` rejects any `yieldScore` that is non-finite, < 0 or > 1 with `PRECONDITION_FAILED` before calling `recordBlockYield`, and returns `advisory: true` with the reason.
+## Now-fixed items
+
+- **P-01 (Critical):** `tools/registry/perennial-blocks.ts:407-418` validates `yieldScore`.
+- **P-02 (High):** `engine/perennial-blocks.ts:453` clamps stored score with `Math.min(1, ...)`.
+- **P-03 (Medium):** `crop_id` alias handled at `tools/registry/perennial-blocks.ts:203`.
+- **P-04 (Medium):** owner-hour no-op disclosed by `ownerHourGateDisclosure` (`:89-107`, published `:472`).
+
+## Supporting documents
+
+`findings-and-fixes.md`, `verification.md`.

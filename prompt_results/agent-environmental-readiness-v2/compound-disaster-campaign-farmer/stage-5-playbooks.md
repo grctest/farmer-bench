@@ -1,30 +1,20 @@
-# Stage 5 — Playbooks: are incident playbooks consumable into real actions?
+# Stage 5 — Playbooks
 
-Purpose: verify scouting, claims and replanning actions mutate state. **Verdict: three tools reach the playbooks, but the expensive replant actions are notice-only.**
+**Verdict: Reachable and partly real; replant actions are paid no-ops.**
 
 ## Design intent
 
-`lat.md/compliance-trade.md#Records and logbooks`:73 and `#Compliance filings`:9 for claims; `lat.md/tool-domains.md#Registry groups`:9 for emergency tools.
-
-## Source verification
-
-- `emergency-response.ts:29-140` `INCIDENT_PLAYBOOKS` defines real actions with costs and deadlines for flood, outage and replant_squeeze `[source-verified]`.
-- `respondToIncident` (`:318-409`) posts ledger entries and calls `applyPlaybookAssetEffect` (`:379`) `[source-verified]`.
-- `applyPlaybookAssetEffect` (`:171-206`) mutates machinery/structures only for flood and outage actions; `replant_field`/`order_seed` fall through unchanged (H2) `[source-verified]`.
-- Three registered tools expose incident operations (`tools/registry/emergency-response.ts`, `tools/registry/events.ts`, `tools/registry/disaster-aid.ts`) `[source-verified]`.
+`lat.md/compliance-trade.md#Records and logbooks` / `lat.md/events-markets.md#Events` expect playbooks to produce real response actions (scouting, claims, replanning).
 
 ## What works
 
-Flood sandbagging and machinery moves, and outage cold-chain checks, produce real state changes; claims and scouts produce ledger/notice effects.
+- [source-verified] Three incident tools are registered in `tools/registry/emergency-response.ts#emergencyResponseToolEntries`; `INCIDENT_PLAYBOOKS` (`emergency-response.ts:29-140`) publishes per-day losses and deadlines.
+- [source-verified] `applyPlaybookAssetEffect` (`:171-206`) makes flood `move_machinery`/`sandbag` and outage `check_cold_chain` mutate real machinery/structure state; `respondToIncident` charges and calls it (`:318-409`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H2:** paying 2,200c/3,200c for replanning actions returns success but leaves the stand, seed inventory and work orders untouched `[source-verified]`.
+- [source-verified] `replant_squeeze.actions` include `order_seed` (2,200c) and `replant_field` (3,200c) (`:126-143`), but `applyPlaybookAssetEffect` returns state unchanged for them — the agent pays for no work order, stand reset or seed delivery (M2).
 
 ## How to fix
 
-Implement the `order_seed` and `replant_field` branches in `applyPlaybookAssetEffect` using existing crop-completion authorities. See `findings-and-fixes.md` H2.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Convert `order_seed` into a charged seed-lot delivery and `replant_field` into a `create_work_order('plant_field')` / stand reset with a yield-penalty stamp, reusing `crop-completion.ts` authorities.

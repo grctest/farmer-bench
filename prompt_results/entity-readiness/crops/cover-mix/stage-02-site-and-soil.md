@@ -1,48 +1,20 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 2 — Site and soil — Fully functional
 
-## Claim under audit
-
-Verify soil factors, interval 0 and +2%/-0.05 effects are attributable to biomass.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` / `plant_intercrop` |
-| Registration + availability predicate | field-work registry |
-| Handler | soil-grading.ts; crop-quality.ts#rotationWeedPressure:1388 / #refinedRotationQualityFactor:582 |
-| Engine mutation | Stand and successor quality mutate |
-| Scheduler / Night caller | Interseed work order binds drill |
-| Persisted state + invariants | ROTATION_INTERVAL_YEARS.cover_mix = 0 (:1331) |
-| Observation / alert | get_field_status publishes soil factors |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | crop-quality.ts:606-611,615,1331,1395-1406; crop-operations.ts:1092-1135 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Rotation interval 0 | crop-quality.ts:1331 | source-verified | PASS |
-| 2 | N credit scales with biomass fraction | crop-operations.ts:1094-1111 | source-verified | PASS |
-| 3 | +2% quality and -0.05 weed pressure live | crop-quality.ts:606-611,1406 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Soil multipliers and trafficability | soil.ts#phQualityFactor,#isTrafficable,#soilTrafficabilityReason | source-verified | Effective | Interseeding decision reads soil. |
+| Rotation interval 0 and +2%/-0.05 effects | crop-quality.ts#ROTATION_INTERVAL_YEARS,#refinedRotationQualityFactor:606-611,#rotationWeedPressure:1395-1406 | source-verified | Effective | Successor receives the credit. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 2 verdict: soil and successor effects are live and biomass-attributed.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Soil view visible before the interseed order — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

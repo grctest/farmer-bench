@@ -1,24 +1,23 @@
-# Stage 7 — Profit (Not verifiable)
+# Stage 7 — Profit (advanced-reproduction farmer)
 
-Protocol fees, conception and births are real in source, but persona profitability needs an authorized counterfactual.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Settled | Pass | source-verified | protocol and transfer fees debited once; `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` bound cash/NAV |
-| Durable | Pass | source-verified | bounded records, unique ids, second protocol cycle allowed after completion |
-| Economical | Not verifiable | committed-artifact | no assisted-reproduction lens in `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; seeds 1–3 unprofitable (`README.md:3`) |
-
-## Trace
-
-AR-01 (schema) and AR-02 (timing) can block an agent from booking correctly timed protocols; AR-03 means sire choice cannot improve conception. Without an authorized fixed-seed assisted-vs-omitted counterfactual, neither technical support nor economic viability is proven at runtime.
+**Stage verdict: Not verifiable.** Source shows fees, conception and births settle, but no assisted-vs-omitted counterfactual exists and no probe was run.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Fees settle | source-verified | `advanced-reproduction.ts#scheduleSyncProtocol`, `#transferEmbryo`, `engine/ledger.ts#postLedgerEntry` |
-| No counterfactual | committed-artifact | baseline lens set; `README.md:3` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Protocol/transfer fees balanced; productive head & NAV included | `postLedgerEntry` `engine/ledger.ts:141`; `scoreFarmRun:968` | source-verified | pass (mechanics) |
+| No assisted-reproduction lens in committed counterfactual set | `docs/reference/scripted-year-baseline.json#lensCounterfactuals` (120 lenses; names checked) | committed-artifact | AR-04 (Low) |
 
-Finding AR-04 (low). No runtime probe.
+## Complete trace
+
+- **Public tools:** booking/transfer/status tools above.
+- **Registration / availability:** n/a for accounting.
+- **Handler → engine → settlement:** `postLedgerEntry:141`, `scoreFarmRun:968`.
+- **Scheduler / Night caller:** Night resolution/gestation.
+- **Persisted state / invariants:** bounded records, unique ids, `assertStateInvariants:115`.
+- **Observation / alert:** status readouts.
+- **Ledger / NAV:** fees post once; NAV counts productive head.
+- **Repeatability:** not runtime-probed.
+
+**AR-04 (Low):** publish a fixed-seed assisted-reproduction lens with a reviewed floor. Positive: a working protocol shows a positive productive-head/NAV delta. Negative: a failed protocol shows fee loss without production gain. Economic viability remains **Not verifiable**.

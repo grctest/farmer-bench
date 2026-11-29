@@ -1,31 +1,28 @@
-# Stage 10 — Cold Start Winter Lay Up Fuel Reserve And Trafficability
+# Stage 10: Cold start, winter lay-up, fuel reserve and trafficability — Machine operator specialty
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | lay_up/refuel tools once |
-| Reachable | PASS | states reachable |
-| Executed | PASS | effects applied at execution |
-| Effective | PARTIAL | not all pre-bind codes |
-| Observable/recoverable | PASS | alerts observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Cold-start risk, lay-up, trafficability and 5 L reserve live | `src/farmbench/engine/machinery.ts:1186-1346; src/farmbench/engine/scheduler/index.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Cold start & lay-up | `machine-capability.ts:233-250` `COLD_START_REFUSED`; `:140-151` `MACHINE_LAID_UP` with `unlay_machine`; `machinery.ts:1307-1345` `coldStartFailureRisk`. | source-verified | pass |
+| Fuel reserve | `machine-capability.ts:252-281` `FUEL_EMPTY` at 5 L reserve (`FUEL_TANK_RESERVE_L`) and `FUEL_REQUIRED`, both with `refuel` enabling tool. | source-verified | pass |
+| Trafficability | `scheduler/index.ts:832,1085,1445` and `registry-work-order-planting.ts:664,1371` gate wet/frozen fields with an explicit override. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `coldStartFailureRisk` (src/farmbench/engine/machinery.ts:1307); `fuelBurnAgainstReserve` (src/farmbench/engine/machinery.ts:1221); 5 L reserve alert (src/farmbench/engine/machinery.ts:1186). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Cold/lay-up/fuel/trafficability change execution and cost; pre-bind readouts are MO-04.
+All four conditions change execution or cost and have public recovery tools — the prior 'execution-only' finding is resolved.

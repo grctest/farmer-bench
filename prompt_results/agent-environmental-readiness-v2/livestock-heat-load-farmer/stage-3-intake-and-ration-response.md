@@ -1,29 +1,20 @@
-# Stage 3 — Intake and ration response: heat-adjusted intake, gain and milk math
+# Stage 3 — Intake and ration response
 
-Purpose: verify intake cuts propagate to gains and milk. **Verdict: propagation exists through two separate computations.**
+**Verdict: Real gain/milk math, but two divergent computations per tick.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/crops.md#Yield and harvest` for output settlement.
-
-## Source verification
-
-- `livestock-husbandry.ts:214-239` computes `heatFactor`/`effective` intake and applies it to gain/yield multipliers `[source-verified]`.
-- `livestock-tick.ts:236-253` recomputes `heatIntakeFactor` for thermal health/mortality `[source-verified]`.
-- `livestock-ration.ts:787-800` is the shared factor implementation; fallbacks differ between callers (M4) `[source-verified]`.
+Heat-adjusted intake cuts should flow into gains and milk; `lat.md/livestock-systems.md#Nutrition and growth` lists `heatIntakeFactor` as the shared adjuster.
 
 ## What works
 
-A heat day really lowers intake and therefore gain/milk in the herd tick; the effect is seeded through daily weather.
+- [source-verified] `livestock-tick.ts:236-253` derives baseline and levered `heatIntakeFactor` from run weather for health/mortality, and `livestock-husbandry.ts:214-239` derives an effective intake factor for gain/yield; both mutate ration outcomes.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M4:** two computations with different fallbacks can yield different heat factors for the same herd/day, so ration advice and settlement diverge `[source-verified]`.
+- [source-verified] The two computations use different fallbacks and purposes (M4), so a careful agent cannot predict which factor prices gain versus mortality.
+- [source-verified] `get_herd_status` intake read is regime-blind (H1).
 
 ## How to fix
 
-Compute one factor in a shared helper and pass it through `herdDiscipline` inputs for thermal, gain and yield. See `findings-and-fixes.md` M4.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Compute one `heatFactor` in `thermalReserveForHerd` and pass it to `herdDiscipline` via its input for thermal multiplier, gain and yield.

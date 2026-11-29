@@ -1,15 +1,28 @@
-# Stage 7 — Profit (bee foraging weather)
+# Stage 7 — Profit
 
-## Intent
+Purpose: check weather is consequential, not cosmetic. **Verdict: working**
 
-A fixed-seed year should reward placing hives and timing harvest to flyable weather and punish ignoring rain/wind, with a committed paired comparison.
+## Design intent
 
-## Verified implementation
+Counterfactual lens present `[committed-artifact]`; `lat.md/livestock.md#Apiary`:31.
 
-- `lifecycle-drivers-environmental.ts:872-879` declares `bee-foraging-weather-farmer` with arms `['foraging', 'confined']`, priced seam `honey lot value`, metric `nav`. `source-verified`.
-- The lens id appears in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
-- Lenses require a strictly positive careful-minus-control delta; seed falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
+## Source verification
 
-## Verdict
+- `lifecycle-drivers-environmental.ts:875` lens `bee-foraging-weather-farmer` `[source-verified]`.
+- `docs/reference/scripted-year-baseline.json` contains the lens `[committed-artifact]`.
 
-**Works** for the priced lens. Weather gating is live in the daily mutation, so the paired comparison reflects a real mechanic rather than a proxy.
+## What works
+
+Rain/wind/temperature changes realized honey revenue.
+
+## What is broken or missing for an AI agent
+
+F1/F2/F4/F5 are code-hygiene and documentation gaps, not cosmetic mechanics.
+
+## How to fix
+
+Prioritize F1, F5, then F2/F4.
+
+## Evidence
+
+`[source-verified]` + `[committed-artifact]` + `[runtime-probed]`.

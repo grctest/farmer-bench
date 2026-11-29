@@ -1,28 +1,19 @@
-# Stage 4 — Aeration and equilibrium (grain dry-down and moisture farmer)
+# Stage 4 — Aeration and equilibrium
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
-
-Aeration uses engine-marked weather humidity and persisted metadata; advisory `estimate` is distinct from mutation and unsupported profiles fail. Two Low seams remain: an uncalled caller-RH helper (V31-01) and a doc/helper precedence contradiction (V31-03).
+**Verdict:** Partially functional. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `manage_storage action=aerate` (M/A/E) | `storage.ts#manage_storage:1506` / `aerateStorage:983` | source-verified |
-| Aeration equilibrium | `drying.ts#aerateGrainLot:1228` / `#aerationEquilibriumMoisturePct:642` | source-verified |
-| Weather humidity authority | `storage-logistics.ts#storageAirForDay:213-243` (`void overrides` :234) | source-verified |
-| Uncalled helper | `harvest-moisture.ts#resolveAerationHumidity:323` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `storage.ts#manage_storage action=aerate:1534`, M/A/E | one entry | source-verified |
+| Reachable | `lotId`, `airflowHours`, `exchangeRatePerHour`, `relativeHumidityPct` admitted | caller RH ignored in `ignoredArgs` | source-verified |
+| Executed | `aerateStorage:982` → `drying.ts#aerateGrainLot:1228` | live mutation | source-verified |
+| Effective | `#aerationEquilibriumMoisturePct:642` from `storageAirForDay` | persisted metadata | source-verified |
+| Observable | `airSource`, equilibrium in response | visible | source-verified |
+| Settled | fan cost in ledger; invariants | source-verified |
+| Repeatable | `estimate` advisory vs `aerate` mutation distinguished | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** `aerate` action with lot/airflow/exchange args, M/A/E.
-- **Registration & availability:** `storage.ts#storageToolEntries`; gated by lot inventory.
-- **Handler:** `aerateStorage` accepts caller airflow/exchange but resolves RH from `storageAirForDay({}, storageWeather(state, seed))` (`:983`); caller RH ignored.
-- **Engine mutation:** `aerateGrainLot` persists equilibrium moisture metadata; fan cost posted.
-- **Scheduler/Night caller:** n/a (synchronous, with Night risk follow-up).
-- **Persisted state/invariants:** lot metadata persists; safe-storage decisions use persisted equilibrium.
-- **Observation/alert:** `get_storage_status` discloses equilibrium/risk.
-- **Ledger/NAV settlement:** fan cost posts once.
-- **Exact source symbols:** `storage.ts#aerateStorage`, `drying.ts#aerateGrainLot/#aerationEquilibriumMoisturePct`, `storage-logistics.ts#storageAirForDay`.
-
-**Findings:** V31-01 (Low) — `resolveAerationHumidity` uncalled; V31-03 (Low) — docs imply caller RH precedence while live path ignores overrides. Live behavior itself is source-supported and caller-safe.
+`storageAirForDay` (`storage-logistics.ts:213-243`) is the sole humidity authority, seeded from weather; caller RH is reported in `ignoredArgs` (`storage.ts:1018-1026`). `resolveAerationHumidity` (`harvest-moisture.ts:323`) is a definition-only helper (V31-01), whose comment documents the opposite precedence (V31-03). Findings: V31-01, V31-03 (both Low).

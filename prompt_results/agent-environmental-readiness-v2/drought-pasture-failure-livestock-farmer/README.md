@@ -1,37 +1,42 @@
-# Drought–pasture-failure livestock farmer — audit index (re-run)
+# drought-pasture-failure livestock farmer — audit index (re-run)
 
-## Scope and evidence basis
+**Lens:** Declared drought raises per-head water demand while withering pasture; grazing, reserves and forage aid decide survival.
 
-Re-run of prompt 28 against current source at commit `b22a8a34`. Narrow lens: declared drought raises per-head water demand while withering pasture; grazing growth, feed reserves and forage disaster aid decide survival. Crop irrigation hardware, breeding and marketing are out of scope.
+**Verdict:** Drought authority is unified in live paths and the 1.5x water multiplier is real, but one read tool still uses regime-only drought, the water-shortfall notice ignores the multiplier, and outcomes are opaque. 4 open findings (2 medium, 2 low); three prior items resolved.
 
-**Evidence labels**
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
 
-- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
-- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
-- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
+## Evidence legend
 
-## Verdict
+- `[source-verified]` — direct read of the cited symbol in current `src/` at commit `b170effb`.
+- `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
+- `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-The drought-survival mechanics are **live and consequential**: a single `droughtActiveForState` authority now unifies declared events and climate regimes for the herd tick, observation, forage and bees; the 1.5× water demand is applied in the nightly sufficiency path; pasture growth is withered; reserves and mortality settle; and disaster aid pays out. Four residual gaps remain, chiefly a second projection in `get_herd_status` that still uses regime-only drought and a water-shortfall notice that ignores the multiplier.
-
-**Current open finding count: 4** (2 MEDIUM, 2 LOW). See `findings-and-fixes.md`.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
 
 ## Stage map
 
-| Stage | Document | Bottom line |
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | `buildObservation` uses the unified drought authority; `get_herd_status` does not. |
-| 2. Drought declaration | [stage-2-drought-declaration.md](stage-2-drought-declaration.md) | `droughtActiveForState` unifies event + regime across the live paths. Works. |
-| 3. Water demand | [stage-3-water-demand.md](stage-3-water-demand.md) | 1.5× applied in sufficiency, but not in the stock-water notice. |
-| 4. Pasture failure | [stage-4-pasture-failure.md](stage-4-pasture-failure.md) | Growing-season gate and 0.1× drought growth live. Works. |
-| 5. Feed reserves | [stage-5-feed-reserves.md](stage-5-feed-reserves.md) | Cover days and mortality settle; no drought-loss readout. |
-| 6. Forage disaster aid | [stage-6-forage-disaster-aid.md](stage-6-forage-disaster-aid.md) | Eligibility and payout live; validation errors lose field paths. |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired `watered` vs `pasture-failed` lens exists. |
+| Stage 1 — Orientation | Partial | Drought flag and factor are published, but one read tool uses the wrong authority (F1). |
+| Stage 2 — Drought declaration | Works | Event flag is wired into herd creation via the unified helper. |
+| Stage 3 — Water demand | Partial | The 1.5x multiplier is applied to sufficiency but not to the shortfall notice (F2). |
+| Stage 4 — Pasture failure | Works | Growing season and paddock growth are live and drought-discounted. |
+| Stage 5 — Feed reserves | Works-with-caveat | Cover days and mortality settle, but losses are not attributed in observation (F4). |
+| Stage 6 — Forage disaster aid | Works-with-caveat | Eligibility and payout are real; validation hides field reasons (F3). |
+| Stage 7 — Profit | Works | A fixed-seed year rewards preparation and aid through survival and settled cash. |
 
-## Previously reported, now fixed
+## Design docs consulted
 
-- **Drought authority split across tick/observation/forage/bees (was HIGH).** `events.ts:117-125` now exposes `droughtActiveForState` and it is consumed at `livestock.ts:354`, `observe-views.ts:2260` and `forage.ts:593`. `source-verified`. A residual in `foundation.ts:531-533` is re-flagged as F1 below.
-- **No realized drought readout (partially).** `droughtForageFactor` is now published in observation (`observe.ts:930`, `observe-views.ts:2259-2261`); the mortality-cents sub-item remains open as F4.
-- **No committed drought counterfactual.** Lens `drought-pasture-failure-livestock-farmer` is declared at `lifecycle-drivers-environmental.ts:831` and present in the reference artifact. `committed-artifact`.
+`lat.md/events-markets.md#Events`:25; `lat.md/land-water.md#Water operations`:87; `lat.md/compliance-trade.md#Compliance filings`:9 (disaster aid); `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/tool-domains.md#Schema fallbacks`:47, `lat.md/tool-catalog.md#Field and animals`:17; `README.md`.
 
-Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-drought-declaration.md` — Stage 2 — Drought declaration.
+- `stage-3-water-demand.md` — Stage 3 — Water demand.
+- `stage-4-pasture-failure.md` — Stage 4 — Pasture failure.
+- `stage-5-feed-reserves.md` — Stage 5 — Feed reserves.
+- `stage-6-forage-disaster-aid.md` — Stage 6 — Forage disaster aid.
+- `stage-7-profit.md` — Stage 7 — Profit.
+- `findings-and-fixes.md` — severity-ranked findings, exact file/symbol fixes, and re-verified resolved items.

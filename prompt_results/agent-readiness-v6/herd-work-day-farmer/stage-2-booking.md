@@ -1,41 +1,41 @@
-# Stage 2 — Booking
+# Stage 2 — Booking (Herd-work-day farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 2. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/herd-work.ts#herdWorkToolEntries; schema: herdId/herd_id, kind (trim aliases to hoof_trim; closed hoof_trim/weigh/drench), optional day | source-verified |
-| Reachable | Partially functional | livestock-only availability gate | source-verified |
-| Executed | Partially functional | scheduleHerdWorkDay (engine/herd-work.ts:141); Night caller: None (synchronous) | source-verified |
-| Effective | Partially functional | Posts cost and appends a muster session; no work-order or scheduler API called | source-verified |
-| Observable and recoverable | Partially functional | Due-session alert; source symbols: tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
-| Settled and durable | Partially functional | Session cost ledger posting; state/invariants: Session seam persisted, due-day validation | source-verified |
-| Repeatable and economical | Partially functional | registry schedule case (tools/registry/herd-work.ts:130-152) calls scheduleHerdWorkDay but never creates a queued work order; unlike crop work there is no activation path. source-verified. | source-verified |
+- **Public tool/action:** manage_herd_work action=schedule (M/A/E) with herdId/herd_id, kind, optional day; trim→hoof_trim
+- **Registration / availability / phase:** Closed kinds hoof_trim/weigh/drench; operator qualification gate
+- **Handler → engine mutation:** registry/herd-work.ts schedule → engine/herd-work.ts#scheduleHerdWorkDay posts cost and appends session
+- **Scheduler / Night caller:** No scheduler/Night caller for a booked session (HW-01)
+- **Persisted state and invariants:** session record persisted; cost posted once
+- **Observation / alert:** due-session alerts from herdDecisionProjection
+- **Ledger / NAV settlement:** booking cost to ledger once; no work-order binding
+- **Exact source symbols:** tools/registry/herd-work.ts#invoke; engine/herd-work.ts#scheduleHerdWorkDay
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | manage_herd_work action=schedule (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | herdId/herd_id, kind (trim aliases to hoof_trim; closed hoof_trim/weigh/drench), optional day | source-verified |
-| Registration entry (exactly one) | tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
-| Availability predicate | livestock-only availability gate | source-verified |
-| Handler | scheduleHerdWorkDay (engine/herd-work.ts:141) | source-verified |
-| Engine mutation | Posts cost and appends a muster session; no work-order or scheduler API called | source-verified |
-| Scheduler / Night caller | None (synchronous) | source-verified |
-| Persisted state and invariants | Session seam persisted, due-day validation | source-verified |
-| Observation / alert | Due-session alert | source-verified |
-| Ledger / NAV settlement | Session cost ledger posting | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-registry schedule case (tools/registry/herd-work.ts:130-152) calls scheduleHerdWorkDay but never creates a queued work order; unlike crop work there is no activation path. source-verified.
+- **Exposed:** single schedule registration; trim alias admitted.
+- **Reachable:** livestock/herd-work domains and operator check apply.
+- **Executed:** handler mutates session state, not a work order (HW-01).
+- **Effective:** booking adds a muster record but no queued execution.
+- **Observable and recoverable:** caller skill ignored only on rejection (HW-02).
+- **Settled and durable:** cost posts once; session survives tick.
+- **Repeatable and economical:** second booking fails safely; no dispatcher probe.
 
 ## Findings touching this stage
 
-- **HW-01 [Medium, OPEN]** — Booking creates a muster record, not a scheduler work order
+- **HW-01 [Medium]** Booking creates a muster record, not a scheduler work order — see findings-and-fixes.md.
+- **HW-02 [Medium]** Operator qualification echoes caller skill only on rejection — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

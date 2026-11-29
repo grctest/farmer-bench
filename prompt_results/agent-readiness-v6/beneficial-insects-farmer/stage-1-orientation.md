@@ -2,38 +2,42 @@
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-Discover target pest guilds, field pressure, active releases, remaining persistence and the next enabling tool from public reads rather than hidden constants.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | `get_observation`/field projection reads are single provider-visible registrations | source-verified |
-| Reachable | No hidden prerequisite for reads | source-verified |
-| Executed | `buildObservation` builds field/pest/beneficial projections | source-verified |
-| Effective | Profiles from `BENEFICIAL_PROFILES` and active releases from `field.beneficials` share the settlement authority | source-verified |
-| Observable | Pest pressure, active releases and profile bands disclosed; alerts carry enabling tools | source-verified |
-| Settled | Read-only; no ledger effect | source-verified |
-| Repeatable | Stable across ticks | source-verified |
+| Exposed | One registration per tool; provider-visible | source-verified |
+| Reachable | Field/greenhouse seam prerequisites, cash, enable tools | source-verified |
+| Executed | Observability tools route to real handlers | source-verified |
+| Effective | Profiles and active-release views from same authority settlement uses | source-verified |
+| Observable | `BENEFICIAL_PROFILES` + active releases + alerts published | source-verified |
+| Settled | Read-only stage; no cash posting | source-verified |
+| Repeatable | Year-aware active-window reads | source-verified |
+
+## Trace (source-verified)
+
+An agent reads `get_observation`/field status to learn target guilds, field pressure, active releases and remaining persistence from published `BENEFICIAL_PROFILES` and `activeBeneficialReleaseView`; no hidden constant is required. `buildObservation` publishes profiles (`observe.ts:300`) and `observe-alerts.ts:2079` publishes active releases.
 
 ## Positive path
 
-An agent reads pest pressure, beneficial profiles, active releases and persistence windows before spending, with an enabling tool for the next release.
+A fresh field with no releases shows factor 1 and no active-release rows.
 
 ## Negative / guard path
 
-No active release yields neutral suppression (factor 1); absent seams stay neutral.
+None at this stage.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/observe.ts (BENEFICIAL_PROFILES import and projection, line 285)
-- src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES#isActiveBeneficialRelease
-- src/farmbench/engine/pests.ts#PEST_PROFILES#advancePestPressure
+- `engine/beneficials.ts#BENEFICIAL_PROFILES#activeBeneficialReleaseView`
+- `engine/observe.ts#buildObservation`
+- `engine/observe-alerts.ts`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

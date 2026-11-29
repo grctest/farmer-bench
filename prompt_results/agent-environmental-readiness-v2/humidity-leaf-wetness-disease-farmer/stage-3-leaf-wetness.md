@@ -4,20 +4,22 @@
 
 ## Design intent
 
-`lat.md/precision-agronomy.md#Pest pressure` expects humidity and rain to accumulate leaf-wetness hours.
+`lat.md/precision-agronomy.md#Pest pressure` expects humidity and rain to accumulate canopy leaf-wetness hours rather than emit a constant.
 
-## Traced caller chain
+## Current code path
 
-`leafWetnessHours` (`pests.ts:473`) → `stand.leafWetnessHours` → `diseaseInfectionPressure`.
+- [source-verified] `leafWetnessHours` (`engine/pests.ts:473-498`) -> `cropWeatherStress` (`engine/crop-zones.ts:1428`) -> `stand.leafWetnessHours` (`agronomy.ts:1453-1454`) -> `diseaseInfectionPressure`.
 
-## What works (evidence)
+## What works
 
-- [source-verified] `leafWetnessHours` computed from same-day rain and temperature and observed.
+- [source-verified] Wetness blends rain hours (`precipMm * 2.5`, capped 24) with a humidity-driven dew term (`dewGap * humidity * 1.5`, capped 10), using the live RH when supplied; [runtime-probed] seed-1 max = 24 h.
+- [source-verified] `pestEpidemiologyAdvice` (`tools/registry/field-work-advisory.ts:137-144`) recomputes the same wetness from `fieldWeather(weatherForRunDay(...))` so the scout card and the night tick agree on today's weather.
 
-## What is broken or missing for an AI agent (evidence)
+## What is broken or missing for the agent
 
-- [source-verified] Only current-day rain/tMin are used (`pests.ts:473-497`); no multi-day canopy duration; [runtime-probed] seed-1 mean ≈8 h, max 24 h.
+- [source-verified] Only the current day's rain and tMin feed dew; there is no carry-over of canopy moisture across consecutive wet days (Y-06). A two-day drizzle and a single downpour of the same daily total are indistinguishable.
+- [source-verified] The wetness threshold (`PEST_PROFILES[...].leafWetnessThresholdHours`, 10–16 h) is not published in `FieldObservation` (Y-05).
 
 ## How to fix
 
-- Add bounded consecutive-wet-day integration with a named band test.
+- Add a bounded consecutive-wet-day accumulator (e.g. `min(24, todayWetness + 0.5 * priorDayWetness)`) in `leafWetnessHours` with a named band test, and publish the profile threshold on the field read.

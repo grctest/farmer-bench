@@ -2,30 +2,27 @@
 
 ## Method and labels
 
-Source-only audit of current `src/` and `lat.md/`; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified**, **committed-artifact** (CHANGELOG), **runtime-probed** (none), **historical**.
-
-Persona: ruleset `standard`, horizon 365 days; combine absent from `starting_fleet`, T2 certification and 35-day lead required; seed not probed.
+Source-only re-audit of current `src/farmbench/**` and non-test `lat.md/` (2026-11-28). No `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.** Persona: `standard`, 365-day horizon; T2 combine absent from fleet, 24M/12.6M/540k, 35-day lead, 45 L/h, 700 L, 420 bu; seed not probed.
 
 ## Claims verified
 
 | Claim | Current source | Label |
 |---|---|---|
-| Catalog T2 combine/45 L per h/700 L/35-day/420 bu/`harvest`+`unload_grain`+`transport_machine`; 24M/12.6M/540k; absent from fleet | `catalog/data/equipment.json` | source-verified |
-| Load/operations/validation/status; grain-handling loader | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `#validateMachine:213`; `catalog/grain-handling.ts#loadGrainHandlingCatalog`; `tools/registry/machinery.ts:694` | source-verified |
-| T2 gate, used mint 58/2,000 h, 35-day delivery | `engine/equipment-acquisition.ts#machineTierAllowedFor:38-50`; `tools/registry/machinery.ts:898,938,1204-1205,622-632` | source-verified |
-| Header crop scope, 18% mismatch, harvest-to-inventory | `engine/machinery.ts#headerCoversCrop:797`; `engine/harvest.ts#headerMismatchOutcome:347`, `#harvestToInventory:547` | source-verified |
-| Setting windows, rotor loss, cracked grain, Night loss | `engine/machinery.ts:1353,1374,1403`; `engine/machinery-system.ts#applyCombineLoss:1205` | source-verified |
-| Wear/grounding/fuel/service/breakdown/rock | `engine/machinery.ts:232,152,578,509,1280`; `engine/harvest.ts:394-420` | source-verified |
-| Calibration 365-day interval and consequences | `engine/calibration.ts:45,82`; `engine/machinery-system.ts:972` | source-verified |
-| Repair/auction/resale economics, lien/fee timing | `engine/machinery.ts:824,855,912,400,477,1560,1711`; `tools/registry/machinery-auction.ts` | source-verified |
-| Observability/tick/ledger/scoring/invariants | `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts` | source-verified |
-| Prior remediation passes | `CHANGELOG.md:3-13` | committed-artifact |
+| T2 combine, 45 L/h, 700 L, 35 d, 420 bu, 3 capabilities; absent from starting fleet | `catalog/data/equipment.json` | source-verified |
+| Catalog load/validation/status/grain-handling | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#validateMachine:213`; `catalog/grain-handling.ts` | source-verified |
+| Used mint 58/2,000 h; lead activation | `machinery.ts#buy_machine:800` (`:1122-1123`, `:1185-1193`) | source-verified |
+| Header scope/mismatch/harvest-to-inventory | `machinery.ts#headerCoversCrop:797`; `harvest.ts:347,547` | source-verified |
+| Windows/rotor/cracked-grain/Night loss | `machinery.ts:1353,1374,1403`; `machinery-system.ts:1205` | source-verified |
+| Wear/grounding/fuel/service/breakdown | `machinery.ts:232,152,578,509,1280,213,223,266` | source-verified |
+| Calibration 365 d, repair/auction/lien | `calibration.ts:82,302`; `machinery.ts:824,855,912,1560,1711`; `machinery-auction.ts:221-270` | source-verified |
+| Observability/tick/ledger/scoring/invariants | `observe.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts` | source-verified |
+| Prior remediation passes | `lat.md/machinery-labor.md`, `CHANGELOG.md` | committed-artifact |
 
 ## Not verified / explicitly not claimed
 
 - No fixed-seed 365-day run; no runtime success, profitability or terminal-state claim. The 35-day lead and 45 L/h burn are source facts, not an economic result.
-- No catalog, config, test, source or `lat.md/` file was modified.
+- No catalog, config, test, source or `lat.md/` file modified; no file outside the eight assigned folders touched.
 
 ## Scope guardrails
 
-Headers, crops, trucks, bins and contractors examined only as combine dependencies. No file outside the 8 assigned result folders was modified.
+Headers, crops, trucks, bins and contractors examined only as combine dependencies.

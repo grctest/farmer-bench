@@ -1,44 +1,33 @@
-# Stage 10 — Observation and alerts (irrigated 120 (`irrigated_120`))
+# Stage — Observation and alerts — Irrigated 120 — Fully functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify status/auction/observation tools disclose soil, features, deadlines and next enabling tool.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `observe-views.ts#MAX_OBSERVED_NOTICES=100`/`#NEAR_TERM_DEADLINE_DAYS=3` (17/20) bound `buildObservation`; lease-notice alerts and `zoneBriefingAlerts` (`observe-views.ts:2914`) are live (source-verified).
-- `get_field_status` exposes A+ class and `irrigation_pivot`; water-right/`get_field_water_budget` reads disclose the gate and deadlines (source-verified).
-- Deadlines are disclosed by notice/deadline views; no hidden enabling step was found in the read path (source-verified).
-
-## Now-fixed vs dated audits
-- **FIXED (source-verified):** Field status and auction reads expose soil class and parcel features.
+Audited against current `src/` for entity `irrigated_120`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| A+ + irrigation feature observable | tools/registry/observability.ts#get_field_status:535,539-549 | source-verified | yes |
-| Observed-notice bounds + zone alerts | engine/observe-views.ts#MAX_OBSERVED_NOTICES:17/#NEAR_TERM_DEADLINE_DAYS:20; #zoneBriefingAlerts caller:2914 | source-verified | yes |
+| get_field_status / get_land_auctions / buildObservation live | SV | `observability.ts:441; land-auctions.ts:121; observe.ts#buildObservation` | PASS |
+| MAX_OBSERVED_NOTICES / NEAR_TERM_DEADLINE_DAYS | SV | `observe.ts; observe-alerts.ts` | PASS |
+| Lease notice alerts and zoneBriefingAlerts | SV | `observe-alerts.ts; observe-views.ts:2655` | PASS |
+| Parcel features + next enabling tool disclosed | SV | `observability.ts:535-570; leases.ts:781 enablingTool` | PASS (FIXED) |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify status/auction/observation tools disclose soil, features, deadlines and next enabling tool.
+- **Tool**: Read tools + observation builder; exactly one registry entry per action.
+- **Schema**: No caller-forged state keys; alias handling covered by normalizeToolArgKeys.
+- **Availability**: Reads available in M/A/E; deadline alerts appear inside NEAR_TERM_DEADLINE_DAYS.
+- **Handler**: `buildObservation` assembles notices, deadlines and opportunities from persisted state.
+- **Mutation**: None on read; covenant marker is added on a blocked sale (non-destructive).
+- **Night**: Alert views refreshed from observe-views slices each tick.
+- **State**: Observation is a projection of persisted state, not a source of truth.
+- **Observation**: Features, soil class, rent deadlines, zone briefing and next enabling tool are visible.
+- **Ledger**: No posting on observation.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Conclusion
-irrigated 120 (`irrigated_120`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

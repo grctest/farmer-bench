@@ -1,14 +1,26 @@
-# Stage 02 — Purchase and inventory (nitrogen fertilizer)
+# Stage 2 — Purchase and inventory
 
-**Intent.** Purchase debits cash once, adds integer units, enforces lead time, and rejected purchase posts nothing.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Tool | `order_input` (`tools/registry/inputs.ts` 140), calls `placeInputOrder` (`input-market.ts`) | Pass |
-| Handler | state-derived price from catalog; ledger debit at order and delivery (`input-market.ts` 362, 856, 1004); inventory lot minted at delivery (1027-1030) | Pass |
-| Idempotency | delivery lot duplicate guard (999-1004); prepaid lag for undelivered orders | Pass |
-| Schema | fallback `order_input` over-advertises generic properties; caller price ignored | F-I4 |
+| Catalog price/units | `catalog/products.ts#loadProductCatalog / input-market.ts` | source-verified |
+| Ledger idempotency | `input-market.ts (delivery-lot guard)` | source-verified |
 
-**Evidence matrix:** placeInputOrder [source-verified Pass]; ledger postings [source-verified Pass]; lot idempotency [source-verified Pass]; schema drift [source-verified F-I4].
+## Complete trace
 
-**Findings:** F-I4 (Low). **Regression:** + order -> one cash debit, delivery -> one inventory lot; - duplicate delivery/no cash -> no double posting.
+- **Exposed:** `order_input` tool
+- **Reachable:** cash + catalog product
+- **Executed:** debits cash once and adds integer units
+- **Effective:** inventory grows
+- **Observable:** market/status tools
+- **Settled:** single posting
+- **Repeatable:** duplicate delivery guarded
+
+## Fix / next step
+
+No fix required.

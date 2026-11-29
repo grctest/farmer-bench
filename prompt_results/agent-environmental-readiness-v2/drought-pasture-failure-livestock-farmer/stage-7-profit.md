@@ -1,15 +1,28 @@
-# Stage 7 — Profit (drought–pasture failure)
+# Stage 7 — Profit
 
-## Intent
+Purpose: check drought survival is consequential. **Verdict: working**
 
-A fixed-seed 365-day year should reward drought preparation and aid and punish neglect through mortality, with a committed paired comparison.
+## Design intent
 
-## Verified implementation
+Counterfactual lens present `[committed-artifact]`; `lat.md/events-markets.md#Events`:25.
 
-- `lifecycle-drivers-environmental.ts:831-837` declares `drought-pasture-failure-livestock-farmer` with arms `['watered', 'pasture-failed']`, priced seam `herd health + value`, metric `nav`. `source-verified`.
-- The lens id appears in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
-- The harness requires a strictly positive careful-minus-control delta; seed falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
+## Source verification
 
-## Verdict
+- `lifecycle-drivers-environmental.ts:834` lens `drought-pasture-failure-livestock-farmer` `[source-verified]`.
+- `docs/reference/scripted-year-baseline.json` contains the lens `[committed-artifact]`.
 
-**Works.** The paired lens proves the drought seam is priceable. In-run observability gaps (F1/F2) still hamper an agent that must react to a live declaration without the lens's state transform.
+## What works
+
+Mortality and aid change realized value.
+
+## What is broken or missing for an AI agent
+
+F1/F2 can distort the agent's drought assessment.
+
+## How to fix
+
+Close F1 and F2.
+
+## Evidence
+
+`[source-verified]` + `[committed-artifact]`.

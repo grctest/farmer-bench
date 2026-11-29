@@ -1,23 +1,41 @@
-# Stage 5 — Timing — price-forecast marketer farmer
+# Stage 5 — Timing (price-forecast marketer farmer)
 
-**Stage verdict: Partially functional.**
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+## Scope
+`manage_markets action=enable`, Night `advanceMarketRhythmNight`, `stepMarketPrices`, `seasonalMarketFactor`: opt-in, once-per-year report steps, report/crop mapping, shocks, competitor effects, alerts before sale.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `manage_markets action=enable` | action, opt-in flag | marketRhythmToolEntries | persists rhythm opt-in state | `advanceMarketRhythmNight` reads opt-in | report state observable | source-verified |
-| Night `advanceMarketRhythmNight` / `stepMarketPrices` | engine | called from finance-system Night order | once-per-year report steps move prices via `seasonalMarketFactor` | market state persisted across ticks and years | report alerts before sale | source-verified |
-| `supplyShockReadContext` | read context | supply-shocks.ts | computes input-cost multiplier only | no sale-price effect | shock severity observable | source-verified |
+| Gate | Evidence in current source | Class |
+|---|---|---|
+| Exposed | `manage_markets action=enable` at `market-rhythm.ts:24`; Night system registered. | source-verified |
+| Reachable | Opt-in state required for report steps. | source-verified |
+| Executed | `advanceMarketRhythmNight:83` calls `stepMarketPrices:460` using `seasonalMarketFactor:433`. | source-verified |
+| Effective | `createCompetitorSystem:159` and `supplyShockPriceMultiplier:109` affect market state; shock readout reports `salePriceEffect:'none'` (PFM-09). | source-verified |
+| Observable/recoverable | `buildObservation:2702` projects market-report state and enabling tools. | source-verified |
+| Settled/durable | Report application once per year; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Repeated Night steps bounded by opt-in/year markers; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
+- **Tool/action/schema:** `manage_markets(action=enable, crop?)`; Night rhythm system.
+- **Registration/availability:** `registry/market-rhythm.ts:20,24`; `TOOL_REGISTRY:579`.
+- **Handler:** rhythm opt-in handler.
+- **Engine mutation:** `market-rhythm.ts#advanceMarketRhythmNight:83`; `markets.ts#stepMarketPrices:460`, `#seasonalMarketFactor:433`; `competitor-arena.ts#createCompetitorSystem:159`; `supply-shocks.ts#supplyShockPriceMultiplier:109`.
+- **Scheduler/Night caller:** Night rhythm is the live step writer.
+- **Persisted state/invariants:** price profiles/report markers; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`; PFM-07 forecast projections fixed.
+- **Ledger/NAV:** no direct posting.
+- **Exact symbols:** `src/farmbench/engine/market-rhythm.ts:83,195`; `src/farmbench/engine/markets.ts:433,460`; `src/farmbench/engine/supply-shocks.ts:109`; `src/farmbench/engine/competitor-arena.ts:159`.
 
-Opt-in is state-derived and the Night caller applies report steps once per year; `seasonalMarketFactor` and competitor/supply-shock context move prices. Timing therefore works as a market mechanism, but nothing links a submitted forecast score to the decision to sell on a report day, and shocks are explicitly reported as input-cost only. PFM-09 is raised here.
+## Positive path
+Enable rhythm and pass a report day; assert one price step and an alert before sale.
+
+## Negative / guard path
+Read a supply shock; assert readout still reports no sale-price effect (PFM-09) despite a computed `priceMultiplier`.
 
 ## Findings raised in this stage
+PFM-09 (Low).
 
-- **PFM-09 (Low) — shock read reports `salePriceEffect:'none'`.**
+## Evidence caveat
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

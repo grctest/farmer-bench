@@ -1,23 +1,20 @@
 # Stage 4 — Harvest-grade gate
 
-**Verdict: Inconsistent: buffer at plant/kill, not at harvest.**
+## What the agent needs
 
-## Design intent
+Frost before harvest must downgrade grade and price through a real gate at settlement.
 
-`lat.md/crops.md#Yield and harvest` expects frost before harvest to downgrade grade and price.
+## What works
 
-## Traced caller chain
+- `frostHarvestGate` (`weather.ts:1217-...`) accepts `protectedBufferC` and adds it to forecast (`effectiveForecast = forecast + max(0, protectedBufferC)`, `:1235`), returning `qualityRisk` 0.4 severe / 0.15 mild with an override. [source-verified]
+- Harvest override risk is priced into lot value (`crop-completion.ts:2116-2168`). [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/information-programs.md`. [source-verified]
 
-`frostHarvestGate({cropId, forecastMinC, override})` (`weather.ts:1203`) at `registry-work-order-harvest.ts:442-448` and `registry-work-orders.ts:449-452`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] The gate can require an override and price risk into lot value (`crop-completion.ts:2116-2168`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `frostHarvestGate` accepts `protectedBufferC` but both call sites omit it; frost grade is a value haircut, not a visible grade downgrade; `frostDamagePct` absent from harvest report.
+- **C-03 (High):** the harvest work-order call sites `tools/registry-work-order-harvest.ts:442` and `tools/registry-work-orders.ts:449` call `frostHarvestGate` without `protectedBufferC`, while planting and kill apply `frostBufferC(field)`. A protected field is still graded as exposed at harvest. [source-verified]
+- **C-06 (Medium):** `frostQualityRisk` multiplies value (`crop-completion.ts:2116-2120,2167`) but grade derives from moisture/test weight (`:2230-2244`), and `frostDamagePct` is absent from the harvest report — no visible grade band or attribution. [source-verified]
 
 ## How to fix
 
-- Pass `frostBufferC(field)` at both harvest call sites; add a frost grade band and report the factor.
+Pass `frostBufferC(field)` at both harvest call sites; add a frost grade band and report the factor.

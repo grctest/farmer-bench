@@ -1,32 +1,33 @@
-# Stage — Inventory, delivery and lot creation (flower_seed_and_plugs)
+# Stage — Inventory, delivery and lot creation — Flower seed and plug SKUs — Fully functional
 
-`mintOrderedSeedLot` creates a uniquely identified lot with persisted quantity, crop identity and price; cancellation rolls back; `inputOrdersInTransitCents` reconciles cash.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Lot creation | input-market.ts#mintOrderedSeedLot | source-verified | present |
-| Cancel | #cancelInputOrder rolls back | source-verified | present |
-| Reconciliation | #inputOrdersInTransitCents | source-verified | present |
+| Unique ordered seed lot minted on delivery | SV | `input-market.ts#mintOrderedSeedLot:477` | PASS |
+| In-transit cash reconciles | SV | `input-market.ts#inputOrdersInTransitCents` | PASS |
+| Cancel rolls back without minting | SV | `input-market.ts#cancelInputOrder` | PASS |
+| Lot carries crop identity for plant order | SV | `productId seed-<cropId>; registry-work-order-planting.ts:905-914` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `order_input`, `cancel_input_order` (if exposed).
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Delivery mints lot; cancel posts nothing.
-- **Engine mutation:** Inventory lot with crop identity.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Lot identity disclosed.
-- **Ledger/NAV:** Deposit only once; no double-post.
+- **Tool**: `order_input`, cancel path, delivery Night system.
+- **Schema**: orderId becomes lotKey; quantity/price/identity persisted from order.
+- **Availability**: Cancellation available while in transit with a specific code.
+- **Handler**: Delivery calls `mintOrderedSeedLot` once per order; cancellation refunds deposit.
+- **Mutation**: Inventory lot persisted with unique lotKey; no lot on cancelled order.
+- **Night**: Delivery due orders processed in the Night path.
+- **State**: Lot quantity, productId and value persist; id uniqueness guarded.
+- **Observation**: Inventory and on-order views disclose lot identity and value.
+- **Ledger**: One cash-on-delivery posting; cancellation refunds once.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

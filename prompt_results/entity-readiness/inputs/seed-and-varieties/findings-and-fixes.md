@@ -1,40 +1,41 @@
 # Findings and fixes — `seed-* / variety ids`
 
-Severity: **Critical** core-loop/money-mint/harness crash; **High** advertised capability dead or materially misleading; **Medium** partial mechanic/hidden state/agent friction; **Low** localized drift. Every finding has an exact fix and a positive/negative regression pair.
+Severity: **Critical** core-loop/money-mint/harness crash; **High** advertised capability dead or materially misleading; **Medium** partial mechanic/hidden state/agent friction; **Low** localized drift. Every finding was re-checked against current source on this re-run.
 
-## F-01 — Prompt SKU count stale (Low)
+## F-01 — Prompt catalog counts stale (Low)
 
-`seed.json` contains **17** `seed-*` SKUs, not 15; the two extras are `seed-cut_flowers` and `seed-sunflower_flowers` (source-counted).
-- **Fix.** Update the prompt/design note to 17 and note the two flower SKUs.
-- **Positive regression.** Catalog lint reports 17 seed products.
-- **Negative regression.** No SKU silently dropped from the count assertion.
+`seed.json` contains **17** `seed-*` SKUs, not 15 (extras: `seed-cut_flowers`, `seed-sunflower_flowers`). `varieties.json` contains **13** variety rows, not nine, and engine `VARIETIES` has 13 rows. **Evidence: source-verified by direct count.**
+- **Fix.** Update the prompt/design note to 17 SKUs and 13 catalog variety ids; list the two flower SKUs.
+- **Positive regression.** Catalog lint reports 17 seed products and 13 variety rows.
+- **Negative regression.** No SKU/variety silently dropped from a count assertion.
 
 ## F-02 — Population not fully persisted into stand (Medium)
 
-Stale audit claimed `seedPopulationForCrop` was called only for canola at crop-completion.ts:943 and `createCropStand` had no population input. **Current source:** a live plant-order caller computes `effectiveSeedsPerAcre` and an out-of-band warning (registry-work-order-planting.ts:796-806), and a public read tool reports band/planted/final stand (registry/w3-read-tools.ts:380-392). The persisted `CropStand` still stores only `populationFactor` and a canola-only `targetPlantsPerAcre` (crop-completion.ts:1025-1028), so the catalog population row does not fully reach stand state. Downgraded High → Medium and marked partially resolved.
-- **Fix.** Thread a generic planted/final population into `CropStandInput` (phenology.ts:254) at crop-completion.ts:1012 and crop-zones.ts:497 and use it in emergence/yield.
+Plant-order computes `effectiveSeedsPerAcre` and warns out-of-band (registry-work-order-planting.ts:793-809) and a public read tool reports band/planted/final stand (registry/w3-read-tools.ts:350-392), but the persisted `CropStand` stores only `populationFactor` and a canola-only `targetPlantsPerAcre` (crop-completion.ts:965-968; phenology.ts:164,186). The catalog population row does not fully reach stand state. **Evidence: source-verified.** Previously High; downgraded to Medium and marked partially resolved.
+- **Fix.** Thread a generic planted/final population into `CropStandInput` (phenology.ts:261) at crop-completion.ts:965 and crop-zones.ts:506, and use it in emergence/yield.
 - **Positive regression.** Two rates produce distinct persisted stand populations and yields.
 - **Negative regression.** Out-of-band rates are rejected or visibly discounted rather than warned only.
 
 ## F-03 — `realism/seed_skus.json` is a stub (Medium)
 
-The file contains one boolean rule (`seed_skus_rule_1`, value true), no SKU rows; it is not a live population authority.
+The file carries one boolean rule (`seed_skus_rule_1`, value true) and no SKU rows; it is not a live population authority. **Evidence: source-verified.**
 - **Fix.** Populate it with the 17 SKUs and validated populations, or delete it if it is not an authority.
 - **Positive regression.** Loader rejects a catalog SKU absent from the realism table.
 - **Negative regression.** No silent fallback to a default population.
 
 ## F-04 — Variety coverage incomplete (Medium)
 
-`varieties.json` has 9 rows covering 7 crops and engine `VARIETIES` has 13 rows covering corn/corn_early/soybean/oats/winter_wheat/sorghum/sunflower/canola; flower crops `cut_flowers`/`sunflower_flowers` have no variety row in either source.
+`CROP_IDS` (catalog/schemas.ts:43) has 17 entries. Union of engine `VARIETIES` and catalog `varieties.json` leaves `pumpkin`, `dry_bean`, `barley`, `sugar_beet` and `cover_mix` with no variety row. **Evidence: source-verified.** The historical "flower crops have no variety" portion is closed (catalog now has two rows each for `cut_flowers` and `sunflower_flowers`).
 - **Fix.** Add at least one catalog and one engine variety per `CROP_IDS` entry, or publish the uncovered set in `provenanceGaps`.
 - **Positive regression.** `rankVarietiesCanonical` returns a row for every crop.
 - **Negative regression.** Uncovered crops disclose the gap instead of an empty list.
 
 ## Resolved / now-fixed (verified this re-run)
 
-**Partially resolved:** the stale 'population never leaves the catalog' finding is now partly closed by `registry-work-order-planting.ts:796-806` (live out-of-band warning) and `registry/w3-read-tools.ts:380-392` (public population read tool). The persisted-stand half remains open (F-02).
-**Confirmed live:** ordering, integer quantity, supplier lead, deposit, delivery, lot creation, crop-identity gate and at-most-once seed consumption were re-verified and remain closed.
+- **Flower variety coverage: RESOLVED.** Catalog variety rows now exist for `cut_flowers` and `sunflower_flowers`; the prior "no flower variety in either source" claim no longer reproduces.
+- **"Population never leaves the catalog": PARTIALLY RESOLVED** by the live plant-order warning and public read tool; persisted-stand half remains open (F-02).
+- Ordering, integer quantity, supplier lead, deposit, delivery, lot creation, crop-identity gate and at-most-once seed consumption re-verified live and closed.
 
 ## Non-findings (source-verified PASS)
 
-Where the stage bodies show no open finding, the applicable gates pass in current source: single registry entry, closed schemas, phase gating, at-most-once ledger posting, non-destructive rejections, live settlement/Night paths, observation and invariant coverage. No money-mint or harness-crash path was found in the audited seam.
+Single registry entry, closed schemas, phase gating, at-most-once ledger posting, non-destructive rejections, live settlement/Night paths, observation and invariant coverage; no money-mint or harness-crash path in the audited seam.

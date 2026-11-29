@@ -1,32 +1,21 @@
-# Stage 4 — Pollination — honey farmer
+# Pollination — honey farmer
 
-**Verdict: Fully functional. Evidence: source-verified.**
-
-`manage_bees offers/accept_contract/inspect_contracts` must trace offer discovery, `hiveCount`/`effectiveHives`/`requiredHivesPerAcre`, reserved colonies, field seams, windows, delivery evidence and booking-fee/revenue settlement.
+**Verdict: Fully functional for technical pollination — economics unproven (HNY-01).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol / action | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Exposed | `manage_bees offers/accept_contract/inspect_contracts` | `tools/livestock/registry-apiary-contracts.ts` | source-verified |
-| Engine | `engine/bees.ts#pollinationFactor`, `#effectiveHives`, `#requiredHivesPerAcre` | live crop-completion/observation callers (`crop-completion.ts:2129`) | source-verified |
-| Settlement | `engine/bees.ts:1525,1556,1574` | `settlementKind: 'delivery' | 'booking'`, booking fee note when no hives delivered | source-verified |
-| Disclosure | `inspect_contracts` returns raw contracts (`:227–232`) | includes `settlementKind` | source-verified (HNY-05 resolved) |
-| Invariant | `engine/state/invariants-livestock.ts#assertApiaryContracts` | `:543,571` | source-verified |
+| Exposed | `manage_bees offers/accept_contract/inspect_contracts` | contract registry live | source-verified |
+| Hives | `hiveCount`, `effectiveHives:672`, `requiredHivesPerAcre:539`, reserved colonies | live | source-verified |
+| Windows | contract windows, field seams, delivery evidence | live | source-verified |
+| Settlement | `settlementKind` (`bees.ts:304,1537,1575`) disclosed by `inspect_contracts:227` | HNY-05 resolved | source-verified |
+| Standing | missed-contract standing effects | live | source-verified |
 
 ## Trace
 
-- **Exposed / reachable:** offers require catalog colony config; contracts require accepted standing.
-- **Executed / effective:** reserved colonies and field seams consumed; missed contracts affect standing; delivery vs booking economics derived from persisted evidence.
-- **Observable / recoverable:** `inspect_contracts` now exposes settlement kind; rejections name enabling tools.
-- **Settled / durable:** booking fee or revenue posts once; invariant holds.
-- **Repeatable:** second contract cycle works.
-
-## What works
-Both stale gaps are fixed: settlement kind is visible in contract rows, and capacity ceilings are published.
-
-## What is broken or missing
-No active finding at this stage.
+Offer discovery, hive reservation, contract windows and settlement kind are live and observable; the prior settlement-kind gap is resolved (HNY-05). No profitability claim (HNY-01).
 
 ## How to fix
-None required.
+
+Add apiary-only seed drivers.

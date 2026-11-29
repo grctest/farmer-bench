@@ -1,30 +1,19 @@
-# Stage 5 — Wind-chill danger: do dangerous thresholds surface before losses?
+# Stage 5 — Wind-chill danger
 
-Purpose: verify `coldStressIndex`/`stressIsDangerous` reach the agent and the tick. **Verdict: thresholds real; relief factors duplicated.**
+**Verdict: Danger is live; shelter factors are duplicated literals.**
 
 ## Design intent
 
-`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/weather.md#Daily weather`:7.
-
-## Source verification
-
-- `livestock-tick.ts:205-216` computes `coldStressIndex(tMinC, windMs)`, checks `stressIsDangerous(windChillC, 'cold')`, and adds a health/mortality penalty with inline wind-cut literals 0.1/0.35/0.6 (M5) `[source-verified]`.
-- `shelterThermalRelief` publishes matching cold factors (`livestock-ration.ts:963-1004`) `[source-verified]`.
-- `get_herd_status` weather is regime-blind (H2) `[source-verified]`.
+`lat.md/nutrient-herd-detail.md#Body condition and hazards` expects dangerous wind-chill thresholds to surface before losses; `COLD_DANGER_WINDCHILL_C = -12`.
 
 ## What works
 
-Dangerous wind-chill is detected and produces real health/mortality effects in the tick, with shelter reducing the added penalty.
+- [source-verified] `coldStressIndex` and `stressIsDangerous` (`livestock-depth.ts`) compute wind-chill; `livestock-tick.ts:203-220` raises thermal health penalty and mortality proportional to `(tMinC - windChillC)` with shelter reduction.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M5:** two authorities for shelter wind-cut factors can drift `[source-verified]`.
-- **H2:** the agent's warning can be computed from neutral weather, understating danger in a cool regime `[source-verified]`.
+- [source-verified] Wind-cut factors (barn 0.1 / shelter 0.35 / windbreak 0.6) are hard-coded in `livestock-tick.ts:205-216`, duplicating `shelterThermalRelief(...).coldFactor` (`livestock-ration.ts:963-1004`) (M5). They agree today but are two authorities.
 
 ## How to fix
 
-Use `shelterThermalRelief(...).coldFactor` and share regime-aware weather. See `findings-and-fixes.md` M5, H2.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Call `shelterThermalRelief(herd.shelterKind).coldFactor` in `thermalReserveForHerd` instead of the inline switch.

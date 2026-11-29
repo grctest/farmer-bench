@@ -1,16 +1,9 @@
-# Stage 03 — Night failure and notices (gate)
+# Stage 3 — Night failure and notices (`gate`)
 
-**Intent.** Night overdue failure risk mutates state and publishes specific notices.
+**Verdict: Partially functional** (failure live; notices incomplete). Evidence **source-verified**; runtime not re-probed.
 
-| Gate | Current source | Result |
-|---|---|---|
-| Caller | `automation.ts#runNightAutomations` line 385 -> `advanceInfrastructureNight` | Pass |
-| Risk | `infrastructure-assets.ts` 1402-1429: `min(0.9, ((100-c)/100)*0.2 + overdue*0.002)`, seed stream `infrastructure-night:<year>:<id>` | Pass |
-| State change | `failed`+date stamps, `conditionPct = max(0,c-15)`, service derates | Pass |
-| Notices | `INFRASTRUCTURE_FAILED` (with ids + enabling tool), `INFRASTRUCTURE_FAILED_GATE`, `INFRASTRUCTURE_INSPECTION_DUE` | Pass/F-04 |
-| Observation | `noticeEnablingTool` maps only `INFRASTRUCTURE_FAILED` | F-04 |
-| NAV | `failed` moves the single NAV bucket once | Pass |
+**Evidence matrix**: Night caller — `automation.ts:22,385` → `advanceInfrastructureNight` (`infrastructure-assets.ts:1644-1746`): Pass. Effective — risk `min(0.9, ((100−c)/100)×0.2 + overdue×0.002)`, loss `max(0,c−15)`: Pass. Observable — `INFRASTRUCTURE_FAILED*`/`INFRASTRUCTURE_INSPECTION_DUE`: Partial (GAT-04/05).
 
-**Evidence matrix:** Night caller [source-verified Pass]; formula + 15 loss [source-verified Pass]; notice codes 1457-1494 [source-verified Pass]; enablement map gap (observe-alerts.ts 2214-2315) [source-verified F-04].
+**Complete trace**: no public tool (Night-only) → engine draws seed `machinery`/`infrastructure-night:<year>:<id>` for uninspected overdue assets, stamps failure and reduces condition by 15 → `assertInfrastructureState` validates failure dates → notices via `uniqueNoticeId` carry `failedAssetIds`/`enablingTool` in state, but `buildObservation` resolves only `NOTICE_TOOL_BY_CODE` (`observe-views.ts:2760`), missing `INFRASTRUCTURE_INSPECTION_DUE` and `INFRASTRUCTURE_FAILED_GATE` → due notice repeats nightly from day 140 → no cash posting; NAV reduced once via the live pricer; theft exposure rises via the live `theftExposureFactor`. Exact symbols: `advanceInfrastructureNight`, `infrastructureFailureCode`, `uniqueNoticeId`, `noticeEnablingTool`.
 
-**Findings:** F-04 (Medium). No silent failure: the failing draw mutates condition and stamps failure. **Regression:** + overdue uninspected gate fails at Night, loses 15, offers repair; - inspected/pre-due asset skipped; no double stamp.
+**Findings**: GAT-04, GAT-05 (Medium each).

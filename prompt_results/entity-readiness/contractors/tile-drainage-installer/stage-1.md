@@ -1,43 +1,25 @@
 # Stage 1: Identity, service ID and discovery
 
-This document audits the **identity, service id and discovery** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+Verify the service id, published constants and exactly one provider-visible registry entry with a complete schema.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## End-to-end trace (current source)
+## Complete trace
 
-| Trace field | Current source value | Evidence |
-|---|---|---|
-| Service id / operation | `CONTRACTOR_SERVICE_IDS` `contractor-capacity.ts:32-42` includes `tiling`; `opMap` `machinery.ts:2566-2577` maps to `till` | source-verified |
-| Constants | `BASE_RATE_CENTS.tiling=12000¢/acre (catalog base; dead in handler)` `:60-70`; `PEAK_WEEK.tiling=38` `:73-83`; `SEASON_SPREAD_WEEKS=3` `:86`; `BASE_POOL_CREW_DAYS.tiling=12` `:89-99` | source-verified |
-| Label | `CONTRACTOR_SERVICE_LABELS` `machinery.ts:430-440` and `contractor-capacity.ts:45-57` | source-verified |
-| Tools | `m machineryToolEntries` (`tools/registry/machinery.ts`) — `get_contractor_market` order 71.9, `hire_contractor` order 72, `cancel_contractor_booking` order 72.5; named exports at :3157-3164; no shadow registration | source-verified |
-| Schema | `TOOL_REGISTRY` wraps with generated closed schema via `withRequiredArgs`/`fallbackInputSchema` (`tools/registry.ts:255-269,587-631`); `hire_contractor` requires one of `service|operation` and one of `fieldId|field_id` (`:292-295`); `exportToolSchemas` `:802-861`; `providerVisibleTools` `:736-738` | source-verified |
-| Availability | `availableToolsForState` (`tools/registry.ts:714-733`) filters phase `M/A/E`, `hire_contractor` hidden when `externalLaborAllowed(state)` false (`engine/labour-management.ts:154`); read tools phase `*` | source-verified |
-| Quotes | `contractorMarketView` `machinery.ts:543-593` publishes nine weeks in both read tools (Q9); observation publishes eight (`observe-views.ts:3255+`) | source-verified |
-
-## Gate assessment
-
-All applicable gates pass on source evidence for this stage.
-
-**Stage verdict:** Fully functional (source-only)
+`contractor-capacity.ts` publishes `BASE_RATE_CENTS.tiling=12000`, `PEAK_WEEK.tiling=38`, `SEASON_SPREAD_WEEKS=3`, `BASE_POOL_CREW_DAYS.tiling=12` (`:60-99`). `machinery.ts#CONTRACTOR_SERVICES:400-410` and `CONTRACTOR_SERVICE_LABELS:413-423` carry the id/label; `hireContractorToolEntry` (`hire-contractor.ts:151-160`, order 72, domain machinery, phase M/A/E, `available: externalLaborAllowed`) and `getContractorMarketToolEntry` (`machinery.ts:1982-1988`) are exported and registered at `registry.ts:181`. `exportToolSchemas:807-819` emits both; `availableToolsForState:715-734` hides `hire_contractor` when external labour is disallowed. Exactly one entry per tool name.
 
 ## Evidence matrix
 
-| Claim | Symbol / artifact | Class |
-|---|---|---|
-| Service id / operation | `CONTRACTOR_SERVICE_IDS` | source-verified |
-| Constants | `BASE_RATE_CENTS.tiling=12000¢/acre (catalog base; dead in handler)` | source-verified |
-| Label | `CONTRACTOR_SERVICE_LABELS` | source-verified |
-| Tools | `m machineryToolEntries` | source-verified |
-| Schema | `TOOL_REGISTRY` | source-verified |
-| Availability | `availableToolsForState` | source-verified |
-| Quotes | `contractorMarketView` | source-verified |
+| Gate | Source symbol | What current source shows | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | `contractor-capacity.ts:60-99`; `machinery.ts:400-423`; `registry.ts:181,807-819` | One registry entry, state-derived constants | source-verified |
+| Reachable | `hire-contractor.ts:158`; `labour-management.ts:154-156`; `registry.ts:727-729` | available + phase M/A/E + external labour gate | source-verified |
+| Executed | `hireContractorToolEntry:151`; `getContractorMarketToolEntry:1982` | Tool entry exported and invoked | source-verified |
+| Effective | `bookContractor:352-415` | Constants are the values used | source-verified |
+| Observable and recoverable | `exportToolSchemas:807-819` | Schemas exported | source-verified |
+| Settled and durable | `SYSTEM_SET_CACHE` keyed by catalog | Registry cache keyed by catalog | source-verified |
+| Repeatable and economical | `contractorWeekQuote:309-342` | Same seed gives same quote | source-verified |
 
-## Findings raised by this stage
+## Stage verdict
 
-None.
-
-## Now-fixed / resolved (not current defects)
-
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+**Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.

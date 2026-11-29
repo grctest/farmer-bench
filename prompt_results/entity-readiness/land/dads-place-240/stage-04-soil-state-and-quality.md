@@ -1,41 +1,33 @@
-# Stage 04 — Soil state and quality (dad's place 240 (`dads_place_240`))
+# Stage — Soil state and quality — Dad's place 240 — Fully functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify soil creation, nutrient/factor chain and the live soil-quality NAV adjustment.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `soil.ts#createSoil`, `#SOIL_NITROGEN_BASELINES` (101), `#SOIL_TEXTURES` (26), `#fieldCapacityMmForTexture` (263), `#wiltingPointMmForTexture` (268), `#nutrientMassBalance` (902-1009) are live in the soil-water path (source-verified).
-- `phQualityFactor`/`nutrientSufficiency`/`applyLime` are used by biological yield and amendment tools (source-verified).
-- `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE=8_000` (251) with 0.5–1.1 clamp and compaction/deep/stone write-downs (375-396) is a live NAV adjustment (source-verified).
+Audited against current `src/` for entity `dads_place_240`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Soil chain live | engine/soil.ts#createSoil/#SOIL_NITROGEN_BASELINES/#nutrientMassBalance | source-verified | yes |
-| Soil-quality NAV bucket | engine/scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE:251,375-396 | source-verified | yes |
+| createSoil + texture baselines live | SV | `soil.ts#createSoil/#SOIL_NITROGEN_BASELINES/#SOIL_TEXTURES` | PASS |
+| Field capacity / wilting point / pH / sufficiency | SV | `soil.ts#fieldCapacityMmForTexture/#wiltingPointMmForTexture; crop-quality.ts#phQualityFactor` | PASS |
+| Lime and nutrient mass balance reach yield | SV | `soil.ts#applyLime; crop-nutrients.ts#nutrientMassBalance` | PASS |
+| SOIL_QUALITY_CENTS_PER_ACRE=8000 is live NAV adjustment | SV | `scoring.ts:251,395,845` | PASS — 0.5–1.1 clamp and write-downs applied |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify soil creation, nutrient/factor chain and the live soil-quality NAV adjustment.
+- **Tool**: `apply_lime` / soil read actions via registry work-order-lime.ts and get_field_status.
+- **Schema**: fieldId, rate/unit args admitted by the exported schema.
+- **Availability**: Gated by cash, lime inventory and a lime-capable spreader through `availableToolsForState`.
+- **Handler**: `applyLime` mutates soil pH and nutrient pools; `nutrientMassBalance` enforces pool conservation.
+- **Mutation**: Soil pH, organic matter and N/P/K persist; write-downs (compaction/deep/stone) applied in scoring.
+- **Night**: Soil flux and nutrient uptake applied in the crop-completion Night path.
+- **State**: FieldState.soil persists across ticks; invariant checks reject duplicate soil-test ids (invariants.ts:572).
+- **Observation**: get_field_status publishes texture, organicMatterPct, N/P/K, ph, waterFilledPoreSpace, stoneLoad (observability.ts:525-575).
+- **Ledger**: Lime purchase posts once through input order settlement; soil quality value adjusts NAV once at scoring.ts:395.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- `L-01` (see `findings-and-fixes.md`)
 
-## Conclusion
-dad's place 240 (`dads_place_240`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

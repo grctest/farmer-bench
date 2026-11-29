@@ -1,35 +1,37 @@
-# Stage 6 — Payroll Morale And Retention
+# Stage 6 — Payroll, morale and retention
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | pay_payroll once |
-| Reachable | PASS | payable reachable |
-| Executed | PASS | accrues once |
-| Effective | PARTIAL | cash via tool; premium quoted |
-| Observable/recoverable | PASS | morale observable |
-| Settled/durable | PARTIAL | payable persists |
-| Repeatable/economical | PARTIAL | profit unprobed |
+Scope: verify driver wages accrue once at the band, penalties/comp visible, per-diem genuinely absent, and no-show/quit leaves load recoverable. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `logistics` role; band 1700–3000¢; distinct from contractor hauling | `src/farmbench/catalog/data/labour/labour.json:17-19; src/farmbench/engine/labour-management.ts:139-146` | source-verified |
-| `noShowProbFor`, `rollInjury`, `resignationRisk`, `moraleBand` | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/labor-system.ts:184; src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
-| Driver state, freight/ledger survive tick and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Wage band | `ROLE_WAGE_BAND.logistics='logistics'` (`labour-management.ts:139-145`), validation (`tools/registry/labor.ts:431-469`) | source-verified | 1700–3000¢ with catalog |
+| Settlement | `settleWorkerPay` (`labor.ts:317-359`), Night accrual (`labor-system.ts:1053-1078`) | source-verified | payable only; cash via `pay_payroll` (LG-04) |
+| Penalties/comp | `payrollPenaltyCents`, `workersCompPremiumCents` | source-verified | quoted (LG-04) |
+| Per-diem | no per-diem ledger line exists | source-verified | genuine absence, as prompt expects |
+| Morale/retention | `moraleBand`, `resignationRisk` (`crew-morale.ts`) | source-verified | fatigue/late-pay attrition |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
-- **Handler.** `settleWorkerPay` (src/farmbench/engine/labor.ts:169); two-phase settlement (src/farmbench/engine/labor-system.ts:1052+). _[source-verified]_
-- **Per-diem.** No per-diem line exists in the ledger; the absence is genuine, not a hidden cost (source-verified). _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `pay_payroll`, `set_workers_comp` |
+| Registration / availability | labor-payroll registry |
+| Handler | `tools/registry/labor-payroll.ts` |
+| Engine mutation | Night accrues payable; withhold on failed critical review |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | morale/wage published; payroll notices named |
+| Ledger/NAV settlement | one wages line per `pay_payroll`; no per-diem line |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Wages post once; per-diem is genuinely absent; two-phase settlement documented (LG-04).
+LG-04 (Medium), LG-01 (Low). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: one `pay_payroll` call moves payable to cash exactly once.
+- Negative: second call with zero payable posts no cash; no per-diem line appears.
+- Probe status: **not run**.

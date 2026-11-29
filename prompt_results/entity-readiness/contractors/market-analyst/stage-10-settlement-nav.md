@@ -1,25 +1,46 @@
-# Stage 10: Settlement, ledger and NAV — market analyst
+# Stage 10: Settlement, ledger and NAV
 
-**Stage verdict: Fully functional.** The fee posts once through a balanced ledger entry and survives ticks and the year boundary.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot(signalRef)`. |
+| Exported schema | No caller-set amounts; fee and multiplier rule-derived. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | Fee posts once via `postLedgerEntry` (:544-563); `sell_spot` posts the settled lot price with bounded multiplier (:568-575). |
+| Engine mutation | Balanced ledger entries; cash from `accountBalanceCents`. |
+| Scheduler / Night caller | Night delivers signal; no fee re-charge. |
+| Persisted state / invariants | Ledger + signals survive ticks/year. |
+| Observation / alert | `advicePriceMultiplier` echoed in `sell_spot` result (:759). |
+| Ledger / NAV settlement | `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav`/`#scoreFarmRun`. |
+| Exact source symbols | `info-advice.ts:544-563`; `markets-tool-sell-spot.ts:568-575,759`. |
+
+## Stage-specific reality
+
+The 50,000¢ fee posts once through a balanced entry and cash/NAV reflect it at the same tick. A fresh price signal changes the settled sale only inside the 100 bps cap and the applied multiplier is echoed. Non-price advice posts no sale effect (MA-01). The fee survives `runTick` and the year boundary; no second path recharges the same report.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Single posting | `src/farmbench/tools/registry/info-advice.ts:512-531` | source-verified | debit `professional_fees`, credit `cash`, once per deduped read |
-| Cash from ledger | `src/farmbench/tools/registry/info-advice.ts:549-552` | source-verified | `accountBalanceCents(ledger,'cash')`, not caller cash |
-| NAV/scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun / ledger.ts` | source-verified | the debit reduces cash and therefore NAV |
+| Fee posts once | `info-advice.ts:544-563` | source-verified | full |
+| Price signal bounded and echoed | `sell-spot:568-575,759` | source-verified | full |
+| Non-price advice no settlement | `market-advice.ts:438-455` | source-verified | partial — MA-01 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Mutation: fidelity chain `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate(1, flags)` (`:430-454`) → `adviceObservation` (`:482-487`); fee via `postLedgerEntry` (`:512-531`); cash from `accountBalanceCents(ledger,'cash')` (`:551`); `chargeAdviceHours` (`:545-555`); persisted `AdviceRead` + `adviceRequestKeys`/`pendingAdviceRequests` (`:557-581`).
-- Night: `advanceAdviceNight` (`src/farmbench/engine/market-advice.ts:318-397`) resolves due requests into `deliveredSignals`/`lastPriceSignal`, called from `src/farmbench/engine/finance-system.ts:146` inside `runTick` (`src/farmbench/engine/tick.ts:99-104`).
-- Dedupe key prevents a second charge for the same source/topic/day across the year boundary.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- **MA-01 (High)** — Non-price advice has no settlement effect.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Fee settlement is single-post and durable; only price advice reaches NAV.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

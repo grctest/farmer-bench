@@ -1,44 +1,44 @@
-# Stage 7: Profit — colostrum-and-neonatal farmer
+# Stage 7: Profit — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Not verifiable from source (no fixed-seed 365-day persona run), with Medium CN-D for the unpriced intervention.
+Not verifiable
 
-## Scope
+## Scope and gates
 
-Compare timely, missed, poisoned and unassisted births through surviving productive head, treatment cost, withdrawals, cash and NAV.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Treatment cost fields exist elsewhere; colostrum has none | source-verified |
-| Reachable | Colostrum/copper/assist paths live | source-verified |
-| Executed | Survival and withdrawal mutations wired | source-verified |
-| Effective | Sale/NAV consume persisted survival and withdrawal state | source-verified |
-| Observable | Status/alerts disclose state | source-verified |
-| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
-| Repeatable | No neonatal lens | source-verified / not re-probed |
+| Exposed | Sale/outlet + NAV tools present | source-verified |
+| Reachable | Sale gates from persisted withdrawal/health | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Treatment cost/withdrawal traced; colostrum cost absent (CN-D) | source-verified |
+| Observable | Ledger/NAV reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No neonatal lens | committed-artifact |
 
-## Positive path (proposed, not executed)
+## Trace (source-verified)
 
-A timely-care arm shows a positive surviving-head/NAV delta over a missed-care control on a profitable fixed seed.
+Timely/missed/poisoned/unassisted birth economics were traced through surviving productive head, treatment cost, withdrawals, cash and NAV but not measured; colostrum itself has no cash trace (CN-D) and no paired lens exists (CN-G).
+
+## Positive path
+
+A neonatal lens would show a positive survival/NAV delta for timely care.
 
 ## Negative / guard path
 
-**CN-D:** colostrum feeding has no debit, so its margin is overstated; **CN-G:** no counterfactual. Reference baseline is **committed-artifact** only.
+A missed-care arm shows a non-positive delta and fails closed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState
-- docs/reference/scripted-year-baseline.json (committed-artifact)
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#scoreFarmRun`
+- `engine/state/invariants.ts#assertStateInvariants`
+- `runner/scenario-library.ts#V6_PERSONA_LENS_IDS`
+
+## Stage finding
+
+**CN-D (Medium), CN-G (Low):** no colostrum cost; no lens.
 
 ## Evidence labels
 
-Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **CN-D (Medium):** unpriced colostrum intervention.
-- **CN-G (Low):** no counterfactual.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

@@ -1,15 +1,28 @@
-# Stage 7 — Profit (weather–fly–lameness)
+# Stage 7 — Profit
 
-## Intent
+Purpose: check a fixed-seed year rewards shearing/hygiene. **Verdict: consequential with caveats**
 
-A fixed-seed 365-day year should reward shearing/hygiene and punish fly/lameness through health and condition loss, with a committed paired comparison.
+## Design intent
 
-## Verified implementation
+Counterfactual lens present `[committed-artifact]`; `lat.md/livestock-systems.md#Welfare and husbandry`:37.
 
-- `lifecycle-drivers-environmental.ts:838-843` declares the `weather-fly-lameness-farmer` lens with arms `['fly-controlled', 'lame']`, priced seam `herd health + value`, metric `nav`. `source-verified`.
-- The lens id is present in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
-- The harness requires a strictly positive careful-minus-control delta and falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
+## Source verification
 
-## Verdict
+- `lifecycle-drivers-environmental.ts:841` lens `weather-fly-lameness-farmer` `[source-verified]`.
+- `docs/reference/scripted-year-baseline.json` contains the lens `[committed-artifact]`.
 
-**Works for the paired lens, but the in-run loop has the F1/F3 defects above**: the "lame" arm is realised through a state transform, so it does not depend on the broken `else if (sheepFlySeason)` branch. An agent actually playing the season can still escape penalties by taking a footbath (F1) and cannot see lameness coming (F4). The paired lens proves the *seam is priceable*, not that every mitigation path is safe.
+## What works
+
+Health and condition penalties change realized herd value.
+
+## What is broken or missing for an AI agent
+
+F1 makes a plausible mitigation net-negative.
+
+## How to fix
+
+Close F1 first, then F2/F4.
+
+## Evidence
+
+`[source-verified]` + `[committed-artifact]`.

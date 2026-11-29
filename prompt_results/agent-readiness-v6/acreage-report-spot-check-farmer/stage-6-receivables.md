@@ -1,26 +1,18 @@
-# Stage 6: receivables
+# Stage 6: receivables (acreage-report spot-check, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| FSA pays cash at payment day | `postFsaArcPlc` | live on `FSA_PAYMENT_DAY` | balanced cash post once | Night | payment marker | notice | ledger once | programs.ts#postFsaArcPlc | source-verified |
-| Extended-program receivables valued with haircut | read/settlement | `fsaReceivableValuation` live | valued at rollover | Night | receivable seam | n/a | NAV | programs.ts#fsaReceivableValuation | source-verified |
-| Sequestration applied to net payment | `get_fsa_payment` | `fsaNetPaymentCents` live | net figure | n/a | n/a | readout | n/a | calibrated-finance.ts:318, fsa.ts:144 | source-verified |
-| Haircut provenance not surfaced | `get_fsa_payment` | no pending-balance/haircut fields | n/a | n/a | n/a | n/a | n/a | A-04 | source-verified |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Effective | `fsaReceivableValuation` | `engine/programs.ts:273` | haircut on pending balance | source-verified |
+| Effective | `fsaNetPaymentCents` | `engine/calibrated-finance.ts:318` | sequestration on gross | source-verified |
+| Settled | `grantReceiptsNight`, `settlementSweepsNight` | `engine/finance/transfers-night.ts`, `lending-night.ts` | due-year/day rollover, one payment per crop/year | source-verified |
+| Observable (gap) | haircut provenance | `engine/fsa.ts#fsaPaymentReadout` reports `signupWindowOpen` but no `receivableHaircutPct`/pending balance | A-04 | source-verified |
 
-## Complete source trace
+## Trace
 
-FSA ARC/PLC posts cash once on the payment day; extended-program receivables are valued with a published haircut and roll into NAV, while sequestration is applied by `fsaNetPaymentCents` in `fsaPaymentReadout`. The haircut is live on real pending balances, not merely quoted, but the readout does not expose `receivableHaircutPct` or the pending balance (A-04). No new structural defect beyond that Low finding.
+FSA cash settles at payment (`postFsaArcPlc`) while extended-program receivables are valued by `fsaReceivableValuation` and swept by `grantReceiptsNight`/`settlementSweepsNight`, with sequestration from `fsaNetPaymentCents`. Haircuts apply to real pending balances, not just quotes, and receivables roll over by due year/day into NAV. The payment readout does not expose the haircut percentage or pending balance (A-04, Low), so an auditor must read the engine helper to distinguish immediate cash from haircut receivables.
 
-## Stage findings
-
-- A-04: haircut provenance not surfaced in `get_fsa_payment`.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [A-04](../findings-and-fixes.md#a-04--receivable-haircut-is-live-but-its-provenance-is-not-surfaced-in-the-payment-readout).

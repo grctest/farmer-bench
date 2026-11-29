@@ -1,25 +1,30 @@
-# Stage 02 — Opening and eligibility
+# Stage 2 — Opening and eligibility — collateral and lien
 
-Verify pledge records a unique state marker with engine-derived value and rejected pledges post nothing. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Pledge requires a real machine/structure/lot, records one marker and computes headroom once; a duplicate pledge does not re-credit the base. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Pledge tool | finance-credit.ts:663-690 `pledge_collateral`: collateralId required, value from `resolveCollateralValueCents` | source-verified | state-derived |
-| Id marker | `COLLATERAL_PLEDGE_PREFIX` marker in `programsState.applications`, idempotent | source-verified | unique |
-| Rejection | missing/ineligible collateral returns `VALIDATION_ERROR`; no ledger post | source-verified | non-destructive |
+| Collateral must resolve to a real asset | source-verified | `finance-credit.ts#pledge_collateral:698-712` | present |
+| Duplicate pledge idempotent | source-verified | `lender.ts#recordCollateralPledge:508-514` | present |
+| No second borrowing-base credit | source-verified | funds keyed by collateral id | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `pledge_collateral` + alias `record_collateral_pledge`
-- **Reachable**: finance domain, eligible machine/structure/lot
-- **Executed**: handler records marker once
-- **Effective**: borrowing base headroom changes
-- **Observable**: status lists pledged ids
-- **Settled / durable**: marker survives ticks
-- **Repeatable**: second pledge idempotent
+| Gate | Trace |
+|---|---|
+| Public tool/action | `pledge_collateral` / alias `record_collateral_pledge` |
+| Exact schema | canonical keys present; alias tool key set incomplete (LIEN-04) |
+| Registration / availability | finance domain, M/A/E |
+| Handler | `resolveCollateralValueCents` then `recordCollateralPledge` |
+| Engine mutation | applications marker + collateral_value fund key |
+| Scheduler/Night caller | pending-pledge settlement |
+| Persisted state / invariants | pledge prefix uniqueness |
+| Observation / alert | `COLLATERAL_PLEDGED` notice |
+| Ledger / NAV settlement | headroom only, no cash post |
+| Exact source symbols | `pledge_collateral`, `recordCollateralPledge`, `resolveCollateralValueCents` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+LIEN-04 (schema gap on alias tool) applies to the alias path only.

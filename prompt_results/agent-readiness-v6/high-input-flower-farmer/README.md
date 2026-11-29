@@ -1,37 +1,33 @@
-# The high-input premium flower farmer — agentic-readiness audit (v6 re-run)
+# Audit index — The high-input premium flower farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No probe or live provider (no authorization) — runtime **not runtime-probed**. Evidence **source-verified**, **committed-artifact** or **historical**.
+**Overall verdict: Partially functional.** The premium input chain (transplants, protected structure/climate, irrigation/fertigation, pollination sensitivity, grading/cooling, florist contracts with shortfall) is live in source; one calibration gap remains (AUD-02). Economic viability and payback are **not verifiable** from source alone.
 
-## Overall verdict
+Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-- **Technical support: Partially functional.** Protected-culture, greenhouse-climate, irrigation/fertigation, scouting/beneficials, transplant establishment (now fixed), flowering-stage repeat cuts, flower grade with `GRADE_DISCOUNTS`, value-added lines, and `florist_direct` sale with standing/caller-price gates are present. Missing: flower-specific pollination seam, flower heat rule, cull outlet, and flower NAV bucket; no runtime replay.
-- **Economic viability: Not verifiable.** Capital/energy/pollimation/cooling costs and premium revenue cannot be reconciled without a fixed-seed run; all flower catalog magnitudes are `estimate`/`low` (committed-artifact), so payback is unproven.
+## Stage index
 
-## Premise correction (source-verified)
-
-Flowers are implemented; the prompt's "no flower crop grade/pollination/contract" premise is stale. `lat.md/flowers.md` is the design map; `CHANGELOG.md:7` records the addition.
-
-## Severity counts — Critical 0, High 2, Medium 2, Low 0
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | Focus | Stage verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Transplants | Functional (source-only) | [stage-2-transplants.md](stage-2-transplants.md) |
-| 3 Protection and climate | Partially functional | [stage-3-protection-and-climate.md](stage-3-protection-and-climate.md) |
-| 4 Irrigation and fertility | Partially functional | [stage-4-irrigation-and-fertility.md](stage-4-irrigation-and-fertility.md) |
-| 5 Bloom pollination | Partially functional | [stage-5-bloom-pollination.md](stage-5-bloom-pollination.md) |
-| 6 Premium cutting and grading | Partially functional | [stage-6-premium-cutting-and-grading.md](stage-6-premium-cutting-and-grading.md) |
-| 7 Cooling and florist contracts | Partially functional | [stage-7-cooling-and-florist-contracts.md](stage-7-cooling-and-florist-contracts.md) |
-| 8 Profit and payback | Not verifiable | [stage-8-profit-and-payback.md](stage-8-profit-and-payback.md) |
+| [1 — Orientation](stage-1-orientation.md) | structure/climate/field/observation | Supported |
+| [2 — Transplants](stage-2-transplants.md) | compatibility, batch expiry, one-time use | Supported (HI-04 resolved) |
+| [3 — Protection and climate](stage-3-protection-and-climate.md) | capital, night energy, humidity, faults | Supported |
+| [4 — Irrigation and fertility](stage-4-irrigation-and-fertility.md) | water/fert charges reach quality/yield | Supported (AUD-02 caveat) |
+| [5 — Bloom pollination](stage-5-bloom-pollination.md) | hive sensitivity, bloom-spray risk | Supported (HI-05 resolved) |
+| [6 — Premium cutting and grading](stage-6-premium-cutting-and-grading.md) | grade, cool, shelf life | Supported |
+| [7 — Cooling and florist contracts](stage-7-cooling-and-florist-contracts.md) | standing, slots, IP/identity, receivables | Supported (AUD-03 resolved) |
+| [8 — Profit and payback](stage-8-profit-and-payback.md) | capital/energy payback, year rollover | Source-supported; economics unverifiable |
 
-## Top open issues
+## Findings summary
 
-1. **AUD-01 (High):** prompt premise denies the implemented enterprise.
-2. **HI-06 (High):** no cull outlet for lower-grade stems.
-3. **HI-05 (Medium):** rented bloom hives affect yield only via generic factor; no flower pollination seam.
+- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup` / `FLOWERING_HEAT_RULES`, so tuned climate inputs reach flower grade only via generic weights.
+- **AUD-01 — Low** (not a source defect): prompt premise "no premium flower enterprise / grade table / pollination / contract" is stale.
 
-Now-fixed: **HI-04** (flower transplants live), **AUD-03** (`sell_direct` standing block live).
+## Now-fixed since the prior audit (do not re-report)
+
+- **HI-05** flower pollination — flower ids now in `CROP_POLLINATION` (`engine/bees.ts:534-535`) feed live `pollinationFactor`/`requiredHivesPerAcre`; `bloomSprayHiveRisk` (`:554`) keys on `pollinationSensitivity`, covering flowers.
+- **HI-06** cull outlet — `flower_cull` channel (`markets.json:108-122`).
+- **HI-04** flower transplants — flower ids in `TRANSPLANT_CROPS`.
+- **AUD-03** buyer standing — `buyerStandingBlock` (`market-channels.ts:359`).
+- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

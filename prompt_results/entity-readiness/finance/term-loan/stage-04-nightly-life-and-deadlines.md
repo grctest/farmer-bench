@@ -1,42 +1,27 @@
-# Stage 4: Nightly life and deadlines — `term loan`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 4 — Nightly life and deadlines
 
-`finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward.
-## Gate classification
+**Entity:** `term loan` · **Verdict: Functional (TL-04 resolved)**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | partial | source-verified | See trace/evidence matrix. |
-| Reachable | partial | source-verified | See trace/evidence matrix. |
-| Executed | partial | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** TL-04.
-## Complete trace
+## Full trace
+| Trace element | Source symbol / location | Class |
+|---|---|---|
+| Scheduler / Night caller | `finance/lending-night.ts#interestAccrualNight:64-102`, `runTick` | source-verified |
+| Engine mutation | `accrueTermLoanInterest`, `serviceDueTermLoans` (`:86,88`) | source-verified |
+| Disbursement settlement | `settleDueCreditDisbursements` (`:89`) | source-verified |
+| Horizon guard | `finance-credit.ts:308-325` | source-verified |
+| Persisted state / invariants | `finance.termLoans`, ledger pairs | source-verified |
 
-| Dimension | Current-source detail |
-|---|---|
-| Public tool / action + schema | Night lifecycle via `finance/lending-night.ts`, `finance/insurance-night.ts`, `financial-lifecycle.ts`. |
-| Registration and availability predicate | Night pass runs on every tick. |
-| Handler | Accrual, premium decay, notice and payment days from persisted state. |
-| Engine mutation | Posts interest/fees/fines with specific day codes and notices. |
-| Scheduler / Night caller | `runTick` → Night systems. |
-| Persisted state and invariants | Deadlines/notice days persisted; invariant guard holds. |
-| Observation / alert | Notices and upcoming obligations disclosed. |
-| Ledger / NAV settlement | Posts once per due day. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Nightly term accrual and service | `lending-night.ts:86,88` | source-verified | Executed | PASS |
+| Due-loan servicing posts once | `serviceDueTermLoans` | source-verified | Settled | PASS |
+| No post-horizon disbursement | `finance-credit.ts:308-325` | source-verified | Effective | PASS (TL-04 resolved) |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Identity/terms for `term loan` | source-verified | `term loan` is a collateral-backed amortising obligation whose terms come from `issueTermLoan`, `refinance_loan` and `creditDecision`; covenants live in `lender.ts#LENDER_COVENANTS` with `COVENANT_CHECK_DAY = 306`. | present |
-| Opening/pricing/night for `term loan` | source-verified | `issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock. Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label. `finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward. | present |
-| Observation for `term loan` | source-verified | `get_credit_status` and `buildObservation` disclose principal, rate, next payment, collateral and enabling tool. | present |
-| Night lifecycle runs from clock and persisted state | source-verified | engine/finance/lending-night.ts; engine/finance/insurance-night.ts; engine/financial-lifecycle.ts | present (see findings) |
-## Stage verdict
+**Gates:** all PASS.
 
-**Partially functional** — technical support and economics reported separately; no runtime-success claim.
+**Findings:** None open. TL-04 (was Medium) **resolved**.
+
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

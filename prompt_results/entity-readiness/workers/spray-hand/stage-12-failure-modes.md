@@ -1,32 +1,27 @@
-# Stage 12 — Failure Modes
+# Stage 12: Failure modes — Spray hand
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | guards once |
-| Reachable | PASS | reachable |
-| Executed | PASS | specific codes |
-| Effective | PARTIAL | no mint in source |
-| Observable/recoverable | PASS | codes specific |
-| Settled/durable | PASS | state intact |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` gate binding/execution | `src/farmbench/engine/scheduler/index.ts:338-340,372-377` | source-verified |
-| `PPE_PROFILES`, `LABOUR_FILING_IDS`, `heatInjuryFactor` live | `src/farmbench/engine/labour-compliance.ts:20,132; src/farmbench/engine/safety-system.ts:73` | source-verified |
-| Label/PHI/REI/plant-back/buffer via spray-ticket terms and application-constraints | `src/farmbench/engine/spray-ticket-terms.ts; src/farmbench/engine/application-constraints.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Four named failures | Label violation (`LABEL_VIOLATION` in `field-work.ts:218`), over-application (efficacy/resistance in ticket terms), drift complaint (`community.ts#recordNeighbourComplaint`), missed REI (`scheduler/index.ts`/`work-windows.ts` gate). | source-verified | pass |
+| Safe rollback | Rejections occur before chemical consumption; failed review withholds pay (`labor-system.ts#failedReviewWithholdingCents`). | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Handler.** Label violation, uncalibrated over-application, drift complaint, missed REI guards. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Named guards have specific codes; recovery through public tools unprobed.
+Guards fail safely; recovery is through public tools (re-spray, file/respond_to_complaint, replace worker).

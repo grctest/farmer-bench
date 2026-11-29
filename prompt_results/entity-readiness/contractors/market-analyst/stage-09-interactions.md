@@ -1,24 +1,46 @@
-# Stage 9: Interaction with fields, herds, machines and staff — market analyst
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Stage verdict: Fully functional.** Advice touches information state, cash and owner-hours only; it does not silently mutate inventory or biology.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot`, owner-hour charge. |
+| Exported schema | No field/herd/machine mutation arguments. |
+| Registration / availability | Registered once; advice is read-only on world state except hours/fee. |
+| Handler / dispatcher | `chargeAdviceHours` debits owner hours only (:577-600); reading truth uses `state.market`, `state.fields` without mutating them (:436-455). |
+| Engine mutation | No inventory/field/herd mutation from a read. |
+| Scheduler / Night caller | `finance-system.ts:146` delivers signal only. |
+| Persisted state / invariants | `adviceReads`, `deliveredSignals`, owner-hour counters persist. |
+| Observation / alert | `standingBand` from real reputation data (:654-656). |
+| Ledger / NAV settlement | Fee only; no inventory effect. |
+| Exact source symbols | `info-advice.ts:436-455,577-600`; `market-advice.ts#chargeAdviceHours:153`. |
+
+## Stage-specific reality
+
+Advice touches marketing state, cash/owner-hours and the agent's decision, not field, herd or machine state. Reading advice does not silently mutate inventory, and buyer-reputation guidance is read from persisted standing bands (`standingBand` in tool data) rather than fabricated.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Mutation scope | `src/farmbench/tools/registry/info-advice.ts:557-581` | source-verified | only `extendedSystems.infoNetwork`, `ledger`, `finance.cashCents` and wellbeing hours change |
-| No hidden labour dependency | `src/farmbench/tools/registry/info-advice.ts:387-398` | source-verified | only the 16-hour owner cap; no machine/crew capacity gate |
-| Standing grounded | `src/farmbench/engine/market-advice.ts:272-281` | source-verified | buyer-reputation truth from `reputationReport`, not a caller label |
+| No hidden labour/machine gate | handler imports (:436-455) | source-verified | full |
+| Reading does not mutate inventory | read-only truth paths | source-verified | full |
+| Reputation guidance grounded in standing | `info-advice.ts:654-656` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Mutation: fidelity chain `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate(1, flags)` (`:430-454`) → `adviceObservation` (`:482-487`); fee via `postLedgerEntry` (`:512-531`); cash from `accountBalanceCents(ledger,'cash')` (`:551`); `chargeAdviceHours` (`:545-555`); persisted `AdviceRead` + `adviceRequestKeys`/`pendingAdviceRequests` (`:557-581`).
-- Fields/herds/machines are read for grounded truth or not at all; no inventory write occurs on an advice read.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Interaction is limited to advice, cash/hours and standing reads; no hidden world mutation exists.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

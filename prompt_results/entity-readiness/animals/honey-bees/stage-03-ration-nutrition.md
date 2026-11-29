@@ -1,29 +1,24 @@
-# Stage 3 — Ration and nutrition
+# Stage 3 — Ration and nutrition (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: sugar-syrup, 15 kg winter target, 0.08 kg/day nectar (days 60–240), winter-risk derivation and strip-mowing starvation are live. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Sugar-syrup feed, 15 kg winter target, daily nectar 0.08 kg days 60–240 | `catalog/data/apiary/apiary.json`, `engine/bees.ts:562/:574` | source-verified |
-| `consumeColonyWater` deducts stored water | `engine/bees.ts:115` | source-verified |
-| `deriveWinterRisk` rises when target unmet | `engine/bees.ts:263` | source-verified |
-| Strip mowing in 45-day regrowth removes nectar → starvation | `engine/bees.ts:608`, `engine/apiary-quality.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Winter feed target | `bees.ts#DEFAULT_WINTER_FEED_TARGET_KG=15`, `winterFeedRationKg` | source-verified | pass |
+| Nectar 0.08 kg/day | `bees.ts` nectar constants / `updateColony` flow | source-verified | pass |
+| Winter risk | `bees.ts#deriveWinterRisk` | source-verified | pass |
+| Water gating | `bees.ts#consumeColonyWater` | source-verified | pass |
+| Strip-mow starvation | `apiary-gates.ts#FORAGE_DEARTH_GRACE_TICKS/#FORAGE_DEARTH_HEALTH_PER_TICK` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_bees action=feed` (syrup); `plan_move`/flower-strip tools.
-- **Registration/availability:** apiary tools require established colonies.
-- **Handler:** feed action deducts stores; `deriveWinterRisk` computes band from persisted stores; `forageWeatherFactor`/`apiaryBloomActive` gate nectar.
-- **Engine mutation:** stored feed, colony population/health, winter risk in `apiary.json`.
-- **Scheduler/Night:** nightly via `updateColony` (`bees.ts:325`) in `runTick`.
-- **Persisted state/invariants:** feed stores, health; `assertApiaryContracts`.
-- **Observation/alert:** winter-risk forecast in `buildObservation`.
-- **Ledger/NAV:** syrup feed cost posts once; hive value discounted by health.
-- **Exact symbols:** `consumeColonyWater` `bees.ts:115`; `deriveWinterRisk` `:263`; `forageWeatherFactor` `:608`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:feed` (syrup); mowing/spray tools.
+- **Handler:** deducts persisted syrup stores; feeding changes survival.
+- **Night:** `updateColony` applies nectar/forage and dearth health debits.
+- **Observation:** winter risk band in `ApiaryObservation`.
 
-## §3 checks
+## Findings / now-fixed
 
-Stores deducted and winter risk rises when unmet (pass). Removing bloom within regrowth reaches colony health/mortality (pass at source). Syrup action changes stored feed (pass).
+- No current finding at this stage.

@@ -1,12 +1,15 @@
-# Stage 7 — Profit (honey-humidity storage)
+# Stage 7 — Profit (honey-humidity-storage farmer)
 
-**Intent.** A fixed-seed 365-day year should reward good storage and punish humid/crystallized honey.
+**Purpose.** Does a fixed-seed 365-day year reward good storage and punish humid/crystallized honey, or is storage cosmetic?
 
-**Source-verified [S].** Profit flows from graded lot sales (`registry-livestock-sales.ts:420,877`) and storage costs (`registry-livestock-bees-storage.ts:80-113`). The published counterfactual registry `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) includes `honey_grade` as a static A/processing patch (`:88-103`) but no weather-driven `honey_storage` lens.
+## What works
 
-**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3: `profitCents` −20,105,289 / −26,548,381 / −13,077,812, all `profitable:false`.
+A paired priced counterfactual is committed: `lotLens('honey-humidity-storage-farmer','honey lot grade',{100000,A},{35000,processing},['dry-store','humid-store'])` (`lifecycle-drivers-environmental.ts:907-913`). `committed-artifact`. Storage is not cosmetic: grade multipliers change realized cash, and carryover storage cost is posted (`registry-livestock-bees-storage.ts:80-113`). Baseline seeds 1–3 in `docs/reference/scripted-year-baseline.json` are `profitable:false` — a benchmark-wide property, not evidence that storage is inert.
 
-**Findings.**
-- **High (F35-01) [S]/[C]** — no published fixed-seed proof that careful storage beats humid/crystallized storage; the generic scripted year is unprofitable and no storage lens exists. **Fix:** add a `honey_storage` careful/control counterfactual driven through `apiaryStorageQuality` with NAV/profit deltas.
+## What is broken / missing
 
-**Resolved:** good vs bad storage is mechanically price-relevant (0.4×–1.0× grade multipliers) — the gap is proof-of-profit, not dead mechanics.
+No new profit finding. The lens is a priced proxy over a honey lot seam; it does not drive the careful/control arms through the weather→storage→grade loop. F35-02 means a careless caller can still broadcast one climate across all colonies.
+
+## How to fix
+
+After F35-02 lands, drive the counterfactual through `manage_bees action=storage` with per-colony humid vs dry/cool conditions and publish the NAV/grade delta from the actual grade settlement.

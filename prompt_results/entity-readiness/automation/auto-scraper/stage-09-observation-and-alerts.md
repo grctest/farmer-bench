@@ -1,25 +1,22 @@
-# Stage 9 — Observation and alerts (`auto_scraper`)
+# Stage 9 — Observation and alerts (auto scraper, rerun3)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+Verified current: `get_automation_status`, `get_power_status` and `buildObservation` disclose condition, load, rule, last execution and enabling tools; alert helpers have live callers; worn-out alert names `service_automation`. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| get_automation_status discloses full asset state | operations.ts#get_automation_status | source-verified | pass |
-| buildObservation publishes condition alerts and reserve alert | observe-views.ts (lines 2915, 2954) | source-verified | pass |
-| test-only helper claim refuted | operations.ts / observe-views.ts call sites | source-verified | pass |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Status tool | `tools/registry/operations.ts#get_automation_status` | source-verified | pass |
+| Condition alerts live caller | `automationAssetConditionAlerts` via `get_automation_status` and `observe-views.ts` | source-verified | pass |
+| Service observation live caller | `automationServiceObservation` via `get_automation_status` and `observe-views.ts` | source-verified | pass |
+| Power alert live caller | `lowGeneratorReserveAlert` via `get_power_status` and `observe-views.ts` | source-verified | pass |
 
-## Complete trace
+## Full trace
 
-- **Status tool:** `get_automation_status` returns assets (with `wornOut`, `serviceDue`, `enablingTool`), profiles, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour`, `service`, `conditionAlerts` and `security` (camerasPowered, theftDeterrenceFactor). [source-verified]
-- **Observation tail:** `observe-views.ts` calls `lowGeneratorReserveAlert` (line 2915) and `automationAssetConditionAlerts` (line 2954) so alerts reach the agent without a dedicated tool call. [source-verified]
-- **Last execution:** each Night emits `AUTOMATION_EXECUTED` notices with the rule id, kind and reason; condition/service alerts name the next enabling tool. [source-verified]
-- **Refutation:** the prompt's "test-only callers" suspicion is refuted for all three helpers. [source-verified]
+- **Tool/action:** `get_automation_status`, `get_power_status`.
+- **Handler:** returns service observation, condition alerts, low-reserve alert.
+- **Observation:** `buildObservation` merges automation notices with deadlines/enabling tools.
 
-## Evidence accounting
+## Findings / now-fixed
 
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- No current finding. A-F2 (worn-out enabling tool) resolved at source.

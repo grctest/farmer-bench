@@ -1,32 +1,35 @@
-# Stage — Interaction with the enterprise (seed-* / variety ids)
+# Stage 5 — Interaction with the enterprise (`seed-* / variety ids`)
 
-Variety traits reach persisted stand sensitivities and GDD target; population reaches yield potential; dependent reads use persisted stand.
+Population and variety choices reach yield/quality through live crop-completion and ranking paths; the persisted stand carries `populationFactor`, though not a generic planted/final count.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Variety sensitivities | crop-completion.ts:971-993 | source-verified | present |
-| GDD target | clampVarietyGddTarget → createCropStand (crop-completion.ts:1016) | source-verified | present |
-| Dependent reads | agronomy/observe read stored stand | source-verified | present |
+| Population → yield | `populationFactor` consumed in crop-completion.ts:674,788,892 | source-verified | present |
+| Variety → crop | `rankVarietiesCanonical` (engine/varieties.ts:242), `seedLotPlantingEligibility` (:338) | source-verified | present |
+| Persisted truth | stand fields read by crop-zones/crop-completion | source-verified | present |
+| Caller-declared effect | `populationFactor` bounded 0.2..1.5 | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** none direct.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Plant completion mutates stand.
-- **Engine mutation:** Persisted CropStand.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** `get_field_status` discloses stand.
-- **Ledger/NAV:** Yield settled at harvest via `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Public tool/action:** planting work order with seed lot/variety; no claimed yield argument.
+- **Registration/availability:** shared registry chain.
+- **Handler:** books seed lot, validates trait licensing/seed chain via `seedLotPlantingEligibility`.
+- **Engine mutation:** `applyPlantCompletion` computes population response and stands.
+- **Scheduler/Night caller:** crop-zones/crop-completion at phase close.
+- **Persisted state/invariants:** `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** stand read tools disclose `populationFactor`.
+- **Ledger/NAV:** `computeNav` (scoring.ts:757), `scoreFarmRun` (:968).
 
 ## Related findings
 
-- None: all applicable gates pass source-verified.
+F-02 (persisted-stand population is partial).
+
+## Resolved / now-fixed
+
+Trait-seed/license and seed-chain gates confirmed live.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

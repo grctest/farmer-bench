@@ -1,32 +1,36 @@
-# Stage — Failure modes and recovery (crop protection SKUs)
+# Stage 7 — Failure modes and recovery (`crop protection SKUs`)
 
-Certification/specialty, label, threshold and resistance refusals are specific and non-destructive; queued orders have an `activate_work_order` path.
+Spray rejections are specific and non-destructive: below-threshold scouting, max-rate, duplicate pass, missing stock/resources and strict label reasons each return a code with an actionable enabling tool and post nothing.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Label violation | work-order-label-checks.ts#applySprayLabelChecks (91) | source-verified | present |
-| Queue/activate | field-work.ts:186; registry-work-order-activation.ts | source-verified | present |
-| Result codes | tools/tool-codes.ts#TOOL_RESULT_CODES | source-verified | present |
+| Below-threshold | `sprayThresholdBlock` → `scout_field` enabling tool | source-verified | present |
+| Max-rate | `LABEL_RATE_EXCEEDED` with max rate disclosed (:233-248) | source-verified | present |
+| Duplicate | `DUPLICATE_SPRAY` (:251-268) | source-verified | present |
+| Strict label | `LABEL_VIOLATION` before chemical consumed | source-verified | present |
+| Unavailable resources | `QUEUED` + `activate_work_order` path | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `spray_field`, `activate_work_order`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Guard returns rejection before chemical consumption.
-- **Engine mutation:** None on reject.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** No debit on reject.
-- **Observation:** Codes specific.
-- **Ledger/NAV:** Nothing posted on reject.
+- **Public tool/action:** `spray_field`; failures return unchanged state.
+- **Registration/availability:** dispatcher validation; certification/specialty gates.
+- **Handler:** all checks precede work-order creation; queued orders have an activation path.
+- **Engine mutation:** only on success/activation.
+- **Scheduler/Night caller:** activation retries queued orders.
+- **Persisted state/invariants:** unchanged state on rejection.
+- **Observation/alert:** specific codes and enabling tools.
+- **Ledger/NAV:** no posting on rejection.
 
 ## Related findings
 
-- None: all applicable gates pass source-verified.
+None; this stage passes in current source.
+
+## Resolved / now-fixed
+
+Duplicate, threshold and rate guards re-verified live.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no dispatcher probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

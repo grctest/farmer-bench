@@ -1,28 +1,25 @@
-# Stage 08 — Failure modes and recovery — MMP compliance
+# Stage 8 — Failure modes and recovery — MMP compliance
 
-Verdict: **Partially functional**. Entity: `manure management plan`. All evidence below is **source-verified** against current `src/` unless noted.
+Verdict: **Partially functional**. All evidence **source-verified** against current `src/`.
 
 ## Complete trace and evidence matrix
 
-| Gate | Current implementation (exact symbol) | Evidence |
+| Mode | Current implementation (exact symbol) | Evidence |
 |---|---|---|
-| Overflow | Night sweep charges 18,000 (largest storage kind)c for manure management plan, emits dated `MANURE_OVERFLOW` and clamps level; next night's fill is measured from the stored herd snapshot, so no repeated charge on unchanged herd. | source-verified |
-| Missed collection | `advanceWasteNightTick` emits one `COLLECTION_MISSED` per year with `collect_waste`; non-destructive and marker-deduped. | source-verified |
-| Dead stock | `deadStockCompliance` is live in `livestock-husbandry.ts:1380,1448`; a Night fine exists only under realism_v1/seam (M-10). | source-verified |
-| Setback / winter | Both are 'free will with fines': committable, efficacy cut, violation recorded; no silent mint. | source-verified |
-| Spreader capacity | `haulsForYear` caps 24 hauls/year with `RECORD_CAP_EXCEEDED`; insufficient inventory returns `INSUFFICIENT_INVENTORY` with unchanged state. | source-verified |
-| Caller-forged nutrients | Registry derives nutrients from state and ignores caller nutrient keys (`tools/registry/manure.ts:180-195`). | source-verified |
-| Rollback | All rejection paths return the original `state` object; no ledger posting occurs before validation completes. | source-verified |
+| Overflow | Night sweep charges the kind-derived fine (12,000/18,000/8,000¢), emits dated `MANURE_OVERFLOW` and clamps level; `manureOverflowMarks` prevents repeat charging on an unchanged herd (`manure-storage.ts:514-557,616-620`). | source-verified |
+| Missed collection | `advanceWasteNightTick` emits one `COLLECTION_MISSED`/year with `collect_waste`; marker-deduped, non-destructive. | source-verified |
+| Dead stock | `deadStockCompliance`/`advanceDisposalCompounding` (`livestock-husbandry.ts:1425-1497`) post a compounding fine only under `realism_v1`/seam (M-10, waste-duty entity). | source-verified |
+| Setback / winter | Committable with efficacy cut and `manure_runoff`/`manure_window` violations; no silent mint (`manure-storage.ts:937-964`). | source-verified |
+| Spreader capacity | `haulsForYear` caps 24 hauls/year with `RECORD_CAP_EXCEEDED` (`:687-689`); insufficient inventory returns `INSUFFICIENT_INVENTORY` unchanged. | source-verified |
+| Caller-forged nutrients | `apply_manure` derives nutrients from state and ignores caller nutrient keys (`tools/registry/manure.ts:180-195`). | source-verified |
+| Rollback | All rejection paths return the original `state`; no ledger posting before validation. | source-verified |
 
 ## Findings touching this stage
 
-- **M-06 (Low, open)** — Prompt identity premise is stale: facility, species and duty tables are distinct. Fix: In audit prompts and facing docs, name `MANURE_STORAGE_KINDS` as the sole pricing/capacity authority for manure management plan, with `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` identified as separate species and duty tables.
+- **M-06 (Low, open)** — prompt identity premise stale (three distinct tables).
 
 ## Source anchors
 
-- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (manure management plan: 18,000 (largest storage kind)c fine, per parent facility kindc/kg capacity)
-- `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` / `#haulManure` / `#applyFinishedCompost`
-- `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
-- `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState`; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState`
+`manure-storage.ts#advanceManureStorageNight`, `#haulsForYear`, `#applyFinishedCompost`; `tools/registry/manure.ts`; `livestock-husbandry.ts#advanceDisposalCompounding`.
 
-Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.

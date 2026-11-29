@@ -1,37 +1,40 @@
-# Stage 5 — Sufficiency
+# Stage 5 — Sufficiency (Lime-and-pH farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 5. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | observe registry; schema: read-only | source-verified |
-| Reachable | Partially functional | * | source-verified |
-| Executed | Partially functional | phQualityFactor/nutrientSufficiency (engine/soil.ts) via createAgronomySystem (engine/agronomy.ts); Night caller: Night agronomy settlement | source-verified |
-| Effective | Partially functional | pH changes alter persisted soil and production | source-verified |
-| Observable and recoverable | Partially functional | Observation + NAV; source symbols: observe registry | source-verified |
-| Settled and durable | Partially functional | Yield via computeNav; state/invariants: Soil + production persisted | source-verified |
-| Repeatable and economical | Partially functional | phQualityFactor and nutrientSufficiency feed growth/yield through createAgronomySystem; reads show persisted soil change rather than only a recommendation response. source-verified. | source-verified |
+- **Public tool/action:** phQualityFactor, nutrientSufficiency through createAgronomySystem; get_nutrient_status and get_field_status
+- **Registration / availability / phase:** Quality channel from persisted soil, not a recommendation response
+- **Handler → engine mutation:** soil.ts#phQualityFactor#nutrientSufficiency → agronomy.ts#createAgronomySystem
+- **Scheduler / Night caller:** Night growth/yield passes consume sufficiency
+- **Persisted state and invariants:** soil and production state persist sufficiency gains
+- **Observation / alert:** nutrient/field status disclose sufficiency
+- **Ledger / NAV settlement:** yield effect priced at harvest, not as a private credit
+- **Exact source symbols:** engine/soil.ts#phQualityFactor#nutrientSufficiency; engine/agronomy.ts#createAgronomySystem
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_nutrient_status (*), get_field_status (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | read-only | source-verified |
-| Registration entry (exactly one) | observe registry | source-verified |
-| Availability predicate | * | source-verified |
-| Handler | phQualityFactor/nutrientSufficiency (engine/soil.ts) via createAgronomySystem (engine/agronomy.ts) | source-verified |
-| Engine mutation | pH changes alter persisted soil and production | source-verified |
-| Scheduler / Night caller | Night agronomy settlement | source-verified |
-| Persisted state and invariants | Soil + production persisted | source-verified |
-| Observation / alert | Observation + NAV | source-verified |
-| Ledger / NAV settlement | Yield via computeNav | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-phQualityFactor and nutrientSufficiency feed growth/yield through createAgronomySystem; reads show persisted soil change rather than only a recommendation response. source-verified.
+- **Exposed:** read helpers single-sourced.
+- **Reachable:** opening fields expose reads.
+- **Executed:** agronomy consumes persisted soil truth.
+- **Effective:** pH change alters production, not just response text.
+- **Observable and recoverable:** sufficiency observable.
+- **Settled and durable:** no direct cash at read stage.
+- **Repeatable and economical:** repeatable; no season run.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

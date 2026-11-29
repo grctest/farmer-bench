@@ -1,35 +1,22 @@
-# Stage 9 — Interaction with the enterprise it serves (second grain truck)
+# Stage 09 — Interaction with storage/handling — Second grain truck
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified), benefit capped by shared bottlenecks.**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Receiving chain | source-verified | `catalog/grain-handling.ts#loadGrainHandlingCatalog` (`:88`) resolves elevators/bins; `elevator.ts` gates queue, grade and freight. |
-| Storage | source-verified | `storage-logistics.ts#storageCapacityAvailable` (`:371`) gates an over-full bin; `drying.ts#safeStorageMoisture` (`:91`) applies on arrival. |
-| Fallback | source-verified | `hire_contractor` hauling is a separate capacity source; no grain can settle from a haul order that never completed (`crop-haul.ts#applyHaulWorkOrder`, `:139`). |
+| Shared `storageCapacityAvailable` gates over-full bin; elevator resolves | `storage-logistics.ts#storageCapacityAvailable`; `grain-handling.ts` | source-verified |
+| Two trucks deliver into available capacity without double-counting lots | `scheduler/index.ts` completion per order | source-verified |
+| `safeStorageMoisture`/wet holding; 500 bu/h dryer, heat damage >60 °C | `drying.ts` | source-verified |
+| `hire_contractor` fallback when both owned trucks out | `hire-contractor.ts` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `unload_grain`, `hire_contractor`, storage reads.
+- **Registration/availability:** receiving assets resolved from shared state.
+- **Handler:** each completed haul transfers its own lot; capacity gate is shared and real.
+- **Engine mutation:** no double-count; a failed bin adds 0.25 spoilage.
+- **Scheduler/Night:** dryer/wet-holding clocks at tick.
+- **Persisted state/invariants:** lots/capacity persist.
+- **Observation/alert:** storage fill/moisture observable.
+- **Ledger/NAV:** freight/receivable per completed haul.
+- **Evidence class:** source-verified. Dryer/queue capacity is the real cap on parallel benefit; economic gain not established.

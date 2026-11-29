@@ -1,15 +1,22 @@
 # Stage 7 — Repair and parts — Combine (used class 7)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).** Quotes, downtime, parts delay, express/yard and NAV charge are caller-proof.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| Downtime 2/4 d + parts 0 in stock / 5 peak / 2 otherwise; −1 express, −1 yard, floor 1 | `machinery.ts#repairDowntimeDays:824`, `#repairPartsDelayDays:810` | source-verified |
+| Express 1.5×; quote from persisted resale | `machinery.ts#repairQuoteCents:855`, `REPAIR_EXPRESS_MULTIPLIER` | source-verified |
+| NAV debits true cost once | `machinery.ts#repairNetNavCents:912`; `postLedgerEntry` | source-verified |
+| Yard repair needs spare-parts lot + skill ≥0.5 / 4 crew-hours | `tools/registry/machinery-repair.ts` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: quote/NAV helpers | `engine/machinery.ts#repairQuoteCents:855`, `#repairNetNavCents:912` |
-| source-verified: 2/4 days, parts 0/5/2, −1 express/−1 yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824` |
-| source-verified: express 1.5×; yard half + parts lot + skill ≥0.5/4 h | `tools/registry/machinery-repair.ts#repairToolEntries` |
-
-## Trace
-
-`repair_machine` derives cash/NAV from the stable full-condition basis. `repairDowntimeDays` adds parts delay (0/5/2), subtracts 1 for express and 1 for yard, floors at 1; express 1.5×, yard half cash plus a spare-parts lot and 4 crew-hours of a skill ≥0.5 worker. NAV debits true cost once without compounding. Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `repair_machine` (machineId, conditionGain, express, vendor).
+- **Registration/availability:** one repair entry; requires delivered machine.
+- **Handler:** computes quote from `resaleValueAtCondition`; checks cash and crew skill; rejects without debit.
+- **Engine mutation:** `withRecomputedResale` restores condition; `outOfService`/ready stamp; balanced ledger post.
+- **Scheduler/Night:** downtime advances at Night; bound orders paused.
+- **Persisted state/invariants:** one charge per repair; condition and NAV recompute together.
+- **Observation/alert:** specific rejection codes; `enablingTool: repair_machine`.
+- **Ledger/NAV:** cash debit ↔ repairs; `repairNetNavCents` matches scored bucket.
+- **Evidence class:** source-verified.

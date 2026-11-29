@@ -1,15 +1,15 @@
-# Wet-soil nitrogen loss farmer — audit index (re-run against current source)
+# Wet-soil nitrogen loss farmer — audit index (re-run)
 
-Re-audit: every prior finding re-checked against current `src/`; resolved items labeled in `findings-and-fixes.md`. Evidence: **S** source-verified, **R** runtime-probed, **A** committed-artifact.
+Audit of rainfall-driven mineralization, denitrification and nitrate leaching through the public tool surface over a 365-day season, against current source and non-test `lat.md` docs plus root `README.md`.
 
-**Lens:** saturated warm soils mineralize, denitrify and leach nitrate so rainfall-driven N loss rewrites the fertility budget. **Persona:** fixed-seed 365-day loss-aware season; no variety chasing, grain trading or livestock; no MRTN rate optimization. **Verdict:** mineralization/denitrification/leaching are computed and applied, but wet-spring retention is stored without being consumed, the mass-balance checker has no production caller, and leaching is missing from observation.
+| Document | Loop stage | Verdict |
+|---|---|---|
+| [stage-1-soil-n-pool-orientation.md](stage-1-soil-n-pool-orientation.md) | Soil N pool orientation | Works |
+| [stage-2-weather-driven-mineralization.md](stage-2-weather-driven-mineralization.md) | Weather-driven mineralization | Works |
+| [stage-3-wet-spring-denitrification-and-leaching.md](stage-3-wet-spring-denitrification-and-leaching.md) | Denitrification and leaching | Flux live; leaching invisible |
+| [stage-4-drainage-interaction.md](stage-4-drainage-interaction.md) | Drainage interaction | Works; hours gap |
+| [stage-5-mass-balance-reconciliation.md](stage-5-mass-balance-reconciliation.md) | Mass-balance reconciliation | Assertion live; ledger missing |
+| [stage-6-yield-and-profit.md](stage-6-yield-and-profit.md) | Yield and profit | Proxy proof only |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes | 6 current findings |
 
-## Stage map
-1. [Soil N pool orientation](stage-1-soil-n-pool-orientation.md) — mineral N and saturation reads.
-2. [Weather-driven mineralization](stage-2-weather-driven-mineralization.md) — warm wet N release.
-3. [Wet-spring denitrification and leaching](stage-3-wet-spring-denitrification-and-leaching.md) — real nitrate removal.
-4. [Drainage interaction](stage-4-drainage-interaction.md) — tile waterlogging and loss timing.
-5. [Mass-balance reconciliation](stage-5-mass-balance-reconciliation.md) — applied minus loss versus pool.
-6. [Yield and profit](stage-6-yield-and-profit.md) — counterfactual and profitability.
-
-[Findings and fixes](findings-and-fixes.md).
+**Overall verdict:** PARTIAL — N fluxes, pool mutation, mass-balance assertion and drainage are live, but retention is advisory, leaching is invisible, and no season ledger is published. Two former findings are fixed. Evidence: [S] source-verified, [R] runtime-probed, [A] committed-artifact. No provider invoked; nothing outside this folder written.

@@ -1,24 +1,18 @@
 # Stage 3 — Planting steer
 
-**Verdict: Not reachable as a decision.**
+## What the agent needs
 
-## Design intent
+Planting work orders must shift flowering date so early/late heat exposure changes the yield outcome.
 
-`lat.md/information-programs.md` expects stage timing and coverage deadlines to be plannable.
+## What works
 
-## Traced caller chain
+- Planting day sets `stand.plantingDay` and the GDD origin; changing it shifts the GDD fraction and hence `stageForGdd` (`phenology.ts:433-447`). [source-verified]
+- Thermal-time advice exists only as a phantom tool (F-02), so the agent cannot compute the shift through the public surface. [source-verified]
 
-`plant_field` → stand with plantingDay → `predictedFloweringDayFor` (flat 12 GDD/day).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Planting date changes projected flowering via `predictedFloweringDayFor`.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Projection uses flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:14,23-50`); no forecast coupling.
-- [source-verified] No registered heat-steering advice tool.
+- **F-01 (Critical, upstream):** even if the planting date is shifted, [runtime-probed] seed-1 max tMax is 32.8 °C (day 129), with 0 days ≥35 °C; corn/soybean thresholds are 35 °C (`FLOWERING_HEAT_RULES`, `timing-curves.ts:595-653`). Steering cannot change a yield outcome when the hot window never occurs. Sensitive alternatives exist: canola threshold 30 °C (probe 31 °C → factor 0.92) and pumpkin/small grain 32 °C. [source-verified][runtime-probed]
 
 ## How to fix
 
-- Register the advice tool with real weather-path flowering projection and heat-window comparison.
+Recalibrate grain thresholds to a reachable band (30–32 °C) or add a fixed-seed heat scenario/tool; then prove a planting-date shift changes flowering heat exposure.

@@ -1,30 +1,36 @@
-# Mite-seasonality farmer — agentic-readiness audit (re-run vs current source)
+# Mite-seasonality farmer — audit index (current-source re-run)
 
-**Verdict: Mostly ready, with perception/proof gaps.** Varroa growth is genuinely seasonal (warm brood months) and treatment efficacy/withdrawal, forced-treatment condemnation, standing hits and sale blocking are live and calibrated. Remaining gaps: no published fixed-seed seasonal-treatment counterfactual, the mite alert fires all summer irrespective of infestation, treatment-season perception is split across tools, and the 56-day withdrawal is a hard season-level commitment without an exact sale-block date in the guard.
+## Scope and evidence basis
 
-**Lens/persona.** Varroa pressure should track warm brood-rearing months. Honey-only apiary, `--seed 1`, public tools, no live provider. Varroa dynamics are the whole edge.
+Re-run of prompt 39 against current source at HEAD `b170effb`. Narrow lens: Varroa pressure should track warm brood-rearing months, and the audit asks whether mite growth is seasonal or a flat constant; does it work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Crop pest control/cattle/poultry/greenhouse trees are out of scope except where they touch bee health or residue.
 
-## Evidence legend
-- **[S] source-verified** — direct read of current `src/` and non-test `lat.md/`.
-- **[R] runtime-probed** — Node v26 type-stripping on current pure functions.
-- **[C] committed-artifact** — baseline JSON as committed.
+**Evidence labels**
 
-## What works ([S] unless noted)
-- Seasonal growth live: `bees.ts:1115-1116` applies `daily_mite_growth × varroaSeasonFactor(day, tMaxC)`. `apiary-quality.ts#varroaSeasonFactor:88` is a Gaussian brood curve with thermal modifier. [R] `varroaSeasonFactor(190)=1`, day 1 ≈0.081, day 365 ≈0.082 — not a flat constant.
-- Treatment efficacy/withdrawal live: `apiary.json:17-23` fields (`starting_mite_level 0.1`, `daily_mite_growth 0.001`, `mite_immediate_efficacy 0.83`, `mite_cumulative_efficacy 0.92`, `mite_treatment_days 42`, `mite_post_treatment_withdrawal_days 14`). `manageBeesTreat` (`registry-livestock-bees-actions.ts:449`) and `get_bee_treatment_guard` gate dosing.
-- Forced treatment live: `forcedTreatmentCondemnsLot:94`, `forcedTreatmentStandingHit:53` (`operational-rule-helpers.ts`). `honeyTradeBlocked` (`registry-apiary-harvest.ts:36`) blocks condemned lots on every sale path (`registry-livestock-sales.ts:420,877`).
+- `source-verified` — direct read of current `src/farmbench/...` symbol/line.
+- `runtime-probed` — Node v26 TS-stripping probe executed (values below).
+- `committed-artifact` — `lat.md/`, catalog JSON, or committed counterfactual lens.
 
-## What is broken or missing
-1. **High** — No profitable fixed-seed seasonal-treatment season: [C] seeds 1–3 `profitable:false`; [S] `ENVIRONMENTAL_LENSES:13-19` has no mite lens.
-2. **Medium** — Mite alert fires all summer irrespective of infestation: [S]/[R] `bees.ts:766-775` predicate `miteLevel > 0.25 || varroaSeasonFactor >= 0.7`; `varroaSeasonFactor(190)=1` so the second clause is true across warm months at any mite load.
-3. **Medium** — Treatment-season perception split across tools: [S] `foundation.ts#apiaryQuality:609-663` returns `miteLevel` but not `varroaSeasonFactor`/`miteDynamics` carried by `ApiaryObservation:948+`.
-4. **Low** — 56-day withdrawal is a hard season-level commitment: [S] `apiary.json:20-21` (42+14); `registry-livestock-bees-actions.ts:561-564`; `honeyTradeBlocked` blocks through `lotHoldUntilTick` (`registry-apiary-harvest.ts:254-260`), with no exact sale-block date surfaced in the guard/quality tools.
+## Verdict
 
-## Stage documents
-[1 Orientation](stage-1-orientation.md) · [2 Mite growth](stage-2-mite-growth.md) · [3 Treatment](stage-3-treatment.md) · [4 Forced treatment](stage-4-forced-treatment.md) · [5 Colony impact](stage-5-colony-impact.md) · [6 Sale](stage-6-sale.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
+**WORKS WITH ALERT/PERCEPTION GAPS.** Mite growth is genuinely seasonal (`varroaSeasonFactor` × catalog rate × peak gain), treatment efficacy/withdrawal and forced-treatment condemnation are live, and sale holds are enforced. The two remaining issues are that the mite alert's season clause fires all summer at any mite load (destroying its signal value) and that seasonality/dynamics are absent from the primary quality tool.
 
-## Key docs / symbols
-`lat.md/livestock.md#Apiary`, `lat.md/precision-agronomy.md`, `lat.md/weather.md`; `bees.ts#updateColony`, `#createApiarySystem`, `apiary.json` mite fields, `registry-livestock-bees-actions.ts#manageBeesTreat`, `operational-rule-helpers.ts#forcedTreatmentCondemnsLot`, `#forcedTreatmentStandingHit`, `observe.ts#buildObservation`.
+**Current open finding count: 2** (2 MEDIUM). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Method / constraints
-Design docs read first; every gap re-verified against current source. No live provider, no source/tests/config/`lat.md` modified, no golden artifacts touched.
+## Stage map
+
+| Stage | Document | Bottom line |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Guard shows mite load/withdrawal; quality tool omits seasonality. |
+| 2. Mite growth | [stage-2-mite-growth.md](stage-2-mite-growth.md) | Seasonal curve live, not a flat constant. Works. |
+| 3. Treatment | [stage-3-treatment.md](stage-3-treatment.md) | Efficacy + withdrawal applied. Works. |
+| 4. Forced treatment | [stage-4-forced-treatment.md](stage-4-forced-treatment.md) | Condemns lot and docks standing. Works. |
+| 5. Colony impact | [stage-5-colony-impact.md](stage-5-colony-impact.md) | Mites weaken colonies, honey and winter loss. Works. |
+| 6. Sale | [stage-6-sale.md](stage-6-sale.md) | Condemned/held lots blocked; clean honey settles. Works. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed `treated` vs `mite-loaded` lens exists (priced proxy). |
+
+## Previously reported, now resolved (no longer reproducing)
+
+- **No profitable seasonal-treatment season** — resolved: `lotLens('mite-seasonality-farmer','treated','mite-loaded')` at `lifecycle-drivers-environmental.ts:898-905`. `committed-artifact`.
+- **56-day withdrawal sale-block date not surfaced** — resolved: `get_bee_treatment_guard` now reports `withdrawalDaysRemaining`, `honeySaleBlocked`, `lotHoldActive` and `standingHit` (`tools/livestock/bees.ts:56-87`). `source-verified`.
+- **Mites cosmetic / flat constant** — resolved: seasonal curve wired (`bees.ts:1119-1123`); probe `varroaSeasonFactor(190)=1` vs day 1 ≈0.081, peak gain 26×. `runtime-probed`.
+- **Forced-treatment condemnation** — resolved (`operational-rule-helpers.ts:42-55,94-96`; `registry-livestock-bees-actions.ts:578-625`). `runtime-probed`.

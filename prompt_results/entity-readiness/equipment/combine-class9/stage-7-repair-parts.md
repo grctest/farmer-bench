@@ -1,15 +1,22 @@
 # Stage 7 — Repair and parts — Combine (class 9)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| 2/4 d downtime + parts 0/5/2; −1 express, −1 yard, floor 1 | `machinery.ts#repairDowntimeDays:824`, `#repairPartsDelayDays:810` | source-verified |
+| Express 1.5×; resale-basis quote | `machinery.ts#repairQuoteCents:855`, `#dealerRepairQuoteCents:875` | source-verified |
+| NAV debits true cost once | `machinery.ts#repairNetNavCents:912` | source-verified |
+| Yard skill ≥0.5 / 4 crew-hours | `machinery-repair.ts` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: quote/NAV helpers | `engine/machinery.ts#repairQuoteCents:855`, `#repairNetNavCents:912` |
-| source-verified: 2/4 days, parts 0/5/2, −1 express/−1 yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824` |
-| source-verified: express 1.5×; yard half + parts lot + skill ≥0.5/4 h | `tools/registry/machinery-repair.ts#repairToolEntries` |
-
-## Trace
-
-`repair_machine` derives cash/NAV from the stable full-condition basis. `repairDowntimeDays` adds parts delay (0/5/2), subtracts 1 for express and 1 for yard, floors at 1; express 1.5×, yard half cash plus a spare-parts lot and 4 crew-hours of a skill ≥0.5 worker. NAV debits true cost once without compounding. Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `repair_machine`.
+- **Registration/availability:** one repair entry; delivered machine required.
+- **Handler:** quote from `resaleValueAtCondition`, checks cash/crew, rejects without debit.
+- **Engine mutation:** condition restored via `withRecomputedResale`; downtime stamp; one ledger post.
+- **Scheduler/Night:** downtime advances at Night.
+- **Persisted state/invariants:** one charge per repair.
+- **Observation/alert:** specific codes + `enablingTool: repair_machine`.
+- **Ledger/NAV:** cash↔repairs; `repairNetNavCents` matches scored bucket.
+- **Evidence class:** source-verified.

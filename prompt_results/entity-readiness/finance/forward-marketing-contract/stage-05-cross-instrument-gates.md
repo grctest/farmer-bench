@@ -1,25 +1,30 @@
-# Stage 05 — Cross-instrument gates
+# Stage 5 — Cross-instrument gates — forward marketing contract
 
-Verify lien, covenant and insurance gates at every forward sale/payment outlet. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Covenant and lien gates apply at contract settlement and sale outlets. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Lien | lender.ts `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` at sale outlets | source-verified | live |
-| Covenant | day 306 check in lender.ts:800+ | source-verified | live |
-| Insurance | maintained-policy gate on sale paths | source-verified | live |
+| COVENANT_CHECK_DAY / thresholds | source-verified | `lender.ts` | present |
+| Lien guard at sale outlets | source-verified | 17 call sites | present |
+| Insurance-maintained requirement | source-verified | `lender.ts:374-378` | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: sale/payment tools
-- **Reachable**: gates on each outlet
-- **Executed**: specific rejection codes
-- **Effective**: blocked until cure
-- **Observable**: codes with enabling tool
-- **Settled / durable**: no post on reject
-- **Repeatable**: clears on cure
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_lender_status`, sale tools |
+| Exact schema | canonical lender aliases |
+| Registration / availability | finance domain |
+| Handler | covenant/lien checks from state |
+| Engine mutation | breach markers |
+| Scheduler/Night caller | lending-night pass |
+| Persisted state / invariants | applications prefixes |
+| Observation / alert | breach notices |
+| Ledger / NAV settlement | enforcement blocks settlement |
+| Exact source symbols | `lienSaleGuard`, `COVENANT_CHECK_DAY` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None specific to forwards.

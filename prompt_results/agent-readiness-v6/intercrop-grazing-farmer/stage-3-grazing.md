@@ -1,47 +1,40 @@
-# Stage 3: Grazing — intercrop-grazing-farmer
+# Stage 3 — Grazing (Intercrop-grazing farmer)
 
-## Stage verdict
+Current-source snapshot for stage 3. Verdict: **Partially functional**.
 
-Partially functional (source-verified).
+## Public surface and exact trace
 
-## Scope
-
-`graze_cover_crop` (`M/A/E`) with `fieldId`/`field_id`, `herdId`/`herd_id`, integer `days` 1–30; 21-day rest, residual floor, `checkRotation`/`grazePaddock`, feed-reserve credit, manure return, labour cost, record cap.
+- **Public tool/action:** graze_cover_crop (M/A/E) with fieldId/field_id, herdId/herd_id, integer days 1-30
+- **Registration / availability / phase:** Existing herd and ruminant species required; 21-day rest/residual
+- **Handler → engine mutation:** registry/intercropping.ts#graze_cover_crop → intercropping.ts#grazeCoverCrop → grazing.ts#checkRotation#grazePaddock#restPaddockGrowth
+- **Scheduler / Night caller:** Night rest growth and parasite decay; companion adapter
+- **Persisted state and invariants:** grazing history/rest/forage/feed reserve/manure N persisted
+- **Observation / alert:** status discloses rest and parasite load
+- **Ledger / NAV settlement:** labour cost and feed-reserve/manure value settled from state
+- **Exact source symbols:** engine/grazing.ts#checkRotation#grazePaddock#restPaddockGrowth; engine/intercropping.ts#grazeCoverCrop#coverPaddockFor
 
 ## Evidence matrix
 
-| Gate | Current source | Evidence |
-|---|---|---|
-| Registry / phase | Single `graze_cover_crop` entry, order 152, phase `M/A/E`; `available: state.livestock.length > 0`, `prerequisite: 'livestock'` | source-verified |
-| Schema / aliases | `stringArgAny` for field/herd ids; `numberArg(input,'days',1)` | source-verified |
-| Dispatcher | `invokeToolCore` passes `context.seed` for weather | source-verified |
-| Rest math | Year-aware elapsed `(yearIndex−last.yearIndex)*365 + day−last.day` vs `PADDOCK_REST_DAYS_REQUIRED = 21` | source-verified |
-| Rotation / residual | `checkRotation(paddock,{tMinC: dailyWeather(seed,day).tMinC})`; `MIN_COVER_FORAGE_KG_HA = 800` | source-verified |
-| Engine mutation | `grazePaddock` updates forage/residual/parasite; soil N via `manureKgHa*0.02`; herd feed reserve/value/manure | source-verified |
-| Cost / ledger | `max(1, round(consumedKgHa*0.4))` debited once to `labor` | source-verified |
-| Record cap / ids | `MAX_GRAZING_RECORDS = 8`; id `GRAZE-<field>-<year>-<day>-<n+1>` | source-verified |
-| Helper reach | `restPaddockGrowth` called by `coverPaddockFor` with hardcoded `rainMm: 0, nitrogenKgHa: 0` | source-verified |
-| Observation | Rest days, parasite load and forage projected by `get_intercrop_status` | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Positive path
+## Seven-gate classification
 
-A rested ruminant herd on a forage-rich field consumes bounded forage, banks feed value and manure N, and records a dated bout with a specific labour charge.
+- **Exposed:** single grazing registration with aliases.
+- **Reachable:** herd/field prerequisites apply.
+- **Executed:** handler mutates field/herd seams.
+- **Effective:** rest/residual/feed/manure change persisted state; regrowth ignores rain/N (M-60-2).
+- **Observable and recoverable:** rest and parasite load observable.
+- **Settled and durable:** feed/manure value from persisted quantities.
+- **Repeatable and economical:** repeat cycles; overgrazing fails safely; no season run.
 
-## Negative / guard path
+## Findings touching this stage
 
-`UNKNOWN_HERD`, `UNSUPPORTED_SPECIES` (with enabling tool `buy_livestock`), `PRECONDITION_FAILED` for rest/forage/stock, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` all return unchanged state. **M-60-2:** regrowth during rest ignores live weather and soil N although both are in the module.
+- **M-60-2 [Medium]** 21-day companion regrowth ignores live rain and soil N — see findings-and-fixes.md.
 
-## Exact source citations
-
-- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 152)
-- src/farmbench/engine/intercropping.ts#grazeCoverCrop#coverPaddockFor#MAX_GRAZING_RECORDS#MIN_COVER_FORAGE_KG_HA
-- src/farmbench/engine/grazing.ts#checkRotation#grazePaddock#restPaddockGrowth#PADDOCK_REST_DAYS_REQUIRED#RESIDUAL_MIN_CM#PARASITE_DECAY_PER_REST_DAY
-- src/farmbench/engine/housing-grazing.ts#pastureGrowthKgHa#stockingDensityAuHa#overstockingConditionPenalty
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-60-2 (Medium):** zero rain/nitrogen during rest regrowth.
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

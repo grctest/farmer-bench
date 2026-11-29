@@ -1,30 +1,26 @@
-# Stage 5 — Health and biosecurity
+# Stage 5 — Health and biosecurity (swine, rerun3)
 
-**Verdict: Partially functional.** Source-verified; runtime not re-probed. Findings SW-01 (High), SW-06 (Medium).
+Verified current: treatments, withdrawals, DON feed-refusal and quarantine flags persist and gate sale. The formerly-High ASF/PRRS reportable-disease gap is now resolved. One Medium gap remains (SW-06). Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `HERD_PATHOGENS` has no ASF/PRRS; no standstill radius/trace-back lock | `engine/livestock-disease.ts:14-27` | source-verified |
-| `arrivalStandstill` is generic movement only | `livestock-husbandry.ts`, `livestock-cohorts.ts:1552-1564` | source-verified |
-| `recordTreatment`/`withdrawalTicksRemaining` gate sales | `livestock-health.ts:35/:66`, `livestock-cohorts.ts:678-710` | source-verified |
-| `feedHazardHealthFactor` (DON/mycotoxin) real health hit | `livestock-ration.ts:313-354` | source-verified |
-| Only generic `herd.disease.quarantined`, no dedicated quarantine tool | `livestock-disease.ts:146-148` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Treatment / withdrawal | `livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`; consumed by `livestock-sale-gate.ts` | source-verified | pass |
+| DON refusal | `livestock-health.ts#feedHazardHealthFactor` | source-verified | pass |
+| ASF/PRRS standstill + trace-back | `livestock-reportable.ts#orderStandstill/#SWINE_REPORTABLE_PATHOGENS`, `calibrated-livestock.ts#asfSwine` (3 mi, 30 d), `registry-livestock-followups.ts#reportDiseaseFollowup`, `livestock-sale-gate.ts#STANDSTILL_BLOCK` | source-verified | RESOLVED (was SW-01) |
+| Generic arrival standstill | `livestock-husbandry.ts#arrivalStandstill` | source-verified | pass |
+| Bought-in quarantine tool | only `herd.disease.quarantined` + lot quarantine | source-verified | SW-06 |
 
 ## Full trace
 
-- **Public tool/schema:** `record_treatment`, `call_vet`, `get_livestock_movements`, `manage_livestock`; **no** `report_disease` or `quarantine_herd` tool.
-- **Registration/availability:** treatment tools reachable; reportable-disease capability has no entry point.
-- **Handler:** `advanceHerdDisease` (`:151`) rolls only generic pathogens; `arrivalStandstill` blocks movement generically.
-- **Engine mutation:** disease/treatment/withdrawal persist; no trace-back lock state exists.
-- **Scheduler/Night:** disease advanced nightly via `advanceHerdForTick` (`runTick`).
-- **Persisted state/invariants:** `disease`, withdrawal ticks; `state/invariants.ts:104`.
-- **Observation/alert:** arrival standstill notice only (`observe-alerts.ts:1896-1906`); no ASF/PRRS deadline.
-- **Ledger/NAV:** treatment/vet fee posts once; no disease-lock penalty.
-- **Exact symbols:** `HERD_PATHOGENS` `livestock-disease.ts:14`; `advanceHerdDisease` `:151`; `recordTreatment` `livestock-health.ts:35`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_livestock action:treat`, `action:report_disease` (alias `reportable_disease`), `action:standstill_status`.
+- **Handler:** `reportDiseaseFollowup` requires a seeded live outbreak or evidence artifact (`fromLiveOutbreak`/`evidenceArtifactId`); callers cannot self-certify clean; `orderStandstill` derives days/radius from calibrated constants, ignoring caller `standstillDays`.
+- **Night caller:** `livestock-disease.ts#advanceHerdDisease` advances natural disease; `livestock-tick.ts` calls it.
+- **Persisted state/invariants:** `herd.disease.pathogen/daysRemaining/standstillRadiusMiles/quarantined`; sale gate reads persisted zone distance (`persistedZoneDistanceMiles`).
+- **Observation/ledger:** deadlines in `buildObservation`; blocked sales post nothing.
 
-## §3 checks
+## Findings / now-fixed
 
-Reportable-disease standstill/lock is **advertised but dead** (SW-01, High). Treatment/withdrawal and DON refusal live (pass). Bought-in stock cannot be quarantined independently (SW-06). No self-certification path exists (pass).
+- SW-06 (Medium): no dedicated bought-in quarantine action with a bounded deadline.
+- Now-fixed: **SW-01 resolved** — reportable ASF/PRRS standstill, 3-mile radius and 30-day trace-back lock are live and sale-blocking; prior "absent" claim is historical.

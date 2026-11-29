@@ -1,48 +1,25 @@
-# Stage 9 — Harvest execution and quality grading
+# Stage 9 — Harvest execution and grading — Fully functional
 
-## Claim under audit
-
-Verify integer lot per cut, grade persistence, rollback and regrowth.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `start_work_order` → harvest |
-| Registration + availability predicate | work-order registry + capability gate |
-| Handler | crop-completion.ts#applyCropWorkOrderCompletion; harvest.ts#harvestToInventory:547 |
-| Engine mutation | Lot minted; stand regrows or clears |
-| Scheduler / Night caller | Scheduler binds cutter/crew |
-| Persisted state + invariants | Stand and inventory lot |
-| Observation / alert | Rejection code + enabling tool |
-| Ledger / NAV settlement | Inventory posting |
-| Exact source symbols | crop-quality.ts#alfalfaForageQuality:540-562; harvest.ts:547-619 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Grade thresholds match the prompt | crop-quality.ts:555-560 | source-verified | PASS |
-| 2 | Integer lot quantity and unique id | harvest.ts:582-588; id L-<order> | source-verified | PASS |
-| 3 | Stand regrows after a cut | crop-completion.ts per-cut completion | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Forage work orders and windrow moisture | registry-work-order-forage.ts; forage.ts#baleForage:631-655 | source-verified | Executed | ≥22% windrow hard-refused with `WET_BALING_COMBUSTION_RISK`. |
+| US No.1/No.2/sample persisted | crop-quality.ts#alfalfaForageQuality:540-560; crop-completion-harvest.ts:155-179 | source-verified | Effective | Stand regrows after non-final cut. |
+| Regrowth not destruction | crop-completion-harvest.ts:156-178 | source-verified | Effective | stage reset to planted with cutIndex+1. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Grade, rain damage and stand age persist on each cut — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 9 verdict: cut execution and grading are live.
+- AF-04 (Medium): the hard wet-bale gate is only in the optional forage seam.

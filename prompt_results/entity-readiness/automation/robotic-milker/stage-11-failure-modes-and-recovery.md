@@ -1,30 +1,24 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11 — Failure modes and recovery (robotic milker, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. RM-03 affects failure reporting only.
+Verified current: scale-not-met, cap-exceeded, insufficient cash, duplicate, advisory/unbound rule, no power, worn condition and failed Night execution all produce specific non-destructive rejections with an actionable path; no failed automation mints milk, inventory or cash. Verdict: mostly functional (RM-03 log flag).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Scale-not-met / cap-exceeded / insufficient cash rejected specifically | `automation-assets.ts`, purchase handler | source-verified |
-| Unbound/advisory rule honest notice | `automation.ts:531-545` | source-verified |
-| No power → `power_unavailable`; worn-out → skip | `automation.ts:547-572` | source-verified |
-| Failed Night execution mints no inventory/cash/milk | `automation-effects.ts`, `automation.ts` | source-verified |
-| `applied` may misreport no-op as applied | `automation.ts:579/:623` (RM-03) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Purchase failures | `buyAutomationAsset` codes | source-verified | pass |
+| Duplicate failure | `ALREADY_INSTALLED` | source-verified | pass |
+| Advisory/unbound | `no_execution_seam`, `no_enabled_rule` | source-verified | pass |
+| No power / worn | `power_unavailable`, `assetForRule` condition filter | source-verified | pass |
+| No dairy herd no-op | `autoMilking` returns empty notes | source-verified | pass; RM-03 |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`.
-- **Registration/availability:** each failure path reachable by a correct agent.
-- **Handler:** specific rejection codes; no state/cash on failure; advisory/power notices with enabling tools.
-- **Engine mutation:** none on failure; wear only on real execution.
-- **Scheduler/Night:** failure logged in execution log (RM-03 may mark applied).
-- **Persisted state/invariants:** execution log; `state/invariants.ts:104`.
-- **Observation/alert:** actionable recovery path disclosed.
-- **Ledger/NAV:** no cash/inventory/milk mint on failure.
-- **Exact symbols:** `buyAutomationAsset` `automation-assets.ts`; `runNightAutomations` `automation.ts`; `applied` `:579`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** failing buy/service/set/Night paths.
+- **Handler:** all gates before posting; notices name enabling tools.
+- **Recovery:** add dairy herd, service, refuel, bind rule; no destructive side effects.
 
-## §3 checks
+## Findings / now-fixed
 
-All rejection codes specific/non-destructive (pass). Actionable path present (pass). No mint on failure (pass). `applied` misreport (RM-03) is a reporting gap.
+- RM-03 carried here: a no-dairy-herd night can be logged `applied:true` despite no stamp.
+- Now-fixed: no failed automation mints milk or cash at source.

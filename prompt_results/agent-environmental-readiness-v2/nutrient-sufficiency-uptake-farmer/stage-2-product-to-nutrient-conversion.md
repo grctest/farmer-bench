@@ -1,11 +1,20 @@
 # Stage 2 — Product-to-nutrient conversion
 
-Fertilizer products must convert into real nutrient units added to the soil.
+## What the agent needs
 
-**Design intent:** `lat.md/crops.md#Nutrients and fertilizer` states rate conversion is validated before pools are touched.
+Fertilize work orders must turn catalog products into real N/P/K units added to the soil, with timing/retention effects preserved end-to-end.
 
-**What works (source-verified):** `fertilizerNutrientApplication` (`fertilizer.ts:32-67`) validates product ids and converts rates to N/P/K; the work order stores the product/rate (`registry-work-orders.ts:1281-1299`), and `crop-operations.ts:261-276` applies the result through `applyNutrients` (`soil.ts:636`), with split/incorporation efficacy folded in. Conversion is a real pool mutation.
+## What works
 
-**What is broken (source-verified, Medium-High):** the work-order effect data now stores `nitrogenRetentionFactor` (`registry-work-orders.ts:1295-1297`) but `crop-operations.ts:261-265` calls the three-argument form, so `fertilizer.ts:36` defaults retention to 1. Converted N cannot be adjusted for wet-spring loss (F-1, shared with the wet-soil N-loss lens).
+- `fertilizerNutrientApplication` (`src/farmbench/engine/fertilizer.ts:32-67`) maps `fertilizer-n/p2o5/k2o` to nitrogen/phosphorus/potassium with lb/ac→kg/ha conversion and P2O5/K2O→elemental conversion. It validates rate, treated fraction and retention in [0,1]. [source-verified]
+- `applyFertilizeCompletion` (`src/farmbench/engine/crop-operations.ts:240-285`) calls it, then `applyNutrients` (`soil.ts:637`) — [runtime-probed] applying 20 kg/ha N to a 30 kg/ha pool yields 50 kg/ha. It also adds split-N and incorporation efficacy and an acidification step on synthetic N. [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Nutrients and fertilizer`, `lat.md/tool-domains.md#Work-order tools`. [source-verified]
 
-**Verdict:** conversion is live and validated; retention is not applied.
+## What is broken or missing
+
+- **N-01 (Medium-High):** `fertilize` work orders persist `effectData.nitrogenRetentionFactor` from the fall-N/wet-spring assessment (`src/farmbench/tools/registry-work-orders.ts:1295-1297`), but the completion path calls `fertilizerNutrientApplication` with only three arguments (`crop-operations.ts:261-265`), so the 4th parameter defaults to 1 (`fertilizer.ts:36`). The wet-spring retention decision is silently discarded; nitrogen is over-credited in a wet spring. [source-verified]
+- The `nitrogenEfficacy` now applied at completion is split-N/incorporation only; it does not subsume the missing retention factor. [source-verified]
+
+## How to fix
+
+Pass `effectData.nitrogenRetentionFactor` as the 4th argument in `applyFertilizeCompletion`, defaulting to 1 only when the field is absent. Add a band test asserting fall-N in a wet spring credits less than a dry spring at the same rate.

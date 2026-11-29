@@ -1,26 +1,35 @@
-# Stage 4: zone blocks
+# Stage 4: Zone blocks — label-compliant applicator farmer
 
-**Verdict:** Partially functional.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
+
+## Verdict
+Technical support: **Partially functional**.
 
 ## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| whole-field standard + zoned realism_v1 creation/activation | `registry-work-orders.ts, registry-work-order-activation.ts` | source-verified | pass |
+| target-zone validation + per-zone annual-rate state | `work-order-label-checks.ts` | source-verified | pass |
+| creation/activation legal-mirror parity | `work-order-label-checks.ts` | source-verified | pass |
+| ambiguous zone seam resolution | `registry-work-order-zones.ts:66-79` | source-verified | fail — L-04 |
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Zoned spray refuses on legal-mirror cuts | `spray_field` (`zones`/`zoneId`, `realism_v1`) | `createSprayWorkOrder` calls `checkZoneSprayBlocks` when `rulesetId==='realism_v1'` and zones present | Returns `LABEL_VIOLATION` with per-zone blocks | n/a | No mutation on block | `blocks` detail per zone | n/a | registry-work-orders.ts:1617-1642 | source-verified |
-| Creation and activation use the same legal mirror | `spray_field`, `activate_work_order` | Both invoke the label checker with derived `legal` | Activation re-checks REI stamp via `reiEntryBlocked` | scheduler activation | `field.rei`, zone spray state | blocks carry zone id | n/a | registry-work-order-activation.ts:746-747 | source-verified |
-| Per-zone annual-rate state is consumed | `spray_field` | `zoneSpray[].sprayRateByProduct` read by zone checker | Annual rate feeds `ANNUAL_RATE` reason | n/a | per-zone annual state | warnings for priced cuts | priced at commit | work-order-label-checks.ts:471-473 | source-verified |
-| Zone-acre seam precedence is ambiguous | `spray_field` with shared zone id | `resolveZoneRequest` checks `field.zones` before `managementZones` | Books `field.zones` acres | n/a | acres committed on order | read tool may show other seam | rate × acres mispriced | registry-work-order-zones.ts:71-78 | source-verified |
+## Complete trace
+- **Engine**: zone creation and activation run the same label checks; activation now preflights machine/operator refusals uniformly.
+- **Gap**: shared id resolves `field.zones` acres first (L-04).
+- **Evidence**: source-verified.
 
-## Complete source trace
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-`createSprayWorkOrder` resolves zones through `acresForZoneCreate` -> `resolveZoneRequest`, then, under `realism_v1`, calls `checkZoneSprayBlocks` with the same `legal` context used by the standard path. Legal-mirror cuts refuse per zone; off-label rates stay on the priced BOOK path. Activation re-checks an active REI stamp (`reiEntryBlocked`) before execution. The acre lookup prefers `field.zones` over `field.managementZones` when an id exists in both (L-04), so the booked acreage can diverge from the observed seam.
+- **Gate result for this stage**: Effective fails on zone-seam ambiguity (L-04).
 
-## Stage findings
-
-- L-04: shared zone id resolves the realism-seam acreage first.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+## Findings
+L-04 (Medium).

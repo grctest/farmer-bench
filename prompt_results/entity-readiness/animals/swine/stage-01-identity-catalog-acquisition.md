@@ -1,30 +1,27 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1 — Identity, catalog and acquisition (swine, rerun3)
 
-**Verdict: Mostly functional** (SW-02 alias-collapse). Source-verified; runtime not re-probed.
+Verified current: `swine` is a distinct catalog species at 30000¢/head with a 0–100 head ceiling and 8-sow limit. Verdict: mostly functional (SW-02).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `swine`/`Swine`, 30000¢/head, 0–100 head, 8 sows | `catalog/data/animals/animals.json`, `engine/livestock-constants.ts:56`, `registry-livestock-sales.ts:1318` | source-verified |
-| `parseAnimalCatalog` loads distinct species; `ANIMAL_IDS` includes `swine` | `catalog/animals.ts:17`, `catalog/schemas.ts` | source-verified |
-| `buy_livestock` schema (head, facility) provider-visible | `tools/livestock/livestock.ts:99`, `tools/registry.ts:578/:714/:736` | source-verified |
-| `swine_finish`/`pig`/`hog` alias → `swine` | `registry-livestock-sales.ts:1360-1367` | source-verified |
-| 3 facility variants resolvable with own caps/costs | `engine/livestock-constants.ts`, `catalog/data/facilities` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Catalog id/name/price | `catalog/data/animals/animals.json` → `id:'swine'`, `purchase_price_cents_per_head:30000`, `units:'0-100 (0-8 sows)'` | source-verified | pass |
+| Animal id set | `catalog/schemas.ts#ANIMAL_IDS` includes `'swine'` | source-verified | pass |
+| Catalog load | `catalog/animals.ts#parseAnimalCatalog` | source-verified | pass |
+| Buy schema/cap | `tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS`, `canonicalSpeciesId` | source-verified | pass; SW-02 |
+| Housing caps | `engine/livestock-constants.ts#HERD_HOUSING_CAPS.swine=100` | source-verified | pass |
+| Guide/status | `get_livestock_guide`, herd status via `engine/observe.ts#buildObservation` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `buy_livestock` with `speciesId`, `head`, `housing`/`housingId`; `get_livestock_guide` publishes gestation/ration/growth/forecast.
-- **Registration/availability:** one livestock-domain entry; no hidden prerequisite for an empty farm.
-- **Handler:** `buyLivestock` canonicalizes species (`registry-livestock-sales.ts:1360`), rejects sub-min/over-cap/full facility before ledger (`:1416-1504`).
-- **Engine mutation:** `createLivestockSystem` (`engine/livestock.ts`) creates stable herd ids; ledger debits livestock/equipment, credits cash.
-- **Scheduler/Night:** synchronous buy; later ticks via `runTick` (`engine/tick.ts:80`).
-- **Persisted state/invariants:** `head`, `speciesId`, `housing`, reserves; `state/invariants.ts:104`.
-- **Observation/alert:** herd status after purchase; no pre-purchase setback brief (SW-04).
-- **Ledger/NAV:** 30000¢/head posted once; herd value in `engine/scoring.ts`.
-- **Exact symbols:** `parseAnimalCatalog` `catalog/animals.ts:17`; `canonicalSpeciesId` `registry-livestock-sales.ts:1360`; `HERD_CAPACITY_CAPS` `:1315`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action/schema:** `buy_livestock` with `speciesId`/`head`/`facilityId`; buy-side validates species, integer head, capacity and named facility (`registry-livestock-sales.ts:1414-1611`).
+- **Registration/availability:** single livestock tool entry; phase M/A/E; requires livestock ownership.
+- **Handler → mutation → Night:** handler posts equipment/cash via `postLedgerEntry`; herd persisted; `engine/livestock-tick.ts#advanceHerdForTick` consumes it.
+- **Persisted state/invariants:** head and cap in `HERD_CAPACITY_CAPS`; `assertStateInvariants` checks stock.
+- **Observation/ledger/NAV:** `buildObservation` publishes herd status; `postLedgerEntry` settles once; `engine/scoring.ts#scoreFarmRun` includes herd value.
 
-## §3 checks
+## Findings / now-fixed
 
-Distinct species and price/caps enforced (pass). Alias resolves to one track, not a hidden species (SW-02: nursery/sow roles collapsed). Facility variants distinct (pass).
+- SW-02 (Medium): `swine_finish`/`pig`/`hog` collapse to `swine`; one growth track, no distinct nursery/sow species.
+- Now-fixed: 114-day gestation agreement; `swine` distinct in `ANIMAL_IDS`.

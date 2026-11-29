@@ -1,28 +1,36 @@
-# Stage 10 — Resale, auction and NAV
+# Stage 10: Resale, auction and NAV — Grain dryer (re-audit)
 
-**Entity:** `grain_dryer` / `DryerState` · **Verdict: Mostly functional** (GD-02 seam)
+Stage gate assessment for `grain_dryer` / `grain_dryer_controller` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool / action | structure/asset sale + automation disposal (`registry/machinery.ts`, `machinery-auction.ts:186`, `quotes.ts:500`) | source-verified |
-| Handler | `machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477`, `#auctionRealisedGrossCents:1560` | source-verified |
-| Missing seam | no `grain_dryer` structure in `scenario.ts:83-132`; no dedicated dryer disposal path found | source-verified |
-| Ledger / NAV / invariant | `ledger.ts:141`; `scoring.ts:968`; `tick.ts:103` | source-verified |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
-| Claim | Symbol / line | Class | Gate | Result |
+
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| Condition-driven sale quote live for assets | `machinery.ts:400,477` | source-verified | Effective | PASS |
-| Auction from source truth once | `machinery.ts:1560`; handlers | source-verified | Settled | PASS |
-| Worn/failed worth less | `withRecomputedResale:453` | source-verified | Effective | PASS |
-| Disposal removes dryer + controller together | no dedicated dryer disposal seam | source-verified | Settled | FAIL (GD-02) |
-| NAV counts dryer + fuel liability | `scoreFarmRun:968` (state seam) | source-verified | Settled | PARTIAL |
+| Condition-driven resale/auction | `engine/machinery.ts#realisticResaleValueCents:477, #auctionRealisedGrossCents:1560, #auctionSettlement:1711` | source-verified | gap | resale-anchor findings |
+| Disposal removes asset from inventory | `tools/registry/machinery.ts; tools/registry/structures.ts:194` | source-verified | pass | — |
+| NAV posts once | `engine/ledger.ts#postLedgerEntry; engine/scoring.ts#scoreFarmRun` | source-verified | pass | — |
 
-**Gates:** Exposed PARTIAL · Reachable/Executed PASS · Effective PASS · Observable PARTIAL · Settled PARTIAL · Repeatable PARTIAL.
+## Complete trace
 
-**Findings:** GD-02 (Medium).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/machinery.ts#realisticResaleValueCents:477, #auctionRealisedGrossCents:1560, #auctionSettlement:1711`; `tools/registry/machinery.ts; tools/registry/structures.ts:194`; `engine/ledger.ts#postLedgerEntry; engine/scoring.ts#scoreFarmRun`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

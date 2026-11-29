@@ -1,14 +1,26 @@
-# Stage 6 — Decay-to-price (flower cooler)
+# Stage 6 — Decay-to-price
 
-**Intent.** Every florist outlet consumes the decayed grade; no caller can override grade/price; a cull cannot be sold as grade A.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Price authority | `settledLotPriceCents` (`market-sale-paths.ts` 205) and `GRADE_DISCOUNTS` (128-129, `grade-discounts.ts`) consume persisted lot grade | Pass for lots |
-| Consistency | sale tools (market-channels/markets/markets-tool-sell-spot) use the same settlement helper | Pass |
-| Override | caller price/grade labels ignored by settlement (state-derived) | Pass |
-| Cooler gate | no requirement that bunches passed through a working cooler | Fail (F-C3) |
+| Grade discounts | `grade-discounts.ts#GRADE_DISCOUNTS` | source-verified |
+| Sale price authority | `market-sale-paths.ts#settledLotPriceCents` | source-verified |
 
-**Evidence matrix:** settledLotPriceCents [source-verified Pass]; GRADE_DISCOUNTS [source-verified Pass]; no cooler precondition [source-verified F-C3].
+## Complete trace
 
-**Findings:** F-C3 (High). The grade-to-price chain works for lots; what is missing is the cooler dependency. **Regression:** + cooled lot earns more than warm-held lot; - (post-fix) sale with absent/failed cooler refused; cull cannot be sold as A.
+- **Exposed:** florist_direct / flower_cull channels
+- **Reachable:** graded bunch lot
+- **Executed:** lot booked price consumed at sale
+- **Effective:** warm-held lot earns less
+- **Observable:** grade disclosed
+- **Settled:** cash posts once
+- **Repeatable:** cull cannot pass as grade a
+
+## Fix / next step
+
+No fix required.

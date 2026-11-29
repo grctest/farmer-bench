@@ -1,14 +1,28 @@
-# Stage 4 — Source selection under drought
+# Source selection under drought — River surface right (`river_surface_right`) — current-source re-audit
 
-Verifies the surface cutoff and why selection prefers yet penalizes the river.
+**Stage bottom line: PARTIAL (WF-04, WF-07).** Entity: `river_surface_right` (surface, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11¢/kWh). Findings carried into this stage: WF-04, WF-07.
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Filter | `catalog/water.ts#selectWaterSource:135-151`: limit ≥ requiredMl, `droughtAvailability > 0`, optional daily LPM | source-verified |
-| Sort | cost per required Ml → reliability desc → id; 80 ML right wins capacity needs | source-verified |
-| Surface cutoff | `waterSourceDroughtAvailability:76-78`: `cutoff = 0.35 + (1 − 0.75)×0.5 = 0.475`; severity ≥ cutoff → 0, else `1 − severity/cutoff` | source-verified |
-| Well/reclaimed cuts | `1 − 0.25·severity`, `1 − 0.1·severity` (`:74-75`) | source-verified |
-| Agent visibility | `get_water_status:144-163` exposes severity, availability factor, capacity, recommendation | source-verified |
+## Evidence matrix
 
-**Trace:** seeded drought → `droughtSeverityForState` → availability → selection/status → purchase → settlement clamp. Deterministic; no dispatcher run.
-**Verdict:** PASS.
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
+|---|---|---|---|
+| Exposed | covered by trace fact 1 | catalog/water.ts#selectWaterSource:118-151 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | :74, :75, 0.35 + (1−reliability)·0.5, :76-78 | source-verified (structure) |
+| Executed | covered by trace fact 3 | water-rights.ts:294-303, water.ts:144-163 | source-verified (structure) |
+| Effective | covered by trace fact 4 | water.ts:176 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | water.ts:176 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | water.ts:176 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | water.ts:176 | source-verified (structure) |
+
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
+
+## Complete trace
+
+1. `catalog/water.ts#selectWaterSource:118-151` filters `annual_limit_ml ≥ requiredMl`, `waterSourceDroughtAvailability > 0` and optional `requiredDailyLpm`, then sorts `waterSourceCostCents` → reliability desc → canonical id.
+2. Cuts are deterministic: well `1 − 0.25·severity` (`:74`), reclaimed `1 − 0.1·severity` (`:75`, unreachable in the shipped catalog — WF-07), surface `0.35 + (1−reliability)·0.5` with zero above cutoff (`:76-78`).
+3. `droughtSeverityForState` (`water-rights.ts:294-303`) derives severity from active events once for advice and settlement; `get_water_status` exposes per-source availability and capacity (`water.ts:144-163`).
+4. WF-04: when no source qualifies, `recommendedSourceId` is bare `null` with no reason or enabling tool (`water.ts:176`).
+
+## Verdict for this stage
+
+PARTIAL (WF-04, WF-07). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

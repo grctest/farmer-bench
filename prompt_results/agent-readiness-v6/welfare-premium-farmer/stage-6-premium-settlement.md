@@ -1,21 +1,19 @@
 # Stage 6 — Premium settlement — welfare-premium farmer
 
-**Stage verdict: Partially functional.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Partially functional.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `sell_product`, `process_livestock`, `cull_livestock`, auction, processor delivery | lot/herd, buyer, caller price | livestock-sales + markets registries | `sellLivestockProduct` and `livestockSaleGate` enforce state-derived welfare and grade; `settledLotPriceCents` prices from lot truth | cash/receivable and inventory removal once | premium multiplier and processor floor reported | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Settlement | Evidence class |
+|---|---|---|---|---|
+| `sell_product` → `sellLivestockProduct`, `process_livestock`, `cull_livestock`, `manage_livestock sell`, auction, `send_to_processing`, processor delivery | `tools/livestock/registry-livestock-sales.ts`, `tools/registry/markets.ts`, `tools/livestock/registry-livestock.ts` | `engine/livestock-sale-gate.ts#livestockSaleGate:290`, `engine/livestock-processing.ts#processorPickupFromSale:276` | welfare price multiplier versus processor welfare floor; cash vs receivable timing; inventory/head removal; `farmMeetsWelfareStandard` does not gate every outlet | source-verified |
 
 ## Complete trace
 
-`welfarePremiumMultiplier` is a real settlement input where the sale path consumes it, but `farmMeetsWelfareStandard` does not gate every outlet and the processor welfare floor is duplicated (WP-03). Cash-versus-receivable timing and head/inventory removal are once-only with `livestockSaleGate` parity. No mint path.
+All outlets enforce `livestockSaleGate` parity and settle through `settledLotPriceCents`; caller price/grade labels cannot improve settlement. The only gap is WP-03: the processor pickup floor duplicates the canonical constant instead of importing it.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **WP-03 (Low) — duplicated floor constant.**
+- **WP-03 (Low) — duplicated `PROCESSOR_WELFARE_MINIMUM` floor constant.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

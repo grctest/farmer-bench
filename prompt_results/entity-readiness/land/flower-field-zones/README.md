@@ -1,48 +1,57 @@
-# Audit pack — flower field zones (`flower_field_zones`) (`flower-field-zones`)
+# Audit pack — flower field zones (`flower_field_zones`)
 
-Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+Source-only re-run against CURRENT `src/` and `lat.md/`. Evidence classes: **source-verified** (direct read this session), **committed-artifact** (catalog JSON / README / CHANGELOG), **historical** (prior dated packs), **runtime-probed** (none — no dispatcher probe authorized). Fixed frame for orientation only: opening `yearIndex:0, day:1`, four phases, 365-day horizon; seed/ruleset not probed.
 
 ## Overall verdict
+
 **Partially functional**
 
 ## Technical support
-Zoned-field machinery now carries two flower crops, per-zone plant/GDD advance, cut counters, bunch units with no bushel fallback and per-zone NAV — the dated "no flowers/counters/bunches" Critical premise is FIXED. Remaining: cut lots reuse one id across cuts with no per-cut history or enforced parity (F-07), no flower-cut work-order op/crew (F-08), and flower GDD targets fall back to 1200/10 (F-11).
+
+The dated "no flower crops / no cut counter / no bunch lot" premise is **resolved**: `cut_flowers` and `sunflower_flowers` are in `CROP_IDS`, `FLOWER_CROP_IDS`, catalog JSON and seed/variety/market/equipment catalogs; per-zone `flowerCutting` cut counters increment on each cut; lot units are bunches with null test weight. Residual gaps: cut lot IDs omit the cut ordinal and non-final cuts skip history (F-07), there is no dedicated flower-cut work-order operation/crew binding (F-08), and flower zones use a generic 1200 °C-day / 10 °C fallback instead of published bloom targets (F-11). Repeat-cut parity is not enforced by the fan-out planner.
 
 ## Economic results
-Not established. Flower lots are bunch-denominated and settle through inventory/markets; cut parity, lot identity and economics are open and no fixed-seed run was probed.
+
+Not established. Bunch/stem units are distinct from bushels, and flower lots are priced through the flower contract and zone NAV; no fixed-seed 365-day season was re-probed, so no zone profitability is claimed.
 
 ## Persona / frame
-AI agent playing a 365-day season growing cut flowers/ornamental sunflowers on zoned fields: builds zones, plants per zone, advances each zone to bloom, schedules/executes a cut per zone with a cutter/crew, grades unique bunch lots, observes per-zone weather, rolls up and carries rotation memory. Seed/ruleset/horizon not probed.
+
+AI agent growing flowers profitably on zoned fields: reads zones, plants both flower crops per zone, advances each zone through Celsius GDD to flowering, cuts every zone with a qualified cutter/crew, tracks a 1–4 cut counter, grades stems into unique bunch lots, observes per-zone weather, rolls up heterogeneity, carries rotation memory forward. No livestock/bees/orchard/greenhouse/processing simulation beyond zone dependencies.
 
 ## Entity identity
-Zoned fields for repeat-cut flowers: `cut_flowers`/`sunflower_flowers`, 1–6 zones, per-zone cut counters 1–4, bunch/stem lots.
+
+`flower_field_zones` — zoned fields for repeat-cut flowers, scoped to `cut_flowers` and `sunflower_flowers`.
 
 ## Stage index
-- [Identity, catalog and zone creation](stage-01-identity-catalog-and-zone-creation.md)
-- [Per-zone planting and identity](stage-02-per-zone-planting-and-identity.md)
-- [Per-zone GDD, maturity and repeat-cut parity](stage-03-per-zone-gdd-maturity-and-repeat-cut-parity.md)
-- [Zone weather, soil and trafficability](stage-04-zone-weather-soil-and-trafficability.md)
-- [Zone-scoped cut work orders](stage-05-zone-scoped-cut-work-orders.md)
-- [Bunch/stem units and the no-bushel-fallback rule](stage-06-bunch-stem-units-and-no-bushel-fallback.md)
-- [Per-zone quality and unique lot IDs](stage-07-per-zone-quality-and-unique-lot-ids.md)
-- [Heterogeneous-field rollup and observation](stage-08-heterogeneous-field-rollup-and-observation.md)
-- [Rotation memory and repeat seasons](stage-09-rotation-memory-and-repeat-seasons.md)
-- [Failure modes and recovery](stage-10-failure-modes-and-recovery.md)
-- [Profit, invariants and repeatability](stage-11-profit-invariants-and-repeatability.md)
+
+- [Stage 01 — Identity, catalog and zone creation](stage-01-identity-catalog-and-zone-creation.md)
+- [Stage 02 — Per-zone planting and identity](stage-02-per-zone-planting-and-identity.md)
+- [Stage 03 — Per-zone GDD, maturity and repeat-cut parity](stage-03-per-zone-gdd-maturity-and-repeat-cut-parity.md)
+- [Stage 04 — Zone weather, soil and trafficability](stage-04-zone-weather-soil-and-trafficability.md)
+- [Stage 05 — Zone-scoped cut work orders](stage-05-zone-scoped-cut-work-orders.md)
+- [Stage 06 — Bunch/stem units and the no-bushel-fallback rule](stage-06-bunch-stem-units-and-no-bushel-fallback.md)
+- [Stage 07 — Per-zone quality and unique lot IDs](stage-07-per-zone-quality-and-unique-lot-ids.md)
+- [Stage 08 — Heterogeneous-field rollup and observation](stage-08-heterogeneous-field-rollup-and-observation.md)
+- [Stage 09 — Rotation memory and repeat seasons](stage-09-rotation-memory-and-repeat-seasons.md)
+- [Stage 10 — Failure modes and recovery](stage-10-failure-modes-and-recovery.md)
+- [Stage 11 — Profit, invariants and repeatability](stage-11-profit-invariants-and-repeatability.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
 ## Findings summary
-- **F-07** [High] — Flower-zone cut lots reuse one id across cuts; no per-cut history and no enforced four-cut parity
-- **F-08** [Medium] — No flower-cut work-order operation or dedicated crew specialty binding
-- **F-11** [Medium] — Flower zones fall back to a generic 1200 GDD / 10 °C base instead of published per-crop bloom targets
+
+- **F-07 [High]** — Cut lot IDs omit the cut ordinal; non-final cuts skip history and four-cut parity is unenforced, so per-cut provenance is lost.
+- **F-08 [Medium]** — No `cut_flowers` work-order operation or dedicated crew specialty binding.
+- **F-11 [Medium]** — Flower zones fall back to generic 1200 °C-day / 10 °C bloom targets.
 
 ## Now-fixed vs dated audits
-- FIXED: Documented-but-dead land-rights/crop-share/lease helpers now have production callers
-- FIXED: Lease notice/renewal/renegotiation chain is live, not silent
-- FIXED: Field status and auction reads expose soil class and parcel features
-- FIXED: Zoned fields now reach NAV through per-zone stands
-- FIXED: Flower crops, cut counters and bunch units are implemented
+
+- FIXED: `cut_flowers`/`sunflower_flowers` resolve in `CROP_IDS`, `FLOWER_CROP_IDS` and catalog JSON.
+- FIXED: Per-zone cut counters and increment-on-cut logic are live.
+- FIXED: Bunch/stem units with null test weight; no bushel fallback on flower lots.
+- FIXED: Zoned stands reach NAV through `zoneCropValues`; `zoneBriefingAlerts` is live.
+- FIXED: Land-rights/lease/notice helpers cited in the older pack are live.
 
 ## Trace convention
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+`TOOL_REGISTRY` → provider-visible schemas → `availableToolsForState` → `invokeToolCore` (validation/normalization/idempotency) → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`.

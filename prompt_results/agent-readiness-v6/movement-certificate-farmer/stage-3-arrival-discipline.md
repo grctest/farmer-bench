@@ -1,23 +1,24 @@
-# Stage 3 — Arrival discipline (Fully functional)
+# Stage 3 — Arrival discipline (movement-certificate farmer)
 
-Purchases append movement records; arrival standstill and certificate prerequisites are state-derived and identical across sale outlets.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Executed | Pass | source-verified | `arrivalStandstill` (`livestock-husbandry.ts`), purchase movement via `buyLivestock` |
-| Effective | Pass | source-verified | `livestockSaleGate` blocks early sale until standstill/certificate satisfied |
-| Recoverable | Pass | source-verified | enabling tool named by `livestockSaleEnablingTool` |
-
-## Trace
-
-Buying stock appends a purchase movement and certificate; `arrivalStandstill` derives the six-day block from state, not a caller label. All outlets read the same gate (stage 6). No bypass found.
+**Stage verdict: Fully functional.** Purchases/introductions create movement records, the six-day arrival standstill is state-derived, and release is identical across outlets.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Standstill state-derived | source-verified | `livestock-husbandry.ts#arrivalStandstill`, `livestock-sale-gate.ts` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Six-day arrival standstill | `arrivalStandstill:1266` (`livestock-husbandry.ts`) | source-verified | pass |
+| Purchase-record requirement and certificate timing | `issueMovementCertificate:238`, `certificateForHerd:408` | source-verified | pass |
+| Release path / all-outlet parity | `livestockSaleGate` with standstill branch | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `buy_livestock`, `manage_livestock action=movement`, sale tools.
+- **Registration / availability:** `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** movement record stamps arrival day; standstill computed from persisted day.
+- **Scheduler / Night caller:** Night standstill clock.
+- **Persisted state / invariants:** movement rows; `assertLivestock`.
+- **Observation / alert:** standstill status and enabling tool on rejection.
+- **Ledger / NAV:** sale blocked until release; no fee at arrival.
+- **Repeatability:** repeated moves retain needed proof.
+
+No open finding at this stage.

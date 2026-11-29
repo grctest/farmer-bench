@@ -1,46 +1,49 @@
-# Routine-procedures farmer — agent-readiness v6 (current-source re-audit)
+# Routine-procedures farmer — agent readiness v6 (current-source re-audit)
 
-## Overall verdict: Partially functional
+Re-audited 2026-11-29 against current `src/` and `lat.md/`. Every claimed gap was re-derived from source; no source, test, config, prompt, golden artifact or `lat.md/` file was modified.
 
-The five paid routine husbandry actions (`dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`) are registered once, reachable, state-skill-gated, seeded on the isolated `husbandry.routine` stream, double-entry posted and persisted as bounded records. Current source **still** leaves two wiring gaps from the prior audit: the procedure-sale multiplier is published in observation but never consumed by a sale outlet, and `followUpDueDay` is written but has no reader. The prior claims that procedure score was unused and that `SKILL_TOO_LOW`/caller `skill` were unhandled are **resolved** in current source. Source-only audit; no runtime success claimed.
+**Overall verdict: Partially functional.** Technical support is partial (1 High, 1 Medium, 2 Low); economic viability is not verifiable from source.
 
-- **Technical support:** Partially functional — execution, welfare propagation and enabling tools are live; follow-up deadlines and buyer-side price effects are not wired.
-- **Economic viability:** Not verifiable — no authorized fixed-seed counterfactual; committed reference seeds 1–3 are unprofitable (README.md:3, committed-artifact).
+## Recorded persona context (intent, not executed)
 
-## Scope and run parameters
+Seed 1 (prompt example), ruleset `standard`, canonical opening with livestock/husbandry/workforce domains, `standard` herd detail (`realism_v1` adds cohort/individual detail without changing this action table), 365-day horizon / 1460 ticks. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**. Reference seeds 1-3 are dated **committed-artifact** evidence and unprofitable; they do not establish persona profitability.
 
-Persona: stockmanship technician matching each procedure to a skilled operator, paying the per-head fee, accepting seeded complication risk and banking records. Out of scope: health programmes, musters, breeding, marketing, household/succession. Default run `standard` herd detail; `realism_v1` adds cohort/individual detail without changing this action table. Horizon 365 days / 1460 ticks. Any authorized probe would use `--seed 1`. **No probe run** — no operator authorization, so runtime behavior is **not re-probed**.
+## Technical support (source-verified)
 
-## Method and evidence labels
+The five paid routine husbandry actions (`dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`) are registered once, reachable, state-skill-gated (`routineOperatorSkill`, ignoring caller `skill`), seeded on the isolated `husbandry.routine` stream, double-entry posted and persisted as bounded records (`MAX_PROCEDURES_PER_HERD`). The procedure score feeds welfare and an observation multiplier, and `SKILL_TOO_LOW` names `train_worker`. Two wiring gaps remain: `procedureSaleMultiplier` is published in observation but has no settlement caller (RP-01), and `followUpDueDay` is written on complication records with no reader (RP-02). Minor drift: handler-local species gating emits `WRONG_SPECIES` where the engine emits `SPECIES_NOT_ALLOWED`, and ids omit year/herd (RP-03). Prior claims that the score was unused and that skill/recovery were unhandled are **resolved**.
 
-Prompt and non-test `lat.md/` implementation-map docs plus root `README.md`/`CHANGELOG.md` were read; `src/` registry, dispatcher, routine-husbandry, welfare, observe, sale-gate, workforce, ledger and invariants symbols were traced directly. Prior findings were treated as historical leads. No `bun test`, check chain, CLI, provider or fixed-seed probe was run. Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
+## Economic viability (not verifiable from source)
+
+No fixed-seed 365-day persona run was executed. Procedure fees, complication costs, welfare, production, sale access, cash and NAV were traced but not measured; committed reference seeds 1-3 are unprofitable.
 
 ## Severity counts (current open)
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 2 |
+Critical 0; High 1; Medium 1; Low 2. Total open findings: 4.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Skill gating | Fully functional | [stage-2-skill-gating.md](stage-2-skill-gating.md) |
-| 3 Execution | Fully functional | [stage-3-execution.md](stage-3-execution.md) |
-| 4 Downstream reads | Partially functional | [stage-4-downstream-reads.md](stage-4-downstream-reads.md) |
-| 5 Vet interplay | Fully functional | [stage-5-vet-interplay.md](stage-5-vet-interplay.md) |
-| 6 Complication costs | Partially functional | [stage-6-complication-costs.md](stage-6-complication-costs.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
+| 2 | Skill gating | [stage-2-skill-gating.md](stage-2-skill-gating.md) | Fully functional |
+| 3 | Execution | [stage-3-execution.md](stage-3-execution.md) | Fully functional |
+| 4 | Downstream reads | [stage-4-downstream-reads.md](stage-4-downstream-reads.md) | Partially functional |
+| 5 | Vet interplay | [stage-5-vet-interplay.md](stage-5-vet-interplay.md) | Fully functional |
+| 6 | Complication costs | [stage-6-complication-costs.md](stage-6-complication-costs.md) | Partially functional |
+| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
 ## Top open issues
 
-- **RP-01 (High):** `procedureSaleMultiplier` is consumed only by `observe.ts:492`; no sale outlet applies it, so a clean procedure history cannot change realized price (source-verified).
-- **RP-02 (Medium):** `followUpDueDay` is persisted on complication records but has no consumer — no alert or enabling tool reaches the agent (source-verified).
-- **RP-03 (Low):** handler duplicates species gating for three actions and emits `WRONG_SPECIES` where the engine emits `SPECIES_NOT_ALLOWED`; complication/treatment ids omit year/herd (source-verified).
-- **RP-04 (Low):** no persona-specific skilled-vs-skipped counterfactual; reference seeds 1–3 unprofitable (committed-artifact).
+- **RP-01 (High):** `procedureSaleMultiplier` consumed only by `observe.ts`; no sale outlet applies it.
+- **RP-02 (Medium):** `followUpDueDay` persisted but no alert/enabling tool reads it.
+- **RP-03 (Low):** duplicated species gating emits `WRONG_SPECIES` vs engine `SPECIES_NOT_ALLOWED`; ids omit year/herd.
+- **RP-04 (Low):** no skilled-vs-skipped persona counterfactual.
+
+## Now-fixed items (verified closed in current source)
+
+- Prior "procedure score consumed only by an invariant": `husbandryProcedureScore` feeds `herdWelfare` and `procedureSaleMultiplier` (`livestock-welfare.ts:190,230`).
+- Prior "`SKILL_TOO_LOW` names no recovery tool": handler emits `{ enablingTool: 'train_worker' }` (`registry-livestock-husbandry.ts:1415`).
+- Prior "caller `skill` still advertised": `input-schema-fallbacks.ts:925` filters `skill` for `manage_livestock`; handler marks it `ignoredArgs` (`:1395`).
+- Prior v4 caller-trusted skill / missing qualification gate / missing complication settlement / missing record cap: resolved by `routineOperatorSkill`, `routineProcedureQualified`, `applyRoutineProcedure` and `MAX_PROCEDURES_PER_HERD`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

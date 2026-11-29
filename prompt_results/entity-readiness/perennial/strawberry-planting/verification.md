@@ -1,26 +1,33 @@
-# Verification - Strawberry planting (`strawberry`)
+# Verification — Strawberry planting (`strawberry`)
 
-Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper, constant, state field or notice with no live caller is **not** an implemented loop.
+Persona (analytical): seed 1001, ruleset `standard`, canonical `buildStartingState` opening, 365-day horizon + source-arithmetic second year. **source-verified** = direct read of current `src/` (HEAD `b170effb`, 2026-11-28 mtimes); **committed-artifact** = dated `lat.md/`/`CHANGELOG.md`/prior-pack claim; **runtime-probed = none**.
 
 ## Symbol check table
 
 | Check | Current source symbol | Evidence class | Result |
 |---|---|---|---|
-| strawberry profile + provisional constant | src/farmbench/engine/perennial-blocks.ts:106-136; catalog/source-register.ts:1349 | source-verified | PASS |
-| in-year bearing gate | src/farmbench/engine/perennial-blocks.ts#harvestBlock:476-477 | source-verified | PASS |
-| provisional tag reaches sale | src/farmbench/engine/perennial-blocks.ts:514-527 / :637-642 | source-verified | PASS |
-| provisional settlement haircut | src/farmbench/engine/perennial-blocks.ts:493-512 | source-verified | OPEN (ST-01) |
-| tool exposure is single | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117 | source-verified | PASS |
-| recent yieldScore validation | src/farmbench/tools/registry/perennial-blocks.ts:387-398 | source-verified | PASS - resolved |
-| stale age-based doc | lat.md/plan-prompts.md:43 vs PR:422 | committed-artifact | OPEN doc gap (ST-05) |
+| strawberry profile + provisional constant | `perennial-blocks.ts:106-136`; `catalog/source-register.ts:1346,1529` | source-verified | PASS |
+| in-year bearing gate | `perennial-blocks.ts#harvestBlock:476-477` | source-verified | PASS |
+| provisional tag reaches sale | `perennial-blocks.ts:514-527`, `:637-642` | source-verified | PASS |
+| provisional settlement haircut | `perennial-blocks.ts:493-512` | source-verified | OPEN — ST-01 |
+| tool exposure + aliases/disclosure | `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:137-590` (`:203`, `:89-107`) | source-verified | PASS |
+| recent yieldScore validation | `tools/registry/perennial-blocks.ts:407-418`; engine `:453` | source-verified | PASS — resolved |
+| stale age-based doc | `lat.md/plan-prompts.md` vs `tools/registry/perennial-blocks.ts:442` | committed-artifact | OPEN doc gap — ST-05 |
 | dispatcher / profitability | not run | not re-probed | Not verifiable |
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified** - direct read of the current `src/farmbench` file named in the row; arithmetic derived from it is labelled as such and never used to claim runtime success.
-- **committed-artifact** - a dated `lat.md/`, `CHANGELOG.md` or prior-pack statement. It corroborates intent or records a fix; it does not prove today's dispatcher behaviour.
-- **not re-probed** - runtime status for every dispatcher, `bun test`, check-chain and live provider claim.
+- **source-verified** — direct read of the named current `src/farmbench` file; derived arithmetic labelled, never a runtime claim.
+- **committed-artifact** — dated design/prior-pack statement; corroborates intent or records a fix, not today's dispatcher behaviour.
+- **runtime-probed** — none; no dispatcher, test suite, check chain or model provider was run.
 
-## Execution limits and non-claims
+## Key re-verification results
 
-No public-dispatcher probe was authorized; no test suite, check chain or model provider was run. Every PASS is a source-wiring or arithmetic result. No profitability figure, harvest success, lot id or cash posting is claimed as an observed runtime outcome. Findings marked resolved were re-derived from current source and are not counted as open gaps.
+- ST-01 reproduced: full provisional band settles with no discount (`:493-512`, `:637-642`).
+- ST-02 (`:590` vs `:598`), ST-03 (`:485-488` vs `tools/registry/perennial-blocks.ts:359-371`), ST-04 (`:856` vs `:871`) all reproduce.
+- Resolved: score clamp (`:453`), `crop_id` alias (`:203`), owner-hour disclosure (`:89-107`), tool description (`:442`).
+- Register constantId verified at `catalog/source-register.ts:1346,1529`.
+
+## Non-claims
+
+No PASS is an observed runtime outcome. No profitability figure, harvest success, lot id or cash posting is claimed from a probe.

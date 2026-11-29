@@ -1,40 +1,36 @@
-# Stage 9: Owner duties and engine interactions
+# Stage 9 — Owner duties and interactions with crops, herds, machines, stakeholders
 
-## Auditor stance
-
-Seed `farmbench-audit-049-owner`, owner-only farm, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
+Scope: verify owner actions reach real engines and `buildObservation` reports availability/fatigue/hours/next enabling tool. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Crop work orders | `start_work_order`/`fieldWorkToolEntries` (`tools/registry/scheduler.ts`, `field-work.ts`) | source-verified | owner binds as operator where `operatorQualifiedForOperation` passes |
-| Machine configuration | `checkMachineConfigure` (`machinery.ts`), `operatorQualifiedForOperation` (`scheduler/index.ts:270`) | source-verified | owner exempt from hired certs, still subject to road/fatigue gates |
-| Delegation/marketing | `delegateWorkOrder` (`delegation.ts:590`), `direct-channels.ts` | source-verified | owner root review; stakeholder tools gated by state |
-| Observation disclosure | `buildObservation` owner block (`observe.ts:2714-2739`) | source-verified | status, unavailable, laborFactor, coverageHint, recovery guidance, blockedCapabilities, hours |
+| Crop work orders | `start_work_order` / field-work tools | source-verified | owner binds where `operatorQualifiedForOperation` passes |
+| Machine configuration | `operatorQualifiedForOperation` (`scheduler/index.ts:280-393`) | source-verified | owner exempt from hired certs, still road/fatigue gated |
+| Delegation/marketing | `delegateWorkOrder` (`delegation.ts:590`), stakeholder registries | source-verified | owner root review |
+| Observation disclosure | `buildObservation` (`observe.ts:3084-3104`) | source-verified | status, laborFactor (0 if terminal), coverageHint, hours |
 
 ## Complete trace
 
-| Gate | Evidence |
+| Field | Value / source symbol |
 |---|---|
-| Exposed | Work-order, field-work, delegation and observation tools registered once across their registries. |
-| Reachable | Owner-only farm still exposes field-work tools; owner capacity from wellbeing. |
-| Executed | Dispatcher → handler → scheduler binding → engine mutation (crop/livestock/machinery state). |
-| Effective | Owner work changes field crop state via agronomy settlement; owner review releases wage holds. |
-| Observable/recoverable | A blocked owner day produces `coverageHint` naming hired cover and `rest_until_fit`, not a dead end. |
-| Settled/durable | Mutations persist in field/labour state; runtime survival not probed. |
-| Repeatable/economical | Deterministic bindings; no run executed. |
+| Public tool/action + schema | work-order, field-work, delegation, observation tools |
+| Registration / availability | respective registries, single entries |
+| Handler | dispatcher → handler → scheduler binding → engine mutation |
+| Engine mutation | crop/soil/herd/machine state changes through normal engines |
+| Scheduler/Night caller | `createLaborSystem`, crop settlement Night passes |
+| Persisted state / invariants | field/labour state and ledger survive ticks |
+| Observation / alert | blocked owner day yields `coverageHint` and recovery guidance, not a dead end |
+| Ledger/NAV settlement | normal crop sale path; no owner wage outflow |
+| Evidence class | source-verified (no runtime probe) |
 
-## Stage-specific trace
+## Findings
 
-`buildObservation`'s owner block publishes `status` (from `state.extendedSystems?.ownerLifecycle`), `unavailable`, `recoveryDaysRemaining`, `laborFactor` (0 for retired/deceased), `coverageHint` when coverage is needed, `ownerRecoveryGuidance`, `blockedCapabilities` and `hours` (`observe.ts:2714-2739`). This is the strongest owner observation surface — broader than `get_owner_status` (OWN-02).
+OWN-02 (Medium): `buildObservation` is the broader surface; dedicated status tool is narrower. See `findings-and-fixes.md`.
 
-## Stage findings and fixes
+## Regression scenarios
 
-OWN-02 (Medium, status tool gap). See `findings-and-fixes.md`.
-
-## Positive / negative regression scenarios
-
-- Positive: a retired owner observation reports `status: 'retired'`, `laborFactor: 0` and a coverage hint.
-- Negative: a healthy owner with 0 hired hands reports `laborFactor: 1` and no coverage hint.
+- Positive: retired owner observation reports `status:'retired'`, `laborFactor:0`, coverage hint.
+- Negative: healthy owner with no hands reports `laborFactor:1`, no coverage hint.
 - Probe status: **not run**.

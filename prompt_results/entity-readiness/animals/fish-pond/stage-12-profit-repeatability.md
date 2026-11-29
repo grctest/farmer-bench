@@ -1,28 +1,24 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability (fish pond, rerun3)
 
-**Verdict: Partially functional (technical support only; economics not verifiable).** Source-verified; runtime not re-probed. FP-02 labour-binding gap carries into reconciliation.
+Verified current: pond capital, fingerlings, feed, care and water reconcile against graded fish sales at 500¢/lb × multipliers net of mortality; guard paths fail safely. Verdict: partially functional because FP-02/03/04 remain; economic viability not verifiable.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `runTick` four phases/day, 365-day horizon | `engine/tick.ts:80`, `engine/clock.ts` | source-verified |
-| `buildObservation`/`postLedgerEntry`/`scoreFarmRun`/`assertStateInvariants` | `observe.ts:2377`, `ledger.ts`, `scoring.ts`, `state/invariants.ts:104` | source-verified |
-| Season chain, 120-d growth, 0.005 mortality, grade thresholds persist across year | `animal-enterprises.ts:13-15/:48/:524`, `engine/tick.ts:80` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Ledger/NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` | source-verified | pass |
+| Invariants across tick/year | `state/invariants.ts#assertStateInvariants` | source-verified | pass |
+| Observation | `observe.ts#buildObservation` | source-verified | pass |
+| Repeat cycle | season chain, 120 d growth, 0.005 mortality, grade thresholds persist | source-verified | pass |
+| Guard paths | 21st pond, over-stock, out-of-season, water shortfall, underfed, dead-fish sale | source-verified | pass with FP friction |
+| Fixed-seed profitability | no dispatcher run | not re-probed | economic not verifiable |
 
 ## Full trace
 
-- **Public tool/schema:** `run_tick`/`advance`, `get_observation`, `get_ledger`, `get_farm_status`.
-- **Registration/availability:** orchestration provider-visible.
-- **Handler:** `runTick` advances aquaculture, observe, ledger, scoring.
-- **Engine mutation:** pond/growth/survival/grade persist across boundary.
-- **Scheduler/Night:** Night settlement in `runTick`.
-- **Persisted state/invariants:** ponds, fish inventory, receivables, NAV; `state/invariants.ts:104`.
-- **Observation/alert:** `buildObservation` discloses state + next tool.
-- **Ledger/NAV:** cash from ledger; pond capital + fish lots counted once.
-- **Exact symbols:** `runTick` `tick.ts:80`; `buildObservation` `observe.ts:2377`; `postLedgerEntry` `ledger.ts`; `scoreFarmRun` `scoring.ts`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Settlement:** each pond event posts once; `scoreFarmRun` includes pond capital and fish inventory.
+- **Durability:** invariants/snapshots survive tick/phase/year boundaries.
+- **Technical vs economic:** supported with FP-02/03/04; no runtime profitability claim.
 
-## §3 checks / reconciliation
+## Findings / now-fixed
 
-Source arithmetic: 120-d growth fits 60–330 season; 500¢/lb × 1.1/1.0/0.85 at 1.5 lb/fingerling net of 0.005/day mortality. Guard paths (21st pond, overstocking, out-of-season harvest, water shortfall, underfed fish, dead-fish sale) fail safely at source; FP-01 water guard is now real. **Not established:** fixed-seed 365-day profit, runtime NAV durability, harness-fault freedom, second-cycle economic reconciliation, worker binding (FP-02). Technical support and economic viability reported separately.
+- Carries FP-02/03/04. **FP-01 resolved** (stage 2). No 180¢/lb High finding — source is 500¢/lb authoritative.

@@ -1,40 +1,41 @@
-# Stage 4 — Holding
+# Stage 4 — Holding (bin-and-silo steward farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`manage_storage action=aerate` and `get_storage_status`; airflow caps, equilibrium moisture, fan cost, dry-matter quantity/value conservation, wet-holding advancement, heating notices, repeated-call behavior.
+`manage_storage action=aerate` and `get_storage_status`: airflow caps, equilibrium moisture, fan cost, dry-matter quantity/value changes, wet-holding advancement, heating notices, repeated-call behavior.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | aerate action present once; aliases admitted. | source-verified |
-| Reachable | cash gate + bounded airflow. | source-verified |
-| Executed | `aerateGrainLot` mutates moisture/quantity/value. | source-verified |
-| Effective | fan cost from published constant; heating priced at Night. | source-verified — H-42-1/M-42-2 fixed |
-| Observable/recoverable | `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR`. | source-verified |
-| Settled/durable | balanced posting; quantity/value conserved. | source-verified |
-| Repeatable/economical | repeated aeration converges to equilibrium. | source-verified |
+| Exposed | `aerate` action registered once in storage entries. | source-verified |
+| Reachable | Requires a stored lot and fan/energy state. | source-verified |
+| Executed | Single live caller `registry/storage.ts:989` passes rule-owned `AERATION_FAN_COST_CENTS_PER_HOUR` (H-42-1 fixed). | source-verified |
+| Effective | `aerationEquilibriumMoisturePct:642` and `aerateGrainLot:1228` conserve dry matter; `advanceWetHoldingClocks:405` advances clocks. | source-verified |
+| Observable/recoverable | Heating notices via `grainStorageRiskReadout:920` and alerts. | source-verified |
+| Settled/durable | Aeration result persists on lot; `assertBinEntryState:361`. | source-verified |
+| Repeatable/economical | Re-aeration recomputes toward equilibrium; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `manage_storage action=aerate`.
-- **Handler:** `tools/registry/storage.ts#aerateStorage:977` (passes `AERATION_FAN_COST_CENTS_PER_HOUR`).
-- **Engine mutation:** `drying.ts#aerateGrainLot:1228` / `#aerationEquilibriumMoisturePct:642`; `storage-logistics.ts#advanceWetHoldingClocks`.
-- **Scheduler/Night caller:** `market-system.ts:411-435` prices heating shrink.
-- **Persisted state/invariants:** dry-matter conservation; unique lot ids.
-- **Observation/alert:** heating notices; `get_storage_status`.
-- **Ledger/NAV:** `utilities` debit / `cash` credit once.
-- Exact symbols: src/farmbench/engine/drying.ts#aerateGrainLot:1228; src/farmbench/tools/registry/storage.ts#aerateStorage:977; src/farmbench/engine/market-system.ts:411,419,431.
+- **Tool/action/schema:** `manage_storage(action=aerate, structureId, hours?, ...)`.
+- **Registration/availability:** `registry/storage.ts`; `TOOL_REGISTRY:579`.
+- **Handler:** aeration handler at `:989`.
+- **Engine mutation:** `drying.ts#aerateGrainLot:1228`, `#aerationEquilibriumMoisturePct:642`; `storage-logistics.ts#advanceWetHoldingClocks:405`.
+- **Scheduler/Night caller:** Night wet-holding and shrink updates; aeration is synchronous.
+- **Persisted state/invariants:** lot moisture/quantity/value; `assertBinEntryState:361`.
+- **Observation/alert:** `drying.ts#grainStorageRiskReadout:920`; `get_storage_status`.
+- **Ledger/NAV:** fan cost posts at the rule-owned rate (H-42-1 fixed).
+- **Exact symbols:** `src/farmbench/tools/registry/storage.ts:989`; `src/farmbench/engine/drying.ts:642,920,1228`; `src/farmbench/engine/storage-logistics.ts:405`.
 
 ## Positive path
-Aerate a wet lot; assert moisture falls, quantity/value conserved and one fan-cost posting.
+Aerate a wet lot; assert moisture moves toward equilibrium and fan cost posts at the rule rate.
 
 ## Negative / guard path
-Supply a zero caller fan rate; assert it is ignored in favor of the published constant (H-42-1 fixed).
+Aerate beyond airflow cap; assert bounded effect and no caller-controlled cost. H-42-1 re-verified fixed.
 
 ## Findings raised in this stage
-None. H-42-1 and M-42-2 fixed.
+None (H-42-1 fixed).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

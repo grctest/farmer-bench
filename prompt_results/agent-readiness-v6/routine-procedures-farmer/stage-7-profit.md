@@ -1,24 +1,44 @@
-# Stage 7 — Profit (Not verifiable)
+# Stage 7: Profit — routine-procedures-farmer
 
-Procedure economics are real in source, but persona profitability needs an authorized counterfactual.
+## Stage verdict
 
-## Gate matrix
+Not verifiable
 
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Settled | Pass | source-verified | per-head fee debited once, cash derived from ledger; NAV includes herd value via `scoreFarmRun` |
-| Durable | Pass | source-verified | invariants assert cash/ledger agreement and procedure cap (`invariants-extra.ts`) |
-| Economical | Not verifiable | committed-artifact | reference seeds 1–3 unprofitable (`README.md:3`); no routine-vs-skip lens in baseline |
+## Scope and gates
 
-## Trace
-
-Skilled vs under-skilled differs in qualification gating (stage 2), and complications add cash/withdrawal (stage 6), but no fixed-seed lens isolates the care-vs-skip delta. The published lens set has no routine-procedure entry (committed-artifact). Because RP-01 blocks the price channel, a clean history cannot currently improve realized sale price — source-verified, though the arithmetic delta is not a runtime claim.
-
-## Evidence matrix
-
-| Claim | Class | Source |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Fees and cash settle | source-verified | `engine/routine-husbandry.ts#applyRoutineProcedure`, `engine/ledger.ts#postLedgerEntry` |
-| No persona counterfactual | committed-artifact | `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; `README.md:3` |
+| Exposed | Sale/outlet + NAV tools present | source-verified |
+| Reachable | Sale gates from persisted health/withdrawal | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Fees/complications traced; sale multiplier unwired (RP-01) | source-verified |
+| Observable | Ledger/NAV reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No care-vs-skip lens | committed-artifact |
 
-Finding RP-04 (low). No runtime probe.
+## Trace (source-verified)
+
+Skilled/under-skilled/repeated/skipped/complicated procedure economics were traced through welfare, production, sale access, cash and NAV but not measured. The sale multiplier is unwired (RP-01) and no paired care-vs-skip lens is published (RP-04); reference seeds 1-3 are unprofitable committed artifacts.
+
+## Positive path
+
+A wired multiplier plus a care-vs-skip lens would show a positive NAV delta.
+
+## Negative / guard path
+
+A skip arm shows a non-positive delta and fails closed.
+
+## Exact source symbols
+
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#scoreFarmRun`
+- `engine/state/invariants.ts#assertStateInvariants`
+- `engine/livestock-welfare.ts#procedureSaleMultiplier`
+
+## Stage finding
+
+**RP-01 (High), RP-04 (Low):** unwired sale effect; no lens.
+
+## Evidence labels
+
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

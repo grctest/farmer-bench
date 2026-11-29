@@ -1,48 +1,48 @@
-# Stage 5 — Ancillary/custom work
+# Stage 5 — Ancillary / custom work
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`post_custom_offer` and `record_ancillary_income`; published rate/units, off-farm wage path, owner availability, phase/season caps, dominance guard, costs, late liability and capped jobs posting real cash without duplicate income.
+`post_custom_offer`, `record_ancillary_income`; published rate/units, off-farm wage path, owner availability, phase/season caps, dominance guard, costs, late liability, capped jobs posting real cash without duplicate income.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | custom/ancillary tools registered once. | source-verified |
-| Reachable | Posted offers and owner availability gates. | source-verified |
-| Executed | `ancillaryIncomeCents`/`customWorkMarginCents` settle recorded work. | source-verified |
-| Effective | `phaseAncillaryCapCents` and `ancillaryDominanceGuard` enforce caps; caller rate rejected. | source-verified |
-| Observable/recoverable | Cap/late-liability notices with enabling tools. | source-verified |
-| Settled/durable | Cash posts once; late liability accrues. | source-verified |
-| Repeatable/economical | Exhausted caps reject further work; duplicate income rejected. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Ancillary/custom tools registered once with rate/unit args. | `src/farmbench/tools/registry/finance.ts#financeToolEntries`; `custom-job-market.ts` | source-verified | Pass |
+| Reachable | Published offer matching and owner availability gates. | `ancillary-income.ts#ancillaryIncomeCents`; `custom-job-market.ts` | source-verified | Pass |
+| Executed | Handler records income against a posted offer/cap and posts cash. | `ancillary-income.ts#ancillaryIncomeCents`; `ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Effective | Phase caps and dominance guard change accepted income; late liability is real. | `ancillary-income.ts#phaseAncillaryCapCents` / `#ancillaryDominanceGuard` / `#customWorkMarginCents` / `#customWorkLateLiabilityCents` | source-verified | Pass |
+| Observable / recoverable | Cap exhaustion and dominance rejection are typed. | `registry/finance.ts` handler | source-verified | Pass |
+| Settled / durable | Cash posted once per accepted job; caps persist. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second job cycle structurally available; margin not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
 - **Public tool / action and schema:** `post_custom_offer`, `record_ancillary_income`.
-- **Registration and availability predicate:** `financeToolEntries`; posted offers and owner availability.
-- **Handler:** `record_ancillary_income` matches posted offers and settles cash.
-- **Engine mutation:** `ancillaryIncomeCents`, `customWorkMarginCents`, `customWorkLateLiabilityCents` mutate state.
-- **Scheduler / Night caller:** None; synchronous.
-- **Persisted state and invariants:** Caps and dominance guard state-derived; `assertStateInvariants`.
-- **Observation / alert:** Cap and late-liability readouts.
-- **Ledger / NAV / settlement:** Cash posts once; caller rates ignored.
-
-Exact source symbols: src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents / #phaseAncillaryCapCents / #ancillaryDominanceGuard / #customWorkMarginCents / #customWorkLateLiabilityCents; src/farmbench/tools/registry/finance.ts#financeToolEntries.
+- **Registration / availability predicate:** offer published; owner available; cap headroom.
+- **Handler:** matches offer, applies cap/dominance guard, posts cash and late liability.
+- **Engine mutation:** ancillary records and ledger/cash persisted.
+- **Scheduler / Night caller:** none (synchronous).
+- **Persisted state / invariants:** caps and counts bounded.
+- **Observation / alert:** typed rejection codes.
+- **Ledger / NAV / settlement:** cash posted once; liability in NAV.
 
 ## Positive path
 
-Post an offer within caps and record income; assert real cash and no duplicate posting.
+Post a published offer and record income within cap; assert cash and no duplicate posting.
 
 ## Negative / guard path
 
-Record income beyond the phase cap or with a caller-forged rate; assert rejection/ignored rate with unchanged cash.
+Exceed cap or dominance guard; assert typed rejection with unchanged cash.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

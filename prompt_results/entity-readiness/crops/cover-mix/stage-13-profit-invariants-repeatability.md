@@ -1,49 +1,22 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability — Not verifiable
 
-## Claim under audit
-
-Verify service credit posts once, survives NAV, and second-season carry-over is attributable.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_enterprise_status` / ledger reads |
-| Registration + availability predicate | info/finance registry |
-| Handler | tick.ts#runTick; scoring.ts#soilServiceCreditCents:875; ledger.ts#postLedgerEntry; invariants.ts |
-| Engine mutation | Credit persists in ledger/NAV |
-| Scheduler / Night caller | Night settlement/year rollover |
-| Persisted state + invariants | Ledger, soil, field history |
-| Observation / alert | Period reports |
-| Ledger / NAV settlement | One posting per field-year |
-| Exact source symbols | scoring.ts:875-884,998; crop-operations.ts:1137-1185; crop-quality.ts:606-611,1406 |
-| Evidence class | source-verified |
+**Verdict: Not verifiable.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Service credit included in scoring | scoring.ts:998 | source-verified | PASS |
-| 2 | N/quality/weed carry-over live | crop-operations.ts:1109; crop-quality.ts:606-611,1406 | source-verified | PASS |
-| 3 | Replay across years could double-post | crop-operations.ts:1140 | source-verified | GAP — CM-03 |
-| 4 | Fixed-seed 365-day NAV reconciliation | not executed | runtime-probed | NOT VERIFIED |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Service credit and carry-over reach NAV | scoring.ts:875,968-998; crop-operations.ts:1142-1175 | source-verified | Settled | Source-verified. |
+| No sale revenue to add | cover_mix.json#base_price=null | source-verified | N/A | Reference is ecological, not profit. |
+| Second-season durability | field-history.ts#withFieldHistory; crop-quality.ts:606-611 | source-verified | Repeatable | runtime-probed NOT RUN. |
+| Fixed-seed 365-day proof | runner/dispatcher.ts#invokeTool | runtime-probed: NOT RUN | Not verifiable | No authorized probe. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PARTIAL | CM-03 |
-| Repeatable and economical | GAP | NOT VERIFIED |
-
-## Findings pinned to this stage
-
-- **CM-03 (Low, open)** — Service-credit watermark is field-year, not a general once-per-crop guard
-
-## Stage verdict
-
-Stage 13 verdict: economic loop live; replay guard and runtime confirmation remain open.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

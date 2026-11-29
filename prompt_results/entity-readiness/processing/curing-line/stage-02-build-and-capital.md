@@ -1,27 +1,28 @@
-# Stage 02 — Build and capital — curing line
+# Stage 02 — Build and capital — Curing line
 
 **Stage verdict:** Fully functional (source-verified)
 
-`buildProcessingLine` charges 6,800,000¢ from state, appends a NAV-bearing structure and refuses a repeat before posting; a failed build posts nothing.
+`buildProcessingLine` charges 6,800,000¢ from state, appends one NAV-bearing structure, and refuses a repeat before posting (CF1 fixed).
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Capital charge from state | `engine/value-added-processing.ts#buildProcessingLine:518-555` | source-verified | PASS — `INSUFFICIENT_FUNDS` before `postLedgerEntry`; cash recomputed via `accountBalanceCents`. |
-| NAV-bearing structure | `engine/value-added-processing.ts#buildProcessingLine:539-546` | source-verified | PASS — `resaleValueCents: capitalCents`, capacity `kg/day`, included in `scoring.ts#computeNav` `structures`. |
-| Idempotence | `engine/value-added-processing.ts#buildProcessingLine:512-514` | source-verified | PASS — `ALREADY_INSTALLED` precedes the ledger post. |
-| Six-line cap | `engine/value-added-processing.ts#buildProcessingLine:515-517` | source-verified | PASS — `RECORD_CAP_EXCEEDED`. |
+| Capital charged from state | `engine/value-added-processing.ts#buildProcessingLine:525-527,529-545` | source-verified | PASS — `INSUFFICIENT_FUNDS` below 6,800,000¢; debit equipment / credit cash. |
+| NAV-bearing structure | `engine/value-added-processing.ts#buildProcessingLine:546-553` | source-verified | PASS — `resaleValueCents = capitalCents`, `capacityUnit: 'kg/day'`. |
+| Idempotence guard | `engine/value-added-processing.ts#buildProcessingLine:519-521` | source-verified | PASS — `ALREADY_INSTALLED` precedes ledger write (CF1 fixed). |
+| Record cap | `engine/value-added-processing.ts#buildProcessingLine:522-524` | source-verified | PASS — `RECORD_CAP_EXCEEDED` at six lines. |
+| Failed build posts nothing | `engine/value-added-processing.ts#buildProcessingLine:515-527` | source-verified | PASS — all guards return before `postLedgerEntry`. |
 
 ## Complete trace
 
-1. Public tool/action: `build_processing_line` (`domain: field_work`, `action: build_processing_line`, `phase: 'M/A/E'`); alias keys `kind`/`lineKind` via `stringArgAny`; required `kind`.
-2. Registration: `valueAddedToolEntries` order 144.2; schema generated; registered name asserted unique in `TOOL_REGISTRY` (`registry.ts:637-642`).
-3. Handler: `isProcessingLineId(kind)` gate → `buildProcessingLine(state, kind, state.clock)`; failures return the original state unchanged.
-4. Engine mutation: ledger debit `equipment` / credit `cash`, append `StructureState`, append `ProcessingLineState`, recompute `finance.cashCents`.
-5. Scheduler/Night: none — build is synchronous. Persisted state/invariants: cash non-negative (`INSUFFICIENT_FUNDS`), one line per kind, six-line cap; `assertStateInvariants` sees one structure per line.
-6. Observation/alert: `get_value_added_status` lists the new line; ledger/NAV settlement posts once; repeat is rejected without a second id.
+1. Public tool: `build_processing_line {kind: 'curing'}` (alias `lineKind`); `isProcessingLineId` validates the key.
+2. Handler: `registry/value-added-processing.ts:28-38` maps failure codes unchanged and returns state untouched on failure.
+3. Engine: guard order `UNKNOWN_PRODUCT` → `ALREADY_INSTALLED` → `RECORD_CAP_EXCEEDED` → `INSUFFICIENT_FUNDS`, then one ledger posting.
+4. Persisted state: line record plus structure; cash recomputed from `accountBalanceCents(ledger,'cash')`.
+5. Observation: status lists the owned line and its profile; no separate alert is required.
+6. Ledger/NAV: one capital debit to `equipment`; structure counted once in `computeNav` (`scoring.ts:540-542` prices inventory from lot values; structures counted in the structures bucket).
 
 ## Findings touching this stage
 
-See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

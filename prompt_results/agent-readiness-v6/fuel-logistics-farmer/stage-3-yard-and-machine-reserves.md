@@ -1,12 +1,14 @@
 # Stage 3: Yard and machine reserves — fuel-logistics farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
 - **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
 - **historical** — a prior-audit claim not re-established against current source.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
 ## Verdict
 Technical support: **Partially functional**.
@@ -14,26 +16,20 @@ Technical support: **Partially functional**.
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| 2,000 L yard capacity + incoming | `engine/machinery.ts:1115 / machinery-logistics.ts:990-1010` | source-verified | pass |
-| 5 L machine unreachable reserve | `engine/machinery.ts#FUEL_TANK_RESERVE_L:1121` | source-verified | pass |
-| TANK_FULL / TANK_CAPACITY rejection | `tools/registry/machinery-logistics.ts:396,674` | source-verified | pass |
-| Yard reserve floor | `tools/registry/machinery-logistics.ts` | source-verified | absent (F4) |
+| 2,000 L yard capacity incl. incoming orders | `machinery-logistics.ts:990-997` | source-verified | pass |
+| 5 L per-machine reserve | `engine/machinery.ts:1115` | source-verified | pass |
+| TANK_FULL/TANK_CAPACITY rejection | `machinery-logistics.ts:668-681` | source-verified | pass |
+| enforceable yard reserve floor | `n/a` | source-verified | fail — F4 |
 
 ## Complete trace
-- **Public tool/schema**: `refuel` branches.
-- **Registration/availability**: M/A/E; capacity checks.
-- **Handler**: Handler → `orderYardFuel` / refuelTank.
-- **Engine mutation**: Capacity/reserve arithmetic.
-- **Scheduler/Night caller**: Delivery order.
-- **Persisted state/invariants**: Bounded ids.
-- **Observation/alert**: Status shows on-hand/incoming.
-- **Ledger/NAV settlement**: No posting at capacity rejection.
-- **Exact symbols/evidence**: Source-verified.
+- **Handler**: capacity and pending-order checks; no yard reserve floor (F4).
+- **Observation**: `lowFuelReserveObservation` reports the per-machine reserve.
+- **Evidence**: source-verified.
 
 ## Gate assessment
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
 
-- **Gate result for this stage**: Executed pass; Effective partial (F4).
+- **Gate result for this stage**: Effective partially fails on the missing yard reserve (F4).
 
 ## Findings
-F4 (Low). Source-verified.
+F4 (Low).

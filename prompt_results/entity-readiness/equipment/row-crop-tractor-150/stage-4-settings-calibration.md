@@ -5,12 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: kinds and 365-day planter/tyres intervals | `engine/calibration.ts#CALIBRATION_KINDS:45`, `#CALIBRATION_INTERVAL_DAYS:82` |
-| source-verified: Night consequences | `engine/machinery-system.ts#applyCalibrationConsequences:972` |
-| source-verified: planter seed error / uneven emergence | `engine/calibration.ts#planterSeedErrorPct:333`, `#unevenEmergencePenaltyPct:203` |
-| source-verified: configure records implement | `tools/registry/machinery-configure.ts:229-249` |
+| --- | --- |
+| source-verified: `calibrate_equipment` requires catalog-applicable kind | `machinery-logistics.ts#calibrateToolEntry:107` |
+| source-verified: `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` (planter 365, tyres 365) | `calibration.ts:45,82` |
+| source-verified: overdue planter → `planterSeedErrorPct`, `overlapWastePct`, `unevenEmergencePenaltyPct` | `calibration.ts:333,357,203`; `crop-completion.ts` via `entity-readiness-implementation.md:43` |
+| source-verified: `configure_machine` records implement | `machinery-configure.ts:31` |
+| source-verified: mismatched implement refused | `machinery.ts#checkMachineConfigure:701` |
 
-## Trace
+## Full implementation trace
 
-`calibrate_equipment` stamps the kind's calibration day, resetting the 365-day clock. At Night `applyCalibrationConsequences` checks `calibrationOverdue` for orders that progressed this tick; an overdue paired planter yields a persisted population-error/uneven-emergence notice on crop state, and an uncalibrated planter is overdue by construction. `configure_machine` persists the chosen implement/header. Calibration consequences are posted at `machinery-system.ts:516`, not a dead string. Evidence class: **source-verified**; no dispatcher probe.
+**Public tool/action.** `calibrate_equipment`, `configure_machine`.
+
+**Registration/availability.** Calibration needs a valid kind; configuration validates tier/mount/power.
+
+**Handler → engine mutation.** Calibration resets the clock; configuration stamps the implement; overdue consequences applied at Night via `applyCalibrationConsequences` (`machinery-system.ts:972`).
+
+**Scheduler/Night.** Night pass folds an overdue planter's population error into the persisted stand.
+
+**Persisted state/invariants.** Calibration day, configuration, stand quality persist.
+
+**Observation/alert.** Status/observation disclose calibration due/overdue.
+
+**Ledger/NAV/settlement.** Overdue error changes graded outcomes, not a notice.
+
+## Conclusion
+
+Calibration resets clocks and changes persisted outcomes; configuration records the chosen implement. Evidence class: **source-verified**; no dispatcher probe.

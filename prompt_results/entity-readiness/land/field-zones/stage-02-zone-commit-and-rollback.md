@@ -1,39 +1,34 @@
-# Stage 02 — Zone commit and rollback (field zones (spatial sub-field truth))
+# Stage — Zone commit and rollback — Field zones — Fully functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify invalid zone commits are rejected with specific non-destructive codes and a failed commit leaves the field unchanged.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `#assertFieldZones` throws `TypeError` with specific messages for zone count/yield/acres violations (79-163); the commit tool (`registry-work-order-zones.ts`) returns `VALIDATION_ERROR`/`UNKNOWN_ZONE`/`CAPACITY_EXCEEDED` codes (87-188) (source-verified).
-- `#buildFieldZonesFromSamples`/`#buildFieldZonesFromPlan` build a candidate array and `field-zones.ts:472-498` validates it via a read-back before returning a new state — no partial mutation (source-verified).
+Audited against current `src/` for entity `the field’s zones`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Non-destructive rejection | engine/field-zones.ts:79-163; tools/registry-work-order-zones.ts:87-188 | source-verified | yes |
+| Bounded array persisted with soils and histories | SV | `field-zones.ts:504-526` | PASS |
+| Invalid count/potential/acre rejected specifically | SV | `field-zones.ts#assertFieldZones:493 + throw` | PASS — non-destructive |
+| Reader agreement check before commit | SV | `field-zones.ts:496-502` | PASS |
+| ZoneHistories mirror live at commit | SV | `field-zones.ts:504` | PASS (FIXED) |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify invalid zone commits are rejected with specific non-destructive codes and a failed commit leaves the field unchanged.
+- **Tool**: Zone commit action; `get_zones` reader.
+- **Schema**: samples or plan exactly one; unit/acre tolerance enforced.
+- **Availability**: Gated by realism_v1 and field ownership.
+- **Handler**: build → assert → describe → mirror → write, in that order.
+- **Mutation**: All validation throws precede the state write, so a failed commit leaves the field unchanged.
+- **Night**: No Night caller needed for commit; harvest effects use the committed zones.
+- **State**: FieldState zones, zoneSoils, zoneHistories; standard absence frozen.
+- **Observation**: Reader disagreement is a hard TypeError with a specific message.
+- **Ledger**: No direct posting.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- `L-04` (see `findings-and-fixes.md`)
+- `L-06` (see `findings-and-fixes.md`)
 
-## Conclusion
-field zones (spatial sub-field truth): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

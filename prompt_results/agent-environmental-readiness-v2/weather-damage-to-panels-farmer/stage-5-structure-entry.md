@@ -1,20 +1,21 @@
-# Stage 5 — Structure entry
+# Stage 5 — Structure entry (panel-damage farmer)
 
-Question: does damaged structure reduce energy capacity?
+Verdict: **Works with a visibility gap** (`F-05`).
 
-## Design intent
+## What works
 
-`lat.md/enterprise-economics.md` defines field-to-energy capacity as a function of structure condition.
-
-## What works (source-verified)
-
-- `convertFieldToEnergy` (`:559-708`) appends a NAV-bearing structure and stores `capacityKw`/`performanceRatio`.
-- Settlement derates by `energyCapacityFactor(condition)` (`:120`, applied `:796-801`), so a damaged site earns less.
+- **[S]** `diversified-enterprises.ts#convertFieldToEnergy:559+` records an energy site as both field `energyUse` and a structure; settlement derates revenue by `energyCapacityFactor(structure.condition)` (`:796-801`), so a damaged panel earns less (`lat.md/enterprise-economics.md#Diversified enterprises`).
+- **[S]** Structure condition is stamped canonically by the storm/flood paths (`infrastructure-assets.ts:1043,1457`).
 
 ## What is broken / missing for an AI agent
 
-- Status publishes nameplate `capacityKw` and a bare `conditionFactor` but no `effectiveCapacityKw` or post-damage kWh estimate, so the agent cannot quantify the loss before deciding to repair.
+- **[S]** `F-05`: `get_enterprise_status` publishes `capacityKw` and `conditionFactor` (`diversification.ts:550-557`) but not `effectiveCapacityKw` or an estimated post-damage kWh figure. The agent cannot size repair value from the status tool.
+- **[S]** Because `F-02` makes damage event-wide rather than swath-local, the structure entry can reflect damage a field never received.
 
-## How to fix
+## Fix
 
-Publish `effectiveCapacityKw = capacityKw * energyCapacityFactor(condition)` and estimated post-damage season kWh in `get_enterprise_status`.
+Add `effectiveCapacityKw` and estimated kWh to the status row; resolve swath-local damage first.
+
+## Evidence
+
+[S] `src/farmbench/engine/diversified-enterprises.ts:559+,796-801`, `src/farmbench/tools/registry/diversification.ts:550-557`, `src/farmbench/engine/infrastructure-assets.ts:1043,1457`.

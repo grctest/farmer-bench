@@ -1,48 +1,48 @@
 # Stage 4 — Return flow
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`manage_manure` haul/compost and `apply_manure` into soil nutrients, or honey harvest/grading into a saleable lot; real state mutation, inventory identity and no duplicate nutrient or product credit.
+`manage_manure` haul/compost and `apply_manure` into soil nutrients, or honey harvest/grading into a saleable lot; verify real state mutation, inventory identity and no duplicate nutrient/product credit.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | manure and apiary-harvest tools registered once. | source-verified |
-| Reachable | Manure/compost or honey prerequisites. | source-verified |
-| Executed | `applyFinishedCompost`/`applyNutrients`/`harvestApiaryHoney` mutate state. | source-verified |
-| Effective | Nutrients enter one ledger; honey lot graded via `honeyGrade`. | source-verified |
-| Observable/recoverable | Nutrient and lot readouts observable. | source-verified |
-| Settled/durable | Nutrient mass balance and lot identity persist. | source-verified |
-| Repeatable/economical | `advanceManureStorageNight` composts; no duplicate credit. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Manure storage/application and apiary harvest tools registered once. | `tools/registry/manure.ts#manureToolEntries`; `tools/registry/manure-storage.ts#manureStorageToolEntries`; `tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` | source-verified | Pass |
+| Reachable | Haul/compost requires capacity and compliance gates; honey harvest requires hives. | `manure-storage.ts#advanceManureStorageNight`; `manure-application.ts#calculateManureNutrients` | source-verified | Pass |
+| Executed | Handler mutates manure storage/soil nutrients or creates honey lot. | `manure-storage.ts#applyFinishedCompost`; `soil.ts#applyNutrients`; `apiary-quality.ts#honeyGrade` | source-verified | Pass |
+| Effective | Nutrients mass-balance into one ledger; honey grade/withdrawal gate sale. | `manure-application.ts#calculateManureNutrients`; `soil-amendments.ts#applySoilAmendment`; `apiary-quality.ts#honeyGrade` | source-verified | Pass |
+| Observable / recoverable | Nutrient and lot notices with enabling tools. | `engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Lot identity and nutrient ledger persisted; no duplicate credit. | `state/invariants-extra.ts`; `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second return cycle structurally available; nutrient economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_manure`, `apply_manure`, `harvestApiaryHoney`.
-- **Registration and availability predicate:** `manureToolEntries`, `manureStorageToolEntries`, apiary-harvest registry.
-- **Handler:** `calculateManureNutrients`, `applyFinishedCompost`, `applyNutrients`, `harvestApiaryHoney` write state and lots.
-- **Engine mutation:** Soil nutrients and honey inventory updated once.
-- **Scheduler / Night caller:** `advanceManureStorageNight` composts in canonical Night system.
-- **Persisted state and invariants:** Nutrient mass balance; `assertStateInvariants`.
-- **Observation / alert:** Nutrient and honey-lot readouts with enabling tools.
-- **Ledger / NAV / settlement:** No duplicate nutrient/product credit; lot value in NAV.
-
-Exact source symbols: src/farmbench/engine/manure-application.ts#calculateManureNutrients; src/farmbench/engine/manure-storage.ts#advanceManureStorageNight / #applyFinishedCompost; src/farmbench/engine/soil.ts#applyNutrients; src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney; src/farmbench/engine/apiary-quality.ts#honeyGrade.
+- **Public tool / action and schema:** manure haul/compost/apply; apiary honey harvest.
+- **Registration / availability predicate:** storage capacity/compliance; hives present.
+- **Handler:** nutrient ledger or honey lot mutation.
+- **Engine mutation:** soil nutrient state/inventory persisted.
+- **Scheduler / Night caller:** `advanceManureStorageNight` in Night pass.
+- **Persisted state / invariants:** mass balance and unique lots.
+- **Observation / alert:** nutrient/lot notices.
+- **Ledger / NAV / settlement:** no double nutrient/product credit.
 
 ## Positive path
 
-Haul/compost manure and apply nutrients; or harvest and grade honey; assert one nutrient/lot credit.
+Haul/compost manure and apply to a field; assert one nutrient credit and correct inventory identity.
 
 ## Negative / guard path
 
-Apply without finished compost or harvest with no honey; assert `NO_DIGESTATE_INPUT`-style specific rejection with unchanged state.
+Apply without finished compost or over capacity; assert typed rejection with unchanged soil state.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

@@ -1,48 +1,20 @@
-# Stage 12 — Unsellable and failed output
+# Stage 12 — Unsellable and failed output — Fully functional
 
-## Claim under audit
-
-Verify fallback factor, grade gates and invariants.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `sell_*`, invariants |
-| Registration + availability predicate | market registry; tick invariants |
-| Handler | timing-curves.ts#contractSettlementMode:1027; state/invariants.ts#assertStateInvariants |
-| Engine mutation | Unsigned lot takes 0.8 fallback |
-| Scheduler / Night caller | Night settlement + invariant checks |
-| Persisted state + invariants | Ledger and inventory stamps |
-| Observation / alert | Specific rejection codes |
-| Ledger / NAV settlement | No cash mint |
-| Exact source symbols | timing-curves.ts:1016-1036; invariants.ts |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | 0.8 fallback priced, no hard gate | timing-curves.ts:1027-1036 | source-verified | PASS |
-| 2 | Double-sale guarded | inventory removal + invariants | source-verified | PASS |
-| 3 | Aged stand still produces a graded (lower) lot | crop-quality.ts:534,550 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Forage refusal and grade downgrade | forage.ts:646-648; crop-quality.ts#alfalfaForageQuality | source-verified | Recoverable | Non-destructive refusal. |
+| Fallback and invariants | timing-curves.ts#contractSettlementMode; state/invariants.ts#assertStateInvariants | source-verified | Settled | runtime-probed NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 12 verdict: fail-closed in source.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Rejected bale leaves windrow intact — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

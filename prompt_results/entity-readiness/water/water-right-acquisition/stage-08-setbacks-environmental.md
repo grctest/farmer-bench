@@ -1,30 +1,27 @@
-# Stage 08 — Setbacks and environmental gates
+# Setbacks and environmental gates — Water-right acquisition and feasibility — current-source re-audit
 
-**Gate bottom line:** FAIL on the applicable data-producer gate
-
-one right is priced from the catalog, persisted with an expiry, gated at booking and settlement, and refused non-destructively on every guard path.
-
-## Trace
-
-- **Exposed** — `fieldWaterSetbackCheck` is consumed at order time (`field-work-irrigation-gates.ts:85-141`) and at settlement (`water-rights.ts:1186-1199`).
-- **Reachable** — The order-time path emits `setback_unknown:state_distances_required` when the three distances are absent.
-- **Executed** — Thresholds are well <30 m & >15 mm, water <10 m & >20 mm, house <15 m & >25 mm, with efficacy 0.7 on breach (`water-rights.ts:1035-1071`).
-- **Effective** — Settlement multiplies delivery by `efficacyFactor`; with every distance `undefined`, `breach` is always false and efficacy is always 1, so the compliance consequence is inert.
-- **Observable** — The `setback_unknown` warning is visible; no silent false pass is claimed.
-- **Settled** — The gate itself posts no cash.
-- **Repeatable** — No opening-state builder, catalog or tool writes `distanceToWellM`, `distanceToWaterM` or `distanceToHouseM` — WF-02.
+**Stage bottom line: PARTIAL (WF-02, WF-09).** Entity: water-right acquisition (`WR-<fieldId>` / `WELL-<fieldId>`). Findings carried into this stage: WF-02, WF-09.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Threshold logic and efficacy | `water-rights.ts#fieldWaterSetbackCheck:1035-1071` | source-verified | PASS |
-| Consumed at order and settlement | `field-work-irrigation-gates.ts:85-141; water-rights.ts:1186-1199` | source-verified | PASS |
-| Distances have no producer | `field-state.ts:189-191 vs scenario/facade/catalog` | source-verified | FAIL — WF-02 |
+| Exposed | covered by trace fact 1 | engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071, :1198-1199 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | setbackUnknown:true, tools/registry/field-work-irrigation-gates.ts:85-141 | source-verified (structure) |
+| Executed | covered by trace fact 3 | slopePct:2 | source-verified (structure) |
+| Effective | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+| Observable / recoverable | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | slopePct:2 | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-02 (Medium)** — setback gate has no distance producer. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. `engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071` enforces well <30 m & >15 mm, water <10 m & >20 mm, house <15 m & >25 mm and efficacy 0.7 on breach; settlement folds efficacy into `deliveryFactor` at `:1198-1199`.
+2. Order time re-checks the same gate and emits `setbackUnknown:true` when all three distances are absent (`tools/registry/field-work-irrigation-gates.ts:85-141`).
+3. WF-02: no producer writes the optional distance fields, so breach is always false and efficacy always 1 in live state. WF-09: `get_drainage_status` hardcodes `slopePct:2` and omits `outletBlocked` while the Night roll uses field slope and blockage.
+
+## Verdict for this stage
+
+PARTIAL (WF-02, WF-09). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

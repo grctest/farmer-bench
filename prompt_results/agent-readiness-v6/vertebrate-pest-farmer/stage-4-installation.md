@@ -2,38 +2,41 @@
 
 ## Stage verdict
 
-Fully functional (source-verified).
+Fully functional
 
-## Scope
+## Scope and gates
 
-`install_wildlife_control`: control aliases, cash posting, active-control pruning, record caps, unique ids, dated expiry, optional payback gate.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `install_wildlife_control` entry, phase `M/A/E` | source-verified |
-| Schema | `controlId`/`control_id`; `enforcePayback` option | source-verified |
-| Reachable | Cash `>= costCents` | source-verified |
-| Executed | `installWildlifeControl` prunes stale controls, checks duplicate/cap/funds | source-verified |
-| Effective | Appends bounded dated record with unique `WC-*` id; cost `acres * costCentsPerAcre`; payback gate | source-verified |
-| Observable | Installed controls and efficacy in status | source-verified |
-| Settled | Cash debit/ledger | source-verified |
-| Repeatable | Re-install after expiry; duplicate active control refused | source-verified |
+| Exposed | Single `install_wildlife_control` with aliases + `enforcePayback` | source-verified |
+| Reachable | Cash, cap, seam, payback gate | source-verified |
+| Executed | Dispatcher routes to real handler posting cash | source-verified |
+| Effective | Active-control pruning, caps, unique ids, dated expiry | source-verified |
+| Observable | Result discloses cost/id; `BELOW_ECONOMIC_THRESHOLD` code | source-verified |
+| Settled | Double-entry ledger | source-verified |
+| Repeatable | Unique ids; repeat installs bounded | source-verified |
+
+## Trace (source-verified)
+
+`installWildlifeControl` posts cash, prunes stale controls, enforces caps and unique ids, and can refuse below-threshold purchases through `wildlifeTreatmentDecision` when `enforcePayback` is set (M-62-2 closed).
 
 ## Positive path
 
-A funded, non-duplicate installation posts cost and creates a decaying control that suppresses damage.
+A payback-positive install charges once and persists an active control.
 
 ## Negative / guard path
 
-`UNKNOWN_PRODUCT`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `BELOW_ECONOMIC_THRESHOLD` return unchanged state.
+A below-threshold install is refused with a specific code and no charge.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries (install_wildlife_control)
-- src/farmbench/engine/wildlife.ts#installWildlifeControl#controlEfficacy#MAX_WILDLIFE_CONTROLS_PER_FIELD
+- `engine/wildlife.ts#installWildlifeControl#wildlifeTreatmentDecision`
+- `tools/registry/wildlife.ts#install_wildlife_control`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

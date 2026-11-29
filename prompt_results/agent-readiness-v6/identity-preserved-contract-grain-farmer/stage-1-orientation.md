@@ -1,23 +1,35 @@
 # Stage 1 — Orientation
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_specialty_terms`, `get_crop_guide`, `get_input_market`, `get_field_status`, `get_profit_levers` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
-| Reachable | All are phase-`*` reads; no prerequisite beyond a field for field status. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `invokeTool` routes to handlers returning catalogue/state-derived terms and traps. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
-| Effective | Programme documents, approved seed SKUs and premium/delivery terms come from persisted contracts and catalog. | src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries | source-verified | Pass |
-| Observable / recoverable | `buildObservation` publishes notices/opportunities; named specialty deadline is missing (F25-01). | src/farmbench/engine/observe.ts#buildObservation | source-verified | Partial |
-| Settled / durable | Read-only stage. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable reads; economics not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | `get_specialty_terms`, `get_crop_guide`, `get_input_market`, `get_field_status`, `get_profit_levers` expose programme docs, approved SKUs, terms and enabling tools. | src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — Phase `*` reads as listed in the prompt.
+- **Registration and availability predicate** — Read tools available without hidden prerequisites.
+- **Handler** — Handlers derive terms/SKUs from catalog and persisted state.
+- **Engine mutation** — No mutation (orientation).
+- **Scheduler/Night caller** — Not applicable to reads.
+- **Persisted state and invariants** — State validated at commit.
+- **Observation/alert** — `buildObservation` publishes opportunities; reference guidance not treated as proof.
+- **Ledger/NAV settlement** — No posting.
+- **Exact source symbol / evidence class** — registry/markets-specialty.ts, registry/inputs.ts, registry/observability.ts — source-verified
 
 ## Stage verdict
 
-Fully functional as a read surface; the named-deadline gap manifests at settlement stages.
+Fully functional.
 
 ## Findings touching this stage
 
-- **F25-01 (Medium)** means the specialty delivery deadline is not in the observation published here.
+None reproduce in current source.

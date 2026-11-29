@@ -1,26 +1,18 @@
-# Stage 4: document closure
+# Stage 4: document closure (acreage-report spot-check, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Functional (source-only). Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| `close_program_documents` accepts programId or explicit documents | `close_program_documents` | registered in finance registry | closure markers written | n/a | program seam | n/a | n/a | programs.ts#programDocumentClosure | source-verified |
-| Transitive closure and missing-document rejection | `close_program_documents` | closure logic live | guarded mutation | n/a | marker seam | rejection reason | n/a | programs.ts#programDocumentClosureStatus | source-verified |
-| Caller lists cannot fabricate evidence | `close_program_documents` | documents/references bounded | guarded | n/a | n/a | n/a | n/a | programs.ts#filedProgramDocuments | source-verified |
-| Payment release reads the marker | payment day | `programDocsClosedKey` consumed | guarded payment | Night | marker seam | n/a | payment once | programs.ts | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `close_program_documents` | `tools/registry/programs.ts#programsToolEntries` | accepts `programId` or explicit `requiredDocuments` + `documents`/`references` | source-verified |
+| Executed | `programDocumentClosure`, `programDocumentClosureStatus`, `filedProgramDocuments` | `engine/programs.ts` | transitive closure, missing-doc rejection, unique markers | source-verified |
+| Effective | key helpers | `programDocFiledKey`, `programDocsClosedKey` | bounded/acyclic references | source-verified |
+| Settled | payment-release marker | `postFsaArcPlc` / finance settlement reads closure | payment requires closure | source-verified |
 
-## Complete source trace
+## Trace
 
-`close_program_documents` writes bounded closure markers keyed by program, rejects missing documents, and the payment path reads the closed marker before releasing funds. References are bounded and acyclic; caller-supplied document lists cannot fabricate filed evidence. No new finding for this stage.
+`close_program_documents` validates a known `programId` or an explicit required-document list, computes transitive closure via `programDocumentClosure`, rejects missing documents without mutation, and writes unique filed/closed markers. Caller-supplied document lists cannot fabricate evidence because `filedProgramDocuments` reads persisted rows. The payment-release path reads the closure marker before posting cash. No open finding at this stage.
 
-## Stage findings
-
-- No new finding.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: none.

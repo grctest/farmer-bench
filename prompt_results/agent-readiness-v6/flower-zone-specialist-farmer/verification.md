@@ -1,28 +1,24 @@
-# Verification — flower-zone specialist audit (current-source re-run, 2026-11-28)
+# Verification — The flower-zone specialist farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard` (zones gated behind `realism_v1`); opening scenario `standard`; horizon 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed); ruleset **`standard`**, zone claims qualified as **`realism_v1`**-gated (`README.md:14`); scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-## Done
+## Method
 
-Designated `lat.md/*.md` + root docs read (**source-verified** / **committed-artifact**). Source symbol searches for prompt section-4 symbols: `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `bindRunnableCropWorkOrder`, `invokeTool`, `createFieldZones`, `FIELD_ZONES_MIN/MAX`, `ZONE_ACRES_TOLERANCE`, `zoneAcresTotal`, `fieldZonesYieldFactor`, `assertFieldZones`, `plantZone`, `validateZonePlant`, `harvestZone`, `fieldRollupCropId`, `parseZoneScope`, `planPlantFanout`, `planHarvestFanout`, `mixedFieldNotice`, `withStandTelemetry`, `dailyQualityProduct`, `lotQuantityKg`, `rawLotQuantityKg`, `consumeInventoryQuantity`, `isRootWeightUnit`, `processHarvestLot`, `gradedLotSaleGate`, `settledLotPriceCents`, `marketsToolEntries`, `marketChannelsToolEntries`, `buildZoneAlerts`, `buildObservation`, `scoreFarmRun`, `detailedNavSync`, `assertStateInvariants` — all **source-verified**. `readme.md:14` ruleset gating confirmed.
+Read the current `lat.md/` map, `README.md`, `CHANGELOG.md` source-first, then re-derived claims directly from `src/farmbench/` following `TOOL_REGISTRY` → visibility/schema → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Searched for callers of every named helper; every prior finding was re-checked against current source.
 
-## Not done
+## Claims re-verified this run
 
-No `bun test`, check chain, CLI/scripted driver, fixed-seed probe (no authorization), or live provider. Runtime claims **not runtime-probed**; no runtime success asserted. No files outside the eight assigned folders modified.
-
-## Evidence-class legend
-
-**source-verified** = current `src/`/`lat.md/` read on 2026-11-28; **committed-artifact** = checked-in catalog/CHANGELOG; **runtime-probed** = unused; **historical** = prior report as lead only.
-
-## Finding-status changes versus prior audit
-
-| Prior finding | Status now | Evidence |
+| Prior claim | Current source | Result |
 |---|---|---|
-| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` at `market-channels.ts:359` | source-verified |
-| Prompt premise "no flower enterprise" | **superseded** | source-verified / committed-artifact |
-| AUD-02 flowering heat no flower branch | still open | source-verified |
-| ZO-04 zones `realism_v1`-gated | still open | source-verified |
-| ZO-05 no flower zone alerts/cut count | still open | source-verified |
-| ZO-06 no cull outlet (new) | open | source-verified |
+| no flower zone alert line (ZO-05) | `zone-observability.ts:488-490,619-641` | **fixed** |
+| no cull outlet (ZO-06) | `markets.json:108-122` | **fixed** |
+| buyer standing missing (AUD-03) | `market-channels.ts:359` | **fixed** |
+| zone path opt-in (ZO-04) | `README.md:14` `realism_v1` gate | **reproduces** |
+| heat rule ignores flowers (AUD-02) | `crop-zones.ts:1343-1377`, `timing-curves.ts:595-653` | **reproduces** |
+| no flower crop/stem unit (AUD-01) | `schemas.ts:68`, `flower-contract.ts:25` | premise stale |
 
-`lat check` not run: no `lat.md/` changes made by this audit.
+## Limits
+
+- No runtime probe/authorization: no dispatcher success, per-zone parity, or seed-1 profitability is claimed. `bun test`, full check chain, and live providers not run, per prompt.
+- Committed artifacts (`markets.json`, `README.md`, `CHANGELOG.md`) are dated corroboration only.
+- Technical support **partial** (ZO-04, AUD-02 open; zone claims require `realism_v1`). Economic viability **not verifiable** from source, reported separately.

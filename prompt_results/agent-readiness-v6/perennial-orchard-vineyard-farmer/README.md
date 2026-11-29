@@ -1,32 +1,28 @@
-# Perennial orchard/vineyard farmer — agent readiness v6
+# Perennial orchard / vineyard farmer — agent readiness v6 (re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were committed at `265dcc16` (2026-11-27 21:12); every claimed gap below was re-verified by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
 ## Overall verdict: Partially functional
 
-Technical support: All eight block tools are registered once; establishment, wrap-around care, advisory yield recording, harvest, graded fruit sale and salvage exit reach real handlers with state-derived gates. A one-year-bearing `strawberry` profile provides a real in-window monetization path, but the four profiles named in the prompt (apple/grape/peach/cherry) still cannot bear inside 365 days — disclosed via `noMonetizationPath`/`paybackBeyondHorizon` and **F17-01 (High)**, a product boundary proven by source arithmetic, not a runtime defect.
-
-Economic viability: **Not verifiable from source alone.** Bearing-age impossibility for apple/grape/peach/cherry is source-derived arithmetic; no fixed-seed 365-day profitable orchard run was measured and no runtime probe was run.
+- **Technical support:** Establishment, care, yield-history, valuation, sale and exit tools reach real handlers with correct gates. One verified boundary defect: **F17-01 (High)** the four named persona crops (apple/grape/peach/cherry) have bearing ages 4/3/3/5 years, so no saleable fruit, cash or realized harvest exists within the one-year scored horizon. A one-year `strawberry` profile is the disclosed in-window alternative.
+- **Economic viability:** **Not verifiable from source alone** for the named crops — the bearing-age impossibility is proven arithmetically from source, but no dispatcher run or strawberry-cycle margin was executed.
 
 ## Persona parameters and evidence policy
 
-- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
-- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
-- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+- Seed: `--seed 1` (recorded only; **not executed**).
+- Ruleset: `standard`; opening scenario: default/base opening; horizon: 365 days (1460 ticks, one scored year).
+- Evidence labels: **source-verified**, **committed-artifact**, **historical**.
+- **Runtime not re-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live provider. Source arithmetic can prove the bearing-age impossibility but not dispatcher success.
 
 ## Scope
 
-Perennial block establishment, care, yield recording, harvest, fruit sale and exit within one season. Annual agronomy, livestock and marketing depth are out of scope except where a block interacts.
+Perennial blocks only (apples, grapes, peaches, cherries; `strawberry` as in-window alternative). No annual agronomy, livestock, bees or greenhouse depth except block prerequisites. Deliberate long-payback dead ends are findings, not reasons to change the horizon.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 0 |
-| Low | 0 |
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 1 | 0 | 0 |
 
 ## Stage documents
 
@@ -36,17 +32,17 @@ Perennial block establishment, care, yield recording, harvest, fruit sale and ex
 | 2 | Establishment | Fully functional by source | [stage-2-establishment.md](stage-2-establishment.md) |
 | 3 | Annual care | Fully functional by source | [stage-3-annual-care.md](stage-3-annual-care.md) |
 | 4 | Yield path | Fully functional by source | [stage-4-yield-path.md](stage-4-yield-path.md) |
-| 5 | Monetization | Partially functional | [stage-5-monetization.md](stage-5-monetization.md) |
+| 5 | Monetization | Fully functional by source (strawberry only) | [stage-5-monetization.md](stage-5-monetization.md) |
 | 6 | Exit | Fully functional by source | [stage-6-exit.md](stage-6-exit.md) |
-| 7 | Profit and boundary | Not verifiable (impossibility proven for four profiles) | [stage-7-profit-and-boundary.md](stage-7-profit-and-boundary.md) |
+| 7 | Profit and boundary | Partially functional / Not verifiable | [stage-7-profit-and-boundary.md](stage-7-profit-and-boundary.md) |
 
-## Top open issues
+## Top open issue
 
-1. F17-01 (**High**) — apple (4), grape (3), peach (3) and cherry (5) `bearingAgeYears` exceed the one-year horizon; `harvestBlock` rejects `age < bearingAgeYears` (`perennial-blocks.ts:477`), maximum in-run age is 1, so no saleable fruit lot or realized harvest is possible for those blocks. Strawberry (1 year) is the disclosed in-window alternative.
+1. **F17-01 (High)** — `PERENNIAL_PROFILES` bearing ages are 4/3/3/5 for apple/grape/peach/cherry (`perennial-blocks.ts:44,60,76,92`); `harvestBlock:477` rejects `age < bearingAgeYears`; max in-run age = 1, so `1 < 3/4/5` for all four — no saleable fruit lot, cash or realized harvest within the run. **source-verified** (arithmetic).
 
-## Now-fixed / re-verified fixed items
+## Now-fixed / re-verified items
 
-- **F17-02 — FIXED (re-verified).** `PerennialYieldRecord.advisory` gates the biennial mean: `recordBlockYield` marks caller observations advisory (perennial-blocks.ts:454), the tool passes `advisory=true` (registry:382-397), and `perennialBlockFactor` filters `entry.advisory !== true` (line 729).
-- **NEW — FIXED this re-run window (commit `d65e9624`, source-verified).** `record_block_yield` now rejects non-finite or out-of-range `yieldScore` with `PRECONDITION_FAILED` at `src/farmbench/tools/registry/perennial-blocks.ts:387-397`; the previously-unbounded caller score can no longer enter the advisory yield record. This hardens F17-02's validity boundary; it does not change bearing ages or resolve F17-01.
+- F17-02 (advisory yield history: `recordBlockYield` marks caller observations `advisory`, `perennialBlockFactor` filters them) — **re-verified fixed**. **source-verified.**
+- `record_block_yield` validates `yieldScore` finite in [0,1] with `PRECONDITION_FAILED` (`registry/perennial-blocks.ts:406-415`) — re-verified trust-boundary hardening; does not resolve F17-01. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

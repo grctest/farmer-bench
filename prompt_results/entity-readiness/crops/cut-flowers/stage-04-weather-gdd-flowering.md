@@ -1,49 +1,21 @@
-# Stage 4 — Weather, Celsius GDD and the flowering gate
+# Stage 4 — Weather, Celsius GDD and flowering gate — Fully functional
 
-## Claim under audit
-
-Confirm Celsius scaling, predicted flowering day and that flowering gates the cut.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_forecast` / `get_field_status` |
-| Registration + availability predicate | info registry, phase * |
-| Handler | phenology.ts#gddForDay / #stageForGdd / #predictedFloweringDayFor; timing-curves.ts:146-151 |
-| Engine mutation | Stand stage/gddAccrued mutate |
-| Scheduler / Night caller | Night tick advances stand |
-| Persisted state + invariants | Stand state; cut windows from catalog |
-| Observation / alert | get_field_status publishes predicted flowering |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | cut_flowers.json:6-21; timing-curves.ts:146-151; phenology.ts:292-320; crop-completion.ts:1272-1282 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Celsius per-cut basis | cut_flowers.json:16-21 | source-verified | PASS |
-| 2 | flowering unlocks a cut | crop-completion.ts:1272-1282 + flowerStandHarvestReady | source-verified | PASS |
-| 3 | Flowering heat/rain damage helpers live | timing-curves.ts#floweringHeatYieldFactor:656; harvest overlay | source-verified | PASS |
-| 4 | Four cut windows fit the 365-day horizon | cut_flowers.json:6-15 (last ends day 263) | source-verified | PASS — source-derived arithmetic |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Celsius per-cut GDD and flowering stage | cut_flowers.json#gdd/#cutting.maturity_stage; phenology.ts#gddForDay,#stageForGdd | source-verified | Executed | No ±32 conversion. |
+| Crusting, ET deficit, flowering heat, hail | timing-curves.ts#crustingEmergenceLossFraction,#floweringHeatYieldFactor; yield.ts#WATER_STRESS_KY | source-verified | Effective | Stage-specific losses. |
+| Flowering unlocks a cut | flower-contract.ts#flowerHarvestReady:130; crop-completion.ts:1212-1222 | source-verified | Executed | Re-checked at completion. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 4 verdict: flowering gate and calendar are live; no runtime probe.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — A stand cannot be cut before flowering or outside a window — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

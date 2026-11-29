@@ -1,15 +1,26 @@
-# Stage 04 — Field blocking and work gating (generator)
+# Stage 4 — Field blocking and work gating
 
-**Intent.** A failed generator with matching field (or no scope) blocks work specifically.
+**Stage verdict:** Functional (scheduler fixed)
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Gate authority | `infrastructureBlocksField`/`failedInfrastructureKinds` (722-744) | Pass |
-| Consumers | `housing.ts` 431, `field-work-irrigation-gates.ts` 46, `scheduler/index.ts` 828 | Pass |
-| Structured gate | `infrastructureFieldGate` used only by status tool | F-03 |
-| Observation | status discloses ids/kinds; scheduler generic weather reason | Partial (F-03) |
-| Clears | repair sets `failed:false` | Pass |
+| Gate | `infrastructure-service.ts#infrastructureFieldGate` | source-verified |
+| Scheduler + irrigation | `scheduler/index.ts 826-862 / field-work-irrigation-gates.ts` | source-verified |
 
-**Evidence matrix:** match rule [source-verified Pass]; consumers [source-verified Pass]; scheduler generic reason [source-verified F-03]; clears on repair [source-verified Pass].
+## Complete trace
 
-**Findings:** F-03 (Medium). **Regression:** + failed generator blocks matching order with repair hint; - repair resumes.
+- **Exposed:** read-only helper
+- **Reachable:** matching/none field scope
+- **Executed:** scheduler emits gate code + enabling tool
+- **Effective:** work order paused
+- **Observable:** failed ids/kinds disclosed
+- **Settled:** pause persists
+- **Repeatable:** clears on repair
+
+## Fix / next step
+
+No fix needed; prior F-03 resolved.

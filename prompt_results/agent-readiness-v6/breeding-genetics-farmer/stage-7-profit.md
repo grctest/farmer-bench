@@ -1,22 +1,21 @@
 # Stage 7 — Profit — breeding and genetics farmer
 
-**Stage verdict: Not verifiable.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Not verifiable (source-only).** Evidence: **source-verified** mechanism, **committed-artifact** baseline; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `scoreFarmRun` / NAV | read-only scoring | scoring.ts:968 | no EPD/inbreeding field | year boundary | nav breakdown | source-verified |
-| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no genetics lane | committed baseline | no index-vs-random delta | committed-artifact |
+| Gate | Status | Evidence | Label |
+|---|---|---|---|
+| Settled and durable | source-supported | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Persona counterfactual | lane exists, proxy only | `validity/persona-lanes.ts:56,131,146`; `lifecycle-drivers-environmental.ts:1746`; `scenario-library.ts:847` | source-verified + committed-artifact |
+| Economic gain in horizon | not verifiable | `scoreFarmRun` reads no EPD/inbreeding field; multi-year gain not priced | source-verified |
 
 ## Complete trace
 
-Protocol/AI/transfer costs, calf crop and cull proceeds are bookable, but `scoreFarmRun` reads no genetics field and no lane varies mating strategy. Technical mating mechanics do not establish genetic-gain profitability within 365 days. BG-14 is raised here.
+Protocol/AI/transfer costs, gestation, calf crop, genetics value adjustments, cull proceeds and NAV reconcile through the ledger/scoring seam. The prior BG-14 lane sub-claim is **RESOLVED**: `v6-genetics-index-selection-farmer` is registered and runnable, but it is an admitted 90-day `proxy:true` synthetic-lot lane and does not settle genetic gain. One-year economics are separated from multi-year potential; no seed-1 or generic-reference profitability claim is made.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **BG-14 (High, design) — no persona counterfactual or NAV bucket.**
+- **BG-14 — RESOLVED** (named proxy lane now exists; genetic gain still unpriced from source).
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,17 +1,17 @@
 # Liquidity-manager farmer — agent readiness v6 (source-only re-run)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC), by direct reads after commits `d65e9624` and `b22a8a34`. Prior v6 deliverables (2026-11-27 20:11) are **historical** leads only; every gap below was re-opened in current source.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` by direct reads. Prior v6 text (`b22a8a34`) is **historical** only; all claims re-derived from current source.
 
-**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` (default) · opening scenario: default/base opening state (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified**, **committed-artifact**; **historical** for prior text. No **runtime-probed** claim.
+**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` · opening default/base (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified** unless labelled **committed-artifact**/**historical**. No **runtime-probed** claim.
 
 ## Overall verdict: Partially functional
 
-- **Technical support:** Partially functional. Obligation/projection reads, operating-line/term/emergency borrowing, servicing, covenants/collateral, Night order and reports are source-supported with live ledger/NAV postings. Residual: two read-only what-if surfaces can display caller-fabricated underwriting (V34-01/V34-02, Medium) and `project_cash_flow` remains payables-only despite strong disclosure (V34-03, Low).
-- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day treasury-season probe was run; the committed reference year is unprofitable on seeds 1–3 (root README, committed-artifact) and does not prove this persona.
+- **Technical support:** Partially functional. Obligation/projection reads, operating-line/term/emergency borrowing, servicing, covenants/collateral, Night order and reports are source-supported with live ledger/NAV postings. **V34-01 is substantially fixed**: `get_credit_status` now applies caller rating/doc flags only under `whatIf` and lists non-what-if overrides in `ignoredArgs` (`finance.ts:991-1022`). One Medium seam remains (`get_lender_status` what-if shape-identical to recorded status, V34-02) plus a Low naming seam (`project_cash_flow`, V34-03).
+- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day treasury run; the committed reference year is unprofitable on seeds 1–3 (root README, **committed-artifact**) and does not prove this persona.
 
 ## Scope
 
-Seven stages of prompt 34 §3: orientation, projection, borrowing, servicing, covenants, alerts, solvency. Production depth, marketing strategy and land expansion are excluded except where a cash decision changes them.
+Seven stages of prompt 34 §3. Production depth, marketing strategy and land expansion excluded except where a cash decision changes them.
 
 ## Severity counts (current)
 
@@ -19,8 +19,8 @@ Seven stages of prompt 34 §3: orientation, projection, borrowing, servicing, co
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
-| Low | 1 |
+| Medium | 1 |
+| Low | 2 |
 
 ## Stage documents
 
@@ -36,12 +36,12 @@ Seven stages of prompt 34 §3: orientation, projection, borrowing, servicing, co
 
 ## Top open issues
 
-1. **V34-01 (Medium)** — `get_credit_status` what-if path accepts caller `cashFlowProjectionFiled`/`farmPlanFiled` unconditionally and caller rating/product/amount under `whatIf` (`finance.ts:989-999`), feeding `creditDecision`; mutating `request_credit` ignores caller rating/prime.
-2. **V34-02 (Medium)** — `get_lender_status` what-if path recomputes borrowing base, covenant breach, rollover, standing band and terms from caller-supplied inputs (`finance.ts:1065-1098`) with output shape identical to recorded status.
-3. **V34-03 (Low)** — `project_cash_flow` is payables-only; now explicitly disclosed via `basis`, `receivablesModeled:false` and description (`finance.ts:864-865,907-908`), but the tool name still invites over-reading.
+1. **V34-02 (Medium)** — `get_lender_status` what-if branch (`finance.ts:1096-1129`) recomputes borrowing base, covenant breach, review window, standing band, line limit and extras from caller inputs and returns the same shape as recorded status with only a `whatIf` flag (`:1177+`). `tierCapCents`/`guaranteedAmountCents`/`baseRateBps` are blocked by the closed schema, but the main overrides are admitted.
+2. **V34-01 (Low, substantially fixed)** — `get_credit_status` now gates caller overrides behind `whatIf`, echoes recorded flags, and lists ignored args when not what-if (`finance.ts:991-1022`); residual is a hypothetical that remains shape-identical to a decision.
+3. **V34-03 (Low)** — `project_cash_flow` is payables-only; strongly disclosed via `basis`, `receivablesModeled:false` and description (`finance.ts:878-879,921-922`), but the tool name invites over-reading.
 
-## Now-fixed / re-verified fixed items
+## Now-fixed / re-verified items
 
-- None of the prior V34 findings were resolved in current source. All three were re-opened; V34-03 is now strongly disclosed (still counted Low for naming drift only).
+- **V34-01 — SUBSTANTIALLY FIXED (Medium→Low).** The prior "caller document flags override recorded filing flags unconditionally" claim no longer reproduces: overrides are confined to the `whatIf` branch and non-what-if caller keys are enumerated in `ignoredArgs`. The mutating `request_credit` path never accepted caller rating/prime. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

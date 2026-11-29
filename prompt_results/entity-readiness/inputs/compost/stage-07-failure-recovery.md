@@ -1,38 +1,36 @@
-# Stage — Failure modes and recovery (compost (Finished compost, 4,200¢/acre))
+# Stage 7 — Failure modes and recovery (`compost`)
 
-Rejections are specific and non-destructive: UNKNOWN_FIELD, UNKNOWN_PRODUCT, RECORD_CAP_EXCEEDED, INSUFFICIENT_FUNDS; a same-stamp repeat is an idempotent zero-cost acknowledgement. Caller-forged rate/quantity cannot change engine-derived cost.
+Rejections are specific and non-destructive and repeat applications are idempotent, but there is no distinct out-of-window, wrong-crop or caller-forged-rate rejection because the handler has no such inputs or gates.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Case | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Unknown field/product | soil-amendments.ts:150-152 | source-verified | present |
-| Record cap | MAX_AMENDMENTS_PER_FIELD=6 (:68,154) | source-verified | present |
-| Insufficient funds | INSUFFICIENT_FUNDS (:186-188) | source-verified | present |
-| Idempotency | same id+stamp → ok,cost 0 (:160-169) | source-verified | present |
-| No timing/wrong-crop gate | any M/A/E day and crop accepted (:148-188) | source-verified | absent |
+| Unknown field / product | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT` (soil-amendments.ts:150,152) | source-verified | present |
+| Record cap | `RECORD_CAP_EXCEEDED` at `MAX_AMENDMENTS_PER_FIELD = 6` (:154-156) | source-verified | present |
+| Insufficient cash | `INSUFFICIENT_FUNDS`, state returned unchanged (:186-188) | source-verified | present |
+| Duplicate application | idempotent `ok:true, costCents:0` on same clock stamp (:160-169) | source-verified | present |
+| Out-of-window / wrong crop / forged rate | no validation branch | source-verified | gap (F-03) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `apply_soil_amendment` rejection codes.
-- **Registration/availability:** `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch.
-- **Handler:** Validation returns `{ok:false,code}` without mutating state before the debit.
-- **Engine mutation:** No state write on rejection; idempotent repeat posts nothing.
-- **Scheduler/Night:** Not applicable to rejections.
-- **Persisted state/invariants:** Cap and stamp checks precede the ledger write.
-- **Observation:** Codes are specific; enabling tool for recovery is mislabeled (F toolname).
-- **Ledger/NAV:** Rejected paths post nothing.
+- **Public tool/action:** `apply_soil_amendment`; handler returns a `code` plus unchanged state on every rejection.
+- **Registration/availability:** dispatcher passes validated, normalized args; no caller-supplied price/quantity/rate exists on this tool.
+- **Handler:** all checks happen before the ledger call, so rejections post nothing.
+- **Engine mutation:** only on success; over-application is a priced success, not a rejection.
+- **Scheduler/Night caller:** n/a for rejections.
+- **Persisted state/invariants:** state object returned unchanged on failure; invariants remain satisfied.
+- **Observation/alert:** failure codes are specific enough to recover (order/earn cash, choose another field, wait for expiry).
+- **Ledger/NAV:** no posting on rejection or idempotent repeat.
 
 ## Related findings
 
-- F window (no wrong-crop/out-of-window gate); F toolname.
+F-03 (missing window/crop/rate gates and rejection codes).
 
-## Resolved / now-fixed since prior audit
+## Resolved / now-fixed
 
-**Confirmed already fixed (source-verified pass):** the long-duration expiry work is present — `durationDays`, `untilYearIndex`, `amendmentDurationDays` and `amendmentEndOrdinal` (soil-amendments.ts:94-130) keep a 730-day record from shrinking to the 730-capped `untilDay` stamp. No stale finding was newly resolved in this re-run; the findings indexed in `findings-and-fixes.md` remain open in current source.
+Duplicate handling and non-destructive rejection were re-verified; no double charge or state corruption found.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no dispatcher probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

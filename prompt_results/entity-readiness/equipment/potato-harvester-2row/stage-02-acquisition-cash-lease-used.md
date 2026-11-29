@@ -1,42 +1,41 @@
-# Stage 2: Acquisition: cash, lease and used condition
+# Stage 2: Acquisition: cash, lease, lead time, custom hire and used condition — Potato harvester (2-row trailed) (re-audit)
 
-Entity: `potato_harvester_2row` (Potato harvester (2-row trailed)). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
+Stage gate assessment for `potato_harvester_2row` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-## Gate verdicts
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Partial | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable/recoverable | Partial | source-verified |
-| Settled/durable | Pass | source-verified |
-| Repeatable/economical | Not re-probed | runtime-probed (none) |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
-| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
-| Used condition 58 / 2000 h lowers price, rate and raises hazard | `engine/machinery.ts#USED_MACHINE_CONDITION (512); registry/machinery.ts:1204-1234; engine/machinery.ts#machineWorkRateFactor (286), #breakdownHazard (266)` | source-verified | Pass |
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
+|---|---|---|---|---|
+| Cash debit once, unique asset | `tools/registry/machinery.ts#buy_machine:913-929` | source-verified | gap | COMMON-01 |
+| Lease charges through ledger for the lead | `engine/equipment-acquisition.ts#leaseMachineCostCents` | source-verified | pass | — |
+| Late-order refusal | `tools/registry/machinery.ts:932-945` | source-verified | resolved | COMMON-09 |
+| Custom-hire alternative path | `engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS:32` | source-verified | gap | HARV-01 |
+| Lifting-window refusal | `tools/registry/machinery.ts#EQUIPMENT_LIFTING_CROP:120` | source-verified | gap/resolved | HARV-01 / BEET resolved |
+| Used condition 58 / 2000 h pricing | `engine/machinery.ts#machineWorkRateFactor, #breakdownHazard` | source-verified | pass | — |
+| `recommendationId` schema reachability | `tools/input-schema-fallbacks.ts:870; tools/registry-types.ts:316` | source-verified | resolved | COMMON-06 |
+| Cash/asset/liability invariant | `engine/state/invariants.ts#assertStateInvariants; runner/dispatcher.ts:1579` | source-verified | resolved | COMMON-09 |
 
 ## Complete trace
 
-- Handler: `buy_machine` (registry/machinery.ts:975-1310) -> `buyMachine` (engine/equipment-acquisition.ts:53-80) debits exactly once and guards cash (registry/machinery.ts:1188-1194).
-- Lead gate: `LEAD_TIME_EXCEEDS_HORIZON` at lines 1012-1027; `OUTSIDE_LIFTING_WINDOW` at 183-218 for the beet set only.
-- Lease: `leaseMachineCostCents` (equipment-acquisition.ts:107-112) = monthly × months; this entity's published figure is 153,000¢/month.
-- Used condition 58 / 2000 h: `USED_MACHINE_CONDITION = 58` (machinery.ts:512), stamped at registry/machinery.ts:1204-1234 via `realisticResaleValueCents`.
-- Settlement: `postLedgerEntry` posts the cash/asset pair once; `assertStateInvariants` now also runs post-invoke in the dispatcher (dispatcher.ts:1513).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `tools/registry/machinery.ts#buy_machine:913-929`; `engine/equipment-acquisition.ts#leaseMachineCostCents`; `tools/registry/machinery.ts:932-945`; `engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS:32`; `tools/registry/machinery.ts#EQUIPMENT_LIFTING_CROP:120`; `engine/machinery.ts#machineWorkRateFactor, #breakdownHazard`; `tools/input-schema-fallbacks.ts:870; tools/registry-types.ts:316`; `engine/state/invariants.ts#assertStateInvariants; runner/dispatcher.ts:1579`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-## Findings touching this stage
+## Stage verdict
 
-- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
-- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
-- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
-- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
-- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
-- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
-- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
-- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).
+This stage is **partially functional** under the source-only gate set. Open findings on this stage: **HARV-01** [Medium], **COMMON-01** [Medium].
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

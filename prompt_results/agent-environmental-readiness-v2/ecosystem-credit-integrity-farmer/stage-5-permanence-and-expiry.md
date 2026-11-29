@@ -1,17 +1,19 @@
 # Stage 5 — Permanence and expiry
 
-**Verdict: works — both helpers have live callers.** This is the key source check: clawback and expiry are not paper-only. **[source-verified]**
+Question: do credits actually get clawed back and expired, with live callers?
 
-**Design intent.** `lat.md/marketing-channels.md#Ecosystem markets` expects permanence reversals and contract expiry to settle; the prompt explicitly asks for live callers.
+## Design intent
 
-**Current source trace.**
-- Clawback: `ecosystem-markets.ts#ecosystemPermanenceClawback` (586+) returns a bounded `clawbackCents`, status and reason; called by `#cancelEcosystemEnrollmentRecord:412+`, which has a live tool caller `tools/registry/programs.ts:940`.
-- Expiry: `#expireEcosystemRecords:449+` flips records to `expired`; `#expireEcosystemRecordsForState:477+` additionally auto-settles verified records at their engine-derived quote via `postLedgerEntry` and stamps note `'credits settled'`. **[source-verified]**
-- **Live Night caller:** `engine/compliance.ts:12,250` invokes `expireEcosystemRecordsForState(state, clock)` in the Night/compliance sweep, so expiry and settlement run daily without an explicit agent call.
-- Manual settlement: `tools/registry/advanced-systems.ts#settle_ecosystem_credits` guards `NOT_VERIFIED`/`ALREADY_SETTLED`/`NOTHING_TO_SETTLE` and posts payment. **[source-verified]**
+`lat.md/validity.md` defines permanence clawbacks and record expiry as part of what the simulation settles.
 
-**Runtime probe.** `ecosystemRecordExpired({endsYearIndex:0,endsDay:365},0,365)=true`. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Clawback and expiry are reachable and settled; no paper-only seam remains. An optional consistency guard could assert the settlement quote equals `ecosystemCreditPaymentCents(program, creditsIssued)` before posting.
+- `ecosystemPermanenceClawback` (`ecosystem-markets.ts:590`) and `expireEcosystemRecords` (`:449`) / `expireEcosystemRecordsForState` (`:477`) are real mutations. **Live callers confirmed:** `cancelEcosystemEnrollmentRecord` is called from `tools/registry/programs.ts:940`; `expireEcosystemRecordsForState` from `engine/compliance.ts:250`. The prompt's paper-only hypothesis is rejected again.
 
-**Fix.** None required.
+## What is broken / missing for an AI agent
+
+- No mechanic gap remains at this stage. The only adjacent risk is the NAV settlement marker (stage 6), which is a string rather than a typed stamp.
+
+## How to fix
+
+Keep the live callers; fix the typed settlement stamp in stage 6.

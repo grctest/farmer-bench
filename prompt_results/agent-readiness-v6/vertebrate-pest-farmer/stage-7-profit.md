@@ -2,37 +2,42 @@
 
 ## Stage verdict
 
-Not verifiable from source (no fixed-seed 365-day persona run).
+Not verifiable
 
-## Scope
+## Scope and gates
 
-Compare protected and unprotected fields through yield, crop sale gates, cash and NAV over the fixed-seed horizon, including repeat scouting and re-installation.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Fees, control costs and quality factors published | source-verified |
-| Reachable | Scout/install cash paths live | source-verified |
-| Executed | Costs debit and quality effects wired | source-verified |
-| Effective | Yield/sale gates consume persisted control/pressure state | source-verified |
-| Observable | Status and alerts disclose state | source-verified |
-| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
-| Repeatable | Bounded dated records; no measured season | source-verified / not re-probed |
+| Exposed | Sale/outlet + NAV tools present | source-verified |
+| Reachable | Sale gates from persisted quality | source-verified |
+| Executed | Ledger/NAV settlement live | source-verified |
+| Effective | Scout fees + control costs + yield traced | source-verified |
+| Observable | Ledger/scoring reads available | source-verified |
+| Settled | Cash/NAV post once; invariants | source-verified |
+| Repeatable | No persona counterfactual published | committed-artifact |
 
-## Positive path (proposed, not executed)
+## Trace (source-verified)
 
-A protected-field arm shows a positive yield/NAV delta over an unprotected control on a profitable fixed seed.
+Protected/unprotected field economics were traced through yield, sale gates, cash and NAV but not measured; the scripted-year baseline is a dated committed artifact and seed 1 is not persona-specific.
+
+## Positive path
+
+A paired protected-vs-unprotected lens would show a positive NAV delta on a reviewed seed.
 
 ## Negative / guard path
 
-**M-62-1** means even an unprotected-but-scouted field takes hidden damage, complicating the counterfactual. No persona profitability claimed; reference baseline is **committed-artifact** only.
+An unprotected arm shows a non-positive delta and fails closed.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual; docs/reference/scripted-year-baseline.json (committed-artifact)
+- `engine/ledger.ts#postLedgerEntry`
+- `engine/scoring.ts#scoreFarmRun`
+- `engine/state/invariants.ts#assertStateInvariants`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

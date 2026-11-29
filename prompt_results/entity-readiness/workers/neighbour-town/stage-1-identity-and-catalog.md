@@ -1,27 +1,33 @@
 # Stage 1 — Identity and catalog
 
-**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is `neighbour-town` a real catalog entity (town, 2.5 km south, `DONATION_COUNTERPARTY_KINDS` member) with persisted standing?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Town, 2.5 km south, standing 50 | `src/farmbench/catalog/data/community/neighbours.json:51-60` | source-verified |
-| `DONATION_COUNTERPARTY_KINDS` member | `src/farmbench/engine/community.ts:88-91` | source-verified |
-| Unique-id validation | `src/farmbench/catalog/community.ts:39-71` | source-verified |
-| `createNeighbourState` persists state | `src/farmbench/engine/community.ts:189-219` | source-verified |
-| `neighbour:<id>` reputation seeded | `src/farmbench/engine/scenario.ts:589-593` | source-verified |
+| `catalog/data/community/neighbours.json` | source-verified | `neighbour-town`: `kind:'town'`, `distance_km:2.5`, `bearing:'south'`, `standing:50` |
+| `community.ts#DONATION_COUNTERPARTY_KINDS:88-91` | source-verified | `town` included |
+| `community.ts#counterpartyKindForNeighbour:100-106` | source-verified | town → `community` donation class |
+| `community.ts#findNeighbour:222-227`, `#communityReport:382-428` | source-verified | id resolvable, geometry published |
 
-## Complete trace
+## End-to-end trace
 
-- Catalog loads once; neighbour persisted with `kind: town`, `distanceKm: 2.5`, `bearing: south`; scenario seeds `neighbour:neighbour-town` at 50.
-- `DONATION_COUNTERPARTY_KINDS` includes `town`; `counterpartyKindForNeighbour` returns `community`.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_community`, `donate` | entries in `communityToolEntries` | read / state transition | n/a | `neighbours[]` | band + 2.5 km south | standing priced in NAV | `community.ts:357-368`, `:1200+` | source-verified |
+| Reachable | `donate {neighbourId}` | kind gate at `:173` | gift accepted | n/a | intake + reputation | band | standing gain | `community.ts:173-183` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Catalog record/key exists with documented attributes — yes. State persisted — yes.
+**Fully functional** for identity and donation eligibility. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- None beyond `findings-and-fixes.md`.
+Positive: `get_community` lists Milltown 2.5 km south and `donate` accepts the town. Negative: unknown id returns `UNKNOWN_NEIGHBOUR`.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

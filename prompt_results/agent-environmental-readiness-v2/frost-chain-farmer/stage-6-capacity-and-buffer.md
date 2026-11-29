@@ -1,23 +1,19 @@
 # Stage 6 — Capacity and buffer
 
-**Verdict: Half functional.**
+## What the agent needs
 
-## Design intent
+Protection capacity limits and structural buffers must be real, bounded and effective.
 
-`lat.md/land-water.md` expects protection capacity limits and a structural buffer to be real and bounded.
+## What works
 
-## Traced caller chain
+- `FROST_BUFFER_C` and `frostBufferC` (`protected-cultivation.ts:83-96`) publish greenhouse 4, high tunnel 2.5, nursery 1.5, cold frame 1 °C; buffers are applied in planting and kill paths (`agronomy.ts:1331`, `registry-work-order-planting.ts:1181`). [source-verified]
+- Three distinct structure buffers are real and bounded (`protected-cultivation.ts:83-104`). [source-verified]
 
-`frostBufferC` (`protected-cultivation.ts:92`); `armFrostProtection` (`water-operations.ts:282-294`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Three structure buffers are real and bounded (`protected-cultivation.ts:83-96`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] No `MAX_FROST_ARMS` in `src/**`; arming checks only `ALREADY_CONTAINED` and cash (`water-operations.ts:282-294`).
+- **C-04 (High):** no protection capacity bound. There is no `MAX_FROST_ARMS` anywhere in `src/`; `armFrostProtection` checks only `ALREADY_CONTAINED` and cash (`water-operations.ts:282-294`). Any number of fields can be armed with enough cash, so capacity is not a decision. [source-verified]
+- The buffer is dropped at harvest (C-03). [source-verified]
 
 ## How to fix
 
-- Publish and enforce a per-night arm capacity with a `CAPACITY_EXCEEDED` code and observation field.
+Publish and enforce a per-night arm capacity with a `CAPACITY_EXCEEDED` code and an observation field; pass the buffer at harvest.

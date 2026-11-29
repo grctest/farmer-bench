@@ -1,40 +1,41 @@
-# Stage 3 — Mode rotation
+# Stage 3 — Mode rotation (weed-program farmer)
 
-Stage verdict: **Partially functional**. Evidence: **source-verified**.
+Stage verdict: **Partially functional.** Evidence: **source-verified**.
 
 ## Scope
-`spray_field` plus activation across sequential passes; mode-of-action recording, same-mode streaks, rotation resets, under-dose/tank-mix increments, resistance gate, completed-order truth.
+`spray_field` plus activation across sequential passes: mode-of-action recording, same-mode streaks, rotation resets, under-dose/tank-mix increments, resistance gate, completed-order truth.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | spray/activation tools registered once. | source-verified |
-| Reachable | booking + activation gates. | source-verified |
-| Executed | `withRecordedSprayMode` stores mode on effect. | source-verified |
-| Effective | resistance gate from completed orders; product-id fallback. | source-verified — M-41-2 |
-| Observable/recoverable | resistance status visible. | source-verified |
-| Settled/durable | streak persists on work orders. | source-verified |
-| Repeatable/economical | rotation resets streak; unlabelled products mis-group. | source-verified — M-41-2 |
+| Exposed | Spray booking at `registry-work-orders.ts:1411`; activation at `registry-work-order-activation.ts:129`. | source-verified |
+| Reachable | Label/scout/resistance gates applied at booking and activation. | source-verified |
+| Executed | `withRecordedSprayMode:36` records mode; `fieldMoaResistance:300` reads completed orders. | source-verified |
+| Effective | `resistanceFactorAfterSpray:1527` applies streak/under-dose increments; product-id fallback M-41-2. | source-verified |
+| Observable/recoverable | Resistance status and enabling tools disclosed. | source-verified |
+| Settled/durable | Mode/streak markers persist; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Repeated rotations reset streak; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `spray_field`, `activate_work_order`.
-- **Handler:** `registry-work-orders.ts#createSprayWorkOrder`.
-- **Engine mutation:** `field-work-resistance.ts#withRecordedSprayMode:36` writes `modeOfAction`; `agronomy.ts#fieldMoaResistance`.
-- **Scheduler/Night caller:** `crop-completion.ts:2662`.
-- **Persisted state/invariants:** `PRODUCT_MODE` published modes.
-- **Observation/alert:** resistance status.
-- **Ledger/NAV:** product cost posted once.
-- Exact symbols: src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder; src/farmbench/tools/registry/field-work-resistance.ts#withRecordedSprayMode:36 / #sprayResistanceDecision:30; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray.
+- **Tool/action/schema:** `spray_field(fieldId, productId, rate, ...)` → work order; `activate_work_order`.
+- **Registration/availability:** work-order registry; `TOOL_REGISTRY:579`.
+- **Handler:** `registry-work-orders.ts#createSprayWorkOrder:1411`; `registry-work-order-activation.ts:129`.
+- **Engine mutation:** `crop-operations.ts#applySprayWorkOrder:970`; mode recorded via `withRecordedSprayMode:36` (`productMode` from `sprayer-hygiene.ts:17`, fallback to productId at `:42`).
+- **Scheduler/Night caller:** scheduler completes active orders; resistance consumed by gates.
+- **Persisted state/invariants:** `fieldMoaResistance:300` from completed orders; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** spray charges post once via `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/tools/registry/field-work-resistance.ts:36,42,102`; `src/farmbench/engine/agronomy.ts:300`; `src/farmbench/engine/application-constraints.ts:1527`; `src/farmbench/engine/sprayer-hygiene.ts:17`.
 
 ## Positive path
-Rotate from grass to broadleaf mode; assert streak reset.
+Rotate two modes with catalog-published modes; assert streak resets and resistance factor recovers.
 
 ## Negative / guard path
-Spray two distinct unlabelled products; assert same-mode streak increments (currently fails: M-41-2).
+Use two unlabelled products with the same real mode; assert the current gate treats them as different modes (M-41-2).
 
 ## Findings raised in this stage
 M-41-2 (Medium).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

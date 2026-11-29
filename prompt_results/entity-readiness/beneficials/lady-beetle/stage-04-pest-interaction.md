@@ -1,24 +1,17 @@
 # Stage 4 — Pest interaction (`lady_beetle`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| live release reduces fieldPestQuality via suppression | agronomy.ts#fieldPestQuality | source-verified | pass |
-| second field with no release is the control | field-scoped beneficials | source-verified | pass |
-| no runtime harvest probe | n/a | not re-probed | not re-probed |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Release targets soybean_aphid | `beneficials.ts#BENEFICIAL_PROFILES.lady_beetle.targetPestIds` (28) | source-verified |
+| Active-release suppression applies only to named pest | `#beneficialSuppression` (345–368) | source-verified |
+| Harvest quality consumes factor | `agronomy.ts#fieldPestQuality` (586–587), settlement call (1148) | source-verified |
 
 ## Complete trace
 
-- **Effect:** a live release against soybean_aphid multiplies pest damage by 0.65 via `fieldPestQuality`, improving the quality term that harvest settlement consumes. [source-verified]
-- **Control:** a second field with no release has factor 1; comparison is structural (no runtime run probed). [source-verified]
-- **Target gate:** `beneficialTargetsCrop` refuses a release whose target guild is not published for the crop before any ledger write. [source-verified]
+`beneficialSuppression` considers only active releases whose `targetPestIds` include the pest (358–363) and takes the strongest efficacy, floored by `Math.max(MIN_SUPPRESSION, 1−efficacy)`. For lady beetle that is `max(0.4, 0.65) = 0.65`. `cropRelevantBeneficialSuppression` narrows to crop-relevant guilds (soybean_aphid for soybean) and returns 1 when none are present (329–341). The factor multiplies into `fieldPestQuality`, so a live release against an active soybean_aphid pressure improves harvested quality; a control field with no release has factor 1 and is unchanged. Note this is a source-derived seam; a seeded run was not executed. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of current `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `observe-alerts.ts`, `tools/registry/field-work.ts`, `tick.ts`, `state/invariants.ts` and `lat.md/precision-agronomy.md`.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` biological-control remediation entry is dated context only.
-- Historical: stale "suppression is read-only / live path dead" claim retained in `verification.md` as resolved.
+No finding for this stage.

@@ -1,20 +1,20 @@
 # Verification ledger — processor counterparty
 
-Seed `farmbench-audit-052`, ruleset `standard`, opening `buildStartingState(catalog) default opening, day 1 morning`, horizon 365 days / 1460 phase ticks. No `bun test`, check chain, live provider or dispatcher probe was run.
+Seed `b041-reaudit`, ruleset `standard` (shipped catalog), opening `buildStartingState(catalog)` day 1 morning, horizon 365 days / 1460 phase ticks. No `bun test`, check chain, live provider or dispatcher probe was run.
 
 | Claim | Evidence class | Result |
 |---|---|---|
-| `COUNTERPARTY.processor` exists and is pre-seeded | source-verified | `reputation.ts:28`, `#createReputationState:383-391` (`Object.values(COUNTERPARTY)`) |
-| Neutral 50 yields price 1.0 and terms 1.0 | source-verified | arithmetic from `reputation.ts#reputationPriceMultiplier:106-109`, `#reputationTermsMultiplier:112-114` |
-| Processor is not a catalog NPC | source-verified | `catalog/data/community/neighbours.json`, `landlords.json` (no processor id) |
-| `send_to_processing` prices with processor standing | source-verified | `tools/registry/markets.ts:1268-1271`, applied `:1344-1346` |
-| `send_to_processing` writes processor standing | source-verified (absent) | success state `:1393-1406` has no reputation write |
-| `recordWelfareReputation` has a live caller | source-verified (absent) | only `reputation.ts:325` definition; delegates to `recordProcessorStanding` |
-| `recordProcessorStanding` has a live caller | source-verified | `tools/registry/programs.ts:990` (ecosystem clawback) |
-| `reputationTermsMultiplier` has live callers | source-verified | `buyer-standing.ts:115`, `elevator.ts:1193`, `consultation.ts:524`, `logistics.ts:1929` |
-| Observation exposes a counterparty slice | source-verified | `observe-views.ts:1030-1042`; `observe.ts#SalesObservation` |
-| Reputation survives an immutable state update | source-verified | `reputation.ts#adjustReputation:233-242`; `invariants.ts` reputation checks |
-| A fixed-seed 365-day processor path succeeds | not re-probed | no operator authorization for a dispatcher probe |
-| Prior CHANGELOG standing consequences | committed-artifact | `CHANGELOG.md`, dated evidence only |
+| `COUNTERPARTY.processor` exists and is pre-seeded | source-verified | `reputation.ts:28`, `#createReputationState` |
+| Processor is not a catalog NPC | source-verified | `catalog/data/community/neighbours.json`, `landlords.json` (no id) |
+| `send_to_processing` prices with processor standing | source-verified | `markets.ts:1300-1303`, applied `:1376-1378` |
+| Completed sales write processor standing | source-verified | `markets.ts:1426-1434` → `recordWelfareReputation` → `recordProcessorStanding` |
+| `recordWelfareReputation` has a live caller | source-verified | `markets.ts:1426` (P-04 resolved) |
+| `recordProcessorStanding` has a live caller | source-verified | `programs.ts:990`; `markets.ts:1426` via helper |
+| Processor outlet applies terms | source-verified (absent) | no `termsMultiplier` in `markets.ts` (P-03) |
+| Observation discloses base multiplier only | source-verified | `observe-views.ts:754-763` vs `buyer-standing.ts:100-113` (P-05) |
+| Reputation survives an immutable state update | source-verified | `reputation.ts:233-242` |
+| A fixed-seed 365-day processor run succeeds | not re-probed | no operator authorization |
+| P-02 and P-04 no longer reproduce | source-verified | re-derived by direct reads; two findings marked resolved |
+| Prior CHANGELOG / agent-readiness notes | committed-artifact / historical | dated leads only |
 
-Every stage evidence matrix in this folder uses these four labels: **source-verified**, **committed-artifact**, **runtime-probed** (none here), **historical** (prior stale report, lead only). No file outside this output folder was modified.
+Every stage evidence matrix uses **source-verified**, **committed-artifact**, **runtime-probed** (none here) and **historical** (prior report, lead only). No file outside this output folder was modified.

@@ -1,17 +1,19 @@
 # `welfare_certified` — FarmBench individual-entity readiness audit (re-run)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional.**
 
-- **Technical support: Partially functional.** Enrolment is gated on herd welfare, and sale-time premium/audit wiring is live. But the 8% premium is unreachable in a fresh 365-day run (1-year transition), `recordWelfareReputation` has no callers so welfare records never move processor standing, observation misreports record completion, and evidence-free records post OK.
-- **Economics: Not verifiable at runtime.** A source-derived impossibility (8% premium cannot fire inside the horizon) is proven; no fixed-seed run executed.
+- **Technical support: Partially functional.** Enrolment, record filing, the seeded audit/suspension path and the sale-time premium gate are source-wired across all sale outlets. Observation uses a different `recordsComplete` rule, and evidence-free record calls still post a bare counter.
+- **Economics: Not verifiable at runtime.** Published terms: 8% premium, 1,500¢/acre fee, 1 annual record(s), 20% audit, 1 transition year(s) (`certifications.json:62-79`). No paired fixed-seed run or dispatcher probe was executed. Reachability: UNREACHABLE in a fresh 365-day run: transition_years 1 → certifiedAt = start+365, and days 1–365 all satisfy `certificationUnreachableThisRun:175-181`. This contradicts the prompt's "in-year reachable" guardrail.
 
 ## Persona / evidence record
 
-Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); 365-day horizon. Source-first; no dispatcher probe, `bun test`, full check chain, or provider. **source-verified** = current `src/`/`lat.md/` read; **committed-artifact** = shipped catalog/design rows as dated evidence; **runtime-probed** = none; **historical** = prior audit for ID continuity.
+Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
 ## Entity under audit
 
-`welfare_certified` — Animal Welfare Certified: 1 transition year, 8% premium, 1,500¢/acre, 1 annual record, 20% audit, eligible crops `corn,oats,barley,sorghum,alfalfa,cover_mix` (`catalog/data/certifications/certifications.json:62-74`, committed-artifact). `certificationUnreachableThisRun`: `1×365 > 365−day` is true for every day 1–365, so the certified-at boundary (`startedAt + 365`) always exceeds the horizon (source-verified arithmetic). The prompt's "in-year reachable" premise is not met by current source.
+`welfare_certified` — Animal Welfare Certified, category `welfare`, 8% premium, 1,500¢/acre, 1 annual record(s), 20% audit, 1 transition year(s). Eligible crops: corn, oats, barley, sorghum, alfalfa, cover_mix (`certifications.json:62-79`).
 
 ## Stage index
 
@@ -29,7 +31,7 @@ Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre 
 ## Other deliverables
 
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions, now-resolved items.
-- [verification.md](verification.md) — evidence labels and limitations.
+- [verification.md](verification.md) — evidence labels, verification scope and limitations.
 
 ## Design-map documents consulted
 

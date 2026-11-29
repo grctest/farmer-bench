@@ -1,26 +1,26 @@
-# Verification — phosphate & potash fertilizer
+# Verification — fertilizer-p2o5 / fertilizer-k2o
 
-**Method / labels.** Direct reads of current `src/farmbench/` and designated `lat.md/` on 2026-11-28. Prior packs **historical/committed-artifact**. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing **runtime-probed**. All findings **source-verified**.
+**Method / labels.** Direct reads of current `src/farmbench/` and the designated `lat.md/` docs on 2026-11-28. Prior packs are **historical/committed-artifact**, not current evidence. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing is **runtime-probed**. All active findings are **source-verified**.
 
 | Step | Current symbol | Evidence |
 |---|---|---|
-| Catalog | `fertilizer.json#fertilizer-p2o5`/`#fertilizer-k2o`, `products.ts`, `schemas.ts#CROP_IDS` | source-verified |
-| Tool/handler | `order_input` (`inputs.ts`), `createFertilizerWorkOrder` (`registry-work-orders.ts` 900-1100) | source-verified |
-| Purchase | `input-market.ts#placeInputOrder`/delivery, `postLedgerEntry` | source-verified |
-| Application | `fertilizer.ts#isFertilizerProductId`/`#fertilizerNutrientApplication`, `soil.ts#applyNutrients`/`#applyNutrientFlux` | source-verified |
-| Runoff | `soil.ts#PHOSPHORUS_RUNOFF_THRESHOLD_KGHA`/`#POTASSIUM_RUNOFF_THRESHOLD_KGHA`/`#phosphorusPotassiumRunoffKgHa`; caller `agronomy-field-weather.ts` 302 | source-verified |
-| Enterprise/observation | `yield.ts`, `scouting.ts`, `buildObservation`, runoff observability tools | source-verified |
-| Ledger/NAV/invariants | `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` | source-verified |
+| Catalog | `catalog/data/products/fertilizer.json / catalog/products.ts#loadProductCatalog` | source-verified |
+| Conversion | `soil.ts#p2o5KgHaToElementalPKgHa / #k2oKgHaToElementalKKgHa` | source-verified |
+| Runoff | `soil.ts 1240-1242, 1251-1282 via agronomy-field-weather.ts 302` | source-verified |
+| Expiry/order | `nutrient-timing.ts#isFertilizerProductExpired / registry-work-orders.ts 1041-1065` | source-verified |
+| Ledger/NAV | `ledger.ts#postLedgerEntry / scoring.ts#scoreFarmRun` | source-verified |
 
 | Stage | Verdict | Findings |
 |---|---|---|
-| 01 Identity/catalog | Functional | — |
-| 02 Purchase/inventory | Functional | F-I4 |
-| 03 Application mechanics | Functional | F-I1, F-I2 |
-| 04 Best/worst use | Functional with caller-label gap | F-I1, F-I2 |
-| 05 Enterprise effect | Functional (runoff live) | — |
-| 06 Observation/alerts | Functional | F-I4 |
-| 07 Failure/recovery | Partial | F-I1, F-I2 |
-| 08 Profit/repeatability | Not verifiable | F-I5 |
+| stage-01-identity-catalog | Functional | none |
+| stage-02-purchase-inventory | Functional | none |
+| stage-03-application-mechanics | Functional with gaps | ['F-I1', 'F-I2'] |
+| stage-04-best-worst-use | Partial | ['F-I1', 'F-I2'] |
+| stage-05-enterprise-effect | Functional | none |
+| stage-06-observation-alerts | Functional | none |
+| stage-07-failure-recovery | Partial | ['F-I1'] |
+| stage-08-profit-repeatability | Not verifiable | ['F-I5'] |
 
-**Guard checks:** catalog product required; rate finite/positive or prescribed; wrong crop/unit rejected; caller price ignored; runoff thresholds live with a nightly caller. **Limitation:** source proves defects, not dispatcher success or profitability; no runtime claim.
+**Guard checks.** Caller price ignored; expiry override applicable; rate only bounded >0; P/K elemental conversion state-derived; rejected work orders post nothing.
+
+**Limitation.** Source reads prove defects, reachability gaps and arithmetic impossibilities; they cannot prove a `invokeTool` path succeeds, that a 365-day run reaches terminal state without harness faults, or that the entity is profitable. Those claims stay **Not verifiable** until an authorized fixed-seed dispatcher probe is run.

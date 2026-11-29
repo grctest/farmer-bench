@@ -1,13 +1,15 @@
 # Stage 2 — Regime and forecast read
 
-Wet/dry state, rain bands and forecast confidence must be exposed through the forecast tool before fieldwork.
+The agent reads wet/dry state, rain bands and confidence before fieldwork is committed.
 
-**Design intent:** `lat.md/weather.md#Forecasts` specifies p10/p50/p90 bands from `forecastWeatherWithConfidence`; `lat.md/weather.md#Daily weather` documents the calibrated Markov and Gamma bands; `lat.md/design-decisions.md#Evidence over claims` requires honest confidence labeling.
+## What works
+`forecastWeatherWithConfidence` (`src/farmbench/engine/weather.ts:575-615`) wraps `forecastWeather` in p10/p50/p90 bands and is reachable even though no `forecastWeather.ts` exists. The `get_weather_forecast` tool (`tools/registry/observe.ts:488-565`) returns up to seven point forecasts with confidence bands, a coarse free band and a premium 80% detail flag. A runtime probe confirmed rows contain `targetDay`, `horizonDays`, `point`, `confidence`, `bandDetail`.
 
-**What works (source-verified):** `forecastWeatherWithConfidence` (`weather.ts:572`) is reachable from `get_weather_forecast` (`tools/registry/observe.ts:464,519-565`), `get_buy_advice` (`info-advice.ts:127`) and observe views (`observe-views.ts:2010`); the absent `forecastWeather.ts` file is a non-issue because the implementation lives in `weather.ts`. Free bands are coarsened and premium bands tightened by sensor scale. Daily weather publishes `isWetDay`, `wetStreakDays`, `dryStreakDays`, `meteorologicalSeason`, `pWetTomorrow` (`weather.ts:394-400`), and the weather view surfaces several of these (`observe-views.ts:1490-1498`).
+## What is broken or missing for an agent
+Rows omit the band id, `wetStreakDays`, `dryStreakDays`, `meteorologicalSeason` and `pWetTomorrow` even though `DailyWeather` publishes them (`weather.ts:397-403`). `WET_DRY_MARKOV` still flags its pair convention provisional (`calibrated-weather.ts:132-149`), so a regime read cannot be treated as source-verified calibration.
 
-**What is broken (source-verified, Medium):** `get_weather_forecast` returns point values plus a confidence object and `bandDetail`, but not a `band`, `wetStreakDays` or `dryStreakDays` field, so an agent cannot read spell sequencing from the forecast tool. `WET_DRY_MARKOV` still flags the transition convention "provisional" (`calibrated-weather.ts:132-138`) rather than resolving it. No `get_weather_regime_status` tool exists; `get_climate` publishes regime/history only, not realized mm or anchor gaps (Medium, see F-2).
+## Fix
+Add the five fields from `wetStateForDay(seed, targetDay)` and `precipitationBandForMonth` to each forecast row; resolve the Markov convention against the source and update `lat.md/weather.md#Daily weather`.
 
-**Fix:** add `band`, `wetStreakDays`, `dryStreakDays` to the forecast response via `wetStateForDay(seed, targetDay)`; resolve and document the Markov pair convention in `lat.md/weather.md`; add a regime-status read tool backed by `amesPrecipitationAnchorGapForSeason`.
-
-**Verdict:** forecast confidence is live and reachable; regime/streak fields and a dedicated regime read are missing.
+## Evidence
+[S] source-verified, [R] runtime-probed. See `findings-and-fixes.md#F3`.

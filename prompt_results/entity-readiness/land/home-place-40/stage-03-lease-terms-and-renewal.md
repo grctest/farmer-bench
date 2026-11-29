@@ -1,37 +1,35 @@
-# Stage — Lease terms and renewal (home_place_40 (Home place 40))
+# Stage — Lease terms and renewal — Home place 40 — Fully functional
 
-`createLeaseAgreement`, `LEASE_NOTICE_DAY=185` (lease-engine.ts:27), `LEASE_INSTALLMENT_DAYS=[1,215]` (:30), `leaseRentDueToday`, `splitLeaseRent`, `flexLeaseRentCents`, `renewLeasesOnNoticeDay` and missed-notice rollover are live; renegotiation requests expire via `expireRentRenegotiations` (live via financial-lifecycle.ts).
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Notice/installments | lease-engine.ts:27,30 | source-verified | present |
-| Renewal | #renewLeasesOnNoticeDay; leases.ts#leaseNoticeRequiredDay (15) | source-verified | present |
-| Renegotiation expiry | #expireRentRenegotiations (1358) via financial-lifecycle.ts:343 | source-verified | present |
-| Crop share | leases.ts#cropShareSettlementCents (34) → registry/leases.ts:1363; lending-night.ts:128 | source-verified | present |
+| NOTICE_DAY=185, INSTALLMENTS=[1,215] | SV | `lease-engine.ts:27,30` | PASS |
+| createLeaseAgreement / splitLeaseRent / flexLeaseRent live | SV | `lease-engine.ts; parcel-transfers.ts#flexLeaseRentWithTriggerCents` | PASS |
+| Crop share and structure settlement live | SV | `leases.ts#cropShareSettlementCents → registry/leases.ts:1363` | PASS (FIXED) |
+| Renewal + missed notice + renegotiation live | SV | `lease-engine.ts:1193,1240,1358; land-auctions.ts:582; financial-lifecycle.ts:343` | PASS (FIXED) |
+| 14-day pending→expired transition | SV | `lease-engine.ts#expireRentRenegotiations` | PASS — not dead/advisory |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `request_rent_renegotiation`, `renegotiate_lease`, lease tools.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Notice-day state transitions.
-- **Engine mutation:** Lease state and rent due.
-- **Scheduler/Night:** lending-night.ts; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Deadlines/alerts disclosed.
-- **Ledger/NAV:** Rent/crop share posted once.
+- **Tool**: `request_rent_renegotiation` (registry/land-auctions.ts:582) plus lease actions in registry/leases.ts.
+- **Schema**: parcelId and rent/notice arguments admitted; pending requests carry a 14-day deadline.
+- **Availability**: Available when a lease exists; notice day and installment days gate the deadline in `availableToolsForState`.
+- **Handler**: `renewLeasesOnNoticeDay` and missed-notice rollover in lease-engine.ts; `expireRentRenegotiations` transitions pending→expired via financial-lifecycle.ts:343.
+- **Mutation**: Lease agreements and scheduled rent installments mutate on notice/renewal; failed notice is a real deadline loss with `request_rent_renegotiation` as the enabling tool.
+- **Night**: `settleDueCropShare`/`renewLeasesOnNoticeDay` called from lending-night.ts:128-129; rent settlement from financial-lifecycle.ts.
+- **State**: Lease agreement state and scheduled items persist; id uniqueness checked by invariants.
+- **Observation**: Deadline and next enabling tool disclosed through alerts built by observe-alerts.ts/observe.ts.
+- **Ledger**: Rent installments and crop-share settlement post cash once per due day through the Night settlement path.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- `L-02` (see `findings-and-fixes.md`)
+- `L-01` (see `findings-and-fixes.md`)
 
-## Resolved / now-fixed since prior audit
+## Regression scenarios
 
-**Confirmed live (source-verified pass):** `expireRentRenegotiations` (lease-engine.ts:1358, live via financial-lifecycle.ts:343) transitions pending→expired; `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` (leases.ts:15,52) are called by lease-engine.ts:1193,1240 and registry/leases.ts:187-188. These are **not** dead/advisory-only. Also confirmed with live callers: `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre` (parcel-transfers.ts:248,274,284 → registry/observability.ts:552-560); `cropShareSettlementCents` (leases.ts:34 → registry/leases.ts:1363); `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` (lease-engine.ts:552,579 → registry/leases.ts:1578,1592).
-
-## Evidence class note
-
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

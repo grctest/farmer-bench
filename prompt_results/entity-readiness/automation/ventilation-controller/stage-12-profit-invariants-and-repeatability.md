@@ -1,27 +1,19 @@
 # Stage 12 — Profit, invariants and repeatability (`ventilation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: technical pass; economics not verifiable from source.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| annual posted cost = capital 1,800,000c + maintenance 120,000c + labour 0.25h*365*1800c | source-derived arithmetic | source-verified | pass |
-| effect benefit is source-derived but not runtime-probed | automation-effects.ts#autoVentilation (lines 280-310) | source-verified | not re-probed |
-| second season persistence | state fields + chargeAutomationAnnualMaintenance | source-verified | pass |
-| assertStateInvariants at end of runTick | tick.ts#runTick (line 103) | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Capital / maintenance / labour figures are profile-derived | `automation-profiles.ts` (102–112), `automation.ts#chargeAutomationLabourNight` (151–194) | source-verified |
+| Real effect exists when bound and powered | `automation-effects.ts#autoVentilation` (280–310) | source-verified |
+| Invariants hold across tick | `invariants.ts#assertStateInvariants` (133 → `assertLeverageState`) | source-verified |
+| 365-day fixed-seed profitability | — | not re-probed |
 
 ## Complete trace
 
-- **Cost side (source-derived):** 1,800,000c capital + 120,000c annual maintenance + 0.25h/day x 365 x 1,800c/h = 164,250c still-required hands = 2,084,250c first-year posted cost. The saved 0.75h/day is capacity headroom, not cash (`overheadReserveHoursForState`). [source-verified]
-- **Benefit side:** autoVentilation adds +0.5 healthPct to each targeted confinement herd, capped at 100. [source-verified]
-- **Verdict:** technical support is source-verified; **economic viability is not verifiable** from a source-only audit. No 365-day fixed-seed dispatcher run was authorized, and generic reference profitability does not establish this entity's profitability. [source-verified]
-- **Second season:** condition, `lastMaintenanceYearIndex` and rule `assetId` are persisted; a second season would carry them, but it was not re-run. [source-verified]
-- **Invariants:** `assertStateInvariants` runs every tick; no source-level counter-example was found for this entity. [source-verified]
-
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+- **Technical support:** the loop reconciles in source: purchase posts 1,800,000¢ once; annual maintenance (120,000¢) posts once per year via `chargeAutomationAnnualMaintenance`; 0.25 h/day of still-required hands is booked nightly by `chargeAutomationLabourNight` at `DIRECT_LABOUR_CENTS_PER_HOUR`; 4 kW is gated by `powerAvailable`; the +0.5 health effect mutates real herd state. `assertStateInvariants` validates asset cap, condition bounds and rule kinds.
+- **Economic viability:** not verifiable. No fixed-seed 365-day dispatcher run was authorized; the labour "saved" (0.75 h/day) has no direct revenue posting in the automation loop — it is reported as profile data and folded into schedulable capacity, not cash. Generic reference profitability does not establish entity profitability.
+- **Repeatability:** second-season persistence is designed (year stamps, condition, rule binding); not re-run.
+- **Evidence:** source-verified figures; runtime not probed.

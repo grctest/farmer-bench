@@ -2,33 +2,40 @@
 
 ## Verdict
 
-**Partially functional.** Capital, processing, shelf-life write-down, marketing and receivables are exposed and wired. One sale-outlet parity defect lets a spoiled finished good settle through the specialty channel (F10-01); the spoilage gate is duplicated rather than centralized (F10-02), and shelf-life alerts are post-expiry only (F10-03). **Technical support:** partial (1 High, 1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed run or payback evidence.
+**Partially functional.** Capital, processing, shelf-life write-down, marketing and receivables are exposed and wired. One sale-outlet parity defect lets a spoiled `processed_*` lot settle through the specialty channel (F10-01); the spoilage gate is duplicated rather than centralized and the authoritative gate still lacks a spoilage clause (F10-02); shelf-life alerts are post-expiry only (F10-03). **Technical support:** partial — 1 High, 1 Medium, 1 Low; 3 prior items resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run or payback evidence.
 
 ## Audit basis (recorded persona parameters)
 
-- Source-only re-derivation on 2026-11-28, HEAD `b22a8a34`.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)`.
+- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28); prior folder authored at `b22a8a34`. Every finding/status re-opened at current HEAD.
+- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)` — recorded parameters only; no season executed.
 - No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
 
 ## Evidence classes
 
-**source-verified** = direct current-source reads (all findings). **committed-artifact** = `lat.md`/CHANGELOG/catalogs, dated. **runtime-probed** = none. **historical** = earlier audit folders (leads only).
+**source-verified** = direct current-source reads. **committed-artifact** = `lat.md`/CHANGELOG/catalogs (dated). **runtime-probed** = none. **historical** = earlier audit folders (leads only).
 
 ## Stage summary
 
 | Stage | Technical status | Key evidence class | Finding |
 |---|---|---|---|
-| 1. Orientation | Exposed, reachable | source-verified | none |
-| 2. Raw supply | Grow/harvest/collect paths live | source-verified | none |
-| 3. Capital | Lines built with catalog validation, NAV-bearing | source-verified | none |
+| 1. Orientation | Exposed/reachable | source-verified | none |
+| 2. Raw supply | Grow/harvest/collect live | source-verified | none |
+| 3. Capital | Catalog-validated, NAV-bearing lines | source-verified | none |
 | 4. Processing | Draw/yield/capacity/bounded batches live | source-verified | none |
-| 5. Shelf life | One-time Night haircut live; alerts post-expiry | source-verified | F10-03 |
+| 5. Shelf life | One-time Night haircut live; alert post-expiry | source-verified | F10-03 |
 | 6. Marketing | Spoiled `processed_*` settles via specialty outlet | source-verified | F10-01, F10-02 |
-| 7. Profit | Settlement mechanics live; payback unproven | source-verified | F10-01 |
+| 7. Profit | Settlement live; payback unproven, spoiled revenue leak | source-verified | F10-01 |
 
-## Now-fixed / resolved since prior audit
+## Open findings
 
-- `record_isolation` now has a live writer at `src/farmbench/tools/registry/markets-specialty.ts:726` (source-verified); prior "IP isolation no writer" item resolved.
-- `processValueAddedBatch` duplicate guard tightened to one batch per source lineage (commit `d65e9624`, `value-added-processing.ts#processValueAddedBatch:578`) — a recent behavior change, not an open finding.
+- **F10-01 (High)** — specialty outlet omits the `batch.spoiled` → `EXPIRED_PRODUCT` guard present at the other two outlets.
+- **F10-02 (Medium)** — authoritative `finishedGoodSaleGate` has no spoilage clause; enforcement is duplicated in handlers. (New `gradedLotSaleGate` covers graded crop lots only, not `processed_*`.)
+- **F10-03 (Low)** — `valueAddedAlerts` fires only after spoilage with no pre-expiry deadline/enabling tool.
+
+## Now-fixed / resolved since prior audit (source-verified)
+
+- `record_isolation` has a live writer at `src/farmbench/tools/registry/markets-specialty.ts:726` — prior "no writer" item resolved.
+- `processValueAddedBatch` rejects a second batch from the same source lineage (`:602-605`, `DUPLICATE_BATCH`) — prior mint path closed.
+- Shelf-life write-down posts a cash-neutral losses/inventory entry (`advanceProcessingNight:860-879`) so NAV reconciles.
 
 Full traces: `stage-1-orientation.md` … `stage-7-profit.md`, `findings-and-fixes.md`, `verification.md`.

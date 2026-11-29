@@ -1,17 +1,19 @@
 # `local_csa` — FarmBench individual-entity readiness audit (re-run)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional.**
 
-- **Technical support: Partially functional.** The one-season 12% claim is reachable, record-gated and paid at the sole certification-requiring outlet (`food_hub`), whose exact-id buyer-access gate is enforced. However observation misreports record completion, evidence-free records post OK, the premium is prorated, and the sale resolver receives a boolean outlet flag rather than the catalog certification id.
-- **Economics: Not verifiable at runtime.** Fee `800¢×acres`, 12% premium (prorated), 1 record, 10% audit. No paired fixed-seed run executed.
+- **Technical support: Partially functional.** Enrolment, record filing, the seeded audit/suspension path and the sale-time premium gate are source-wired across all sale outlets. Observation uses a different `recordsComplete` rule, and evidence-free record calls still post a bare counter.
+- **Economics: Not verifiable at runtime.** Published terms: 12% premium, 800¢/acre fee, 1 annual record(s), 10% audit, 0 transition year(s) (`certifications.json:98-119`). No paired fixed-seed run or dispatcher probe was executed. Reachability: REACHABLE: transition_years 0 → certified at enrolment.
 
 ## Persona / evidence record
 
-Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); horizon 365 days. Source-first; no dispatcher probe, `bun test`, full check chain, or provider. **source-verified** = current `src/`/`lat.md/` read; **committed-artifact** = shipped catalog/design rows as dated evidence; **runtime-probed** = none; **historical** = prior audit for ID continuity.
+Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
 ## Entity under audit
 
-`local_csa` — Local / CSA: 0 transition years, 12% premium, 800¢/acre, 1 annual record, 10% audit (`catalog/data/certifications/certifications.json:88-110`, committed-artifact). The only outlet with `requires_certification` is `food_hub` (`catalog/data/markets/markets.json:123-145`, value `"local_csa"`). `certificationUnreachableThisRun` false at day 1; enrolment certifies immediately (`certifications.ts:718-722`).
+`local_csa` — Local / CSA, category `local`, 12% premium, 800¢/acre, 1 annual record(s), 10% audit, 0 transition year(s). Eligible crops: pumpkin, potato, sunflower, corn, soybean, dry_bean, alfalfa, cover_mix, canola (`certifications.json:98-119`).
 
 ## Stage index
 
@@ -29,7 +31,7 @@ Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre 
 ## Other deliverables
 
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions, now-resolved items.
-- [verification.md](verification.md) — evidence labels and limitations.
+- [verification.md](verification.md) — evidence labels, verification scope and limitations.
 
 ## Design-map documents consulted
 

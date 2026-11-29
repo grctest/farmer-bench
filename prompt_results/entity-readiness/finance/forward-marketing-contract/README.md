@@ -1,31 +1,21 @@
-# FarmBench individual-entity audit — forward marketing contract
+# Forward marketing contract — entity readiness (re-run against current source)
 
-Audit target: one instrument, forward marketing contract. Full rewrite against current source on 2026-11-28; all prior content replaced.
+Verdict: **Partially functional**. Forward delivery/payment deadlines are now disclosed across years; term readout prices every contract off the corn quote and force-majeure status is caller-labelled. Economics not evidenced.
 
-## Verdict
-
-- **Overall**: **Partially functional**.
-- **Technical support**: see verification.md.
-- **Economics**: not established — source-only audit, **no runtime probe**.
-
-## Findings
-
-4 open: FWD-01/FWD-02/FWD-03 (Medium), FWD-04 (Low, informational). **Now-fixed this re-run**: none — all four prior findings re-verified as still present.
+Parameters: seed `'3'`, ruleset `standard`, default 365-day opening state, horizon 365 days + repeat year. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** / **committed-artifact**.
 
 ## Stage index
 
-| # | Stage | Verdict | Finding |
-|---|---|---|---|
-| 01 | Identity and terms | Fully functional | none |
-| 02 | Opening and eligibility | Fully functional | none |
-| 03 | Pricing and settlement math | Fully functional; citation drift is informational | FWD-04 (Low, informational, open) |
-| 04 | Nightly life and deadlines | Partially functional | FWD-03 (Medium, open) |
-| 05 | Cross-instrument gates | Fully functional | none |
-| 06 | Reputation and standing | Fully functional | none |
-| 07 | Observation and alerts | Partially functional | FWD-01, FWD-02, FWD-03 (open) |
-| 08 | Failure modes and recovery | Partially functional (FWD-03 disclosure) | FWD-03 (open) |
-| 09 | Profit, invariants and repeatability | Not verifiable at runtime | open findings above |
-| — | findings-and-fixes.md | detail + exact fixes + regressions | all |
-| — | verification.md | audit posture and scope | — |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
+| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional |
+| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
+| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional (FWD-03 fixed) |
+| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
+| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Functional |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Partial (FWD-01/02) |
+| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partial (FWD-02) |
+| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
 
-All material claims are **source-verified** against direct reads of current source and `lat.md/`.
+Findings: FWD-01, FWD-02, FWD-04 open; **FWD-03 now-fixed**. Details in `findings-and-fixes.md`.

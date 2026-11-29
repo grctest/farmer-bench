@@ -1,16 +1,22 @@
-# Stage 5 — Operation, capacity and refuelling — Combine (used class 7)
+# Stage 5 — Operation, capacity, buffers and refuelling — Combine (used class 7)
 
-Gate classification: **Fully functional** (F-EQ-01 documented).
+**Stage verdict: Fully functional (source-verified).** 32 L/h from a 500 L tank, 350 bu buffer, yard-priced refuel.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| 32 L/h, 500 L tank, 5 L reserve | `catalog/data/equipment.json`; `machinery.ts#machineFuelBurnL:1280` | source-verified |
+| `refuel` from 2,000 L yard tank, reserve 5 L | `tools/registry/machinery-logistics.ts#refuelToolEntry:487` | source-verified |
+| 120¢/L + 15¢/L delivery; 2%@500 L, 5%@1,000 L; elevator +20¢/L | `machinery.ts#dieselQuoteCentsPerL:1152`; `fuel-pricing.ts:4-42` | source-verified |
+| Grain-tank-full / fuel-out gate with enabling tools | `scheduler/machine-capability.ts:245-280` | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: 32 L/h, 500 L tank, 350 bu grain tank | `catalog/data/equipment.json` |
-| source-verified: quote from `machinery.ts#dieselQuoteCentsPerL:1152` | `tools/registry/machinery-logistics.ts:519`; `engine/observe.ts:214` |
-| source-verified: no such symbol in `fuel-pricing.ts` | `engine/fuel-pricing.ts:4,10,12,15,31` |
-| source-verified: grain-tank-full / fuel-outage gate with `unload_grain`/`refuel` | `engine/storage-logistics.ts#storageCapacityAvailable:481`; `engine/machinery.ts#machineFuelBurnL:1280` |
-
-## Trace
-
-`refuel` validates source/grade/litres/machine; one quote from `dieselQuoteCentsPerL` (catalog base, 120¢ fallback, supply shocks, macro coupling) plus bulk discounts and 15¢/L delivery. The 5 L reserve and 500 L tank bound draws. A full 350 bu grain tank or fuel outage gates the pass with an actionable `unload_grain`/`refuel` path; bushels and cents are integers and no caller price is accepted (F-EQ-01 is citation drift only). Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `refuel`, `unload_grain`; one refuel entry, schema admits litres/yard source.
+- **Registration/availability:** `catalogFuelStamp` stamps 500 L on acquisition; `inFuelRegime` true.
+- **Handler:** `refuel` debits yard tank and ledger; `unload_grain` moves bushels to truck/bin.
+- **Engine mutation:** `fuelBurnAgainstReserve` blocks at 5 L; `grainTankBu` gates the pass.
+- **Scheduler/Night:** tank draw at `machinery-system.ts:328-426`.
+- **Persisted state/invariants:** integer litres/bushels/cents; no caller-supplied price.
+- **Observation/alert:** `FUEL_RESERVE_LOW` / `GRAIN_TANK_FULL` with `enablingTool: refuel|unload_grain`.
+- **Ledger/NAV:** yard diesel posted once per delivery.
+- **Evidence class:** source-verified (see F-EQ-01 citation drift, Low).

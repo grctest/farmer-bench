@@ -1,34 +1,32 @@
-# Stage 9 — Interaction with the enterprise it serves (bulk milk tank)
+# Stage 9: Interaction with the dairy enterprise — Bulk milk tank (2000 L)
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Partially functional (source-only).** No fixed-seed dispatcher probe was authorised; runtime behaviour is **not re-probed**. All engine/tool claims below are **source-verified**; catalog figures are **committed-artifact + source-verified**.
+
+## Entity loop evidence
+
+Milk trace: `dailyMilkKg` per cow (`dairy-operations.ts:62-75`) → collect into `milkUsedL` (`registry-livestock.ts:1243-1258`) → `dairyTankTick` temperature/dump → pickup value through `milkSettlementValueCents` with `milkSpoilageShare` (`registry-livestock-sales.ts:985-1026`) → NAV. A full tank rejects with `TANK_FULL`; a dump books `dumpedMilkLossCents` as a loss, not cash.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Evidence |
-|---|---|---|
-| Milk loop | source-verified | `dailyMilkKg` (`:62`) → 2,000 L buffer via `dairyTankTick` → pickup/grade/cash; `TANK_FULL` blocks further milking rather than minting phantom milk. |
-| Defect | source-verified | `dairy-obs` hides the fill/temperature decision inputs. |
+| Gate | Surface / trace | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` | `tools/registry.ts:579-635,741,807` | source-verified |
+| Reachable | `availableToolsForState`, tier/power/cash/capacity gates | `tools/registry.ts:715`; `equipment-acquisition.ts:38-51`; `registry-work-orders.ts:627-767` | source-verified |
+| Executed | dispatcher validation/normalization → handler → engine → Night | `runner/dispatcher.ts:901,1290-1291`; `machinery-system.ts:218-529` | source-verified |
+| Effective | persisted field/milk/crop/asset state consumed by settlement | `crop-operations.ts`; `crop-completion.ts`; `dairy-operations.ts`; `forage.ts` | source-verified |
+| Observable / recoverable | status/observation/notices/enabling tools | `tools/registry/machinery.ts:609-789`; `observe.ts:1278-1329`; `observe-alerts.ts:2319` | source-verified |
+| Settled / durable | `postLedgerEntry`, `scoreFarmRun`, invariants | `ledger.ts:141`; `scoring.ts:968`; `state/invariants.ts:115` | source-verified |
+| Repeatable / economical | second-year persistence; guard paths | `tick.ts:80`; `machinery-system.ts:524-529`; `state/invariants-extra.ts:1829` | source-verified (runtime not re-probed) |
 
 ## Complete trace
 
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
+Public tool/action → registration/availability → handler → engine mutation → scheduler/Night → state/invariants → observation/alert → ledger/NAV:
 
-## Stage-specific symbols
+- **Tool/action:** construct family; exact schemas are assembled by `TOOL_REGISTRY` (`tools/registry.ts:579-635`) with alias normalization in `normalizeToolArgKeys` (`tools/registry-types.ts:357`) and validation in `runner/dispatcher.ts:1290-1291`.
+- **Handler/mutation:** Milk trace: `dailyMilkKg` per cow (`dairy-operations.ts:62-75`) → collect into `milkUsedL` (`registry-livestock.ts:1243-1258`) → `dairyTankTick` temperature/dump → pickup value through `milkSettlementValueCents` with `milkSpoilageShare` (`registry-livestock-sales.ts:985-1026`) → NAV. A full tank rejects with `TANK_FULL`; a dump books `dumpedMilkLossCents` as a loss, not cash.
+- **Scheduler/Night:** `createMachinerySystem` (`machinery-system.ts:218-529`) plus domain Night systems (`livestock-tick.ts`, `forage.ts`); lay-up, cold soak, maintenance and lease return run only on `clock.phase === 'night'` (`:520-529`).
+- **Persistence/settlement:** `bulk_tank` assets persist in `state.machinery.machines`; cash/receivables post once through `postLedgerEntry` (`ledger.ts:141`) and NAV through `scoreFarmRun` (`scoring.ts:549,968`); `assertStateInvariants` (`state/invariants.ts:115`) and `assertTillageSystem` (`state/invariants-extra.ts:1829`) hold across ticks.
 
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
+## Stage findings
 
-## Findings carried by this stage
-
-- **dairy-obs** (Medium) — Dairy-machine state is persisted but absent from `get_machinery_status`. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+See `findings-and-fixes.md` for the ranked open list; the findings touching this stage are cross-referenced there by ID. No claim of runtime success is made.

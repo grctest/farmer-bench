@@ -1,35 +1,22 @@
-# Stage 8 — Winter lay-up and cold start (second grain truck)
+# Stage 08 — Winter lay-up and cold start — Second grain truck
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).** Per-unit lay-up and exposure.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Lay-up | source-verified | `lay_up_machine` (`machinery-logistics.ts:1117+`) posts `MACHINE_LAY_UP_COST_CENTS=8500` (`machinery-system.ts:1496`); `applyMachineLayUp` (`:1582+`) runs at Night. |
-| Cold start | source-verified | `coldStartFailureRisk` (`:1307-1313`) is 0.25 with summer diesel in a freeze; `machineColdExposureLossPct` (`:1331-1348`) caps at 8%/night. |
-| Spring axle | source-verified | `axleLimitLb` (`calibrated-livestock.ts:499`) enforces the Feb–Apr 15,000 lb limit in `haulLoadGate`. |
+| 8,500¢ lay-up per unit at Night | `machinery-system.ts:1496`, `applyMachineLayUp` | source-verified |
+| Summer diesel in freeze → 0.25 | `machinery.ts#coldStartFailureRisk:1307` | source-verified |
+| Exposure ≤8%/night, ≤6 nights/yr per unit | `machinery.ts#machineColdExposureLossPct:1331` | source-verified |
+| Feb–Apr axle frost applies to both | `crop-haul.ts:104+` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `lay_up_machine`, `return_machine_to_service` with second-truck ID.
+- **Registration/availability:** single entries; 8,500¢ posted per unit.
+- **Handler:** stamps lay-up on the named unit; Night applies fee once.
+- **Engine mutation:** cold soak writes per-unit condition; axle frost gate applies Feb–Apr.
+- **Scheduler/Night:** night pass `machinery-system.ts`.
+- **Persisted state/invariants:** per-unit `laidUpForYear`/exposure count survive year.
+- **Observation/alert:** `infrastructure.machines.laidUp`/`freezing` per unit.
+- **Ledger/NAV:** 8,500¢ balanced once per unit.
+- **Evidence class:** source-verified.

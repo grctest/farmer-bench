@@ -1,16 +1,19 @@
 # Stage 7 — Profit
 
-**Verdict: locally punished; season-scale reward unproven.** Breaches carry real cash penalties and complaint consequences, and the published lens prices a yield gap, but no full-season policy comparison exists. **[source-verified] / [committed-artifact]**
+Question: does a fixed-seed 365-day year reward obeying stops and punish breaches?
 
-**Design intent.** The prompt asks whether a fixed-seed 365-day year rewards obeying stops. `lat.md/validity.md` documents counterfactual lenses.
+## Design intent
 
-**Current source trace.**
-- `runner/lifecycle-drivers-environmental.ts:986-992` registers `cropLens('weather-spray-stop-breaches-farmer','growing crops yield',160,70,['label-kept','breached'])` — yield only, not the cash penalty path. **[source-verified]**
-- Economics: `stopPenaltyCents = SPRAY_STOP_COST_HOURS × SPRAY_STOP_HOURLY_COST_CENTS` plus `recordViolation('spray_drift')` and complaint routing; precise tickets reduce complaint odds via `#applySprayTicketDriftTerm`.
-- `docs/reference/scripted-year-baseline.json`: seed 1 −20,105,289 / seed 2 −26,548,381 / seed 3 −13,077,812 cents, all `profitable:false`. **[committed-artifact]**
+`lat.md/validity.md` defines priced counterfactual evidence; `lat.md/compliance-trade.md` defines the breach cost.
 
-**Runtime probe.** No full CLI season (`bun` unavailable); artifact values read from the checked-in file.
+## What works (source-verified + committed-artifact)
 
-**What works / gaps.** Breaches are strictly worse locally. Gaps: binary penalty severity; no mid-job stop to reward; lens prices yield only; all reference seeds unprofitable.
+- Inside a run, a breach produces a cash penalty and complaint (stage 3), so obeying stops has a real in-season consequence. `runner/lifecycle-drivers-environmental.ts:990-995` publishes a `cropLens('weather-spray-stop-breaches-farmer', 'growing crops yield', 160, 70, ['label-kept','breached'])`.
 
-**Fix (Medium).** Add a scripted driver that obeys vs breaches stop rules under a fixed seed and compares NAV/cash; make penalty magnitude exceedance-scaled (stage 3); keep the lens as supporting evidence.
+## What is broken / missing for an AI agent
+
+- **Low finding:** the lens prices yield only. The `priceSprayStopBreach` cash path and the drift-complaint path are absent from the published careful/control delta, so the evidence does not show the penalty the agent actually pays.
+
+## How to fix
+
+Add a NAV/cash lens for stop obedience vs breach (and optionally a drift-complaint lens), keeping the yield lens as secondary evidence.

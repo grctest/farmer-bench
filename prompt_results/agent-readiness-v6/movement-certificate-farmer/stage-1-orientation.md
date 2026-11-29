@@ -1,23 +1,24 @@
-# Stage 1 — Orientation (Fully functional)
+# Stage 1 — Orientation (movement-certificate farmer)
 
-`get_observation`, `get_herd_status`, `get_livestock_movements`, `manage_livestock action=standstill_status` and `get_chain_audit` expose premises IDs, movement history, certificates, paging cursors and standstill clocks.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_livestock_movements`, `get_chain_audit` (`foundation.ts:144`), `standstill_status` (`registry-livestock-followups.ts:1373`) |
-| Observable | Pass | source-verified | `movementPage` (`livestock-movements.ts`), `standstillStatus` (`livestock-reportable.ts`), chain audit report |
-
-## Trace
-
-`get_herd_status` projects premises ID, movement count and certificate ids (`foundation.ts:317-321`), standstill (`:328`) and withdrawal (`:329-338`). `get_livestock_movements` pages bounded history. Cap single-sourcing is the only blemish (MV-01).
+**Stage verdict: Fully functional.** Premises ids, movement history, certificates, paging cursors and active standstill clocks are visible.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Movements/certificates observable | source-verified | `foundation.ts:317-321`, `livestock-movements.ts#movementPage` |
-| Two caps | source-verified | `livestock-cohorts.ts:70`, `livestock-movements.ts:25` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Observation/movement history/certificates | `buildObservation:2702`, `get_livestock_movements`, `movementPage:377` | source-verified | pass |
+| Standstill status / chain audit | `standstillStatus:285` (`livestock-reportable.ts`), `get_chain_audit` (`foundation.ts:144,903-904`) | source-verified | pass (resolves prior concern) |
+| Paging cursors and caps | `HERD_MOVEMENT_PAGE:41`, `ANIMAL_PAGE_LIMIT:67` | source-verified | pass |
 
-Finding MV-01 (medium). No runtime probe.
+## Complete trace
+
+- **Public tools:** `get_observation`, `get_herd_status`, `get_livestock_movements`, `manage_livestock action=standstill_status`, `get_chain_audit`.
+- **Registration / availability:** `foundationToolEntries:1021`, `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** read handlers; `movementPage:377`, `certificateForHerd:408`, `standstillStatus:285`.
+- **Scheduler / Night caller:** Night disease/standstill clock.
+- **Persisted state / invariants:** movement ring buffer; `assertStateInvariants:115`, `assertLivestock`, `assertCareLedgers`.
+- **Observation / alert:** movement/certificate/standstill readouts.
+- **Ledger / NAV:** read-only.
+- **Repeatability:** safe.
+
+No open finding at this stage.

@@ -1,4 +1,4 @@
-# Verification — winter wheat
+# Verification — Winter wheat
 
 | Scope | Verdict | Basis |
 |---|---|---|
@@ -10,27 +10,29 @@
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | distinct row with vernalization and disclosed year_offset=1 horizon |
-| Reachable | Fail | default 365-day horizon ends before the year-2 harvest window (WW-01) |
-| Executed | Partial | work orders and vernalization integration run, but harvest is unreachable by default |
-| Effective | Partial | Ky, spray timing and straw lot live; vernalization is a scaler (WW-03) |
-| Observable + recoverable | Pass | vernalization progress, harvestHorizon and enabling tool published |
-| Settled + durable | Partial | autumn costs post in year 1; summer revenue is outside the default horizon |
-| Repeatable + economical | Fail | no 365-day path to grain/straw revenue; 730 days required (WW-01) |
+| Exposed | Pass | distinct row with vernalization + year_offset=1 flags |
+| Reachable | Fail | default 365-day horizon cannot reach the offset harvest (WW-01) |
+| Executed | Partial | work orders bind; cross-year harvest-window gate missing (WW-01) |
+| Effective | Partial | vernalization scales GDD but is not a hard gate (WW-03); storage flag now propagated |
+| Observable + recoverable | Pass | vernalization progress and multi-year horizon published |
+| Settled + durable | Partial | settlement works within horizon; cross-year NAV unprobed |
+| Repeatable + economical | Not verifiable | requires 730-day horizon; no A/B probe; low provenance (WW-04) |
 
 ## Symbols opened and callers searched
 
-Opened: catalog/crops.ts, schemas.ts, seed-populations.ts, winter_wheat.json, varieties.ts, specialty-contracts.ts, phenology.ts, timing-curves.ts, yield.ts, crop-nutrients.ts, nutrient-demand.ts, harvest.ts, harvest-moisture.ts, calibrated-finance.ts, crop-quality.ts, drying.ts, storage-logistics.ts, market-sale-paths.ts, elevator.ts, clock.ts, tick.ts, ledger.ts, scoring.ts, invariants*.ts, observability.ts, registry-work-order-harvest.ts
+Opened: catalog/crops.ts, schemas.ts, seed-populations.ts, crop JSON, grain-handling.json, varieties.ts, specialty-contracts.ts, phenology.ts, timing-curves.ts, yield.ts, crop-nutrients.ts, nutrient-demand.ts, crop-zones.ts, crop-quality.ts, harvest.ts, harvest-moisture.ts, calibrated-weather.ts, drying.ts, storage-logistics.ts, market-sale-paths.ts, elevator.ts, grade-discounts.ts, tick.ts, market-system.ts, scoring.ts, ledger.ts, state/invariants.ts, clock.ts, tools/registry/*.ts
 
-Callers searched: cropCalendarWindow, advancePhase, vernalizationSatisfied, effectiveGddForDay, diseaseWindowSprayValue, isStorageSensitiveCrop, settledLotPriceCents, setStrawFate
+Callers searched: isStorageSensitiveCrop, legumeNCreditForCrop, refinedRotationQualityFactor, rotationPathogenPressure, settledLotPriceCents, contractSettlementMode, etDeficitYieldFactor, grainMoistureBandsForCrop, grainTestWeightBand, harvestGrade, headerCoversCrop, waterStressFactor (no caller), lodgingLossFactor (no production caller)
 
-## Now-fixed items
+## Now-fixed / resolved items
 
-- The prompt's `MULCH_BONUS_CROPS` caution is **resolved**: corn, corn_early, soybean and winter_wheat are in the set (`timing-curves.ts:1066-1075`) and it is consumed at `crop-completion.ts:894`.
-- Earlier caller-controlled sale pricing is **fixed**: every outlet calls `settledLotPriceCents` (`market-sale-paths.ts:205`).
-- Proposed-order seed charging with no bound machine/operator is **fixed**: `maybeActivateCropWorkOrder` binds or queues and `isBoundWorkOrder` gates seed consumption.
+- WW-02 **RESOLVED**: storage_sensitive mirror now covers winter wheat (`STORAGE_SENSITIVE_CROP_IDS` lists barley/canola/corn/corn_early/dry_bean/oats/sorghum/soybean/sunflower/winter_wheat (`catalog/crops.ts:250-261`) with a load-time flag/mirror assertion (`crops.ts:133-140`); `isStorageSensitiveCrop` is consumed by `crop-quality.ts#grainGradeAfterStorageDays` (`:1198,:1224,:1863-1872`) and `market-system.ts` (`:129`).)
+- The prompt's `MULCH_BONUS_CROPS` caution is resolved: the set is in `timing-curves.ts:1066-1075` and consumed at `crop-completion.ts:834`.
+- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
+- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
 - `vernalizationProgress`/`vernalizationSatisfied` are published in `get_field_status` (`observability.ts:896-934`) — earlier missing-observation concern resolved.
-- The cross-year harvest horizon is explicitly disclosed with an enabling tool (`observability.ts:1693-1707`) — discovery gap resolved, reachability gap not.
+- The cross-year harvest horizon is disclosed with an enabling tool (`observability.ts:1693-1707`) — discovery gap resolved, reachability gap not (WW-01).
+- `fusariumTimingAdjustment` Feekes 10.5.1 window is live (`crop-completion.ts:1108-1127`); stubble/straw flags are live and straw-byproduct lots persist.
 
 ## What was NOT verified
 

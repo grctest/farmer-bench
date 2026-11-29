@@ -1,15 +1,22 @@
 # Stage 10 — Resale, auction and NAV — Combine (class 9)
 
-Gate classification: **Fully functional**.
+**Stage verdict: Fully functional (source-verified).** Used mint basis and auction fees are caller-proof.
 
 ## Evidence matrix
+| Claim | Source symbol | Label |
+|---|---|---|
+| `resaleValueAtCondition`/`realisticResaleValueCents` | `machinery.ts:400`, `:477` | source-verified |
+| 3% commission + 15,000¢ transport; 4%/yr, 0.4 floor, ±10% noise | `machinery.ts#auctionRealisedGrossCents:1560`, `#auctionSettlement:1711` | source-verified |
+| Lien gate; 7,500¢ fee once per failed sale | `machinery.ts:1438-1463`; `machinery-auction.ts:221-270` | source-verified |
+| No buyer-supplied price; cash/receivable/NAV once | `sell_machine` handler | source-verified |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: resale helpers | `engine/machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477` |
-| source-verified: auction 3%/15,000¢/4% to 0.4/±10%/7,500¢ fee | `engine/machinery.ts:1560,1711,1427,1429,1431,1441-1443,1435` |
-| source-verified: fee at failed settlement, free relist; lien gate | `tools/registry/machinery-auction.ts:221-270,369-465` |
-
-## Trace
-
-Sale/auction tools are single provider-visible entries with a lien-release gate and no buyer price. `auctionRealisedGrossCents` depreciates ~4%/yr to 0.4 with ±10% noise; `auctionSettlement` nets 3% commission and 15,000¢ transport. The 7,500¢ fee posts once at failed settlement with free relisting (documented timing nuance). Cash and NAV post once from a stable basis. Evidence class: **source-verified**; no dispatcher probe.
+## Complete trace
+- **Public tool/action:** `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`.
+- **Registration/availability:** one sale set; leased units barred from sale.
+- **Handler:** `lienSaleGuard` → `SALE_REQUIRES_LIEN_RELEASE` + `release_lien`.
+- **Engine mutation:** machine removed, cash/receivable posted once.
+- **Scheduler/Night:** no double post across year boundary.
+- **Persisted state/invariants:** one settlement per listing.
+- **Observation/alert:** `assetSales` slice publishes quote + enabling tool.
+- **Ledger/NAV:** balanced equipment↔cash/receivable in `scoreFarmRun`.
+- **Evidence class:** source-verified (auction-fee wording drift Low).

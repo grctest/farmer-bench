@@ -1,57 +1,55 @@
-# Agent readiness v6 — the label-compliant applicator farmer (prompt 84)
+# label-compliant applicator farmer — agent-readiness audit (v6, re-run)
 
-## Overall verdict
+Overall verdict: **Partially functional**. Technical support is **partially functional — strict refusal can now derive from run state (ruleset/realm or labelPolicy), but the gate still trusts caller-supplied timing and buffer values at creation, `reiEntryOutcome` remains a dead shim, zone-acre lookup prefers `field.zones` for shared ids, and the blocking taxonomy now includes a fifth reason**. Economic viability is **Not verifiable by source alone**.
 
-Partially functional.
+Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
 
-### Technical support
+Evidence class policy:
+- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
+- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
 
-Source-verified against the current tree: the engine label table and stage ladder are published read-only; `createSprayWorkOrder` runs two mirroring block checkers before any reservation (`checkZoneSprayBlocks` under `realism_v1` with explicit zones, `checkStandardSprayBlocks` always); both refuse `PHI`, `REI`, `PLANT_BACK`, `BUFFER` and `CROP_UNLABELED`. Nine further cuts are refused only when the caller passes `strict`; otherwise they are priced as violations. Legal timing/buffer values are caller-overridable at booking, though an active `field.rei` stamp is still enforced at activation. `reiEntryOutcome` has no live caller. No runtime dispatcher probe was run.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
 
-### Economic viability
-
-Not established for this persona. The committed reference (`docs/reference/scripted-year-baseline.json`, README) reports seeds 1–3 unprofitable; no label-clean-versus-ungated persona A/B exists. Source-only analysis cannot prove a profitable label-disciplined season.
+## Persona
+A label lawyer checking every product label for rate, crop, stage, buffer, drift, pollinator, re-entry and resistance rules before any application leaves the tank. The label gate is the whole edge.
 
 ## Scope
-
-Prompt 84 stages 1–7; scope limited to the label gate and its persisted consequences. Pest-threshold strategy, sprayer cleaning and ticket writing are out of scope except where the gate changes them.
-
-## Method and evidence labels
-
-Source-first audit of the current tree. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental audits were treated as leads only. Labels: **source-verified** (traced directly in current `src/farmbench`), **committed-artifact** (dated repository artifact), **historical** (prior report). Nothing is labelled **runtime-probed**; no test, check chain, script, probe or provider was run.
-
-## Severity counts
-
-| Severity | Open | Partially closed | Closed in source |
-|---|---|---|---|
-| Critical | 0 | 0 | 0 |
-| High | 2 | 0 | 0 |
-| Medium | 2 | 0 | 0 |
-| Low | 1 | 0 | 0 |
+The label gate and its consequences only. Pest-threshold strategy, sprayer cleaning, ticket writing and marketing are out of scope except where a label decision directly changes them.
 
 ## Stage documents
+| Stage | File | Technical verdict |
+|---|---|---|
+| Orientation | stage-1-orientation.md | Partially functional |
+| Label table | stage-2-label-table.md | Fully functional |
+| Gate checks | stage-3-gate-checks.md | Partially functional |
+| Zone blocks | stage-4-zone-blocks.md | Partially functional |
+| Rejection taxonomy | stage-5-rejection-taxonomy.md | Partially functional |
+| Consequences | stage-6-consequences.md | Partially functional |
+| Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
-| Stage | File | Verdict | Top issue |
-|---|---|---|---|
-| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | L-02: legal context is caller-overridable rather than a dedicated state-authoritative read. |
-| 2 label table | [stage-2-label-table.md](stage-2-label-table.md) | Partially functional | L-05: five blocking reasons published, while the prompt quotes four. |
-| 3 gate checks | [stage-3-gate-checks.md](stage-3-gate-checks.md) | Partially functional | L-01: strict gate is an opt-in per-call override rather than a durable state policy. |
-| 4 zone blocks | [stage-4-zone-blocks.md](stage-4-zone-blocks.md) | Partially functional | L-04: a shared zone id resolves `field.zones` acreage first. |
-| 5 rejection taxonomy | [stage-5-rejection-taxonomy.md](stage-5-rejection-taxonomy.md) | Partially functional | L-05: stale four-reason taxonomy in older reports. |
-| 6 consequences | [stage-6-consequences.md](stage-6-consequences.md) | Partially functional | L-03: `reiEntryOutcome` has no live caller; credit the activation-side override instead. |
-| 7 profit and repeatability | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Not verifiable | No persona-pure fixed-seed A/B; economic viability is explicitly not verifiable. |
+## Supporting documents
+- `findings-and-fixes.md` — ranked findings with open/resolved status, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
+- `verification.md` — evidence classes, symbol-location audit, gate coverage and probe limitations.
 
-## Top open issues
+## Key symbol index (current owners)
+| Symbol | Current location |
+|---|---|
+| `CROP_PROTECTION_LABELS / checkApplicationLabel / applicationViolationReasons / LABEL_VIOLATION_CODE / protectionProductLabel` | `src/farmbench/engine/application-constraints.ts` |
+| `CROP_STAGE_LADDER / stageAllowed / DRIFT_MIN_WIND_MPH / bufferMet / reiUntilTickFromHours / resistanceFactorAfterSpray` | `src/farmbench/engine/application-constraints.ts` |
+| `REI_OVERRIDE_MODES` | `src/farmbench/engine/state/foundation-seams.ts` |
+| `reiEntryBlocked / reiOverrideConsequence` | `src/farmbench/engine/application-constraints.ts` |
+| `reiEntryOutcome (dead shim)` | `src/farmbench/engine/crop-interventions.ts (:359)` |
+| `strictLabelPolicy / applySprayLabelChecks / checkZoneSprayBlocks / checkStandardSprayBlocks / BLOCKING_LABEL_REASONS / STRICT_BLOCKING_LABEL_REASONS` | `src/farmbench/tools/work-order-label-checks.ts (:276-312, :322-348, :463-464)` |
+| `createSprayWorkOrder` | `src/farmbench/tools/registry-work-orders.ts` |
+| `sprayLegalContextWithBuffer` | `src/farmbench/tools/work-order-planning.ts (:395-411, :461-482)` |
+| `activateOperationWorkOrder` | `src/farmbench/tools/registry-work-order-activation.ts` |
+| `resolveZoneRequest / acresForZoneCreate` | `src/farmbench/tools/registry-work-order-zones.ts (:66-79, :213-217)` |
+| `fieldWorkToolEntries / sprayThresholdBlock / withRecordedSprayMode / w3ReadToolEntries` | `src/farmbench/tools/registry/field-work.ts, field-work-resistance.ts, w3-read-tools.ts` |
+| `applySprayWorkOrder / sprayCoverageEfficacy / applySprayDriftComplaints` | `src/farmbench/engine/crop-operations.ts, crop-interventions.ts` |
+| `driftComplaintRisk / recordNeighbourComplaint / driftDepositionFactor` | `src/farmbench/engine/community.ts, weather.ts` |
+| `recordViolation / buildObservation / postLedgerEntry / scoreFarmRun / assertStateInvariants` | `src/farmbench/engine/compliance.ts, observe.ts (:2702), ledger.ts (:141), scoring.ts (:968), state/invariants.ts (:115)` |
 
-- L-01 (High): strict label refusal is an opt-in per-call flag, not a durable farm policy
-- L-02 (High): legal timing and buffer inputs are caller-overridable at the gate
-- L-03 (Medium): `reiEntryOutcome` is a dead helper; REI override consequence lives elsewhere
-- L-04 (Medium): zone-acre lookup prefers `field.zones` over `managementZones` for a shared id
-
-## Now-fixed / resolved items
-
-None of the five v6 findings for this persona were resolved by the recent source commits; all five remain accurate against current source.
-
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Re-run summary
+Open findings carried forward (source-verified): **4**. Now-fixed/resolved since `b22a8a34`: **1** (L-01 (High)). Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).

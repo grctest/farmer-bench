@@ -1,26 +1,30 @@
-# Stage 09 — Profit, invariants and repeatability
+# Stage 9 — Profit, invariants and repeatability — futures position
 
-Reconcile a fixed-seed year and second year; report technical support and economics separately. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Not evidenced**. Ledger/NAV invariants are source-verified; no fixed-seed futures-specific driver publishes margin/P&L cash or two-year continuity. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Ledger | ledger.ts `postLedgerEntry` balanced | source-verified | live |
-| NAV | scoring.ts:591,623 includes margin/cash | source-verified | live |
-| Invariants | state/invariants.ts `assertStateInvariants` | source-verified | enforced |
-| Runtime | no fixed-seed run | not re-probed | unestablished |
+| Balanced postings, tick durability | source-verified | `postLedgerEntry`, `assertStateInvariants` | present |
+| No futures economics driver | source-verified | `runner/lifecycle-drivers*.ts` grep | gap |
+| Scripted artifact scope | committed-artifact | deliverable README | dated evidence |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: n/a
-- **Reachable**: n/a
-- **Executed**: source trace only
-- **Effective**: no runtime confirmation
-- **Observable**: state fields present
-- **Settled / durable**: source-verified only
-- **Repeatable**: **not verifiable**; technical support partial, economics unestablished
+| Gate | Trace |
+|---|---|
+| Public tool/action | full-season replay (not run) |
+| Exact schema | n/a |
+| Registration / availability | n/a |
+| Handler | n/a |
+| Engine mutation | n/a |
+| Scheduler/Night caller | source-verified only |
+| Persisted state / invariants | ledger/NAV |
+| Observation / alert | n/a |
+| Ledger / NAV settlement | balanced by construction |
+| Exact source symbols | `postLedgerEntry`, `computeNav`, `assertStateInvariants` |
+| Evidence class | source-verified / committed-artifact |
 
-## Verdict
-
-Not verifiable at runtime. Finding: open findings above.
+## Findings raised here
+Economics-evidence gap noted (Low/Medium, source-verified): no published futures entity cash figure; not ranked as a new code finding here because the prompt's stage 9 is an evidence request, mirrored in other packs as FUT-style driver findings.

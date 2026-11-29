@@ -1,44 +1,45 @@
-# Stage 6: Cash interplay — input bulk-buyer farmer
+# Stage 6: Cash interplay — input-bulk-buyer-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified), with High IB-02 and Medium IB-05.
+Partially functional (High IB-02, Medium IB-05)
 
-## Scope
+## Scope and gates
 
-Prepaid inputs, payable-wall visibility, operating-line interest and any actual inventory carrying cost; distinguish modeled credit cost from narrative.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Payable-wall and finance reads published | source-verified |
-| Reachable | Finance/credit seams live | source-verified |
-| Executed | `accrueInterest`/`creditDecision` run | source-verified |
-| Effective | No per-lot carry charge; `input_delivery` not in payable kinds | source-verified |
-| Observable | `get_upcoming_obligations` omits prepaid deliveries | source-verified |
-| Settled | Prepaid cash posts once | source-verified |
+| Exposed | Obligation + finance + credit reads | source-verified |
+| Reachable | Active domains | source-verified |
+| Executed | `upcomingObligationItems`/`accrueInterest` live | source-verified |
+| Effective | No inventory carry cost (IB-02); input_delivery not payable (IB-05) | source-verified |
+| Observable | Payable wall excludes prepaid inputs | source-verified |
+| Settled | Modeled interest is real; carry is narrative | source-verified |
 | Repeatable | No carry cycle | source-verified |
+
+## Trace (source-verified)
+
+Prepaid inputs, payable-wall visibility and operating-line interest are live, but no per-lot-per-day inventory carrying cost exists in any Night pass (IB-02), and `input_delivery` is absent from `PAYABLE_SCHEDULED_KINDS` (IB-05), so prepaid bulk buys never appear on the payable wall.
 
 ## Positive path
 
-An operating line accrues interest; contractor/lease payables appear with due days.
+A term-ordered input appears with a due day and held stock accrues a carry debit.
 
 ## Negative / guard path
 
-**IB-02:** holding stock incurs no carrying cost. **IB-05:** prepaid input deliveries never appear on the payable wall.
+A prepaid-only order shows no payable item and no inventory incurs carry (IB-02/IB-05).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS#upcomingObligationItems
-- src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/finance.ts#accrueInterest; src/farmbench/engine/credit.ts#creditDecision#creditRatePct
-- src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS
+- `engine/finance-system.ts#createFinanceSystem`
+- `engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS#upcomingObligationItems`
+- `engine/finance.ts#accrueInterest`
+- `engine/credit.ts#creditDecision#creditRatePct`
+- `engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`
+
+## Stage finding
+
+**IB-02 (High), IB-05 (Medium):** free carry and missing payable item.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **IB-02 (High):** no inventory carrying cost.
-- **IB-05 (Medium):** input deliveries absent from payable wall.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

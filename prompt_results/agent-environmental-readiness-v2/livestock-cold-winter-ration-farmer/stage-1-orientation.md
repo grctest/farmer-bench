@@ -1,30 +1,20 @@
-# Stage 1 — Orientation: cold forecast, wind-chill, herd status, reserves and housing
+# Stage 1 — Orientation
 
-Purpose: the agent must see winter pressure versus supply. **Verdict: two read-side defects can hide the pressure.**
+**Verdict: Reads can disagree with settlement on cold and bedding.**
 
 ## Design intent
 
-`lat.md/weather.md#Daily weather`:7; `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/community-welfare.md#Housing and pasture`:59.
-
-## Source verification
-
-- `foundation.ts:219-225` uses `dailyWeather`, not `weatherForRunDay` (H2) `[source-verified]`; the tick uses regime-aware weather (`livestock.ts:377-386`) `[source-verified]`.
-- `foundation.ts:484,496` uses a 2-day bedding-dry window versus the engine's 7 (M3) `[source-verified]`.
-- `observe-views.ts:2413-2421` is regime-aware, so `get_observation` and `get_herd_status` disagree `[source-verified]`.
+`lat.md/livestock-systems.md#Nutrition and growth`, `lat.md/community-welfare.md#Housing and pasture` and `lat.md/weather.md#Daily weather` expect the agent to see winter pressure versus supply.
 
 ## What works
 
-`get_observation` publishes herd weather, feed/water reserve cover and housing capacity with regime-correct tMin.
+- [source-verified] `buildObservation` publishes housing, bedding age, cold-wet flags and reserve quality from regime-aware weather (`observe-views.ts:2144`); `get_winter_ration`, `move_herd` and `manage_water_ops` are registered tools.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **H2:** `get_herd_status` cold signal is regime-blind `[source-verified]`.
-- **M3:** the same tool can report bedding dry three days before the engine applies cold-wet losses `[source-verified]`.
+- [source-verified] `get_herd_status` (`tools/registry/foundation.ts:219-225`) uses raw `dailyWeather`, while the tick uses `weatherForRunDay({ climate, ... })` (`livestock.ts:377-386`) and observation uses the same (H2). A cool regime's −2 °C shift makes the tool's cold warning diverge from the live band.
+- [source-verified] `foundation.ts:484,496` treats bedding dry for `<= 2` days; engine and observation use `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`, `observe-views.ts:1933`) (M3).
 
 ## How to fix
 
-Share `herdWeatherFor` and import `BEDDING_DRY_DAYS`. See `findings-and-fixes.md` H2, M3.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Share one `herdWeatherFor(state, context)` across readers, and import `BEDDING_DRY_DAYS` in `foundation.ts`.

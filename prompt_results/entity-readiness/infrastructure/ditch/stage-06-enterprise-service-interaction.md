@@ -1,27 +1,29 @@
-# Stage 06 — Interaction with the enterprise it serves
+# Stage 6 — Interaction with the enterprise it serves (`ditch`)
 
-Search for a live consumer of this asset's condition rather than assuming the drainage interaction exists. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict: **Partially functional** (drainage derate live only for tiled fields). Evidence: **source-verified**.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Structure service | `structureProvidesService:684-688` reads condition, but live consumers are barn/shed | source-verified | not this kind |
-| Spoilage | `failedStorageSpoilageFactor:700-719` only for `grain_bin`/`silo` | source-verified | not this kind |
-| Service derate | `INFRASTRUCTURE_SERVICE_DERATES[kind] = 0.45` at infrastructure-service.ts:150-153 | source-verified | published |
-| Persistence seam | `applyInfrastructureServiceDerates:219-235` writes only `field.drainage.assetServiceFactor` and skips fields with no `drainage` | source-verified | gap |
-| General seam | no `field.infrastructureServiceFactor` producer/consumer found | source-verified | absent |
+| Gate | Current source symbol | Result |
+|---|---|---|
+| Derate authority | `INFRASTRUCTURE_SERVICE_DERATES.ditch = 0.45` (`infrastructure-service.ts:153-169`) | Pass |
+| Persisted seam | `applyInfrastructureServiceDerates` (226-242) writes `field.drainage.assetServiceFactor` only when `field.drainage !== undefined` | Fail (DIT-07) |
+| Consumer | `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts:187`) reads the drainage factor | Pass (tiled only) |
+| Other seams | `structureProvidesService` is barn/shed-only; `failedStorageSpoilageFactor` is bin/silo/cooler-only | Confirmed absent for ditch |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: `get_drainage_status` / `get_infrastructure_status`
-- **Reachable**: derate applies only where a drainage seam exists
-- **Executed**: `drainageAssetServiceFactor:197-210` multiplies live factors
-- **Effective**: a tiled field's coefficient changes; an untiled field has no persisted consequence
-- **Observable**: derate visible in drainage status
-- **Settled / durable**: factor persisted on `field.drainage`
-- **Repeatable**: repair restores factor 1
+- **Public tool/action + schema**: `register_infrastructure_asset {fieldId}`; `get_drainage_status` discloses tiled-field coefficients.
+- **Availability predicate**: derate applies to fields whose id matches the asset's `fieldId` or to unscoped assets (`infrastructureKindFactor`).
+- **Handler**: N/A; service factors are engine reads.
+- **Engine mutation**: `addInfrastructureAsset`, `inspectInfrastructureAsset`, `repairInfrastructureAsset`, weather damage and flood exposure all call `applyInfrastructureServiceDerates` so the persisted factor follows state.
+- **Scheduler/Night caller**: tile drainage passes consume the persisted factor; field-work gates consume `failedInfrastructureKinds` (stage 4).
+- **Persisted state/invariants**: `field.drainage.assetServiceFactor` bounded by drainage invariants; no general field seam exists.
+- **Observation/alert**: status tool publishes `serviceFactor` and `serviceAvailable`; drainage status publishes the coefficient for tiled fields.
+- **Ledger/NAV**: no direct cash effect; yield/trafficability effects flow through tile drainage, not a NAV bucket for this service.
+- **Exact source symbols**: `drainageAssetServiceFactor`, `applyInfrastructureServiceDerates`, `effectiveDrainageCoefficientMmPerDay`, `INFRASTRUCTURE_SERVICE_DERATES`.
+- **Evidence class**: source-verified; runtime not re-probed.
 
-## Verdict
+## Finding
 
-Partially functional — consequence exists only on tiled fields. Finding: INF-03 (Medium, open).
+DIT-07 (Medium, open): a failed ditch on an untiled field has no persisted service consequence. Per the prompt, this absence is recorded rather than assumed away. The power-continuity bucket `extendedSystems.power.availabilityFactor` is documented as having no producer and is **not** credited here.

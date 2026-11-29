@@ -1,24 +1,20 @@
 # Stage 7 — Profit
 
-**Verdict: Not demonstrated: wetness-aware control is cosmetic to published economics.**
+**Verdict: Pressure is consequential; season reward is a proxy.**
 
 ## Design intent
 
-`lat.md/validity.md` expects wetness-aware control rewarded and neglect punished.
+A fixed-seed 365-day year should reward wetness-aware disease control and punish neglect through yield, per the persona brief.
 
-## Traced caller chain
+## What works
 
-`cropLens("humidity-leaf-wetness-disease-farmer", …, 160, 65, …)` → NAV delta.
+- [source-verified] Infection pressure reaches `fieldPestQuality` (`agronomy.ts:1150-1164`) and the quality/yield debit is settled at harvest; the greenhouse factor is also priced (previous Y-03 remains resolved).
+- [committed-artifact] `runner/lifecycle-drivers-environmental.ts:781-786` registers a `humidity-leaf-wetness-disease-farmer` counterfactual lens so the scenario is scored in the runner matrix.
 
-## What works (evidence)
+## What is broken or missing for the agent
 
-- [committed-artifact] Lens counterfactual passes (deltaCents 1,520,000) on an injected yield.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [committed-artifact] Seeds 1/2/3 all `profitable:false`.
-- [source-verified] `cropLens` injects a fixed corn stand (`runner/lifecycle-drivers-environmental.ts:778-784`).
+- [committed-artifact] That lens is `cropLens(..., 'growing crops yield', 160, 65, ['dry-canopy','disease'])` — a fixed careful/control yield pair (`cropLens` at `lifecycle-drivers-environmental.ts:444-453`), not a real treated-vs-neglected counterfactual (Y-02). No seed-specific profitability floor is asserted for this persona.
 
 ## How to fix
 
-- Real treated-vs-neglected counterfactual and seed floor.
+- Derive careful and control yields from a paired run that toggles only fungicide/scouting timing under the same seed, and assert a positive net benefit for the careful arm at seed 1.

@@ -1,6 +1,8 @@
 # Stage 5 — Work-order interaction
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
@@ -8,41 +10,39 @@ Competing `plant_field`, `harvest_field`, forage and livestock chores; activatio
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | field-work and scheduler tools registered once. | source-verified |
-| Reachable | Field/capacity prerequisites; pause/resume conditions. | source-verified |
-| Executed | `runScheduler` activates orders; `autoResumeDecision` handles carry-over. | source-verified |
-| Effective | Shared resource contention resolved; queued activation works. | source-verified |
-| Observable/recoverable | Work-order status and resume conditions observable. | source-verified |
-| Settled/durable | Carry-over costs post once; orders persist across ticks. | source-verified |
-| Repeatable/economical | Overdue auto-cancel non-destructive; both domains' work preserved. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Work-order creation/activation/scheduler tools registered once. | `tools/registry/scheduler.ts#schedulerToolEntries`; `tools/registry-work-order-activation.ts` | source-verified | Pass |
+| Reachable | Activation requires qualified capacity and field binding. | `engine/scheduler/capacity.ts#capacityResourcesForState`; `scheduler/index.ts#runScheduler` | source-verified | Pass |
+| Executed | `runScheduler` binds resources, queues and activates orders; carry-over applies `autoResumeDecision`. | `scheduler/work-orders.ts#createWorkOrder`; `scheduler/carry-over.ts#autoResumeDecision` | source-verified | Pass |
+| Effective | Contention resolves through shared capacity; overdue orders carry/pause rather than silently drop. | `scheduler/carry-over.ts`; `scheduler/index.ts#runScheduler` | source-verified | Pass |
+| Observable / recoverable | Pause/resume notices and enabling tools disclosed. | `engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Work orders persist across tick/phase/year boundary; idempotency keys. | `state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Repeatable / economical | Second work cycle structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `plant_field`, `harvest_field`, forage work, scheduler activation/pause/resume tools.
-- **Registration and availability predicate:** `fieldWorkToolEntries`, `schedulerToolEntries`; capacity/field prerequisites.
-- **Handler:** Scheduler handlers create/activate/resume work orders.
-- **Engine mutation:** `runScheduler` binds resources; `autoResumeDecision` resumes/cancels.
-- **Scheduler / Night caller:** Canonical scheduler and Night composer.
-- **Persisted state and invariants:** `assertStateInvariants` holds across orders.
-- **Observation / alert:** Work-order status and enabling tools.
-- **Ledger / NAV / settlement:** Work cost posts once.
-
-Exact source symbols: src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries; src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries.
+- **Public tool / action and schema:** plant/harvest/forage/livestock work-order tools.
+- **Registration / availability predicate:** qualified resources.
+- **Handler:** work-order creation/activation/pause/resume.
+- **Engine mutation:** work-order state persisted.
+- **Scheduler / Night caller:** `runScheduler` each tick.
+- **Persisted state / invariants:** idempotency and uniqueness checked.
+- **Observation / alert:** enabling tools on rejection.
+- **Ledger / NAV / settlement:** no duplicate work cost.
 
 ## Positive path
 
-Queue competing orders and confirm scheduler activation, priority and carry-over preserve both domains' work.
+Queue competing orders from both domains and confirm both activate under shared capacity without loss.
 
 ## Negative / guard path
 
-Pause an order across a phase change; assert resume via `autoResumeDecision` with no silent work loss.
+Pause and let an order go overdue; assert carry-over/resume rather than silent cancellation.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

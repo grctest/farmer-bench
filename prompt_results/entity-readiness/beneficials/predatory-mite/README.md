@@ -1,17 +1,19 @@
 # `predatory_mite` — FarmBench individual-entity readiness audit (re-run)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional.**
 
-- **Technical support: Partially functional.** The paid, capped, 28-day release and a live suppression seam against `gray_leaf_spot` are source-wired. The persisted-lot path is unreachable from the public tool, `scout_field`/release result omit release state, provenance is not surfaced, and the price basis is per-acre.
-- **Economics: Not verifiable at runtime.** `40 acres × 2,000¢/acre = 80,000¢`; factor `max(0.4, 1−0.25) = 0.750`. No paired fixed-seed run executed.
+- **Technical support: Partially functional.** The paid, capped, 28-day release, the floor-bounded suppression seam against `gray_leaf_spot`, expiry and the observation projection are source-wired. The persisted-lot path is unreachable from the public tool, `scout_field` omits releases, provenance is not surfaced, and the result omits the advertised release id.
+- **Economics: Not verifiable at runtime.** 40 acres × 2,000¢/acre = 80,000¢ on the opening 40-acre field; suppression factor `max(0.4, 1−0.25) = 0.750`. No paired fixed-seed run or dispatcher probe was executed.
 
 ## Persona / evidence record
 
-Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); horizon 365 days (yearIndex 0, days 1–365). Source-first; no dispatcher probe, `bun test`, full check chain, or provider. **source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/design rows as dated evidence; **runtime-probed** = none; **historical** = prior audit only for finding-ID continuity.
+Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
 
 ## Entity under audit
 
-`predatory_mite` — Predatory mites, efficacy `0.25`, `costCentsPerAcre 2000`, `persistenceDays 28`, target `gray_leaf_spot` (`beneficials.ts:49-56`). Target: `gray_leaf_spot` is a `disease` guild on `corn`,`corn_early` (`pests.ts:127-135`). Factor `0.750`; cap 6; floor 0.4. The floor does not bind for this entity (informational, not a defect).
+`predatory_mite` — Predatory mites, efficacy `0.25`, `costCentsPerAcre 2000`, `persistenceDays 28`, target `gray_leaf_spot` (`beneficials.ts:49-56`). Target crops: corn, corn_early (disease guild) (`pests.ts:127-139`). Factor `max(0.4, 1−0.25) = 0.750`; cap 6 (`beneficials.ts:63`); private floor 0.4 (`beneficials.ts:66`).
 
 ## Stage index
 
@@ -29,7 +31,7 @@ Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre 
 ## Other deliverables
 
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions, now-resolved items.
-- [verification.md](verification.md) — evidence labels and limitations.
+- [verification.md](verification.md) — evidence labels, verification scope and limitations.
 
 ## Design-map documents consulted
 

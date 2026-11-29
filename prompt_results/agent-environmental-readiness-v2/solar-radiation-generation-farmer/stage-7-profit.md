@@ -1,25 +1,21 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (solar farmer)
 
-Question: does a fixed-seed 365-day year reward high-radiation years and punish low ones?
+Verdict: **Unproven** — no 365-day high-vs-low radiation cash comparison is published (`F-01`).
 
-## Design intent
+## What works
 
-The prompt lens asks for settled-revenue evidence over a full season under a fixed seed.
-
-## What works (source-verified + runtime-probed)
-
-- The underlying mechanics are seed-sensitive: **runtime-probed** season solar 5548.6 / 5614.7 / 5558.1 MJ for seeds 1/2/3, which settlement turns into roughly proportional kWh and revenue.
-- Committed counterfactual infrastructure exists (`runner/scenario-library.ts#runLensCounterfactual`, `runAllLensCounterfactuals`).
+- **[C]** `docs/reference/scripted-year-baseline.json` publishes seeds 1–3 over 365 days and a passing solar lens row (seed 3, `deltaCents: 1320000`); the harness recomputes and checks these values (`scripts/check-reference-year.ts:237-244`).
+- **[S]** The engine is capable of the comparison: settlement consumes a real solar series and publishes kWh/cash (`diversified-enterprises.ts:754-808,866-871`).
 
 ## What is broken / missing for an AI agent
 
-- **F-01 (High):** the committed lens evidence is a 1-day power/NAV proxy. `powerLens` (`lifecycle-drivers-environmental.ts:522`) backs this id (`:919-925`), patches `availabilityFactor` and a synthetic lot, and never converts or settles energy. `runLensCounterfactual` defaults `days = 1` (`:791`), and `runAllLensCounterfactuals` (`:830-838`) does not override it.
-- Consequence: there is no committed artifact showing that radiation changes *settled* cash across a 365-day season for this persona.
+- **[S]/[C]** `F-01`: the committed solar lens is `powerLens` (`lifecycle-drivers-environmental.ts:922-928`) patching `availabilityFactor` between 1 and 0.5; `runLensCounterfactual` defaults to one day (`scenario-library.ts:795`) because this spec has no `horizonDays`. The NAV delta is a proxy patch, not settled electron revenue across a season.
+- **[S]** No script passes a 365-day override for this lens (`runAllLensCounterfactuals:832-840`).
 
-## How to fix
+## Fix
 
-Replace the proxy spec with a 365-day `solar_year` driver that converts a field and settles contracts on seeds 1/2/3, reporting realized settlement cash and NAV.
+Add a `solar_year` driver calling `convert_field_to_energy` and `settle_energy_contracts` on seeds 1/2/3 over 365 days with regime-varying solar, publishing realised settlement cash and payback; mark the existing row `proxy: true`.
 
-## Previously-reported-now-fixed
+## Evidence
 
-None in this stage: the 1-day proxy finding still reproduces exactly as before.
+[C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:922-928`, `src/farmbench/runner/scenario-library.ts:789-840`.

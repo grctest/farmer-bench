@@ -1,15 +1,31 @@
-# Stage 3 — Cold index (thermal early warning)
+# Stage 3 — Cold index
 
-## Intent
+Purpose: verify the wind-chill danger band. **Verdict: working**
 
-`lat.md/livestock-systems.md` and `lat.md/weather.md` intend wind-chill danger to drive nightly loss before the agent can respond.
+## Design intent
 
-## Verified implementation
+`lat.md/weather.md#Daily weather`:7.
 
-- `coldStressIndex(tempC, windMps)` and `stressIsDangerous(index,'cold')` (`livestock-depth.ts:289,299-304`) use `COLD_DANGER_WINDCHILL_C = -12` (`:257`). `source-verified`.
-- **Live tick caller:** `livestock-tick.ts:205-218` computes `windChillC` and `coldDanger`, and applies a health reduction when `windChillC < tMinC` (`:207-218`) plus a night warning notice (`:268-278`). `source-verified`.
-- Published in observation (`observe-views.ts:2154-2165`, `foundation.ts:436-447`). `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock-depth.ts:289` `coldStressIndex`; `:257` `COLD_DANGER_WINDCHILL_C=-12` `[source-verified]`.
 
-**Works.** Cold stress is genuinely consequential in the nightly health pass, not a cosmetic index.
+## Runtime probe
+
+- `coldStressIndex(-14,6)=-23`, `stressIsDangerous(-23,'cold')=true` `[runtime-probed]`.
+
+## What works
+
+Cold warnings fire on real wind-chill danger.
+
+## What is broken or missing for an AI agent
+
+None at the index level.
+
+## How to fix
+
+None required.
+
+## Evidence
+
+`[source-verified]` + `[runtime-probed]`.

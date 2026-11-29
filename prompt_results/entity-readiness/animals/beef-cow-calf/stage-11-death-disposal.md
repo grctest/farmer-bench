@@ -1,7 +1,13 @@
-# Stage 11 — Death and disposal
+# Stage 11 — Death, disposal and disease failure
 
-Verdict: partial. Evidence: source-verified.
+**Verdict: mostly functional (source-verified).** Death, dystocia loss and open-cow disposal are live and gated; disease/withdrawal cannot bypass the sale gate.
 
-Death from dystocia, disease or old age (lifespan 2,920 d) settles through `settleMortality` and death movements; `assertStateInvariants` prevents a dead animal being sold or counted in the herd and returns specific non-destructive codes. `advanceHerdDisease` quarantines; `livestockSaleGate` blocks a diseased/withdrawn animal from a live-sale bypass; `depopulationPlan`/indemnity paths exist in `livestock-reportable.ts`.
+| Claim | Evidence | Source |
+|---|---|---|
+| Death removes from inventory | source-verified | `livestock-tick-helpers.ts#settleMortality` |
+| Dystocia loss / open-cow end | source-verified | `livestock-husbandry.ts#dystociaAtCalving`, cull class |
+| Invariants / no double sale | source-verified | `state/invariants.ts#assertStateInvariants` |
+| Specific non-destructive codes | source-verified | sale gate codes |
+| Disposal settles once | source-verified | ledger; runtime not re-probed (C-F3) |
 
-Dystocia-at-calving and colostrum failure are live helper paths, but their assisted-vs-unassisted consequences were not runtime-probed (C-F3). Disposal observability is via `care.ts#dispose` and predation/disposal multipliers (`lat.md/livestock-systems.md#Predation and barn hygiene:111-113`).
+No runtime probe.

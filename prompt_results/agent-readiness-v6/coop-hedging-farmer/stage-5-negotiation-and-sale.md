@@ -1,18 +1,29 @@
 # Stage 5 — Negotiation and sale
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `open_negotiation`, `make_negotiation_offer`, `get_negotiation_status`, `settle_negotiated_sale` resolve once. | src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries | source-verified | Pass |
-| Reachable | Settlement requires an output session with an accepted offer and a live lot. | src/farmbench/engine/negotiation.ts#negotiationAcceptedOffer | source-verified | Pass |
-| Executed | `submitNegotiationOffer` bounds rounds/expiry; `settle_negotiated_sale` consumes the lot through `sellSpotLot` and records buyer sale. | src/farmbench/engine/negotiation.ts#submitNegotiationOffer | source-verified | Pass |
-| Effective | `seededReservationPriceCents` and `negotiatedSalePriceWithinBand` reject caller-forged price; caller `priceCents` is ignored. Quantity can fall back to a caller value (F21-03). | src/farmbench/engine/negotiation.ts#seededReservationPriceWithinBand / #negotiatedSalePriceWithinBand | source-verified | Partial |
-| Observable / recoverable | `get_negotiation_status` discloses session state; standing blocks return enabling tools. | src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries | source-verified | Pass |
-| Settled / durable | One balanced cash/crop-sales posting; session marked `settled` idempotently. | src/farmbench/engine/ledger.ts#postLedgerEntry | source-verified | Pass |
-| Repeatable / economical | A second negotiation is structurally available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Hidden seeded reservation and engine-mark price band reject caller price; sale quantity can still fall back to a caller value (F21-03). | src/farmbench/engine/negotiation.ts#seededReservationPriceCents / #negotiatedSalePriceWithinBand | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `open_negotiation`, `make_negotiation_offer`, `get_negotiation_status`, `settle_negotiated_sale`.
+- **Registration and availability predicate** — Negotiation session with an accepted offer and a live lot.
+- **Handler** — `submitNegotiationOffer` bounds rounds/expiry; settlement consumes the lot via `sellSpotLot`.
+- **Engine mutation / Night caller** — Negotiation state mutated synchronously; no separate Night requirement.
+- **Persisted state and invariants** — Session `settled` idempotently; state validated at commit.
+- **Observation/alert** — `get_negotiation_status` discloses session; standing blocks return enabling tools.
+- **Ledger/NAV settlement** — One balanced cash/crop-sales posting.
+- **Exact source symbol / evidence class** — registry/advanced-systems.ts#advancedSystemsToolEntries, engine/negotiation.ts — source-verified
 
 ## Stage verdict
 
@@ -21,5 +32,3 @@ Partially functional: price trust is sound, but the accepted-offer quantity fall
 ## Findings touching this stage
 
 - **F21-03 (Low):** `settle_negotiated_sale` falls back to caller `quantity` when the accepted offer lacks one.
-
-See [findings-and-fixes.md](findings-and-fixes.md).

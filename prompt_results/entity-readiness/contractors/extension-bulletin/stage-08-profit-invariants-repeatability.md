@@ -1,24 +1,46 @@
-# Stage 8: Profit, invariants and repeatability — extension bulletin
+# Stage 8: Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** Reads repeat with a fresh 3-day clock; economic value is unmeasured.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(source=extension_bulletin)`, `sell_spot(signalRef)`. |
+| Exported schema | No caller-set economics; 0¢ fee and 0.25h from profile. |
+| Registration / availability | Registered once; second season uses fresh request keys and lag. |
+| Handler / dispatcher | Idempotent reads, Night-delivered signal, capped price effect. |
+| Engine mutation | Owner-hours and bounded price signal persist. |
+| Scheduler / Night caller | `tick.ts#runTick:80` → `state/invariants.ts#assertStateInvariants:106`. |
+| Persisted state / invariants | Bounded `adviceRequestKeys`/`deliveredSignals` survive tick/year. |
+| Observation / alert | Owner-hours, band and freshness disclosed. |
+| Ledger / NAV settlement | No cash fee; bounded sale effect via `settledLotPriceCents`. |
+| Exact source symbols | `info-advice.ts:399-407`; `finance-system.ts:146`; `market-advice.ts:68`; `invariants.ts#assertStateInvariants:106`. |
+
+## Stage-specific reality
+
+A second season works with fresh lag and persisted read state. Technical support is present (owner-hours charged, signal staged/delivered, 100 bps cap, invariants wired). Economically, a noisy free read with a 3-day lag may not repay its owner-hour cost; no fixed-seed NAV A/B was run, so economics are **Not verifiable** (EB-03).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Repeat season | `src/farmbench/tools/registry/info-advice.ts:367-376 / market-advice.ts:286-315` | source-verified | new day → new key and new D+3 signal |
-| Capped value | `src/farmbench/engine/market-advice.ts:68,438-455` | source-verified | 100 bps cap |
-| No A/B probe | `docs/reference/scripted-year-baseline.json` | committed-artifact | no free-source value comparison |
+| Second season fresh | `info-advice.ts:399-407` | source-verified | full |
+| Invariants asserted across tick | `tick.ts:80` → `invariants.ts:106` | source-verified | full |
+| Owner-hour economics not established | no probe | not verifiable | partial — EB-03 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- No fixed-seed dispatcher comparison of NAV with/without the bulletin read was run.
-- The 3-day lag is a genuine cost: advice requested on D is usable only from D+3.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-EB-01/EB-03 characterize the limits; economics not verifiable.
+- **EB-03 (Medium)** — Economic value not verifiable from source.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Technical support holds; economic viability requires a fixed-seed owner-hour/lag A/B and is not claimed.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

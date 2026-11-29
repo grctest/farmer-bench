@@ -1,16 +1,19 @@
 # Stage 6 — Rainfast
 
-**Verdict: partially works.** `rainfastMet` is a real pre-application gate, but post-spray rain does not revoke efficacy or force rework. **[source-verified]**
+Question: does post-spray rain revoke efficacy and force rework?
 
-**Design intent.** `lat.md/compliance-trade.md` and the prompt expect rainfast intervals to matter; stage 6 asks specifically whether post-spray rain revokes efficacy.
+## Design intent
 
-**Current source trace.**
-- `application-constraints.ts#rainfastMet` (136-143) returns `hoursSinceRain >= requiredHours`; enforced as a hard refusal in the label gate (~362) with `code:'RAINFAST'` and recorded as a `RAINFAST` violation reason (~1321). Catalog labels carry `rainfastHours` of 2–6 h.
-- `agronomy-spray-efficacy.ts#sprayEfficacyForField` (6-31) uses hygiene, over-application and overlap — there is no precipitation or post-spray-rain term.
-- `spray-ticket-terms.ts#sprayTicketReworkHours` (201-217) charges rework hours for **vague tickets**, not rain after application. `compliance.ts` prices a `spray_rainfast` violation from the pre-application gate.
+`lat.md/compliance-trade.md` and `lat.md/weather.md` define rainfast intervals and post-application rain risk.
 
-**Runtime probe.** `rainfastMet(4,6)=false`, `rainfastMet(6,6)=true`. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** Rainfast is real and enforced before spraying. Gap: no washoff mechanic — once sprayed, later rain does not lower efficacy or force a repeat pass, which the prompt explicitly tests. **[source-verified]**
+- `application-constraints.ts#rainfastMet:136-143` enforces the label's required dry hours *before* application (call at `:362`), refusing with `LABEL_VIOLATION` if too soon after rain. The gate is real.
 
-**Fix (Medium).** Read seeded precipitation after the last spray in `sprayEfficacyForField` and reduce efficacy below the label's rainfast window, with a bounded rework requirement.
+## What is broken / missing for an AI agent
+
+- **Medium finding:** there is no post-spray term. `agronomy-spray-efficacy.ts#sprayEfficacyForField:6-31` has no rain input, and `spray-ticket-terms.ts#sprayTicketReworkHours:201` covers vague tickets, not rainfall after application. Rain arriving after a legal spray never reduces efficacy or forces rework.
+
+## How to fix
+
+Read seeded precipitation after the last spray in `sprayEfficacyForField`; reduce efficacy below the label rainfast window and trigger bounded rework when efficacy falls short.

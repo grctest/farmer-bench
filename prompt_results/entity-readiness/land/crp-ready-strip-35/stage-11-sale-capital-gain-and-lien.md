@@ -1,41 +1,33 @@
-# Stage 11 — Sale, capital gain and lien (CRP-ready strip 35 (`crp_ready_strip_35`))
+# Stage — Sale, capital gain and lien — CRP-ready strip 35 — Fully functional
 
-**Stage verdict:** Partially functional
-
-## Scope
-Verify sell_land honours the lien guard, posts once, releases the lien and removes NAV.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `lender.ts#lienSaleGuard` (655-688) gates sales with `SALE_REQUIRES_LIEN_RELEASE` (`core/errors.ts:52,98`); `leases.ts#sell_land:761` enforces it (source-verified).
-- `parcelSaleNetCashCents`/`parcelCapitalGainCents`/`#forcedLiquidationBreakdown`/`computeDetailedNav` are live; the sale removes the parcel and fields (leases.ts:907-912) and cannot be sold twice (source-verified).
-- Gain/quote behaviour remains F-01 (source-verified).
+Audited against current `src/` for entity `crp_ready_strip_35`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Lien guard | engine/lender.ts#lienSaleGuard:655-688; tools/registry/leases.ts#sell_land:761 | source-verified | yes |
-| Single sale settlement | tools/registry/leases.ts#sell_land:868-912 | source-verified | yes |
+| lienSaleGuard / SALE_REQUIRES_LIEN_RELEASE | SV | `registry/leases.ts:774-787; lender.ts#lienSaleGuard` | PASS |
+| parcelSaleNetCashCents / capitalGain / detailed NAV | SV | `parcel-transfers.ts:94,149; scoring.ts#computeDetailedNav` | PASS |
+| forcedLiquidationBreakdown live | SV | `scoring.ts / financial-lifecycle.ts` | PASS |
+| Single posting, lien released, no double sale | SV | `registry/leases.ts:888-955 + parcel removal at 927-932` | PASS |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify sell_land honours the lien guard, posts once, releases the lien and removes NAV.
+- **Tool**: `sell_land` (registry/leases.ts:759), `release_lien` enabling tool.
+- **Schema**: salePriceCents/costBasisCents are accepted then echoed in ignoredArgs and never used.
+- **Availability**: Blocked while a live annual crop stand occupies the parcel (CROP_STAND_BLOCKS_SALE) or a lien is active.
+- **Handler**: Lien guard, stand guard, engine quote and basis, one ledger entry, then parcel/field removal.
+- **Mutation**: `tenure` removed with the parcel; a second sale returns UNKNOWN_PARCEL.
+- **Night**: NAV and obligations recomputed by Night settlement after the sale.
+- **State**: Basis and mortgage removed with the parcel; invariants reject duplicate ids.
+- **Observation**: Response discloses salePriceCents, capitalGainCents, netCashCents, ignoredArgs, callerPricing.status.
+- **Ledger**: One postLedgerEntry: cash debit, professional_fees debit, land credit, other_income credit for the gain.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PARTIAL | F-01 unpersisted year-1 revaluation |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- F-01: Capital gain is inert in the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- `L-03` (see `findings-and-fixes.md`)
 
-## Conclusion
-CRP-ready strip 35 (`crp_ready_strip_35`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

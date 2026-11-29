@@ -1,31 +1,35 @@
-# Pollination-contract-timing farmer — agentic-readiness audit (re-run vs current source)
+# Pollination-contract-timing farmer — audit index (current-source re-run)
 
-**Verdict: Mostly ready, with proof/booking seams.** Offers follow real crop bloom windows, `stageForGdd` is consulted at settlement, full fee requires bloom overlap, and the 0.25 booking-fee fallback is applied on misalignment. Remaining gaps: no published fixed-seed timing counterfactual, contract acceptance relocates hives for free, offer IDs are non-stable as GDD accrues, and the settlement basis is absent from `get_apiary_quality`.
+## Scope and evidence basis
 
-**Lens/persona.** Rental windows and actual crop flowering must align or settlement collapses to a booking fee. Honey-only apiary, `--seed 1`, public tools, no live provider. Crop fields in scope only as contract targets.
+Re-run of prompt 38 against current source at HEAD `b170effb`. Narrow lens: rental windows and actual crop flowering must align or settlement collapses to a booking fee; does it work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Crop/marketing trees are in scope only as pollination targets.
 
-## Evidence legend
-- **[S] source-verified** — direct read of current `src/` and non-test `lat.md/`.
-- **[R] runtime-probed** — Node v26 type-stripping on current pure functions.
-- **[C] committed-artifact** — baseline JSON as committed.
+**Evidence labels**
 
-## What works ([S] unless noted)
-- `nextPollinationOffer` (`registry-apiary-contracts.ts:66-214`) derives bloom windows from field stands using GDD-projected flowering, falling back to the catalog nectar season only when no fields exist.
-- `ApiaryPollinationContract` and `activePollinationContractColonyIds` tracked in `bees.ts:287`, `:635-655`; settlement at `:1455-1570` fires on/after `endDay`.
-- Timing alignment via `stageForGdd` (`phenology.ts:433`) consulted at settlement (`bees.ts:1467-1478`); full fee requires `bloomOverlapDays > 0` and live delivered colonies.
-- Booking-fee fallback `POLLINATION_BOOKING_FEE_SHARE=0.25` (`apiary-booking-fee.ts`) applied when no colony delivers (`bees.ts:1530-1538`).
+- `source-verified` — direct read of current `src/farmbench/...` symbol/line.
+- `runtime-probed` — Node v26 TS-stripping probe executed (values below).
+- `committed-artifact` — `lat.md/`, catalog JSON, or committed counterfactual lens.
 
-## What is broken or missing
-1. **High** — No fixed-seed profitable rental-timing season published: [C] seeds 1–3 `profitable:false`; [S] `ENVIRONMENTAL_LENSES:13-19` has no timing lens.
-2. **Medium** — Contract acceptance relocates hives for free: [S] `registry-apiary-contracts.ts:443-457` writes `apiarySeams.fieldId` for every rented colony without `hiveMoveStress` (`bees.ts:459`), `repositionCost` (`apiary-quality.ts:595`) or the stand-plan briefing used by `manageBeesPlace` (`registry-livestock-bees-actions.ts:58-194`).
-3. **Medium** — Offer IDs change as GDD accrues: [S] `registry-apiary-contracts.ts:186,204` embed start/end day in `offerId`; shifting windows yield `STALE_OFFER` (`:330-348`) / `POLLINATION_WINDOW_ELAPSED` (`:369-383`).
-4. **Low** — Settlement basis absent from `get_apiary_quality`: [S] `foundation.ts:609-663` lacks `bloomOverlapDays`/`deliveryBasis` carried in `ApiaryObservation:948+`.
+## Verdict
 
-## Stage documents
-[1 Orientation](stage-1-orientation.md) · [2 Offer generation](stage-2-offer-generation.md) · [3 Acceptance](stage-3-acceptance.md) · [4 Timing alignment](stage-4-timing-alignment.md) · [5 Settlement](stage-5-settlement.md) · [6 Booking-fee fallback](stage-6-booking-fee-fallback.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
+**WORKS WITH BOOKING/ID GAPS.** The headline gap from the original audit — offers following a generic nectar window so a contract could settle at full fee without flowering — is **fixed**: `pollinationOffers` projects crop bloom from GDD, and settlement requires real flowering overlap via `stageForGdd` with a 25% booking-fee fallback. Remaining issues are that acceptance silently relocates hives without charging the move, offer IDs embed mutable GDD-derived days, and the settlement basis is missing from `get_apiary_quality`.
 
-## Key docs / symbols
-`lat.md/livestock.md#Apiary`, `lat.md/events-markets.md`, `lat.md/crops.md`; `registry-apiary-contracts.ts#nextPollinationOffer`, `bees.ts#ApiaryPollinationContract`, `#activePollinationContractColonyIds`, `#createApiarySystem`, `#POLLINATION_BOOKING_FEE_SHARE`, `phenology.ts#stageForGdd`.
+**Current open finding count: 3** (2 MEDIUM, 1 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Method / constraints
-Design docs read first; every gap re-verified against current source. No live provider, no source/tests/config/`lat.md` modified, no golden artifacts touched.
+## Stage map
+
+| Stage | Document | Bottom line |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Offers/contracts/field bloom visible; settlement basis absent from quality tool. |
+| 2. Offer generation | [stage-2-offer-generation.md](stage-2-offer-generation.md) | GDD-projected crop bloom windows; nectar fallback only without fields. |
+| 3. Acceptance | [stage-3-acceptance.md](stage-3-acceptance.md) | Contract tracked; hive assignment bypasses move cost/briefing. |
+| 4. Timing alignment | [stage-4-timing-alignment.md](stage-4-timing-alignment.md) | `stageForGdd` consulted; overlap counted. Works. |
+| 5. Settlement | [stage-5-settlement.md](stage-5-settlement.md) | Full fee only with live flowering delivery. Works. |
+| 6. Booking-fee fallback | [stage-6-booking-fee-fallback.md](stage-6-booking-fee-fallback.md) | `POLLINATION_BOOKING_FEE_SHARE=0.25` applied. Works. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed `timed` vs `missed` lens exists (priced proxy). |
+
+## Previously reported, now resolved (no longer reproducing)
+
+- **No profitable fixed-seed timing season** — resolved: `lotLens('pollination-contract-timing-farmer','timed','missed')` at `lifecycle-drivers-environmental.ts:914-920`. `committed-artifact`.
+- **Offers always follow a generic nectar window** — resolved: `pollinationOffers` builds GDD-projected crop bloom windows (`registry-apiary-contracts.ts:79-143,184-199`); nectar fallback only when no field stand exists (`:202-215`). `source-verified`.
+- **Full fee without flowering** — resolved: settlement requires `flowering` and `bloomOverlapDays > 0` (`bees.ts:1468-1491`). `source-verified`.

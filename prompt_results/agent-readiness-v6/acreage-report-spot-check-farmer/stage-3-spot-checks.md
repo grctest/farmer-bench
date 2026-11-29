@@ -1,26 +1,18 @@
-# Stage 3: spot checks
+# Stage 3: spot checks (acreage-report spot-check, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Spot-check evidence is state-derived | payment day | `fsaPlantedAcresForCrop` from standing/history/base | n/a | Night settlement | crop state | n/a | n/a | programs.ts#fsaPlantedAcresForCrop | source-verified |
-| 5% tolerance and over/under-filing codes | payment day | `acreageSpotCheck`, `FSA_ACREAGE_SPOT_TOLERANCE_PCT` | withholds payment | Night | notice | withheld notice | no payment | programs.ts#acreageSpotCheck | source-verified |
-| Preview verdict at filing is absent | `file_acreage_report` | no `previewVerdict` returned | n/a | n/a | n/a | n/a | n/a | A-03 | source-verified |
-| Lease/base-acre fallback supports truthful filing | engine | base-acre fallback live | n/a | n/a | n/a | n/a | n/a | programs.ts | source-verified |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Effective | `fsaPlantedAcresForCrop`, `acreageSpotCheck`, `FSA_ACREAGE_SPOT_TOLERANCE_PCT` | `engine/programs.ts:870,1399`, tolerance 5% | standing/history/base-acre precedence | source-verified |
+| Executed | `postFsaArcPlc` | `engine/programs.ts:1260-1262` | withheld-payment notice on divergence | source-verified |
+| Observable | preview and Night truth | `engine/fsa.ts:88-95` (`acreageSpotCheck`), `finance.ts:1287` (`get_fsa_payment`) | same helper, identical result | source-verified |
+| Recoverable | within-tolerance filing | `acreageSpotCheck` rounding | non-destructive payment | source-verified |
 
-## Complete source trace
+## Trace
 
-On `FSA_PAYMENT_DAY`, the spot check compares filed acres against `fsaPlantedAcresForCrop` from standing crop, current-year field history or base-acre fallback, applies the 5% tolerance, and withholds payment with a notice on a breach. The math is live and deterministic. The filing tool itself offers no preview verdict (A-03), so an agent cannot see the likely withhold until payment day.
+On the Day-215 payment pass, `postFsaArcPlc` reads `fsaPlantedAcresForCrop` (standing crop → same-year field history → base-acre fallback) and applies the 5% `acreageSpotCheck` tolerance; over/under-filing withholds payment with a notice naming the acreage deadline. Preview (`get_fsa_payment`) and Night settlement call the **same helper**, so they cannot disagree. Zero-planted and harvested/leased-acre evidence are handled by the same state-derived path. The only gap is that the **filing** tool does not itself surface the verdict (A-03); a preview is available via `get_fsa_payment`.
 
-## Stage findings
-
-- A-03: no filing-time preview verdict.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [A-03](../findings-and-fixes.md#a-03--acreage-filed-acres-are-caller-supplied-at-filing-and-only-checked-against-state-at-payment).

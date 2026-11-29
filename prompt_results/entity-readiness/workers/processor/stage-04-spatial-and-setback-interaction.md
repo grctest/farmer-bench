@@ -2,35 +2,32 @@
 
 ## Claim under audit
 
-Does the processor interaction use neighbour spatial flags (`distance_km`, `bearing`, `sensitive_crop`, `water_body`) where a documented drift/setback seam requires them, and does welfare move processor standing read by a later sale?
+Does the processor interaction use persisted, state-derived facts rather than caller labels, including transport/welfare overlays and neighbour geometry where relevant?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `catalog/data/community/neighbours.json` | source-verified | neighbour rows carry spatial fields; none is a processor |
-| `markets.ts#send_to_processing` | source-verified | `:1172-1234` uses slot capacity, `herdWelfare`, weight bounds, transport settlement — no neighbour spatial flag |
-| `reputation.ts#recordWelfareReputation` | source-verified | `:325-338` signature `(state, herdId, welfareScore)`; no spatial fields |
-| `reputation.ts#recordCommunityReputation` | source-verified | `:341-348` uses `neighbour:<id>`, not a processor key |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `markets.ts:1268-1297` | source-verified | carcass grade derived from persisted pen; caller `grade`/weights ignored |
+| `markets.ts:1305-1319` | source-verified | `ignoredArgs` strips caller transport/welfare/weight/grade labels |
+| `markets.ts:1351-1378` | source-verified | transport/welfare overlay from state-derived settlement |
+| `community.ts#neighbourIsDriftExposed:550-568` | source-verified | generic drift geometry; not processor-specific |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Spatial | no processor spatial seam | n/a | welfare/weight/transport are state-derived | n/a | `state.livestock`, `state.market` | `deliveryAcceptance.reasons` | n/a | `markets.ts:1288-1343` | source-verified |
-| Welfare→standing | intended writer `recordWelfareReputation` | no live tool caller | delegates to `recordProcessorStanding` | n/a | `state.reputation.processor` | generic counterparty slice | later sale reads standing | `reputation.ts:325-338` | source-verified |
-
-**Scope note:** the prompt's spatial flags belong to the neighbour/water setback seams, not to the processor reputation key. No processor-specific setback is documented in the design docs (`lat.md/community-welfare#Counterparty reputation`, `lat.md/land-water#Leases`), so there is no missing processor spatial mechanic to report here. The material gap is the absent welfare call-site (P-04).
+| Effective | `send_to_processing` | caller labels stripped | state-derived acceptance + payout | n/a | herd state | reasons/overlay in data | adjusted receivable | `markets.ts:1305-1378` | source-verified |
+| Geometry | neighbour setback | generic drift only | advisory | n/a | — | — | — | `community.ts:554-562` | source-verified |
 
 ## Verdict
 
-**Not applicable (source)** for processor spatial flags; **partially functional** for welfare→standing. Runtime not re-probed.
+**Mostly functional.** Processor sale uses persisted truth and ignores caller-forged labels. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a welfare event with score ≥50 moves processor standing +1 and the next sale reprices (after P-04 fix). Negative: a welfare event leaves standing unchanged; test must fail.
+Positive: a forged `grade`/`avgWeightKg`/`priceMultiplier` does not change the payout. Negative: a below-floor transport score is rejected with reasons.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

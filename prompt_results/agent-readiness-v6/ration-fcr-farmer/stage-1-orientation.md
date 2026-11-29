@@ -1,21 +1,19 @@
 # Stage 1 — Orientation — ration-and-FCR farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**. Parameters (not probed): `--seed 1`, `standard`, default opening scenario, 365 days / 1,460 ticks.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `get_herd_status`, `manage_livestock action=inspect\|reserves\|growth_curve`, `get_winter_ration` | phase `*`/`M/A/E`, read actions | livestock + foundation registries | state-derived reserve, quality, weight and condition reads | none | ration/shortage readings name next feeding or water action | source-verified |
+| Public tool / action | Registration & availability | Handler → engine mutation | Observation / recovery | Evidence class |
+|---|---|---|---|---|
+| `get_herd_status`, `manage_livestock` (`inspect`/`reserves`/`growth_curve`), `get_winter_ration` | `tools/livestock/livestock.ts`, `tools/registry/observe.ts`, `*` | `engine/livestock-reserves.ts#reserveQualityReport`, `engine/livestock-ration.ts#thermalBandsForDay` | phase needs, feed/water cover, quality, weight, condition; ration/shortage readings state-derived | source-verified |
 
 ## Complete trace
 
-All three read surfaces are single registered tools; reserve and shortage readings are state-derived and point at feeding or water actions. The only visible gap is that FCR itself is not projected (RF-04).
+Reads name the next feeding/water action. FCR itself is not shown because `gainPerKgFeed`/`herdRationStatus` have no caller (RF-04).
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **RF-04 (Low) — no FCR readout.**
+- **RF-04 (Low) — no live FCR readout in observation.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

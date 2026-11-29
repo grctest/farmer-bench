@@ -1,48 +1,21 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6 — Planting calendar — Fully functional
 
-## Claim under audit
-
-Verify slopes, soil gate and deadline are live for the flower crop.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `plant_crop` / `start_work_order` |
-| Registration + availability predicate | planting registry |
-| Handler | timing-curves.ts#PLANTING_SLOPES cut_flowers:146-151 / #plantingDateYieldFactor:165 / #finalPlantingCoverage:969 |
-| Engine mutation | Stand plantedDay/initialQuality mutate |
-| Scheduler / Night caller | Planting work order binds planter |
-| Persisted state + invariants | No final-planting entry for flowers |
-| Observation / alert | get_field_status publishes gate |
-| Ledger / NAV settlement | Seed/plug cost posts |
-| Exact source symbols | timing-curves.ts:146-151; cut_flowers.json:23-35 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Slopes and 5 °C gate published | timing-curves.ts:146-151 | source-verified | PASS |
-| 2 | Planting window leaves four cuts inside horizon | cut_flowers.json:23-35 vs :6-15 | source-verified | PASS — arithmetic |
-| 3 | No flower final-planting/insurance deadline | FINAL_PLANTING_DAYS timing-curves.ts:906-921 | source-verified | PARTIAL — no deadline priced for flowers |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Apr 1–May 20 window, Apr 10–May 5 optimum | cut_flowers.json#planting | source-verified | Observable | Published by guide. |
+| Celsius 5 °C gate and legacy slope | timing-curves.ts#PLANTING_SLOPES.cut_flowers | source-verified | Executed | No calibrated group; live slope. |
+| Four cuts fit the 365-day horizon | cut_flowers.json windows: Jun/Jul/Aug/Sep 1–20 | source-verified | Executed | Arithmetic; runtime success NOT RUN. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 6 verdict: planting mechanics live; flower-specific insurance deadline absent but not claimed by source.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — Four cut windows end day ~263, inside the horizon — source-derived arithmetic.

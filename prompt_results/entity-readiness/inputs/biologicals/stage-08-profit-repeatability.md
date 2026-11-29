@@ -1,37 +1,41 @@
-# Stage — Profit, invariants and repeatability (mycorrhizal_inoculant / seed_treatment (2,600¢ / 1,500¢ per acre))
+# Stage 8 — Profit, invariants and repeatability (`mycorrhizal_inoculant / seed_treatment`)
 
-A multi-year record survives the tick and year boundary with `durationDays`/`untilYearIndex`; invariants and NAV consume persisted state. Profit attribution to this single input is not verifiable from source alone — no counterfactual probe was run and seed 1 is not representative.
+Bounded stacking and the settlement/invariant chain are source-live; entity-attributable profitability is not verifiable from source alone.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Record persistence | durationDays/untilYearIndex (soil-amendments.ts:196-204); runTick | source-verified | present |
-| Invariants | `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state. | source-verified | present |
-| Score/NAV | scoreFarmRun (scoring.ts:968), computeNav (:757) | source-verified | present |
-| Entity profit | no fixed-seed counterfactual isolating this input | source-verified | not verifiable |
+| Tick settlement | `runTick` (tick.ts:80) | source-verified | present |
+| Ledger/cash | `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:208) | source-verified | present |
+| Invariants | `assertStateInvariants` (state/invariants.ts:115) | source-verified | present |
+| NAV/scoring | `computeNav` (scoring.ts:757), `scoreFarmRun` (:968) | source-verified | present |
+| Bounded stacking | 6 records/field, 1.2 uptake cap (:68-71) | source-verified | present |
+| Profit attribution | no source-only counterfactual | source-verified | gap (F-01) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_amendment_status` across years; catalog price read for reconciliation.
-- **Registration/availability:** `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch.
-- **Handler:** Ledger cost is engine-derived; no caller-supplied economics.
-- **Engine mutation:** Records persist in `field.amendments` across ticks/years.
-- **Scheduler/Night:** `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
-- **Persisted state/invariants:** `assertStateInvariants` after each tick; no mint path found.
-- **Observation:** Expiry alerts disclose the end of effect.
-- **Ledger/NAV:** Cost hits fertilizer/cash and is reflected in NAV; yield gain is indirect.
+- **Public tool/action:** `apply_soil_amendment`, treated-seed planting, status reads.
+- **Registration/availability:** shared registry chain.
+- **Handler:** one posting per clock stamp; prepaid path posts nothing.
+- **Engine mutation:** records persist with absolute end ordinals (120/60 days).
+- **Scheduler/Night caller:** agronomy consumes active factors.
+- **Persisted state/invariants:** `assertStateInvariants` at commit; ledger-derived cash.
+- **Observation/alert:** status and expiry alerts.
+- **Ledger/NAV:** persisted assets/liabilities consumed by NAV/scoring.
+
+## Economic result
+
+**Not verifiable.** Cost is `max(1, round(acres × price))` plus any penalty, charged against an unverified counterfactual gain; no fixed-seed run was probed.
 
 ## Related findings
 
-- F price; F namort (cross-year credit); F inventory (no SKU expense path).
+F-01 (price authority duplication), F-05 (N-helper drift, latent).
 
-## Resolved / now-fixed since prior audit
+## Resolved / now-fixed
 
-**Confirmed live (source-verified pass):** `recordPrepaidAmendment` (soil-amendments.ts:303-339) lets a treated seed lot carry its biological into planting without a second charge, and shares the same `durationDays` window logic. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+Bounded stacking and treated-seed prepaid persistence confirmed. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; economics **not verifiable** at source-only depth.

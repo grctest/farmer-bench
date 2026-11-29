@@ -1,26 +1,17 @@
-# Stage 6 — Payroll and compliance — flower seasonal-labor farmer
+# Stage 6 — Payroll and compliance (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Payroll, workers' compensation, and labour filings post once with deadline alerts.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `pay_payroll`, `file_labour_compliance`, `set_workers_comp` | `tools/registry/labor.ts#laborToolEntries`, `tools/registry/compliance.ts` | single registrations | source-verified |
-| Effective | payroll | `engine/labour-management.ts#payrollDepositCents`, `#payrollPenaltyCents` | deposit/penalty from state | source-verified |
-| Effective | workers' comp | `engine/labour-management.ts#workersCompFarmCostCents`, `advanceLabourComplianceNight` | comp cost and Night filing pass live | source-verified |
-| Observable | alerts | `engine/observe-alerts.ts#crewPayRampProjection`, `domainObservationAlerts` | filing/PPE deadline alerts | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| payroll | `pay_payroll`, `labour-management.ts#payrollDepositCents`, `payrollPenaltyCents` | source-verified | supported |
+| workers' comp | `set_workers_comp`, `workersCompFarmCostCents` | source-verified | supported |
+| labour filing / night | `file_labour_compliance`, `advanceLabourComplianceNight` | source-verified | supported |
+| deadline alerts | `domainObservationAlerts` (`observe-alerts.ts`) | source-verified | supported |
+| ledger posting | `postLedgerEntry`, `scoreFarmRun` | source-verified | supported |
 
-## Trace
+**Trace:** payroll/compliance actions → ledger deposit/penalty/comp charges → Night settlement → deadlines in observation. Late filings and missing PPE emit specific alerts with enabling tools.
 
-- **Exposed / reachable:** payroll/compliance tools are available.
-- **Executed / effective:** deposits, penalties and comp costs post from state; Night advances filings.
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- None specific to this stage; payroll is separate from the (missing) per-cut charge (SL-04).
-
-## Verdict rationale
-
-Payroll and compliance are source-complete and live; qualified as source-only.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

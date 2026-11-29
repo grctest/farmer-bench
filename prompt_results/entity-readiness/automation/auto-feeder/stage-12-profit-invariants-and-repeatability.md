@@ -1,28 +1,24 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability (auto feeder, rerun3)
 
-**Verdict: Partially functional (technical support only; economics not verifiable).** Source-verified; runtime not re-probed. AF-03/AF-04 affect effect attribution.
+Verified current: capital, service, power and nightly residual labour post through ledger/NAV; a second season preserves condition, service due and rule binding; guard paths fail safely. Verdict: partially functional because AF-01…AF-04 remain; economic viability not verifiable.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `runTick` four phases/day, 365-day horizon | `engine/tick.ts:80`, `engine/clock.ts` | source-verified |
-| `buildObservation`/`postLedgerEntry`/`assertStateInvariants` | `observe.ts:2377`, `ledger.ts`, `state/invariants.ts:104` | source-verified |
-| Condition/rule persistence and 2 kg/head effect across year | `automation-assets.ts`, `automation-effects.ts:66` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Ledger/NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#automationCapitalCents` | source-verified | pass |
+| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified | pass |
+| Observation | `observe.ts#buildObservation` | source-verified | pass |
+| Repeat season | asset condition/rule persisted in state | source-verified | pass |
+| Guard paths | all purchase/rule/power/condition failures fail safely | source-verified | pass with AF-03/04 |
+| Fixed-seed profitability | no dispatcher run | not re-probed | economic not verifiable |
 
 ## Full trace
 
-- **Public tool/schema:** `run_tick`/`advance`, `get_observation`, `get_ledger`, `get_farm_status`.
-- **Registration/availability:** orchestration provider-visible.
-- **Handler:** `runTick` runs Night automations, observe, ledger; effect draws 2 kg/head.
-- **Engine mutation:** condition/wear/service/rule persist; inventory delta real.
-- **Scheduler/Night:** Night settlement in `runTick`.
-- **Persisted state/invariants:** asset/rule/inventory/NAV; `state/invariants.ts:104`.
-- **Observation/alert:** `buildObservation` discloses state + next tool.
-- **Ledger/NAV:** capital + service once; no double count.
-- **Exact symbols:** `runTick` `tick.ts:80`; `buildObservation` `observe.ts:2377`; `postLedgerEntry` `ledger.ts`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Settlement:** capital/service/labour posted once; saved labour changes schedulable capacity, not cash (per `lat.md/scheduler.md`).
+- **Durability:** asset records survive tick/phase/year; invariants hold.
+- **Technical vs economic:** real 2 kg/head effect source-verified; no runtime profitability claim.
 
-## §3 checks / reconciliation
+## Findings / now-fixed
 
-Source arithmetic: 2,500,000¢ capital + 180,000¢ service + power + 1.5 h/day saved vs 2 kg/head inventory draw. A standing rule with no executed effect is not profitability; `applied` misreport (AF-03) and unbound scope (AF-04) distort effect attribution. **Not established:** fixed-seed 365-day feeder profit, runtime NAV durability, harness-fault freedom, second-season reconciliation. Technical support and economic viability reported separately.
+- Carries AF-01…AF-04. Partial mitigation from `boundAssetIdsForRules` noted in README. No resolved finding this re-run.

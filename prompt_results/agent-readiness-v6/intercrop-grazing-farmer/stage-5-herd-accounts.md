@@ -1,44 +1,40 @@
-# Stage 5: Herd accounts — intercrop-grazing-farmer
+# Stage 5 — Herd accounts (Intercrop-grazing farmer)
 
-## Stage verdict
+Current-source snapshot for stage 5. Verdict: **Partially functional**.
 
-Partially functional (source-verified).
+## Public surface and exact trace
 
-## Scope
-
-Grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then through `allocateSequentialShares`, `reserveCoverageDays`, `advanceHerdForTick`; whether `manureHandlingEconomics` has a live caller in settlement.
+- **Public tool/action:** feedReserveKg/feedReserveValueCents, manureKg/field N, allocateSequentialShares, reserveCoverageDays, advanceHerdForTick
+- **Registration / availability / phase:** Read/engine seams; manureHandlingEconomics has no live caller
+- **Handler → engine mutation:** grazeCoverCrop → livestock-reserves.ts#allocateSequentialShares#reserveCoverageDays → livestock-tick.ts#advanceHerdForTick
+- **Scheduler / Night caller:** Night herd passes consume persisted reserve quantities
+- **Persisted state and invariants:** feed reserve, manure and condition/mortality share persisted quantities
+- **Observation / alert:** herd status discloses reserves; no handling charge
+- **Ledger / NAV settlement:** feed/manure value from persisted state; handling economics unwired (L-60-3)
+- **Exact source symbols:** engine/grazing.ts#manureHandlingEconomics; engine/livestock-reserves.ts#allocateSequentialShares#reserveCoverageDays; engine/livestock-tick.ts#advanceHerdForTick
 
 ## Evidence matrix
 
-| Gate | Current source | Evidence |
-|---|---|---|
-| Exposed | Grazing and herd status tools are single provider-visible registrations | source-verified |
-| Reachable | Requires a living ruminant herd | source-verified |
-| Executed | `grazeCoverCrop` credits herd reserves and `manureKg`; Night `advanceHerdForTick` consumes persisted reserves | source-verified |
-| Effective | `allocateSequentialShares`/`reserveCoverageDays` use the same persisted reserve quantities | source-verified |
-| Observable | `get_herd_status` reports reserves, quality, bcs trend, alerts | source-verified |
-| Settled | No handling charge: `manureHandlingEconomics` has no production caller | source-verified |
-| Repeatable | Reserve depletion is deterministic per head | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Positive path
+## Seven-gate classification
 
-Grazed forage raises herd feed reserve/value and manure N; Night settlement draws condition and mortality from those persisted quantities.
+- **Exposed:** helper-only economics, no tool (source-verified).
+- **Reachable:** grazed feed/manure prerequisites apply.
+- **Executed:** live herd/reserve callers exist.
+- **Effective:** feed value and manure N use persisted quantities.
+- **Observable and recoverable:** reserves observable via herd status.
+- **Settled and durable:** no handling charge settles (L-60-3).
+- **Repeatable and economical:** repeatable; no season run.
 
-## Negative / guard path
+## Findings touching this stage
 
-A short reserve produces specific alerts rather than caller-forged values. **L-60-3:** manure return banks N/feed value but no equipment/labour/haul handling cost is posted.
+- **L-60-3 [Low]** manureHandlingEconomics has no production caller — see findings-and-fixes.md.
 
-## Exact source citations
-
-- src/farmbench/engine/intercropping.ts#grazeCoverCrop
-- src/farmbench/engine/grazing.ts#manureHandlingEconomics (no callers)
-- src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares#reserveCoverageDays#NOMINAL_FEED_VALUE_CENTS_PER_KG
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **L-60-3 (Low):** `manureHandlingEconomics` dead helper.
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

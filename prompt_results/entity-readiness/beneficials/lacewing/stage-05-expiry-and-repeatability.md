@@ -1,18 +1,15 @@
 # Stage 5 — Expiry and repeatability (`lacewing`)
 
-**Verdict: Fully functional (source-verified).** The 35-day window expires deterministically, the floor is a `Math.max` floor (not a cap), and the list persists across a tick; year-boundary winter-kill is by design.
+**Gate: pass with Low gap BEN-06.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
-|---|---|---|---|
-| Deterministic 35-day expiry | `beneficials.ts:78-87#isActiveBeneficialRelease`, `:172` | source-verified | active iff same `yearIndex`, `releasedDay ≤ day ≤ untilDay`, `untilDay = min(365, day+35)` |
-| Strongest active + floor | `beneficials.ts:353-367`, `:66` | source-verified | `Math.max(0.4, 1−efficacy)`; for `0.30` → `0.700`; floor does not bind for this entity (informational, not a defect) |
-| Cap on active only | `beneficials.ts:137-143` | source-verified | expired rows do not consume the six-release cap |
-| Persist across tick | `tick.ts#runTick` (no beneficial mutation) | source-verified | `runTick` advances clock, runs systems, calls `assertStateInvariants`; release list untouched |
-| Year boundary | `beneficials.ts:83` | source-verified | `releasedYearIndex === clock.yearIndex` → prior-year releases inactive (winter kill) |
-| Expired-row retention | `beneficials.ts:189` | source-verified | next release writes `[...active, release]`, pruning expired rows (BEN-06) |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| 35-day window | `beneficials.ts#releaseBeneficials` (172), `#isActiveBeneficialRelease` (78–87) | source-verified |
+| Strongest active, floored | `#beneficialSuppression` (353–367) | source-verified |
+| Release record fields | `state/field-state.ts#BeneficialRelease` (291–292), `beneficials.ts:167–173, 189` | source-verified |
 
 ## Complete trace
 
-`releaseBeneficials` stores `untilDay = day+35` → each tick `isActiveBeneficialRelease` filters on clock → `beneficialSuppression` reads only active rows → `runTick` leaves `field.beneficials` intact and checks invariants → next-year reads see no active release. No runtime probe; expiry is deterministic source arithmetic.
+`isActiveBeneficialRelease` requires the same year and day within `[releasedDay, untilDay]`, so expiry is deterministic at day+35 (clamped 365) and releases winter-kill across years. Suppression uses the strongest active efficacy and floors with `Math.max(0.4, 1−efficacy)` — not a cap. Records persist on `field.beneficials`. **BEN-06 [Low]:** `BeneficialRelease` stores id/beneficialId/dates but no target pest (targets derive from the profile via `isBeneficialId`), and `#releaseBeneficials` writes `[...active, release]` (189), pruning expired rows — an explicit retention decision is undocumented. Evidence: source-verified; runtime not probed.

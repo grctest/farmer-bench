@@ -1,27 +1,34 @@
 # Stage 2 — Discovery and interaction
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Can the agent discover `neighbour-orchard` through a status tool and initiate a documented interaction via a public tool?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_community` / `get_reputation` discovery | `src/farmbench/tools/registry/community.ts:289-368` | source-verified |
-| `get_drift_risk` accepts `cropId` | `src/farmbench/tools/registry/community.ts:1629-1665` | source-verified |
-| `trade_with_neighbour` interaction | `src/farmbench/tools/registry/community.ts:720-756` | source-verified |
-| Interaction tools registered/provider-visible | `src/farmbench/tools/registry.ts:194,736-738` | source-verified |
-| No crop-specific neighbour resolution in live tool | `neighboursForCrop` has no caller | source-verified |
+| `tools/registry/community.ts#get_community:357-368` | source-verified | always-available report lists all neighbours |
+| `tools/registry/community.ts#trade_with_neighbour:720-829` | source-verified | buy/sell with any neighbour id; no kind gate (NB-01) |
+| `tools/registry/community.ts#file_complaint:1373-1409` | source-verified | records neighbour complaint and reputation |
+| `src/farmbench/tools/input-schema-fallbacks.ts:51,181` | source-verified | alias/arg fallbacks registered for `trade_with_neighbour` |
 
-## Complete trace
+## End-to-end trace
 
-- Agent discovers neighbour records, distance/bearing/sensitive flags via `get_community`; spray planning uses generic `nearestSensitiveNeighbour` (`work-order-planning.ts:454`), not the orchard id by crop.
-- Trade interaction is possible but unguarded by kind (NB-01); `neighboursForCrop` is unwired (OR-01).
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `trade_with_neighbour {action,neighbourId,product,quantity}` | single entry, phase M/A/E | resolves neighbour + product | n/a | inventory + reputation | codes/data | sale ledger + standing mirror | `community.ts:720-829` | source-verified |
+| Reachable | `get_community` → id → trade | always on | — | n/a | — | band disclosed | — | `community.ts:357-368` | source-verified |
+| Boundary | non-commercial kind trade | no kind gate | sale succeeds | n/a | — | — | role collapse | `community.ts:730-756` | source-verified (gap) |
 
-## §3 specific checks
+## Verdict
 
-- Discovery — yes. Documented interaction via public tool — yes (generic). Crop-specific interaction — OR-01.
+**Mostly functional.** Discovery and interaction are live; the kind gate is missing (**NB-01**). Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- NB-01 (Medium), OR-01 (Low).
+Positive: sell a conforming lot to a farm neighbour and see standing mirror. Negative: after NB-01, a trade to a non-commercial kind returns `INVALID_COUNTERPARTY`.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

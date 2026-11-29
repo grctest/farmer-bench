@@ -1,29 +1,23 @@
-# Stage 8 — Products and quality grading
+# Stage 8 — Products and quality grading (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding HB-05 (two fee authorities).
+Verified current: `honeyGrade`/`honeyGradeFromHiveState` derive A/B/C/processing from moisture, purity, residue and smoke taint with 1.0/0.9/0.72/0.4 multipliers at settlement; two fee authorities remain (HB-05). Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `honey_extracted` + pollination services | `catalog/data/apiary/apiary.json`, `engine/bees.ts` | source-verified |
-| Grade A ≤18.6% moisture/≥90% purity, B ≤20%/≥80%, C ≤22%; processing on residue/smoke | `engine/apiary-quality.ts:123/:650` | source-verified |
-| Smoke taint onset 55 downgrades | `apiary-quality.ts:57/:73` | source-verified |
-| Multipliers 1.0/0.9/0.72/0.4 from persisted state | `apiary-quality.ts:123/:650` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Grade A/B/C/processing | `apiary-quality.ts#honeyGrade` (18.6%/20%/22% moisture, purity, residue, smoke) | source-verified | pass |
+| Multipliers | `apiary-quality.ts` (A 1.0, B 0.9, C 0.72, processing 0.4) | source-verified | pass |
+| From hive state | `apiary-quality.ts#honeyGradeFromHiveState` | source-verified | pass |
+| Fee authority | catalog 5000 vs calibrated 6500–9000/7750 | source-verified | HB-05 |
 
 ## Full trace
 
-- **Public tool/schema:** `manage_bees action=harvest/grade`; pollination offer tools.
-- **Registration/availability:** harvest requires colony + grade gate; pollination requires contracts.
-- **Handler:** `honeyGrade` (`:123`) / `honeyGradeFromHiveState` (`:650`) compute grade from persisted moisture/purity/residue/smoke; fee settlement uses calibrated band (HB-05).
-- **Engine mutation:** honey lot with grade/multiplier; contaminated honey processed/downgraded.
-- **Scheduler/Night:** settlement at Night (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** lot grade; `assertApiaryContracts`.
-- **Observation/alert:** grade/taint disclosures in `buildObservation`.
-- **Ledger/NAV:** multiplier × catalog price at settlement; no caller grade override (pass).
-- **Exact symbols:** `honeyGrade` `apiary-quality.ts:123`; `honeyGradeFromHiveState` `:650`; `smokeHoneyTaintRisk` `:73`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `manage_bees action:harvest` → graded lot → `sell_product`.
+- **Handler:** grade from persisted honey state; smoke index ≥55 downgrades rather than only warning.
+- **Settlement:** multiplier applied once; `postLedgerEntry` posts once.
 
-## §3 checks
+## Findings / now-fixed
 
-Grade/multiplier from persisted state (pass). Smoke taint ≥55 downgrades (pass). No caller override (pass). Two fee authorities need doc clarity (HB-05).
+- HB-05 (Medium): document catalog offer floor vs calibrated settlement baseline.
+- Now-fixed: no caller grade override; smoke taint is consequential.

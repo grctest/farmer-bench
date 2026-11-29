@@ -1,33 +1,28 @@
-# Stage 4 — Scheduling Capacity And Duties
+# Stage 4: Scheduling, capacity and duties — Stockperson
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | duty tools once |
-| Reachable | PASS | duties reachable |
-| Executed | PASS | hours budgeted |
-| Effective | PARTIAL | night-work Night debit |
-| Observable/recoverable | PASS | duties observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `CARE_TASKS`/`recordCareTask` persist chores; `daysSinceVet`/`daysSinceInspection`/`daysSinceShear` | `src/farmbench/engine/care.ts:19,231,236,262,368` | source-verified |
-| `daysSinceBedding`, `careStatus`, `herdIsNeglected`, biosecurity via `pairedDisposalClear`/`recordDisposalCareTask` | `src/farmbench/engine/care.ts:219,274,326,561,583` | source-verified |
-| `noShowProbFor`, `resignationRisk`, `moraleBand`, Night −12 conditional | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/crew-morale.ts:6,13; src/farmbench/engine/labor-system.ts:1015-1035` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Standing duties | `src/farmbench/engine/workforce.ts:296` `setStandingDuty` with interval/phase assignees; `src/farmbench/engine/task-assignments.ts:440-442` night_check/lambing_watch/feeding_assist are stockperson-bound. | source-verified | pass |
+| Night work exposure | `src/farmbench/engine/labor.ts:96-103` `nightWorkExposure`/`nightWorkRecoveryDays`; `src/farmbench/engine/labor-system.ts:1017-1044` Night charges +5 per exposure and burns one recovery night. | source-verified | pass |
+| Capacity | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` budgets crew from hired workers and onboarding ramp (`labour-ramp.ts:5,72-80`). | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `setStandingDuty` (src/farmbench/engine/workforce.ts:296); `careStatus`, `daysSinceInspection` (src/farmbench/engine/care.ts:274,236). _[source-verified]_
-- **Night caller.** Night exposure +5/recovery −12 (src/farmbench/engine/labor-system.ts:1015+). _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-Duties persist and budget hours; biosecurity/movement checks are care records (SP-02).
+Duties are rostered with real hours and fatigue; night_work is a work-exposure attribute, not an off-duty simulation.

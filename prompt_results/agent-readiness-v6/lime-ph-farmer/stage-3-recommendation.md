@@ -1,42 +1,41 @@
-# Stage 3 — Recommendation
+# Stage 3 — Recommendation (Lime-and-pH farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 3. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/observability.ts + tools/registry/observability-variable-rate.ts#variableRateApply; schema: field_id/fieldId, required targetPh, optional bufferPh | source-verified |
-| Reachable | Partially functional | * | source-verified |
-| Executed | Partially functional | buildManagementZones, limeRecommendationTonsPerAcre, limeRecommendationsByZone, applyVariableRatePrescription (engine/soil-variable-rate.ts); Night caller: None (recommendation) | source-verified |
-| Effective | Partially functional | Per-zone t/ac output; no completed-soil-test binding checked for caller target/buffer pH | source-verified |
-| Observable and recoverable | Partially functional | Observed opportunities; source symbols: tools/registry/observability.ts + tools/registry/observability-variable-rate.ts#variableRateApply | source-verified |
-| Settled and durable | Partially functional | No settlement for advisory recommendation; state/invariants: Prescription seam persisted | source-verified |
-| Repeatable and economical | Partially functional | variable_rate_apply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime (observability-variable-rate.ts:110-119), so a precision-grid lime prescription cannot settle as a single VRA plan (LP-02). recommend_lime does not bind target/buffer pH to a completed soil test (LP-03). source-verified. | source-verified |
+- **Public tool/action:** recommend_lime (*) with field_id/fieldId, required targetPh, optional bufferPh; variable_rate_apply redirect
+- **Registration / availability / phase:** targetPh finite positive; bufferPh optional; no completed-test binding (LP-03)
+- **Handler → engine mutation:** w3-read-tools.ts#recommend_lime → soil-variable-rate.ts#limeRecommendationsByZone#limeRecommendationTonsPerAcre; observability-variable-rate.ts#variableRateApply redirects lime
+- **Scheduler / Night caller:** No Night dependency; read-only
+- **Persisted state and invariants:** no persisted recommendation; caller target/buffer used directly
+- **Observation / alert:** per-zone t/ac output; VRA emits UNSUPPORTED_PRODUCT for lime (LP-02)
+- **Ledger / NAV settlement:** no settlement at recommendation stage
+- **Exact source symbols:** tools/registry/w3-read-tools.ts#recommend_lime; engine/soil-variable-rate.ts#limeRecommendationsByZone; tools/registry/observability-variable-rate.ts#variableRateApply
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | recommend_lime (*), variable_rate_apply (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | field_id/fieldId, required targetPh, optional bufferPh | source-verified |
-| Registration entry (exactly one) | tools/registry/observability.ts + tools/registry/observability-variable-rate.ts#variableRateApply | source-verified |
-| Availability predicate | * | source-verified |
-| Handler | buildManagementZones, limeRecommendationTonsPerAcre, limeRecommendationsByZone, applyVariableRatePrescription (engine/soil-variable-rate.ts) | source-verified |
-| Engine mutation | Per-zone t/ac output; no completed-soil-test binding checked for caller target/buffer pH | source-verified |
-| Scheduler / Night caller | None (recommendation) | source-verified |
-| Persisted state and invariants | Prescription seam persisted | source-verified |
-| Observation / alert | Observed opportunities | source-verified |
-| Ledger / NAV settlement | No settlement for advisory recommendation | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-variable_rate_apply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime (observability-variable-rate.ts:110-119), so a precision-grid lime prescription cannot settle as a single VRA plan (LP-02). recommend_lime does not bind target/buffer pH to a completed soil test (LP-03). source-verified.
+- **Exposed:** single recommend_lime and VRA registrations.
+- **Reachable:** field prerequisite applies.
+- **Executed:** handler computes per-zone recommendation; no mutation.
+- **Effective:** field-pH fallback allows ungated target claims (LP-03).
+- **Observable and recoverable:** VRA redirect names apply_lime; no stand/test evidence.
+- **Settled and durable:** no ledger effect.
+- **Repeatable and economical:** repeatable; no season run.
 
 ## Findings touching this stage
 
-- **LP-02 [Medium, OPEN]** — variable_rate_apply rejects lime while recommendations emit per-zone lime
-- **LP-03 [Medium, OPEN]** — Caller-authored target/buffer pH and rates are not bound to a completed soil test
+- **LP-02 [Medium]** variable_rate_apply rejects lime while recommendations emit per-zone lime — see findings-and-fixes.md.
+- **LP-03 [Medium]** Caller-authored target/buffer pH and rates are not bound to a completed soil test — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

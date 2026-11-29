@@ -1,38 +1,44 @@
-# `spraying` custom hire (FarmBench individual-entity audit) — current-source entity audit
+# Audit index — `spraying` (Custom spray)
 
-**Overall verdict: Partially functional.** **Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+Verdict: **Partially functional**. Technical support: Service is exposed, capacity-gated and booked sprays are bound to gated `spray_field`; immediate hires apply a chemical through an ungated engine path. Economic result: No profitability claim; the defining enabling-tool gate is only partially live. Source-only re-run against current `src/farmbench` and `lat.md`.
 
-- **Technical support:** Exposed, capacity-checked, priced from state and settled once with live reputation; 3 material gap(s) remain.
-- **Economic result:** Not verifiable without runtime: 900¢/acre reference base and 2250¢/acre ceiling are source-derived; no fixed-seed season was run and no entity profitability is claimed.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## Stage index
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
-- [Stage 1 — Identity, service ID and discovery](stage-1.md)
-- [Stage 2 — Real effect versus recorded-only](stage-2.md)
-- [Stage 3 — Seasonal capacity windows](stage-3.md)
-- [Stage 4 — Booking, lead time and capacity](stage-4.md)
-- [Stage 5 — Pricing, rate curves and reputation](stage-5.md)
-- [Stage 6 — Quality of service and enabling-tool gates](stage-6.md)
-- [Stage 7 — Cancellation, penalties and failure modes](stage-7.md)
-- [Stage 8 — Interaction with fields, herds, machines and staff](stage-8.md)
-- [Stage 9 — Settlement and ledger/NAV](stage-9.md)
-- [Stage 10 — Standing and reputation consequences](stage-10.md)
-- [Stage 11 — Observation and the next enabling tool](stage-11.md)
-- [Stage 12 — Profit, invariants and repeatability](stage-12.md)
+## Stages
+
+- [Stage 1: Identity, service ID and discovery](stage-1.md)
+- [Stage 2: What it actually does versus what it only records](stage-2.md)
+- [Stage 3: Best and worst time to hire: seasonal capacity windows](stage-3.md)
+- [Stage 4: Booking, lead time and capacity](stage-4.md)
+- [Stage 5: Pricing, rate curves and reputation](stage-5.md)
+- [Stage 6: Quality of service and enabling-tool gates](stage-6.md)
+- [Stage 7: Cancellation, penalties and failure modes](stage-7.md)
+- [Stage 8: Interaction with fields, herds, machines and staff](stage-8.md)
+- [Stage 9: Settlement and ledger/NAV](stage-9.md)
+- [Stage 10: Standing and reputation consequences](stage-10.md)
+- [Stage 11: Observation and the next enabling tool](stage-11.md)
+- [Stage 12: Profit, invariants and repeatability](stage-12.md)
 - [Findings and fixes](findings-and-fixes.md)
 - [Verification](verification.md)
 
-## Current finding count: 6
+## Finding summary
 
-- **High** `SP-01` — immediate hire performs an ungated chemical application
-- **Low** `SP-Q9` — published quote surface is nine weeks, not the documented eight
-- **Medium** `SP-BELOW` — below-quote offered rate is rejected only on future bookings
-- **Low** `SP-ROUND` — per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
-- **Low** `SP-PENALTY` — `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
-- **Medium** `SP-OBSSEED` — compact-observation booking capacity uses hardcoded seed `farmbench`
+| ID | Severity | Title |
+| --- | --- | --- |
+| SP-01 | High | Immediate hire applies an ungated chemical application |
+| SP-Q9 | Low | Published quote surface is nine weeks, not eight |
+| SP-BELOW | Medium | Below-quote offered rate rejected only on future bookings |
+| SP-ROUND | Low | Quote rounds to whole cents, not `ceil(rateCents/10)` |
+| SP-PENALTY | Low | `ContractorBooking.cancellationPenaltyCents` has no live reader |
+| SP-OBSSEED | Medium | Observation booking capacity uses hardcoded seed `farmbench` |
 
-## Now-fixed items (mark resolved, do not carry forward)
+## Now-fixed items (resolved, not current findings)
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+- **Booked spray bound to gated application** — `coop-system.ts#boundSprayApplication:690-701` requires a completed `spray_field` order with matching field and `bookingId`; Night charges only after binding (`:1109-1120`) and never re-applies the chemical (`:770-775`). Evidence: `source-verified`.
+- **Immediate productless hire refuses with enabling tool** — `hire-contractor.ts:990-1005` returns `ENABLING_TOOL_REQUIRED` naming `spray_field` when product/rate are missing. Evidence: `source-verified`.
+- **Availability gate** — `hireContractorToolEntry.available = externalLaborAllowed` (`hire-contractor.ts:158`, `labour-management.ts:154-156`) plus `availableToolsForState:727-729`. Evidence: `source-verified`.
+- **Night +2/−3 and forfeiture** — `coop-system.ts:501-559,1171-1198`. Evidence: `source-verified`.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

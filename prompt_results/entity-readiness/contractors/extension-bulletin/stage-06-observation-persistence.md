@@ -1,24 +1,45 @@
-# Stage 6: Observation and persistence — extension bulletin
+# Stage 6: Observation and persistence
 
-**Stage verdict: Fully functional.** The read is persisted with source/day/bounded advice and staleness is observable.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `buildObservation`. |
+| Exported schema | `adviceReadId`, `signalRef`, `expiresAt`, `freshnessDays` returned. |
+| Registration / availability | Registered once; read persisted on success. |
+| Handler / dispatcher | `AdviceRead` built with `sourceId`, `topic`, `value`, `errorBand`, `observedAt`, `expiresAt` (:531-543); `recordAdviceRead` persists (:609). |
+| Engine mutation | `adviceReads`, `adviceOwnerHoursToday`, `adviceRequestKeys` updated (:597-609). |
+| Scheduler / Night caller | `adviceAlerts` published (:642); `adviceSignalView` in observe-views (:984). |
+| Persisted state / invariants | `ADVICE_FRESHNESS_DAYS=3` gates expiry (`info-state.ts#activeAdviceReads:240`). |
+| Observation / alert | Lag, cost, accuracy, band and enabling tools returned (:617-657). |
+| Ledger / NAV settlement | No cash posting for free read. |
+| Exact source symbols | `info-advice.ts:531-543,597-609,642`; `info-state.ts#activeAdviceReads:240`. |
+
+## Stage-specific reality
+
+`AdviceRead` is persisted with source id, day and bounded advice, and `buildObservation`/tool data disclose lag, cost (0¢ + 0.25h), freshness (3 days) and the next enabling tool (`get_advice`/`sell_spot`). Persistence across ticks is provided by `activeAdviceReads` expiry filtering.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Persisted read | `src/farmbench/tools/registry/info-advice.ts:499-511,577` | source-verified | `AdviceRead` with `expiresAt` |
-| Observation | `src/farmbench/engine/observe.ts:2490-2491 / observe-views.ts:1253 / observe-alerts.ts:1749-1766` | source-verified | retained reads and stale alert with enabling tool |
-| Invariants | `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState:1191` | source-verified | bounded seams |
+| AdviceRead persisted with id/day/bounded value | `info-advice.ts:531-543,609` | source-verified | full |
+| Observation discloses lag/cost/next tool | `info-advice.ts:617-657` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Observation: `adviceSignalView` via `src/farmbench/engine/observe-views.ts:1253`, stale-read alert with enabling tool at `src/farmbench/engine/observe-alerts.ts:1749-1766`, retained reads at `src/farmbench/engine/observe.ts:2490-2491`; the no-source branch publishes every source profile (`:313-350`).
-- Invariants/settlement: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191`) called by `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:174`) inside `runTick`; fee is in `postLedgerEntry` and flows to NAV via `scoreFarmRun`.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Persistence and observation are complete for the free read.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

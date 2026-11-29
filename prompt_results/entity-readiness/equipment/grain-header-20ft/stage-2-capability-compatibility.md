@@ -1,32 +1,37 @@
-# Stage 2 — Capability and compatibility
+# Stage 2: Capability and compatibility — Grain header (20 ft) (re-audit)
 
-**Entity:** `grain_header_20ft` · **Verdict: Mostly functional** (GH-02)
+Stage gate assessment for `grain_header_20ft` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence is **source-verified** unless noted.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
 
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool + schema | `configure_machine` with `headerId`/`machineId` (`tools/registry/machinery-configure.ts`); fallback keys in `input-schema-fallbacks.json` | source-verified |
-| Handler | `machinery-configure.ts#invoke` calls `checkMachineConfigure` at `:229`; work-order path `registry-work-order-activation.ts:1442` | source-verified |
-| Engine mutation | `machinery.ts#checkMachineConfigure:701` (combine-only mount check), `#headerCoversCrop:797` (literal scope), `HEADER_SWITCH_HOURS:636,777` | source-verified |
-| Capacity consumers | `engine/scheduler/machine-capability.ts:83,415,741`; `tools/registry-work-orders.ts:740` | source-verified |
-| Observation | `observe.ts#buildObservation:2377`; `observe-views.ts` capability view | source-verified |
-| Invariant | `invariants.ts#assertStateInvariants` called `tick.ts:103` | source-verified |
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
 
-| Claim | Symbol / line | Class | Gate | Result |
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| Combine + header accepted; non-combine refused | `machinery.ts:701-794` | source-verified | Executed | PASS |
-| Six crops in scope, corn/sorghum/sunflower out | `equipment.json:786-793`; `machinery.ts:797-802` | source-verified + committed-artifact | Effective | PASS |
-| ~1 h switch charged | `machinery.ts:636,777`; configure + activation callers | source-verified | Executed | PASS |
-| Wrong header not silently corrected | `checkMachineConfigure` returns rejection; `mismatchOverride` explicitly priced | source-verified | Executed | PASS |
-| Width reaches capacity; 8 kph from constant | `registry-work-orders.ts:728-740` | source-verified | Effective | PARTIAL (GH-02) |
+| Mount/scope gate | `engine/machinery.ts#checkMachineConfigure, #headerCoversCrop:797` | source-verified | pass | — |
+| Capacity from catalog width/speed | `tools/registry-work-orders.ts:736-744; catalog/data/equipment.json` | source-verified | resolved | GH-02/CH-02 |
+| Root/grain unit gating | `engine/storage-logistics.ts#storageCapacityAvailable, #rootOccupancyCwt:190` | source-verified | pass/gap | BEET-02, RC-04 |
+| No caller-forged id/capacity | `engine/scenario.ts#STRUCTURES; engine/machinery.ts` | source-verified | pass | — |
 
-**Gates:** Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL (GH-02).
+## Complete trace
 
-**Findings:** GH-02 (Low) — `working_speed_kph: null` at `equipment.json:776`; publish 8 in catalog.
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/machinery.ts#checkMachineConfigure, #headerCoversCrop:797`; `tools/registry-work-orders.ts:736-744; catalog/data/equipment.json`; `engine/storage-logistics.ts#storageCapacityAvailable, #rootOccupancyCwt:190`; `engine/scenario.ts#STRUCTURES; engine/machinery.ts`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

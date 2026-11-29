@@ -1,31 +1,27 @@
-# Stage 7 — Safety Ppe And Health
+# Stage 7: Safety, PPE and health — Machine operator specialty
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+**Stage verdict: Partially functional.**
 
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | safety tools once |
-| Reachable | PASS | PPE/filings reachable |
-| Executed | PASS | heat injury live |
-| Effective | PARTIAL | PPE consumer partial |
-| Observable/recoverable | PASS | health observable |
-| Settled/durable | PASS | persist |
-| Repeatable/economical | PARTIAL | unprobed |
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `PPE_PROFILES`/`LABOUR_FILING_IDS`/`heatInjuryFactor` live | `src/farmbench/engine/labour-compliance.ts:20,132; src/farmbench/engine/safety-system.ts:73` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| PPE & filings | `labour-compliance.ts:20,132`; `safety-system.ts:73` heat factor feeds Night injury roll (`labor-system.ts:942-955`). | source-verified | pass |
+| Injury persistence | `labor.ts:69-70`; `labor-system.ts:845-852` decrements `daysRemaining` across Nights. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
-## Full trace
+## Complete trace
 
-- **Engine mutation.** `PPE_PROFILES` (src/farmbench/engine/labour-compliance.ts:132); `heatInjuryFactor` (src/farmbench/engine/safety-system.ts:73). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## Consequence
+## Gap / agent consequence
 
-PPE/filings/heat exist; consequences partly notice-level.
+Missing PPE, expired filings and heat injury change outcomes observably.

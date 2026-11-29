@@ -1,16 +1,16 @@
-# Colostrum-and-neonatal farmer — agent readiness v6 (current-source snapshot)
+# Colostrum-and-neonatal farmer — agent readiness v6 (current-source re-audit)
+
+Re-audited 2026-11-29 against current `src/` and `lat.md/`. Every claimed gap was re-derived from source; no source, test, config, prompt, golden artifact or `lat.md/` file was modified.
 
 **Overall verdict: Partially functional.** Technical support is partial (1 Medium, 1 Low); economic viability is not verifiable from source.
 
-The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
-
 ## Recorded persona context (intent, not executed)
 
-Seed 1 (prompt example), ruleset `standard`, canonical opening with livestock/follow-up/husbandry domains, `standard` herd detail (with `realism_v1` detail noted where relevant), 365-day horizon. No run performed.
+Seed 1 (prompt example), ruleset `standard`, canonical opening with livestock/follow-up/husbandry domains, `standard` herd detail (with `realism_v1` detail noted where relevant), 365-day horizon. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**. The committed scripted-year baseline is dated **committed-artifact** evidence and seed 1 is unprofitable.
 
 ## Technical support (source-verified)
 
-`give_colostrum` exists as a standalone registration with a `colostrum` action and routes to state-derived window logic that changes live neonatal mortality. Minerals are state-derived rather than caller-asserted, copper risk has a read-only `assess_copper_risk` action, Night calving uses dam-side dystocia risk when sire weight is absent, colostrum counters reset across years, and weaned-head accounting feeds sale and NAV. The remaining gap is economic: colostrum feeding posts no ledger and consumes no purchased replacer lot, so the intervention has no direct cost trace. Prior CN-A, CN-B, CN-C, CN-E and CN-F remain closed.
+`give_colostrum` exists as a standalone registration with a `colostrum` action and routes to state-derived window logic (`COLOSTRUM_WINDOW_DAYS = 2`, `resetColostrumForYear`) that changes live neonatal mortality. Minerals are state-derived rather than caller-asserted (`mineralStatus`), copper risk has a read-only `assess_copper_risk` action with `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28`, Night calving uses dam-side dystocia risk when sire weight is absent, colostrum counters reset across years, and weaned-head accounting feeds sale and NAV. The remaining gap is economic: colostrum feeding (`colostrumFollowup`) posts no ledger entry and consumes no purchased colostrum-replacer lot, so the two-day survival intervention has no direct cash trace (CN-D). Prior CN-A/B/C/E/F remain closed.
 
 ## Economic viability (not verifiable from source)
 
@@ -36,5 +36,13 @@ Critical 0; High 0; Medium 1; Low 1. Total open findings: 2.
 
 - **CN-D (Medium):** `give_colostrum` posts no ledger and consumes no purchased replacer lot; the intervention is free in the ledger.
 - **CN-G (Low):** no neonatal counterfactual or profitability floor.
+
+## Now-fixed items (verified closed in current source)
+
+- **CN-A:** `colostrumStatus` uses `COLOSTRUM_WINDOW_DAYS = 2` and `resetColostrumForYear`.
+- **CN-B:** `mineralStatus` derives flags from state; `herdStatus` publishes `minerals`.
+- **CN-C:** `assessCopperRisk` and `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` are live.
+- **CN-E:** `damSideDystociaRisk`/`herdStatus` publishes dam-side risk when sire weight is absent.
+- **CN-F:** weaned-head accounting feeds sale and NAV.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

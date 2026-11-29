@@ -1,37 +1,40 @@
-# Stage 6 — Cost control
+# Stage 6 — Cost control (Lime-and-pH farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Not verifiable**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | observe registry; schema: caller-authored budget figures are assumptions | source-verified |
-| Reachable | Partially functional | * | source-verified |
-| Executed | Partially functional | no single cost tool; Night caller: Night + work-order settlement | source-verified |
-| Effective | Partially functional | Soil-test, lime, spreader/machine/operator, fuel/wear and queued-order costs | source-verified |
-| Observable and recoverable | Partially functional | Observation only; source symbols: observe registry | source-verified |
-| Settled and durable | Partially functional | postLedgerEntry + computeNav; state/invariants: Cash/receivables/NAV | source-verified |
-| Repeatable and economical | Partially functional | Costs settle through ledger and work orders; caller-authored budget figures are treated as assumptions, not proof of return. source-verified. | source-verified |
+- **Public tool/action:** get_field_budget (*) and ledger reads
+- **Registration / availability / phase:** Read-only; caller budget figures are assumptions
+- **Handler → engine mutation:** ledger.ts#postLedgerEntry and observation budget views
+- **Scheduler / Night caller:** Night settlement updates costs/NAV
+- **Persisted state and invariants:** soil-test/lime/spreader/fuel costs persisted in ledger
+- **Observation / alert:** budget view discloses actual vs assumed figures
+- **Ledger / NAV settlement:** all costs post once from state/catalog
+- **Exact source symbols:** engine/ledger.ts#postLedgerEntry; engine/observe.ts#buildObservation
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_field_budget (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | caller-authored budget figures are assumptions | source-verified |
-| Registration entry (exactly one) | observe registry | source-verified |
-| Availability predicate | * | source-verified |
-| Handler | no single cost tool | source-verified |
-| Engine mutation | Soil-test, lime, spreader/machine/operator, fuel/wear and queued-order costs | source-verified |
-| Scheduler / Night caller | Night + work-order settlement | source-verified |
-| Persisted state and invariants | Cash/receivables/NAV | source-verified |
-| Observation / alert | Observation only | source-verified |
-| Ledger / NAV settlement | postLedgerEntry + computeNav | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Costs settle through ledger and work orders; caller-authored budget figures are treated as assumptions, not proof of return. source-verified.
+- **Exposed:** single budget/read registration.
+- **Reachable:** opening state exposes reads.
+- **Executed:** no mutation at this stage.
+- **Effective:** costs traced from persisted state.
+- **Observable and recoverable:** assumptions labeled; actuals disclosed.
+- **Settled and durable:** ledger durable across ticks.
+- **Repeatable and economical:** repeatable; no season run.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

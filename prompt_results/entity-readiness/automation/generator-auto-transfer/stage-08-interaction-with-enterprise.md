@@ -1,25 +1,17 @@
-# Stage 8 — Interaction with the enterprise (`generator_auto_transfer`)
+# Stage 8 — Interaction with the enterprise it serves (`generator_auto_transfer`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| control Night is a strict no-op | automation.ts#runNightAutomations guards; automation-effects.ts early returns | source-verified | pass |
-| downstream seam: `extendedSystems.power` carries generatorKw, fuelL and autoTransfer; ` | automation-effects.ts#applyAutomationEffect generator branch (lines 539-549); power-system.ts#installGenerator / #generatorUsable / #advancePowerNight | source-verified | pass |
-| second field/farm control available | state-scoped effect predicates | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Switch keeps other powered assets alive | `power-system.ts#powerAvailable` (155–164), `generatorUsable` (124–141) | source-verified |
+| Control Night no-op | `automation.ts#runNightAutomations` (384–391, 627–641) | source-verified |
+| Named downstream reads | `automation-effects.ts#autoFeed` (106–118), `#autoMilking` (229–237) | source-verified |
 
 ## Complete trace
 
-- **Control:** A control Night with no asset, no power and no rule leaves fuel and cash unchanged. With the switch installed, a seeded `report_grid_outage` is carried: other serviced assets keep running while fuel burns, and a second field with no switch loses power. [source-verified]
-- **Downstream read:** `extendedSystems.power` carries generatorKw, fuelL and autoTransfer; `powerAvailable` gates every other powered asset and `settlePowerExport` refuses a settlement while the grid is down. [source-verified]
-- **Scoping:** linked assets act only on the linked herd/field; a second herd/field with no release/asset is the control and keeps its state. [source-verified]
-- **Failure transparency:** a failed or unpowered asset records a specific execution reason and notice rather than silently claiming service. [source-verified]
+Control case (no asset/power/rule) leaves state unchanged. The switch's value is that `powerAvailable` can return true during an outage only when `generatorUsable` holds — which includes a serviced switch (135–140) — so other powered automation keeps running. Named downstream comparisons (feeder `inventory −kg`→`feedReserveKg +kg`, milker `missedMilkings:0`/`lastMilkDay`) confirm the real-persisted-delta pattern; the switch acts through the shared power seam rather than minting its own product. A failed/unpowered switch emits a specific reason with an enabling tool. G-F1 means the switch cannot actually fail via wear, weakening this gate. Evidence: source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No independent finding for this stage.

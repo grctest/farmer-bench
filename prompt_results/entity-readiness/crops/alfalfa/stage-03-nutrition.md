@@ -1,48 +1,21 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3 — Nutrition — Fully functional
 
-## Claim under audit
-
-Verify P/K uptake, harvest debit and no automatic N credit.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `apply_fertilizer` / `get_field_status` |
-| Registration + availability predicate | field-work registry |
-| Handler | crop-nutrients.ts#applyCropNutrientUptake:187 / #settleCropNutrientsAtHarvest:336 |
-| Engine mutation | Stand and soil N/P/K mutate |
-| Scheduler / Night caller | Fertilizer work order binds spreader |
-| Persisted state + invariants | Field soil pool; nutrient demand rows |
-| Observation / alert | get_field_status publishes stress |
-| Ledger / NAV settlement | Fertilizer cost posts |
-| Exact source symbols | crop-nutrients.ts:187,336; nutrient-demand.ts#cumulativeBetaUptake:617; alfalfa.json:44,84 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Null N fields preserved at load | alfalfa.json:44,84 | source-verified | PASS |
-| 2 | P/K uptake and harvest debit live | crop-nutrients.ts:187,336; crop-completion.ts:1349 | source-verified | PASS |
-| 3 | No automatic N credit minted for alfalfa | nitrogen_credit_lb_ac null | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Null N fields: no invented N bill | alfalfa.json#nitrogen_*; crop-nutrients.ts#applyCropNutrientUptake | source-verified | Effective | P/K uptake still live. |
+| Harvest export debits P/K | crop-nutrients.ts#settleCropNutrientsAtHarvest | source-verified | Settled | Capped by soil pool. |
+| Wet-ground loss | soil.ts#dailyDenitrificationLossKgHa,#nutrientMassBalance | source-verified | Effective | Source-derived. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 3 verdict: nutrition is coherent with the no-N entity contract.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — P/K move into stand and back to soil; no synthetic N charge — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

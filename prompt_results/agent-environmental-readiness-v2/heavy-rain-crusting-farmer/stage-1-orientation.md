@@ -1,10 +1,15 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (heavy-rain crusting farmer)
 
-Does the agent see recent rain, soil temperature and trafficability before planting? Evidence: **[SRC]**.
+A fixed-seed agent first reads recent rain, soil temperature and trafficability through the observation surface before choosing a planting window.
 
-- `get_field_status` and `get_climate` are exposed through the public tool registry; `get_replant_advice` is published at `tools/registry/observability.ts:2451-2457` with a description that names crusting emergence loss, population vs. trigger and season feasibility. [SRC]
-- Rain/soil state: `observe-alerts.ts:1003,1012,1026` emit crust alerts with `enablingTool: 'get_replant_advice'`, so the discovery path is reachable before the stand is lost. [SRC]
-- Soil access gate: `engine/soil.ts#isTrafficable:630` and `#soilTrafficabilityReason:462` are live and consumed by work-order logic. [SRC]
-- Weather driver: `engine/weather.ts#dailyWeather` produces seeded rain events of crusting intensity (prior fixed-seed probe: seed 1 days 45/135/151/178, max 46 mm). [SRC] + prior [RT]
+## What works
+`get_field_status` and `get_climate` are present in the canonical tool registry; `buildObservation` publishes `rainMmLast24h`, `rainMmLast48h`, `soilTexture`, `pondDepthMm`, `trafficabilityReason`, `seasonPrecipMm` and `seasonAnchorGapMm` (`lat.md/weather.md#Daily weather`, `lat.md/crops.md#Soil`, `src/farmbench/engine/observe-views.ts:1518-1622`). The calibrated Ames anchor and Gamma bands drive `dailyWeather` (`src/farmbench/engine/weather.ts:322-406`), and a seed-1 probe produced 875.6 mm annual rain with 4 days at or above 25 mm — enough crusting-intensity events.
 
-Verdict: **works**. The remaining trap is finding 1 (stale morning `rainMmLast48h`), which can make the *advice* stale though orientation tools themselves are exposed.
+## What is broken or missing for an agent
+The rain accumulators are written only when `completedClock.phase === 'night'` (`src/farmbench/engine/agronomy.ts:1042-1044`). A morning read after a heavy overnight rain therefore shows the previous night's accumulator, not the rain that just fell. There is no field-scoped crust-risk read that publishes the same `crustRain48hMm` window the engine uses at settlement.
+
+## Fix
+Publish a derived `crustRain48hMm` on `FieldObservation` computed by the same window as `cropWeatherStress` (`src/farmbench/engine/crop-zones.ts:1438-1443`), and advance the accumulator each phase or expose the pending day's rain separately.
+
+## Evidence
+[SRC] source-verified; [RT] runtime-probed (seed-1 weather series). No provider invoked, no source or lat.md modified.

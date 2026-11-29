@@ -1,14 +1,14 @@
 # Stage 4 — Decision reach
 
-Verifies advice becomes a feasible irrigation action with all gates.
+Verifies an actionable millimetre target reaches `checkIrrigationFeasibility` and all gates.
 
 | Claim | Evidence | Class |
 |---|---|---|
-| Live registration | `sensorIrrigationAdvice` → `schedule_irrigation` (`tools/registry/crop-animal-expansion.ts:285-320`) | source-verified |
-| Actionable mm | `advisedMm = clamp(round(targetMm − observedMm), 0, MAX_ADVISED_IRRIGATION_MM=50)` (`sensor-irrigation.ts:81-88`) → `createIrrigateWorkOrder({mm: advisedMm})` | source-verified |
-| Feasibility gates | `assertIrrigationOrderGates` applies `checkIrrigationFeasibility` codes (`NO_WATER_RIGHT`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`, `BELOW_WILTING_POINT`) | source-verified |
-| No-advice path | `NO_IRRIGATION_NEEDED` when `advisedMm <= 0`, no work order | source-verified |
-| Hidden moisture not leaked | advice returns noisy reading + multiplier + confidence only | source-verified |
+| Advice derived from noisy read | `engine/sensor-irrigation.ts#sensorIrrigationAdvice:66-95` computes `advisedMm` (capped 50) from `observedMoistureMm` vs 0.75 field capacity | source-verified |
+| Tool exposed | `schedule_irrigation` at `tools/registry/crop-animal-expansion.ts:285-329` returns `NO_IRRIGATION_NEEDED` when advice ≤ 0 | source-verified |
+| Feasibility gates enforced | `:311-319` routes through `assertIrrigationOrderGates` / `createIrrigateWorkOrder` (no-right, burst-pipe, saturated) | source-verified |
+| No hidden truth in result | result carries `advice` (noisy observed value), not `field.soil.waterMm` | source-verified |
+| Work order activation path | gated order is picked up by the scheduler and Night water pass | source-verified |
 
-**Trace:** `schedule_irrigation` → `sensorIrrigationAdvice` → work order → gates → Night `applyIrrigateCompletion` → settlement.
+**Trace:** `schedule_irrigation` → `sensorIrrigationAdvice` → `assertIrrigationOrderGates` → gated `irrigate` work order → Night settlement.
 **Verdict:** PASS.

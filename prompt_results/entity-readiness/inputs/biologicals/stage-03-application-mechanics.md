@@ -1,37 +1,37 @@
-# Stage — Application mechanics (mycorrhizal_inoculant / seed_treatment (2,600¢ / 1,500¢ per acre))
+# Stage 3 — Application mechanics (`mycorrhizal_inoculant / seed_treatment`)
 
-`applySoilAmendment` persists a bounded dated record and publishes uptake 1.12 / 1.05, water 0, N and 120 / 60-day duration. Factors are consumed each tick by Night agronomy and soil-N flux, so the effect reaches real crop/soil state rather than a notice.
+`applySoilAmendment` publishes uptake 1.12 over 120 days and 1.05 over 60 days; both are bounded by the 1.2 combined-uptake cap and reach persisted soil/crop state through live Night agronomy.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Aspect | Source symbol (current) | Evidence class | Status |
 |---|---|---|---|
-| Handler | applySoilAmendment (soil-amendments.ts:142-240) | source-verified | present |
-| Uptake/water factors | amendmentUptakeFactor (:342), amendmentWaterFactor (:358) → agronomy.ts | source-verified | present |
-| N credit per tick | crop-nutrients.ts#amendmentNitrogenCreditPerTick (38-54) → applyNutrientFlux | source-verified | present |
-| Duration record | durationDays/untilYearIndex (:202-203), amendmentEndOrdinal (:112) | source-verified | present |
+| Handler | `applySoilAmendment` (soil-amendments.ts:142-240) | source-verified | present |
+| Uptake factor | `amendmentUptakeFactor` (:342) → agronomy.ts:1253 | source-verified | present |
+| Water factor | both profiles have `waterHoldingUplift: 0` (:49,:59) | source-verified | present (no-op) |
+| N credit | both profiles `nitrogenCreditKgHa: 0` (:50,:60) | source-verified | present (no-op) |
+| Stacking bound | `MAX_AMENDMENT_UPTAKE_FACTOR = 1.2` (:71) caps combined 1.12 × 1.05 | source-verified | present |
+| Duration | `durationDays` 120/60, `untilYearIndex` (:202-203) | source-verified | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `apply_soil_amendment` with `amendmentId`/`amendment_id` alias (registry/soil-amendments.ts:21-47).
-- **Registration/availability:** `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch. Schema is closed via the fallback map.
-- **Handler:** Validates field/id/record cap/cash/duplicate stamp, computes cost with stacking penalty (:148-188).
-- **Engine mutation:** Adds `AmendmentRecord` to `field.amendments`; posts one cash/fertilizer ledger entry (:206-231).
-- **Scheduler/Night:** `amendmentUptakeFactor`/`amendmentWaterFactor` consumed in agronomy; N via `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
-- **Persisted state/invariants:** `untilDay` capped at 730 while `durationDays` holds authored span; `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
-- **Observation:** `get_amendment_status` reports active factor values.
-- **Ledger/NAV:** At-most-once posting; cost = max(1, round(acres×price)) + optional penalty.
+- **Public tool/action:** `apply_soil_amendment`, aliases `amendmentId`/`amendment_id`, phase `M/A/E` (registry/soil-amendments.ts:21-38).
+- **Registration/availability:** single entry; dispatcher validation/normalization at runner/tool-validation.ts:43 and tools/registry-types.ts:357.
+- **Handler:** validates field/id/cap/cash/duplicate/stacking; cost from engine constant (:183-185).
+- **Engine mutation:** appends record with authored duration; posts one balanced ledger pair.
+- **Scheduler/Night caller:** `isActiveAmendment` (:121) bounds each profile; agronomy reads uptake at :1253.
+- **Persisted state/invariants:** `runTick` (tick.ts:80), `assertStateInvariants` (state/invariants.ts:115).
+- **Observation/alert:** `get_amendment_status`, `amendmentAlerts`.
+- **Ledger/NAV:** at-most-once posting; `postLedgerEntry` (ledger.ts:141), `computeNav` (scoring.ts:757).
 
 ## Related findings
 
-- F window (no timing gate).
+F-03 (no window gate), F-04 (alert enabling-tool name), F-05 (duplicate N helper, latent).
 
-## Resolved / now-fixed since prior audit
+## Resolved / now-fixed
 
-**Confirmed live (source-verified pass):** `recordPrepaidAmendment` (soil-amendments.ts:303-339) lets a treated seed lot carry its biological into planting without a second charge, and shares the same `durationDays` window logic. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+None newly resolved; the 1.2 cap is confirmed live and bounds stacking.
 
 ## Evidence class note
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+All claims **source-verified**; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

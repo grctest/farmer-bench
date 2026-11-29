@@ -1,42 +1,27 @@
-# Stage 3: Pricing and settlement math — `term loan`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 3 — Pricing and settlement math
 
-Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label.
-## Gate classification
+**Entity:** `term loan` · **Verdict: Partial (TL-03 resolved; TL-06 open)**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | partial | source-verified | See trace/evidence matrix. |
-| Reachable | partial | source-verified | See trace/evidence matrix. |
-| Executed | partial | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** TL-03, TL-06.
-## Complete trace
+## Full trace
+| Trace element | Source symbol / location | Class |
+|---|---|---|
+| Public tool / action | `borrow_operating_line` (`tools/registry/finance.ts:265`), `refinance_loan` (`:451`) | source-verified |
+| Handler | integer check (`:270-277`), refinance fee (`:472-488`) | source-verified |
+| Engine mutation | `finance.ts#borrowOperatingLine:233-269` cash/debt pair | source-verified |
+| Engine validation | `ToolInputError` for non-integer (`finance.ts:238-240`) | source-verified |
+| Ledger / invariant | `ledger.ts#validateEntries:416`; refinance interest/term_loan pair (`tools/finance.ts:512-528`) | source-verified |
 
-| Dimension | Current-source detail |
-|---|---|
-| Public tool / action + schema | Settlement/exercise tools; no caller price or premium accepted. |
-| Registration and availability predicate | Pricing helpers are engine-authoritative and bounded. |
-| Handler | `creditDecision`, `indemnityCents`, `settleOptionPosition`, `optionPremiumCentsPerUnit` from persisted state. |
-| Engine mutation | Integer-cent cash legs; no caller-supplied rate/premium/posting. |
-| Scheduler / Night caller | Night settlement calls the same helpers. |
-| Persisted state and invariants | Balanced ledger; safe-integer amounts enforced at `ledger.ts#validateEntries:398-415`. |
-| Observation / alert | Quote basis disclosed. |
-| Ledger / NAV settlement | Cash and liabilities post once. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Principal/rate/repayment from state | `credit.ts#creditRateBps:677`; `finance.ts#issueTermLoan` | source-verified | Effective | PASS |
+| Fractional amount cannot reach ledger as TypeError | `finance.ts:238`; `tools/finance.ts:271` | source-verified | Executed | PASS (TL-03 resolved) |
+| Refinance fee capitalised once, no cash leg | `tools/finance.ts:472-528` | source-verified | Settled | PARTIAL (TL-06) |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Identity/terms for `term loan` | source-verified | `term loan` is a collateral-backed amortising obligation whose terms come from `issueTermLoan`, `refinance_loan` and `creditDecision`; covenants live in `lender.ts#LENDER_COVENANTS` with `COVENANT_CHECK_DAY = 306`. | present |
-| Opening/pricing/night for `term loan` | source-verified | `issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock. Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label. `finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward. | present |
-| Observation for `term loan` | source-verified | `get_credit_status` and `buildObservation` disclose principal, rate, next payment, collateral and enabling tool. | present |
-| Integer-cent settlement from persisted state | source-verified | engine/ledger.ts#validateEntries:398-415; engine/credit.ts#creditDecision; engine/insurance-engine.ts#indemnityCents; engine/options.ts#settleOptionPosition | present (see findings) |
-## Stage verdict
+**Gates:** Exposed/Reachable/Executed/Effective PASS; Settled PARTIAL.
 
-**Partially functional** — technical support and economics reported separately; no runtime-success claim.
+**Findings:** TL-06 (Low) open; TL-03 (was Medium) **resolved**.
+
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

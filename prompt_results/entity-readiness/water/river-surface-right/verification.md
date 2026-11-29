@@ -1,30 +1,41 @@
-# Verification — river surface right
+# Verification — River surface right (`river_surface_right`) — current-source re-audit
 
-## Frame
+## Method
 
-Seed **7**, ruleset `standard`, default opening (irrigable field, cash, no right), horizon 365 days / 1460 ticks. Source-only: no `bun test`, check chain, dispatcher probe or live provider. Runtime **not re-probed**; economics **not verifiable**.
+Direct reads of `src/farmbench/**` and the two relevant `lat.md/` design docs; no `bun test`, full check chain, live model provider or fixed-seed public-dispatcher probe (no operator authorization). Prior reports were consulted only for finding IDs and probe ideas, never for current status.
 
-## Evidence classes
+Seed **7**, ruleset `standard`, opening: default farm with irrigable fields and cash, horizon **365 days / 1,460 ticks**. Evidence labels: **source-verified** = direct `src/farmbench/**` read; **committed-artifact** = `lat.md/**`, `README.md`, `CHANGELOG.md`; **runtime-probed** = none (no dispatcher probe authorized); **historical** = prior audit folders. No `bun test`, check chain or model provider was run. Runtime **not re-probed**; economic viability is therefore **Not verifiable**.
 
-| Class | Instances |
-|---|---|
-| source-verified | All stage matrices, findings, symbol citations |
-| committed-artifact | `lat.md/land-water.md`, `lat.md/catalog-domains.md` (context only) |
-| runtime-probed | None |
-| historical | Prompt's "no production caller" claims — used only for now-fixed list |
+## Claim re-verification
 
-## Source symbols read
+| ID | Severity | Claim | Result | Evidence class |
+|---|---|---|---|---|
+| WF-01 | High | Caller-understated acres buy a full-field right at a discounted price | reproduced | source-verified |
+| WF-02 | Medium | Setback gate is live but its three distance inputs have no producer | reproduced | source-verified |
+| WF-03 | Medium | Missing or expired right at irrigation completion silently no-ops | reproduced | source-verified |
+| WF-04 | Medium | Null source recommendation has no reason or enabling tool | reproduced | source-verified |
+| WF-05 | Medium | `get_water_status` omits winterisation and burst state | reproduced | source-verified |
+| WF-06 | Low | Energy tariff is locked into the right at purchase | reproduced | source-verified |
+| WF-07 | Low | Reclaimed-water drought branch is unreachable in the shipped catalog | reproduced | source-verified |
+| WF-08 | Low | Advisory-helper and dead-helper prose is stale | reproduced | source-verified |
+| WF-09 | Low | Drainage status hardcodes slope while settlement uses field slope | reproduced | source-verified |
+| WF-10 | Verdict-level | Economic viability is not verifiable without an authorized probe | reproduced | source-verified |
 
-`catalog/data/water/water.json`, `catalog/water.ts` (`loadWaterCatalog`, `parseWaterCatalog`, `waterSourceById`, `waterSourceReliableFlowLpm`, `waterSourceDroughtAvailability`, `waterSourceCostCents`, `waterSourceDailyCapacityLpm`, `selectWaterSource`), `engine/water-rights.ts` (`permitId`, `acquireWaterRight`, `wellCapacityMm`, `checkIrrigationFeasibility`, `irrigationVolumeLitres`, `irrigationEnergyCostCents`, `irrigationStageWeight`, `frostPlantingGate`, `frostProtectionOutcome`, `winterisationStatus`, `applyWinteriseCompletion`, `burstPipeOutcome`, `pipeBurstIrrigationGate`, `fieldWaterSetbackCheck`, `fieldWaterBudgetView`, `applyIrrigateCompletion`), `engine/water-operations.ts#advanceWaterOpsNight`, `engine/tile-drainage.ts`, `tools/registry/water.ts`, `tools/registry/water-operations.ts`, `tools/registry/infrastructure.ts`, `engine/labor-system.ts:699`, `engine/scoring.ts`, `engine/state/invariants-*.ts`.
+## Previously claimed gaps that no longer reproduce
 
-## Gap re-verification summary
+| ID | Claim | Result | Evidence class |
+|---|---|---|---|
+| RESOLVED-1 | `PIPE_BURST_ACTIVE` is an upfront feasibility rejection | resolved — not re-raised | source-verified |
+| RESOLVED-2 | `frostGuardActiveOn` is the canonical live guard predicate | resolved — not re-raised | source-verified |
+| RESOLVED-3 | `fieldWaterBudgetView` is a live advisory status reader | resolved — not re-raised | source-verified |
+| RESOLVED-4 | `applyWinteriseCompletion` is wired at completion | resolved — not re-raised | source-verified |
+| RESOLVED-5 | Capacity clamp is disclosed, not silent | resolved — not re-raised | source-verified |
+| RESOLVED-6 | Caller tariff and capacity overrides are guarded | resolved — not re-raised | source-verified |
 
-| Prompt-claimed gap | Current source | Disposition |
-|---|---|---|
-| `fieldWaterBudgetView` no caller | live at `observability.ts:566` | **resolved** |
-| `frostGuardActiveOn` no caller | live in water operations | **resolved** |
-| Burst gate in feasibility | only at completion | **open RS-01** |
-| Status discloses winterisation/burst | primary tool omits them | **open RS-02** |
-| Tariff live | locked at purchase | **open RS-03** |
+## Source symbols checked
 
-No source, test, config, `lat.md`, prompt or reference artifact was modified.
+`catalog/water.ts#loadWaterCatalog/#parseWaterCatalog/#waterSourceById/#waterSourceReliableFlowLpm/#waterSourceDroughtAvailability/#waterSourceCostCents/#waterSourceDailyCapacityLpm/#selectWaterSource`; `engine/water-rights.ts#ensureFieldWater/#acquireWaterRight/#wellCapacityMm/#droughtSeverityForState/#checkIrrigationFeasibility/#irrigationVolumeLitres/#irrigationEnergyKwh/#irrigationEnergyCostCents/#IRRIGATION_STAGE_WEIGHTS/#irrigationStageWeight/#irrigationWindowAdvice/#pivotUniformityFactor/#winterisationStatus/#burstPipeOutcome/#applyBurstToField/#burstActive/#clearBurstFromField/#pipeBurstIrrigationGate/#applyWinteriseCompletion/#frostPlantingGate/#frostProtectionOutcome/#fieldWaterSetbackCheck/#applyIrrigateCompletion/#frostGuardActiveOn/#fieldWaterBudgetView`; `tools/registry/water.ts#get_water_status/#buy_water_right`; `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`; `tools/registry/infrastructure.ts#get_winterisation_status/#repair_burst_pipe/#get_drainage_status`; `engine/scoring.ts#sensorCapitalCents/#waterRightCapitalCents`.
+
+## What source reads can and cannot prove
+
+Source reads prove pricing formulas, gate structure, single-posting paths and the presence/absence of callers. They cannot prove that a dispatcher path succeeds at runtime, that a 365-day season reaches terminal state, or that this entity is profitable. Those claims remain **not re-probed** and economic viability remains **Not verifiable**.

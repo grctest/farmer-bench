@@ -1,32 +1,9 @@
-# Stage 10 — Failure modes and recovery (fence)
+# Stage 10 — Failure modes and recovery (`fence`)
 
-**Intent.** Every guard rejects specifically and non-destructively, leaving an actionable path; no path mints condition or cash.
+**Verdict: Partially functional.** Evidence **source-verified**; runtime not re-probed.
 
-## Enumerated guards (source-verified)
+**Evidence matrix**: overdue inspection → Night draw + repeated due notice: Partial (FEN-05). Failed asset → kind notices + field/pasture block + theft uplift: Pass (FEN-04 limits disclosure). Blocked work → structured gate with repair tool: Pass. Theft loss → live at Night: Pass. Storm damage → no live caller: Fail (FEN-01). Flood exposure → live, protection refuses id: Partial (FEN-03). Duplicate repair → `NO_REPAIR_NEEDED`/`NO_CONSTRUCT_REMAINING`: Pass.
 
-| Guard | Rejection / effect | Recovery path (enabling tool) | Status |
-|---|---|---|---|
-| Overdue uninspected | `INFRASTRUCTURE_INSPECTION_DUE` notice + Night failure risk | `inspect_infrastructure_asset` (status tool; notice map gap F-04) | Partial |
-| Failed asset | `INFRASTRUCTURE_FAILED` + kind-specific notice, service derate | `repair_infrastructure_asset` (mapped for `INFRASTRUCTURE_FAILED`) | Partial (F-04 for kind code) |
-| Blocked field | `PASTURE_ASSET_FAILED` (housing), field-work gate, scheduler `WORK_ORDER_PAUSED` generic reason | `repair_infrastructure_asset` (scheduler says `advance_one_day` — F-03) | Partial |
-| Lost housing/storage capacity | Not applicable — fence has no barn/bin link (`structureProvidesService`/`failedStorageSpoilageFactor` scope only barn/bin/silo) | N/A | Pass (N/A) |
-| Raised spoilage | Not applicable to a fence | N/A | Pass (N/A) |
-| Storm damage at cap | No live storm caller for assets (F-02); flood capped at 15 and live | `protect_flood_assets` (but rejects asset ids — F-05) | Partial |
-| Lien-blocked sale | Sale-side lien gate is independent of this asset; no fence-specific path | `release_lien` (mapped) | Pass |
+**Complete trace**: inspect/repair/protect/status + work-order tools with M/A/E or `*` gates → all rejections are coded and non-destructive (`VALIDATION_ERROR`, `UNKNOWN_ID`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`, `UNKNOWN_ASSET`, `NO_FLOOD`) → successful recovery restores condition/failure/service and deters theft; rejected repair mints neither condition nor cash because the helper no-ops when `applied === false` → Night failure/pauses/theft/observation as in stages 3-8 → invariants at night close → NAV restored once. Exact symbols: `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `infrastructureFieldGate`, `theftExposureFactor`, `protectAssetsFromFlood`.
 
-## Non-destructive checks
-
-- Rejected repair (`NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`) returns the original `state` object (`infrastructure.ts` lines 242-310).
-- A failed construct job (`built.applied === false`) grants no condition (`applyInfrastructureConstruction` lines 582-593).
-- Registration duplicate/unknown kind/cash shortfall all return before any ledger write (`addInfrastructureAsset` lines 253-265; handler lines 114-131).
-- `protectsAssetsFromFlood` is idempotent per asset (`floodProtected` guard, lines 1106-1116).
-
-## Evidence matrix
-
-| Claim | Symbol | Evidence | Status |
-|---|---|---|---|
-| Non-destructive rejections | `infrastructure.ts` repair tool | source-verified | Pass |
-| Actionable enabling tools | status tool + notice map + housing gate | source-verified | Partial (F-03/F-04) |
-| Flood protection gap | `infrastructure.ts` knownIds | source-verified | F-05 |
-
-**Findings:** F-03, F-04, F-05 affect disclosure/recovery quality; no money-mint or state-corruption path is source-verified. **Regression:** positive — each guard returns a named code and the correct enabling tool; negative — a rejected repair leaves cash/condition unchanged and a replayed protection call posts no second sandbag charge.
+**Findings**: FEN-01, FEN-03, FEN-04, FEN-05 open.

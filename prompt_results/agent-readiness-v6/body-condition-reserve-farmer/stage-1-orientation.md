@@ -1,43 +1,43 @@
-# Stage 1: Orientation — body-condition and reserve farmer
+# Stage 1: Orientation — body-condition-reserve-farmer
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium BC-02 for standard-detail tier visibility.
+Partially functional (Medium BC-02)
 
-## Scope
+## Scope and gates
 
-`get_herd_status`, `get_observation`, `track_condition mode=start|stop`: condition, history, trend, reserve days, quality, freeze state and next actions.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single herd-status/track-condition registrations | source-verified |
-| Reachable | Herd prerequisite; active livestock domains | source-verified |
-| Executed | `herdStatus` builds condition/reserve/alerts | source-verified |
-| Effective | `conditionScore`, `bcsTrend`, `reserves`, freeze fraction published | source-verified |
-| Observable | Alerts carry enabling tools (`manage_livestock`, `give_colostrum`) | source-verified |
-| Settled | Read-only | source-verified |
-| Repeatable | Stable | source-verified |
+| Exposed | `get_herd_status`/`get_observation`/`track_condition` registrations | source-verified |
+| Reachable | Herd prerequisites, animal-care/forage domains | source-verified |
+| Executed | Status handler reaches real read | source-verified |
+| Effective | Condition/history/trend/cover/freeze published; tiers hidden in standard | source-verified |
+| Observable | Key readouts present; worst tier absent (BC-02) | source-verified |
+| Settled | Read-only stage | source-verified |
+| Repeatable | Trend year-aware | source-verified |
+
+## Trace (source-verified)
+
+Condition, history, trend, reserve days, quality, freeze state and next actions are discoverable, but worst hunger/thirst tier and affected-head counts are only present in realism per-head detail (BC-02). `feed_livestock` enabling tool is gone (BC-01 closed).
 
 ## Positive path
 
-An agent sees condition score, trend, reserve cover, freeze state and the next enabling tool.
+A watched herd shows BCS trend and cover days in `get_herd_status`.
 
 ## Negative / guard path
 
-**BC-02:** the standard-detail read has no worst hunger/thirst tier or affected-head count; those appear only in realism cohort detail.
+A short standard herd shows no worst-tier or affected-head view (BC-02).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/foundation.ts#herdStatus#foundationToolEntries
-- src/farmbench/engine/livestock-depth.ts#bodyConditionScore#bcsTrend
-- src/farmbench/engine/livestock-reserves.ts#reserveQualityReport#reserveCoverageDays
+- `tools/registry/foundation.ts#herdStatus`
+- `engine/livestock-reserves.ts#hungerTierForShare#thirstTierForShare`
+- `engine/observe.ts#buildObservation`
+
+## Stage finding
+
+**BC-02 (Medium):** worst-tier/affected-head view missing in standard.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **BC-02 (Medium):** tier visibility gated behind realism detail.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

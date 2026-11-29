@@ -1,31 +1,40 @@
-# Verification — CRP
+# Verification — CRP re-run
 
-## Frame
+## Method
 
-Seed **7**, ruleset `standard`, default opening (held program-eligible parcel, no enrollment), horizon 365 days / 1460 ticks. Source-only: no `bun test`, check chain, dispatcher probe or live provider. Runtime **not re-probed**; economics **not verifiable**.
+1. Read the design map first: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; focused on `information-programs.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `entity-readiness-implementation.md`, `plan-prompts.md`.
+2. Re-derived reality from current `src/farmbench/**` by direct reads; followed `TOOL_REGISTRY` (`tools/registry.ts:130-205,636-640`), `providerVisibleTools`/`availableToolsForState` (`:715-741`), handler → engine mutation → Night composer → observation → ledger/scoring → invariants.
+3. Searched every named helper for callers: `crpEnrollmentEffects` (caller `leases.ts:1739`), `allocateExtendedPrograms` (no tool caller), `evaluateExtendedProgram` (`programs.ts:320,487`), `fsaEligibility` (`programs.ts:663`, `observe.ts:1292`), `postFsaArcPlc` (`finance/lending-night.ts:127`), `crpRentalNight` (`finance-system.ts:137`).
 
-## Evidence classes
+## Evidence ledger
 
-| Class | Instances |
-|---|---|
-| source-verified | All stage matrices, findings, symbol citations |
-| committed-artifact | `lat.md/information-programs.md`, README, CHANGELOG (context only) |
-| runtime-probed | None |
-| historical | Prompt's "no CRP payment / no production caller" claims — used only for now-fixed list |
-
-## Source symbols read
-
-`tools/registry/programs.ts#apply_grant:266-290`, `tools/registry/leases.ts#enroll_crp:1614-1727` / `#unenroll_crp:1733`, `CRP_PAYMENT_CENTS_PER_ACRE:69`, `engine/programs.ts` (`crpEnrollmentEffects:513`, `programStackingConflict`, constants), `engine/finance/transfers-night.ts#crpRentalNight:285-414`, `engine/calibrated-finance.ts#crpAnnualPaymentCents:366-392`, `CRP_PAYMENT_DAY:372`, `tools/registry/observe.ts#get_programs:1217-1315`, `engine/scoring.ts`, `engine/state/invariants-*.ts`.
-
-## Gap re-verification summary
-
-| Prompt-claimed gap | Current source | Disposition |
+| Claim | Label | Source |
 |---|---|---|
-| `crpEnrollmentEffects` no caller | live at `leases.ts:1719` | **resolved** |
-| No CRP payment at Night | calibrated once-yearly sweep live | **resolved** |
-| `apply_grant crp` unsupported | intentional routing to `enroll_crp` | verified, not a defect |
-| Enrollment quote matches settlement | provisional 15,000¢/acre vs calibrated | **open CR-01** |
-| FSA acreage/deadline gates | absent on CRP path | **open CR-02** |
-| Payment timing disclosed | FSA deadlines only | **open CR-03** |
+| `apply_grant` CRP redirect and eligible parcels | source-verified | `tools/registry/programs.ts:266-290` |
+| `enroll_crp` gates, stacking and `crpEnrollmentEffects` caller | source-verified | `tools/registry/leases.ts:1634-1747` |
+| Provisional 15,000¢ quote | source-verified | `leases.ts:69,1738` |
+| Calibrated 24,500–29,000¢ band, cap, payment day | source-verified | `engine/calibrated-finance.ts:335-343,363-395` |
+| Night rental, once-guard, breach fine/clawback | source-verified | `engine/finance/transfers-night.ts:282-429`; `engine/finance-system.ts:137` |
+| `postFsaArcPlc` filters ARC/PLC only | source-verified | `engine/programs.ts:1219-1225`; `finance/lending-night.ts:127` |
+| FSA deadline constants live on ARC/PLC path | source-verified | `programs.ts:118-123,673-674,663,1241-1266` |
+| `get_programs` CRP read-out | source-verified | `observe.ts:1342-1375` |
+| Catalog `program_eligible` on `crp_ready_strip_35` | source-verified | `catalog/data/parcels.json:52-56` |
+| Design intent and prior claims | committed-artifact | `lat.md/information-programs.md:25-32,69-75`; `lat.md/plan-prompts.md:63`; README/CHANGELOG |
+| Prior audit claims | historical | pre-existing `prompt_results/.../crp/` (fully rewritten) |
+| Dispatcher success / failure / cash at payment day | runtime-probed | **none — not authorized** |
 
-No source, test, config, `lat.md`, prompt or reference artifact was modified.
+## Reconciliation of claimed gaps
+
+| Prior claim | Current status |
+|---|---|
+| `crpEnrollmentEffects` has no production caller | RESOLVED (`leases.ts:1739`) |
+| No CRP payment at Night | RESOLVED (`crpRentalNight`) |
+| `postFsaArcPlc` pays CRP | RESOLVED (ARC/PLC filter only) |
+| `get_programs` omits CRP payment day | RESOLVED for enrolled state; residual CR-04 |
+| Doc claims `allocateExtendedPrograms` routes through CRP helper | NOT REPRODUCED; stale inverse claim is CR-05 |
+| Enrollment quote under-pays vs settlement | CONFIRMED (CR-01) |
+| No FSA-style acreage gates for CRP | CONFIRMED (CR-02) |
+
+## Boundary
+
+No source, test, config, `lat.md/`, prompt, golden or reference artifact was modified. No `bun test`, check chain, live provider, or public-dispatcher probe was run. All arithmetic is source-derived; no runtime success is claimed.

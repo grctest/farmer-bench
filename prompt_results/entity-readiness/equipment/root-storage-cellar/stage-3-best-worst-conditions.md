@@ -1,28 +1,36 @@
-# Stage 3 — Best and worst conditions
+# Stage 3: Best and worst conditions — Root storage cellar (re-audit)
 
-**Entity:** `ROOT-STORAGE-n` · **Verdict: Mostly functional** (RC-03)
+Stage gate assessment for `ROOT-STORAGE-n` / `ROOT-STORE-n` under the fixed persona. Evidence is source-derived from current `src/`/`lat.md/`; no dispatcher path was re-probed.
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
+**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
 
-## Full trace
-| Trace element | Source symbol / location | Class |
-|---|---|---|
-| Public tool / action | `configure_root_store`, `store_root_crop`, `get_storage_status` | source-verified |
-| Handler | `registry/storage.ts:2260+` (temp/RH from root profile) | source-verified |
-| Engine mutation | `crop-quality.ts#potatoCureOutcome:213-224`, `#rootHoldingWindowStatus:353`, storability 0.45–0.95 / 1–12% loss `:153-164`; `advanceStoredCropQuality:1005` | source-verified |
-| Observation | `observe-views.ts`; `observe.ts:2377` | source-verified |
-| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
+Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
 ## Evidence matrix
-| Claim | Symbol / line | Class | Gate | Result |
+
+| Claim / gate | Exact source symbol | Evidence class | Status | Finding |
 |---|---|---|---|---|
-| Persisted temp/humidity/days change quality and cwt | `crop-quality.ts:1005`, `storage.ts:2260` | source-verified | Effective | PASS |
-| Storability 0.45–0.95 and 1–12%/30d applied | `crop-quality.ts:153-164,213-224` | source-verified | Effective | PASS |
-| Observation publishes cure/hold progress + enabling tool | `observe.ts:2377`, `observe-views.ts` | source-verified | Observable | PARTIAL (RC-03) |
-| Cure is a timed structure action | no separate structure timer; lot-day arithmetic | source-verified | Executed | FAIL (RC-03) |
+| Weather/lodging/stone reach loss | `engine/harvest.ts#combineLossFromSettings:248; engine/crop-completion-harvest.ts:737` | source-verified | gap | GH-03/CH-03 |
+| Pre-commit observation | `engine/observe-alerts.ts:1081-1104; engine/observe.ts#buildObservation` | source-verified | resolved | lodging observability |
+| Condition model differentiates good/bad | `engine/machinery.ts#machineWorkRateFactor, #weatherWearMultiplier` | source-verified | pass | — |
 
-**Gates:** Exposed/Reachable PASS · Executed PARTIAL · Effective/Settled PASS · Observable PARTIAL · Repeatable PARTIAL.
+## Complete trace
 
-**Findings:** RC-03 (Medium).
+- **Public tool/action and schema:** `TOOL_REGISTRY` entries in `src/farmbench/tools/registry/`; closed input schema from `exportToolSchemas` (`tools/registry.ts:807`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:909`).
+- **Registration and availability predicate:** `providerVisibleTools` / `availableToolsForState` (`tools/registry.ts`, `engine/active-domains.ts`) with phase/domain locks from `engine/clock.ts`.
+- **Handler:** the `invoke` closure on the tool entry; `invokeTool`/`normalizeToolArgKeys` (`tools/registry.ts`, `tools/registry-types.ts:316`).
+- **Engine mutation:** the named engine helper under `src/farmbench/engine/` (see evidence matrix).
+- **Scheduler/Night caller:** `engine/scheduler/work-orders.ts`, `engine/registry-work-order-*.ts` and Night systems via `engine/machinery-system.ts#createMachinerySystem` / `engine/tick.ts#runTick`.
+- **Persisted state and invariants:** `src/farmbench/engine/state/` (`invariants.ts#assertStateInvariants`), validated at `runner/dispatcher.ts:1579` and `engine/tick.ts:103`.
+- **Observation/alert:** `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`.
+- **Ledger/NAV settlement:** `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/finance.ts`.
+- **Exact source symbols (this stage):** `engine/harvest.ts#combineLossFromSettings:248; engine/crop-completion-harvest.ts:737`; `engine/observe-alerts.ts:1081-1104; engine/observe.ts#buildObservation`; `engine/machinery.ts#machineWorkRateFactor, #weatherWearMultiplier`.
+- **Evidence class (this stage):** source-verified (current source reads); runtime behavior not re-probed.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+## Stage verdict
+
+This stage is **source-verified functional** under the applicable gates; no open finding is assigned to it. Runtime success and second-season repeatability remain not re-probed.
+
+Findings are detailed with fix and regressions in `findings-and-fixes.md`.

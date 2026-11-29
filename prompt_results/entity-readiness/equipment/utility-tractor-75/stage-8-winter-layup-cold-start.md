@@ -5,28 +5,29 @@ Gate classification: **Fully functional**.
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: lay-up cost 8,500¢ | `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS:1496` |
-| source-verified: `applyMachineLayUp` runs at Night in all rulesets | `engine/machinery-system.ts:520-529` |
-| source-verified: cold-start risk 0.25 with summer diesel in freeze | `engine/machinery.ts#coldStartFailureRisk:1307` |
-| source-verified: cold exposure up to 8%/night, ≤6 exposures | `engine/machinery.ts#machineColdExposureLossPct:1331` |
+| --- | --- |
+| source-verified: `lay_up_machine` posts 8,500¢ | `machinery-system.ts#MACHINE_LAY_UP_COST_CENTS:1496`; `machinery-logistics.ts:1117` |
+| source-verified: `applyMachineLayUp` invoked at Night | `machinery-system.ts:1619-1624` |
+| source-verified: `coldStartFailureRisk = 0.25` with summer diesel in freeze | `machinery.ts#coldStartFailureRisk:1307` |
+| source-verified: `machineColdExposureLossPct` up to 8%/night, ≤6 exposures/yr | `machinery.ts#machineColdExposureLossPct:1331` |
+| source-verified: `applyMachineOdometer` unconditional night pass (F-EQ-02 resolved) | `machinery-system.ts:525,1501`; `lat.md/machinery-labor.md:61` |
 
 ## Full implementation trace
 
-**Public tool/action.** `lay_up_machine`, `refuel` (winter grade), `get_machinery_status`.
+**Public tool/action.** `lay_up_machine` (`machinery-logistics.ts:1117`), `unlay_machine`.
 
-**Registration/availability.** Lay-up is phase-gated and posts the published cost once per request; winter diesel can be requested even with a full tank by swapping the load.
+**Registration/availability.** Lay-up tool provider-visible; sets `layUpRequested` for the standard-night pass.
 
-**Handler → engine mutation.** `lay_up_machine` sets `layUpRequested`; the Night machinery pass calls `applyMachineLayUp` (with `applyMachineOdometer` and `applyMachineColdExposure`) unconditionally, charging `MACHINE_LAY_UP_COST_CENTS`. `coldStartFailureRisk` returns 0.25 for summer diesel in a freeze, and `machineColdExposureLossPct` caps loss at 8% per night for at most 6 exposures a year. These consume persisted diesel grade, freeze and exposure state, not a notice string.
+**Handler → engine mutation.** Night pass posts 8,500¢ and stamps lay-up; cold exposure consumes persisted condition via `withRecomputedResale` (`entity-readiness-implementation.md:43`).
 
-**Scheduler/Night.** Night pass at `machinery-system.ts:520-529` is live in `standard` (the prior doc drift is fixed; see F-EQ-02 in `findings-and-fixes.md`).
+**Scheduler/Night.** `createMachinerySystem` night pass applies lay-up and odometer in every ruleset (`machinery-system.ts:525`).
 
-**Persisted state/invariants.** Lay-up stamp, diesel grade, exposure count and condition persist.
+**Persisted state/invariants.** Lay-up stamp, condition, exposure count persist.
 
-**Observation/alert.** Status exposes cold-start risk; notices name `refuel` / `lay_up_machine`.
+**Observation/alert.** Status and cold-start alerts disclose risk.
 
-**Ledger/NAV/settlement.** Lay-up cash posts once; exposure loss changes condition/resale from state.
+**Ledger/NAV/settlement.** One balanced 8,500¢ posting; condition loss reaches NAV basis once.
 
 ## Conclusion
 
-Lay-up and cold-start mechanics are wired and state-derived. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Lay-up and cold exposure consume persisted state; F-EQ-02 is resolved. Evidence class: **source-verified**; no dispatcher probe.

@@ -1,27 +1,31 @@
-# Stage 08 — Failure modes and recovery
+# Stage 8 — Failure modes and recovery — collateral and lien
 
-Verify insufficient cash, ineligible collateral, covenant breach, duplicate settlement and blocked sale are safe. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Functional**. Ineligible collateral, duplicate pledge, missing payoff for release and blocked sales each return specific codes without posting cash. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Failure | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Ineligible collateral | `VALIDATION_ERROR` / no value resolved | source-verified | safe |
-| Covenant breach | day-306 default; cure path | source-verified | recoverable |
-| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | source-verified | safe |
-| Payoff/release | `pay_off_lien` -> payoff artifact -> `release_lien` | source-verified | recoverable |
-| No mint | rejected pledge/release posts no cash | source-verified | safe |
+| Unknown collateral | source-verified | `pledge_collateral` `UNKNOWN_COLLATERAL` | specific |
+| Duplicate pledge | source-verified | `alreadyPledged` flag + idempotent recorder | safe |
+| Release without payoff | source-verified | `recordLienRelease` payoff check | specific |
+| Blocked sale | source-verified | `SALE_REQUIRES_LIEN_RELEASE` | specific |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: rejection codes
-- **Reachable**: guards reachable
-- **Executed**: synchronous
-- **Effective**: no mutation on reject
-- **Observable**: enabling tools named
-- **Settled / durable**: no mint
-- **Repeatable**: cure/release succeeds
+| Gate | Trace |
+|---|---|
+| Public tool/action | `pledge_collateral`, `release_lien`, `pay_off_lien`, sale tools |
+| Exact schema | canonical keys admitted; alias gap (LIEN-04) |
+| Registration / availability | finance domain |
+| Handler | state-derived validation |
+| Engine mutation | no mutation on rejection |
+| Scheduler/Night caller | n/a |
+| Persisted state / invariants | marker prefixes |
+| Observation / alert | rejection codes/reasons |
+| Ledger / NAV settlement | no post on rejection |
+| Exact source symbols | `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Fully functional. Finding: none.
+## Findings raised here
+None beyond LIEN-04 (alias tools cannot express the keys their handler reads).

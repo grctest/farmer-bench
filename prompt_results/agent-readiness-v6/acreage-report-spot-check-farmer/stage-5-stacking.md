@@ -1,26 +1,17 @@
-# Stage 5: stacking
+# Stage 5: stacking (acreage-report spot-check, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Functional (source-only). Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Conflicts enforced on normalized program keys | `apply_grant` | `programStackingConflict`/`programStackingAllowed` live | rejects conflict | n/a | applications seam | conflict reason | n/a | programs.ts | source-verified |
-| Bookkeeping keys excluded | `apply_grant` | `normalizeProgramId` filters prefixes | guarded | n/a | n/a | n/a | n/a | programs.ts#normalizeProgramId | source-verified |
-| ARC vs PLC and CRP/EQIP conflicts | `apply_grant` | conflict set live | partial mutation guarded | n/a | n/a | n/a | n/a | programs.ts#programStackingConflict | source-verified |
-| Duplicate elections rejected without funds change | `apply_grant` | dedup by key | no mutation on reject | n/a | no program invariant | n/a | n/a | A-02 | source-verified |
+| Gate | Symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `apply_grant`, ARC/PLC election | `tools/registry/programs.ts#programsToolEntries` | M/A/E | source-verified |
+| Effective | `normalizeProgramId`, `programStackingConflict`, `programStackingAllowed` | `engine/programs.ts` | normalized ARC/PLC/CRP/EQIP keys; bookkeeping prefix filtering | source-verified |
+| Recoverable | duplicate/conflicting election | handler returns refusal without mutating applications/funds | non-destructive | source-verified |
 
-## Complete source trace
+## Trace
 
-`apply_grant` normalizes program ids, filters bookkeeping prefixes and enforces `programStackingConflict`/`programStackingAllowed` across ARC/PLC and CRP/EQIP keys; duplicate elections are rejected without mutating applications or funds. The conflict gate is live and symmetric. The only structural caveat is the missing program-state invariant (A-02) that would catch a corrupt key at a phase boundary.
+`apply_grant` normalizes programme keys and calls `programStackingConflict`/`programStackingAllowed`, rejecting same-program duplicates, ARC-versus-PLC conflicts and CRP/EQIP conflicts while excluding bookkeeping keys from the conflict check. Rejection leaves applications and funds unchanged, giving a recoverable correction path. Note A-01 remains at this stage: the deadline authority used to accept or reject the election is dual (day 30 vs calibrated window).
 
-## Stage findings
-
-- A-02: no dedicated program-state invariant (recorded here and at stage 2).
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [A-01](../findings-and-fixes.md#a-01--two-fsa-deadline-authorities-are-published-and-both-are-accepted-by-the-handler).

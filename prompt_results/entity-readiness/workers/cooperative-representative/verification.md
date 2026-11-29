@@ -1,33 +1,33 @@
-# Verification — Prairie Growers Co-op representative (source-first re-audit)
+# Verification — Cooperative representative
+
+## Method
+
+Source-first re-run: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → `buildObservation` → ledger/scoring → `assertStateInvariants`. Every named helper was checked for a live caller. Design intent came from direct reads of non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`; `plans/` and `deferred/` were not used for current status.
 
 ## Evidence classes
 
-- **source-verified**: direct reads of current `src/farmbench` with exact symbols/lines. All findings and stage claims use this class.
-- **committed-artifact / historical**: prior 2026-11-27 reports; not proof of current behavior.
-- **runtime-probed**: NOT USED. No dispatcher run, seed run, `bun test`, or live model. No economic result claimed.
+- **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
+- **committed-artifact** — dated published artifact; not proof of today's runtime behavior.
+- **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
+- **source-only** — gap established from source; no runtime success claimed.
+- **historical** — prior claim retained only to mark it stale/resolved.
 
-## Symbols read and resolved
+## Probe configuration
 
-- `catalog/data/community/neighbours.json:73-82` (`neighbour-coop`, 4.2 km north, standing 50); `catalog/data/competitors/competitors.json:32` (`npc-prairie` distinct)
-- `engine/coop.ts#PATRONAGE_CASH_PCT#COOP_EQUITY_HAIRCUT_PCT#COOP_DELIVERY_BUYER_ID#COOP_NEIGHBOUR_ID#capitalCallCents#coopEquityValueCents#coopEquityFromState`
-- `engine/coop-system.ts#COOP_CAPITAL_CALL_KIND#coopCapitalCallTerms#applyCoopCallDefault#settleDueCoopCapitalCalls#writeDownCoopFailure`
-- `engine/buyer-standing.ts#buyerStandingKey#getBuyerStanding#buyerStandingBlock#recordBuyerSale`
-- `engine/community.ts#createNeighbourState#DONATION_COUNTERPARTY_KINDS#adjustNeighbourStanding#communityReport#neighbourSaleBlock`
-- `engine/negotiation.ts#counterpartyKind` (`coop_buyer` at `:31-38`); `engine/reputation.ts#COUNTERPARTY.coop#coopContract`
-- `tools/registry/community.ts#get_community#get_reputation#deliver_to_coop` (`:534-542` premium, `:680-685` mirror), `#trade_with_neighbour` (`:726-756`), `#donationPreconditions` (`:184-191`), `#donate`
-- `engine/elevator.ts#buildSettlementTicket`; `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`
-- `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#availableToolsForState`
+Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain or live model provider was run.
 
-## Stale, absent or contradicted claims
+## Now-fixed / resolved items verified against current source
 
-- CR-01/CR-02/NB-01/NB-03 re-verified present; none fixed.
-- Confirmed correct: `neighbour-coop` catalog identity/kind/distance/standing; `npc-prairie` is a separate competitor; co-op equity/call/patronage helpers have live callers and persist to NAV; `counterpartyKind` keeps co-op distinct from NPC farms.
-- No runtime probe; no economic viability inferred.
+- Prior 'no co-op equity in NAV' claim — resolved: `scoring.ts:176` includes `coopEquityValueCents`. _[source-verified]_
+- Prior 'no capital-call consequence' claim — resolved: `coop-system.ts:198-243` posts default debt and equity write-down. _[source-verified]_
+- Prior 'co-op and competitor conflated' claim — resolved: `COOP_NEIGHBOUR_ID` vs separate competitor catalog. _[source-verified]_
 
-## Findings register
+## Stale or absent citations checked
 
-- CR-01 (Medium), CR-02 (Medium), NB-01 (Medium), NB-03 (Low). **Now-fixed items: none.**
+- `src/farmbench/engine/labor-management.ts` (American spelling) is absent; `src/farmbench/engine/labour-management.ts:22,514,717,776,792` is the single live hiring authority — kept as documentation drift, not deleted.
+- Community description 'relationships do not affect NAV' — stale; `scoring.ts:400-422` prices standing (NB-03).
+- Committed reference artifacts are dated evidence only.
 
-## Commands deliberately not run
+## Verdict basis
 
-`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization).
+Technical support partially functional/strong; economic result not established without an authorized seeded run.

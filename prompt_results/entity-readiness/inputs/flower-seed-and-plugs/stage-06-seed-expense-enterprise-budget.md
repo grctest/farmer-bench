@@ -1,33 +1,33 @@
-# Stage — Seed expense and the enterprise budget (flower_seed_and_plugs)
+# Stage — Seed expense and enterprise budget — Flower seed and plug SKUs — Fully functional
 
-`seedCostCentsPerAcre`, `cropEconomicIndicators`, `provenanceGaps` and `grossRevenueCentsPerAcre` derive expense/revenue from source; flowers use a bunch basis, not an oilseed bushel basis; posting is once per order/delivery.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Seed expense | catalog/economics.ts#seedCostCentsPerAcre | source-verified | present |
-| Bunch basis | #grossRevenueCentsPerAcre / flower cutting plan | source-verified | present |
-| Indicators | #cropEconomicIndicators, #provenanceGaps | source-verified | present |
-| Posting | postLedgerEntry once per order/delivery | source-verified | present |
+| seedCostCentsPerAcre / cropEconomicIndicators source-derived | SV | `catalog/economics.ts#seedCostCentsPerAcre/#cropEconomicIndicators` | PASS |
+| grossRevenueCentsPerAcre uses bunch basis for flowers | SV | `catalog/economics.ts#grossRevenueCentsPerAcre; flower-contract.ts` | PASS — not bushel basis |
+| provenanceGaps live | SV | `catalog/economics.ts#provenanceGaps` | PASS |
+| Single posting reaches NAV | SV | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun/#computeNav` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_seed_population`, lot tools.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Engine-derived economics.
-- **Engine mutation:** Lot value persists.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Basis disclosed.
-- **Ledger/NAV:** Seed expense once; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Tool**: Seed input order + plant work order; enterprise budget reads.
+- **Schema**: No caller price or unit is accepted into seed expense.
+- **Availability**: Priced lot or catalog price, whichever is authoritative for the path.
+- **Handler**: Posting through the order/delivery ledger path exactly once.
+- **Mutation**: Cash and expense ledger entries persist.
+- **Night**: Settlement consume persisted truth in Night scoring.
+- **State**: Ledger is the source of truth for scoreFarmRun/computeNav.
+- **Observation**: Budget views disclose seed expense cents/acre and provenance gaps.
+- **Ledger**: Single entry per order/delivery; no double-post path found.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

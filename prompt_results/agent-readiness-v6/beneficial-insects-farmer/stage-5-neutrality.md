@@ -2,41 +2,41 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Low L-61-2.
+Partially functional (Low L-61-2)
 
-## Scope
+## Scope and gates
 
-Fields without releases, expired releases, winter/year rollover and absent greenhouse seams remain neutral and replay-stable.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Neutral factors are published as 1 | source-verified |
-| Reachable | No-release fields need no seam | source-verified |
-| Executed | `beneficialFieldFactor`/`cropRelevantBeneficialSuppression` return 1 with no active release | source-verified |
-| Effective | Expired releases filtered by `isActiveBeneficialRelease`; no-release factor exactly 1 | source-verified |
-| Observable | Neutral readouts disclosed | source-verified |
-| Settled | No phantom suppression settles | source-verified |
-| Repeatable | Field records are year-aware; greenhouse counter is not | source-verified |
+| Exposed | Field no-release factor exactly 1 | source-verified |
+| Reachable | Expired releases filtered before cap | source-verified |
+| Executed | Winter/year rollover drops expired records | source-verified |
+| Effective | Greenhouse counter persists without decay | source-verified |
+| Observable | Both factors disclosed | source-verified |
+| Settled | No phantom suppression charged | source-verified |
+| Repeatable | Field model replay-stable; greenhouse counter not | source-verified |
+
+## Trace (source-verified)
+
+Field releases expire on a bounded window and winter/year rollover; absent seams stay at factor 1. The greenhouse counter is a bare integer and never decays or resets at rollover (`greenhouse-climate.ts:454-470`).
 
 ## Positive path
 
-An expired field release stops suppressing; a field with no releases stays neutral across a year boundary.
+An unscouted/untreated field and a fresh greenhouse both sit at factor 1.
 
 ## Negative / guard path
 
-**L-61-2:** under-cover `beneficialReleases` is an undated counter capped at 6 that never decays or resets, so an old greenhouse purchase suppresses disease indefinitely.
+A greenhouse bought once suppresses disease indefinitely (L-61-2); fields with expired releases return to 1.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease#beneficialFieldFactor
-- src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor#advanceGreenhouseNight
+- `engine/beneficials.ts#isActiveBeneficialRelease`
+- `engine/greenhouse-climate.ts#advanceGreenhouseNight#releaseGreenhouseBeneficials`
+
+## Stage finding
+
+**L-61-2 (Low):** undated greenhouse counter.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **L-61-2 (Low):** greenhouse persistence without decay/reset.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

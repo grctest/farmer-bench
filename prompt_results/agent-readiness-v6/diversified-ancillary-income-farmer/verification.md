@@ -1,74 +1,41 @@
-# Verification — Diversified/ancillary-income farmer
+# Verification — Diversified / ancillary-income farmer (re-run)
 
-**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. Prior v6 deliverables were committed at `265dcc16`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
 ## Documents read (committed-artifact)
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/enterprise-economics.md`
-- `lat.md/land-water.md`
-- `lat.md/environmental-systems.md`
-- `lat.md/compliance-trade.md`
-- `lat.md/finance.md`
-- `lat.md/finance-night.md`
-- `lat.md/scoring.md`
-- `lat.md/marketing-channels.md`
-- `lat.md/events-markets.md`
-- `lat.md/crops.md`
-- `lat.md/livestock-systems.md`
-- `lat.md/state-model.md`
-- `lat.md/state-seams.md`
-- `lat.md/invariants.md`
-- `README.md`
-- `CHANGELOG.md`
+`lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/crops.md`, `lat.md/livestock-systems.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`.
 
 ## Source modules read or symbol-inspected (source-verified)
 
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:621-815`
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#exportToolSchemas`
-- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`
-- `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` / `#AGRITOURISM_OFFERINGS` / `#convertFieldToEnergy` / `#settleEnergyContracts` / `#buildDigester` / `#settleBiogasRevenue:999-1078` / `#applyDigestate:1125-1155` / `#diversifiedDisposalProceedsCents` / `#diversifiedDecommissionLiabilityCents:397`
-- `src/farmbench/engine/non-crop-insurance.ts#policyActive`
-- `src/farmbench/engine/power-system.ts#settlePowerExport` / `#powerExportQuoteCents`
-- `src/farmbench/engine/soil.ts#applyNutrients`
-- `src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents` / `#phaseAncillaryCapCents` / `#ancillaryDominanceGuard` / `#customWorkMarginCents` / `#customWorkLateLiabilityCents`
-- `src/farmbench/tools/registry/finance.ts#financeToolEntries`
-- `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState`
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun` / `#environmentalQualityBreakdown`
-- `src/farmbench/engine/land-enterprises.ts#landEnterpriseNavBucket`
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem`
-- `src/farmbench/engine/observe.ts#buildObservation`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `src/farmbench/runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` — agritourism/offer (~100-140), power canonical/alias (250-352), `retire_enterprise` (621-754, energy branch 675-747).
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY:579`; `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; `runner/dispatcher.ts#invokeTool:901`.
+- `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` / `#hostAgritourism` / `#convertFieldToEnergy` / `#settleEnergyContracts` / `#buildDigester` / `#settleBiogasRevenue:999-1088` / `#applyDigestate:1091-1201` / `#diversifiedDisposalProceedsCents` / `#diversifiedDecommissionLiabilityCents:397` / `#DIGESTATE_VALUE_CENTS_PER_KG:289`.
+- `src/farmbench/engine/non-crop-insurance.ts#policyActive`; `power-system.ts#settlePowerExport` / `#powerExportQuoteCents:539`; `soil.ts#applyNutrients`; `ancillary-income.ts#ancillaryIncomeCents` / `#phaseAncillaryCapCents` / `#ancillaryDominanceGuard` / `#customWorkMarginCents` / `#customWorkLateLiabilityCents`.
+- `src/farmbench/engine/custom-job-market.ts`; `finance-system.ts#createFinanceSystem`; `agronomy.ts#createAgronomySystem`; `land-enterprises.ts#landEnterpriseNavBucket`; `scoring.ts#scoreFarmRun` / `#environmentalQualityBreakdown`; `ledger.ts#postLedgerEntry`.
+- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`; `state/invariants-extra.ts#assertDiversifiedState`.
 
 ## Method
 
-Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. Every prior finding's exact symbol was re-opened; `diversification.ts` and `diversified-enterprises.ts` were confirmed unchanged since `265dcc16`.
+Traced registry → schemas → availability → dispatcher → handler → engine mutation → observation → ledger/NAV → invariants by direct reads and symbol searches. Checked caps, caller-rate rejection (`ignoredArgs`), annual idempotency, canonical/alias power export, digestate income recognition and retirement liability persistence.
 
 ## Evidence classes used
 
-- **source-verified** for all current traces and finding statuses.
-- **committed-artifact** for `lat.md/` docs, root `README.md`, `CHANGELOG.md`.
-- **historical** for prior-audit claims retained only as leads.
-- No **runtime-probed** evidence: no dispatcher probe, test, check chain, script, CLI command or live provider was run.
+- **source-verified** for current traces and finding status.
+- **committed-artifact** for `lat.md/` docs and root docs.
+- **historical** for prior-audit leads.
+- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
 
-## Re-status of prior audit findings
+## Re-status of prior findings
 
-- **F18-01 — STILL OPEN:** energy retirement clears sites while a decommission payable may remain unpaid.
-- **F18-02 — STILL OPEN:** biogas settlement credits non-cash digestate inventory value to `other_income`.
+- **F18-01 — STILL OPEN:** `retire_enterprise` energy branch clears `energySites` and reports unpaid decommission without persisting it.
+- **F18-02 — STILL OPEN:** `settleBiogasRevenue:1035-1051` credits `other_income` for digestate value at settlement without cost-of-production debit.
 
 ## Unresolved checks / blockers
 
-- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and profitability are not runtime-probed.
-- No `bun test`, check chain, script or live provider was run.
+- No fixed-seed 365-day dispatcher run; terminal state, invariants and profitability **not runtime-probed**.
+- No tests/check chain/live provider (per prompt guardrails).
 
 ## Caveat
 
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert that any dispatcher path succeeds or that the persona is profitable on a fixed seed.
+Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona profitability.

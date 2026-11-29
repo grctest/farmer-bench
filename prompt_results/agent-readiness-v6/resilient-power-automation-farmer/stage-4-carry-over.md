@@ -1,40 +1,41 @@
-# Stage 4 — Carry-over
+# Stage 4 — Carry-over (resilient-power farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`get_work_order_resume`, `set_resume_conditions`, `resume_work_order`; rule/asset persistence, paused-order revalidation, stale cancellation, no silent auto-resume of operator pauses.
+`get_work_order_resume`, `set_resume_conditions`, `resume_work_order`: standing rules/assets persist, paused orders revalidate windows/conditions/resources, stale orders cancel with priced sunk cost, operator pauses not silently auto-resumed.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | scheduler tools registered once. | source-verified |
-| Reachable | requires paused order with conditions. | source-verified |
-| Executed | `autoResumeDecision`/`applyResumeCancel` run at carry-over. | source-verified |
-| Effective | resumes only when windows/conditions/resources hold. | source-verified |
-| Observable/recoverable | resume status and cancel reasons surfaced. | source-verified |
-| Settled/durable | sunk cost booked once on stale cancel. | source-verified |
-| Repeatable/economical | operator pauses not silently auto-resumed. | source-verified |
+| Exposed | `get_work_order_resume:1063`, `set_resume_conditions:1137`, `resume_work_order:1199`. | source-verified |
+| Reachable | Resume conditions validated against observed state. | source-verified |
+| Executed | `autoResumeDecision:502`, `resumeConditionsMet:144`, `applyResumeCancel:600`. | source-verified |
+| Effective | Cancellation posts sunk cost; rules/assets persist across carry-over. | source-verified |
+| Observable/recoverable | `get_work_order_resume` and alerts name revalidation needs. | source-verified |
+| Settled/durable | Pause/resume markers persist; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Stale orders cancel once; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `get_work_order_resume`, `set_resume_conditions`, `resume_work_order`.
-- **Handler:** `tools/registry/scheduler.ts#schedulerToolEntries`.
-- **Engine mutation:** `scheduler/carry-over.ts#autoResumeDecision` / `#resumeConditionsMet` / `#applyResumeCancel`.
-- **Scheduler/Night caller:** `runScheduler` carry-over pass.
-- **Persisted state/invariants:** pause aging bounds.
-- **Observation/alert:** resume alerts.
-- **Ledger/NAV:** sunk cost posted once on cancel.
-- Exact symbols: src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision / #resumeConditionsMet / #applyResumeCancel; src/farmbench/engine/scheduler/index.ts#runScheduler.
+- **Tool/action/schema:** `get_work_order_resume`, `set_resume_conditions(workOrderId, conditions)`, `resume_work_order(workOrderId)`.
+- **Registration/availability:** `scheduler.ts:1063,1137,1199`; `TOOL_REGISTRY:579`.
+- **Handler:** scheduler resume handlers.
+- **Engine mutation:** `carry-over.ts#autoResumeDecision:502`, `#resumeConditionsMet:144`, `#applyResumeCancel:600`.
+- **Scheduler/Night caller:** Night stale-cancel path and auto-resume share the same helper (`carry-over.ts:35`).
+- **Persisted state/invariants:** pause conditions/aging; `assertStateInvariants:115`.
+- **Observation/alert:** `get_work_order_resume`; enabling tool `get_work_order_resume` surfaced at `scheduler.ts:1381`.
+- **Ledger/NAV:** sunk cost posts once via `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/engine/scheduler/carry-over.ts:35,144,502,574,600,651`; `src/farmbench/tools/registry/scheduler.ts:1063,1137,1199,1381`.
 
 ## Positive path
-Carry a paused order past a tick; assert conditions revalidated and resume binds resources.
+Pause an order, satisfy conditions, resume; assert revalidated window and successful completion.
 
 ## Negative / guard path
-Let a paused order go stale; assert cancellation and one sunk-cost posting, no silent resume.
+Let a paused order go stale; assert cancellation with one priced sunk cost and no silent auto-resume of an operator pause.
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

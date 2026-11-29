@@ -1,15 +1,31 @@
-# Stage 2 — Heat index (thermal early warning)
+# Stage 2 — Heat index
 
-## Intent
+Purpose: verify the heat danger band from tMax. **Verdict: working**
 
-`lat.md/weather.md` intends an NWS-style heat index from tMax and humidity, with a heat danger band.
+## Design intent
 
-## Verified implementation
+`lat.md/weather.md#Daily weather`:7.
 
-- `heatStressIndex(tempC, rhPct)` and `heatStressDanger(tMaxC, rhPct)` (`engine/livestock-depth.ts:267,280`) are live. `source-verified`.
-- Called in observation (`observe-views.ts:2150-2164`) and in `get_herd_status` (`foundation.ts:432-446`). `source-verified`.
-- Re-exported from `livestock.ts:715`, `public/engine.ts:557`, `public/engine-livestock.ts:11`. `source-verified`.
+## Source verification
 
-## Verdict
+- `livestock-depth.ts:267` `heatStressIndex`; `:275` `heatStressThresholdForHumidity`; `:280` `heatStressDanger` `[source-verified]`.
 
-**Works.** The helper is not dead; it has observation callers and public re-exports.
+## Runtime probe
+
+- `heatStressDanger(32,50)=true` `[runtime-probed]`.
+
+## What works
+
+Warning aligns with the live >=32 C health band.
+
+## What is broken or missing for an AI agent
+
+None; the two-definition payload issue is resolved.
+
+## How to fix
+
+None required.
+
+## Evidence
+
+`[source-verified]` + `[runtime-probed]`.

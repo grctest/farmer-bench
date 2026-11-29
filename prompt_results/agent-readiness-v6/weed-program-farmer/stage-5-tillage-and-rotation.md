@@ -1,40 +1,41 @@
-# Stage 5 — Tillage and rotation
+# Stage 5 — Tillage and rotation (weed-program farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`set_tillage_system`, `start_work_order operation=till`, `plant_field`; policy conflicts, residue/erosion/compaction, rotation history, diversity/penalty, weed-pressure feedback into quality.
+`set_tillage_system`, `start_work_order operation=till`, `plant_field`: policy conflicts, residue/erosion/compaction effects, rotation history writes, diversity/penalty calculations, weed-pressure feedback into quality.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | tillage/planting tools registered once. | source-verified |
-| Reachable | policy and phase gates. | source-verified |
-| Executed | settlement runs at Night/completion. | source-verified |
-| Effective | rotation/tillage reach quality. | source-verified |
-| Observable/recoverable | conflicts surfaced as rejections. | source-verified |
-| Settled/durable | rotation history persists. | source-verified |
-| Repeatable/economical | diversity/penalty deterministic. | source-verified |
+| Exposed | Tillage policy and planting tools registered once. | source-verified |
+| Reachable | `tillageSystemForbids:98` gates conflicting operations. | source-verified |
+| Executed | `tillagePolicySettlement:144` posts effects; `plant_field` writes rotation history. | source-verified |
+| Effective | `rotationAcceptance:107`, `plantingRotationQuality:567`, `rotationWeedPressure:1388`, `refinedRotationQualityFactor:582` reach quality. | source-verified |
+| Observable/recoverable | Field status discloses policy/rotation and enabling tools. | source-verified |
+| Settled/durable | Rotation history persists across years; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Settlement applies once per policy decision; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `set_tillage_system`, `start_work_order operation=till`, `plant_field`.
-- **Handler:** `tools/registry/field-work.ts`; `tools/registry-work-order-planting.ts`.
-- **Engine mutation:** `tillage-policy.ts#tillagePolicySettlement` / `#tillageSystemForbids`; `field-history.ts#rotationAcceptance` / `#plantingRotationQuality`.
-- **Scheduler/Night caller:** Night settlement.
-- **Persisted state/invariants:** rotation history bounded.
-- **Observation/alert:** field status quality.
-- **Ledger/NAV:** tillage cost posted once.
-- Exact symbols: src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement / #tillageSystemForbids; src/farmbench/engine/field-history.ts#rotationAcceptance / #plantingRotationQuality; src/farmbench/engine/crop-quality.ts#rotationWeedPressure / #refinedRotationQualityFactor.
+- **Tool/action/schema:** `set_tillage_system`, `start_work_order(operation=till)`, `plant_field`.
+- **Registration/availability:** field-work/planting registry; `TOOL_REGISTRY:579`.
+- **Handler:** tillage/planting handlers.
+- **Engine mutation:** `tillage-policy.ts#tillageSystemForbids:98`, `#tillagePolicySettlement:144`; `field-history.ts#rotationAcceptance:107`, `#plantingRotationQuality:567`.
+- **Scheduler/Night caller:** till completion via `crop-operations.ts#applyFieldOperationCompletion:1208`.
+- **Persisted state/invariants:** field history; `assertStateInvariants:115`.
+- **Observation/alert:** `observe.ts:2702`.
+- **Ledger/NAV:** policy settlement through `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/engine/tillage-policy.ts:98,144`; `src/farmbench/engine/field-history.ts:107,567`; `src/farmbench/engine/crop-quality.ts:582,1388`.
 
 ## Positive path
-Use diverse rotation and no-till; assert quality credit and weed-pressure reduction.
+Adopt a conservation system and plant a diverse rotation; assert erosion/residue benefits and quality uplift.
 
 ## Negative / guard path
-Set a conflicting tillage policy; assert specific rejection and no settlement.
+Attempt a forbidden operation under the policy; assert rejection with an enabling tool and no mutation.
 
 ## Findings raised in this stage
 None.
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

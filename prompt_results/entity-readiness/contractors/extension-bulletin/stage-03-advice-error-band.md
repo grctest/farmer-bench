@@ -1,24 +1,46 @@
-# Stage 3: Advice generation and error band — extension bulletin
+# Stage 3: Advice generation and error band
 
-**Stage verdict: Fully functional.** Seeded bounded noise uses the published 0.78/0.02 and the 0.15 band floor.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(source=extension_bulletin)`. |
+| Exported schema | Caller `accuracy` not admitted; observed value from state. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `adviceObservation(source.id, truth, noise, fidelityMultiplier)` (:514-519). |
+| Engine mutation | Noise scaled by `1-accuracy` (:350-353); band floored at `MIN_ADVICE_ERROR_BAND_MULTIPLIER=0.15` (:296,357-366). |
+| Scheduler / Night caller | `finance-system.ts:146` for price topic. |
+| Persisted state / invariants | `AdviceRead.value`/`errorBand` persist. |
+| Observation / alert | `accuracy`, `bias`, `errorBand`, `conflictOfInterest` returned. |
+| Ledger / NAV settlement | None for the read itself. |
+| Exact source symbols | `info-network.ts#adviceObservation:337#MIN_ADVICE_ERROR_BAND_MULTIPLIER:296`. |
+
+## Stage-specific reality
+
+A seeded, bounded noisy recommendation is drawn with the published 0.78 accuracy and 0.02 bias; the published band is a coarse bucket derived from published parameters, floored at 0.15, and never reveals the realized noise draw. Caller-supplied accuracy cannot change it (EB-04, Low).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Seeded draw | `src/farmbench/tools/registry/info-advice.ts:465-487` | source-verified | seed/day/source keyed uniform draw |
-| Band + floor | `src/farmbench/engine/info-network.ts#adviceObservation:315-354 / MIN_ADVICE_ERROR_BAND_MULTIPLIER:276` | source-verified | coarse 0.25-unit band, no realized error published |
-| Quality | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier:376-384` | source-verified | 0.78-0.02 folded into fidelity |
+| Seeded bounded noise with published accuracy/bias | `info-network.ts:350-366` | source-verified | full |
+| 0.15 band floor | `info-network.ts:296,357-360` | source-verified | full |
+| Caller accuracy ignored | closed schema; `:343` resolves by id | source-verified | full — EB-04 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- The reported value is pulled toward the small 0.02 bias with noise scaled by 0.22.
-- Caller accuracy cannot override the table.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-EB-04: add a forgery regression.
+- **EB-04 (Low)** — Accuracy/bias and band floor are fixed-table values; add a forgery regression.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Noise generation is seeded, bounded and caller-proof.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

@@ -1,23 +1,21 @@
-# Stage 7 — Profit and repeatability (Not verifiable)
+# Stage 7 — Profit and repeatability (processing/auction farmer)
 
-Outlet settlement is real in source, but a second-cycle routing counterfactual needs authorized runtime.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Repeatable | Pass (source) | source-verified | second sale cycle available; guard codes `NO_DELIVERY_SLOT`/`AUCTION_UNSOLD`/gate rejection with non-destructive rollback |
-| Economical | Not verifiable | committed-artifact | lens 43 `43-live-animal-auction-farmer` (metric nav, seed 3) in published baseline; seeds 1–3 unprofitable (`README.md:3`) |
-
-## Trace
-
-PA-01 (herd targeting) and PA-02 (advisory weight) limit how precisely an agent can route, but neither mints value. The committed lens shows a positive careful-vs-control delta; it is dated evidence, not proof of current runtime or of the exact processor-vs-auction discipline.
+**Stage verdict: Not verifiable.** Source confirms outlet settlement and terminal-state support mechanics, but no fixed-seed persona probe was run.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Guard codes and rollback | source-verified | `LIVESTOCK_SALE_GATE_CODES`, `livestock-processing.ts` |
-| Committed lens | committed-artifact | baseline lens 43 |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Wrong-routing/blocked sales/missed pickups change net cash | `auctionSale:472`, `processorTransportSettlement:834`, `settleDueProcessing` caller `:324`, `postLedgerEntry:141` | source-verified | pass (mechanics) |
+| Counterfactual lens | lens `43-live-animal-auction-farmer` (seed 3, metric nav, delta 418333) `docs/reference/scripted-year-baseline.json` | committed-artifact | PA-03 (Low) |
 
-Finding PA-03 (low). No runtime probe.
+## Complete trace
+
+- **Public tools / registration / handlers:** all outlet tools above.
+- **Engine → Night → settlement:** market system, settleDueProcessing, ledger.
+- **Persisted state / invariants:** bounded records, `assertStateInvariants:115`.
+- **Observation / alerts:** gate/slot readouts.
+- **Ledger / NAV:** `scoreFarmRun:968`.
+- **Repeatability:** not runtime-probed.
+
+**PA-03 (Low):** publish a fixed-seed outlet-lens counterfactual with a reviewed floor. Positive: net-optimal routing shows a positive cash/NAV delta. Negative: wrong routing/blocked sales show lower net cash. Economic viability remains **Not verifiable**.

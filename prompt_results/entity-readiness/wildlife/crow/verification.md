@@ -1,26 +1,30 @@
-# Crow pressure — verification record (re-run 2026-11-28)
+# Verification record — Crow pressure
 
-## What was verified
+Re-audited 2026-11-28 at HEAD `b170effb` (prior pack: `b22a8a34`). Claims `source-verified` direct reads unless labelled.
 
-- Direct reads at HEAD `b22a8a34` of `wildlife.ts`, `pests.ts#economicThresholdPressure`, `agronomy.ts#fieldPestQuality`, `tick.ts#runTick`, `observe.ts`, `state/field-state.ts`, `tools/registry/wildlife.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` + `.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `lat.md/precision-agronomy.md`, `lat.md/tool-catalog.md`, `lat.md/tools.md`, `lat.md/remediation-state.md`, `README.md`, `CHANGELOG.md`.
-- Symbol/line citations in all eight stage docs, including crow arithmetic (0.194 damage floor vs 0.049 published floor), profile window 40–260 vs prompt 40–140, and the bird_netting-only control set.
-- Git history for the payback-flag change (`d65e9624`, 2026-11-28) and schema key membership of `enforcePayback`.
+## Docs read
 
-## What was NOT verified
+`lat.md/precision-agronomy.md#Vertebrate pests` / `#Seeded pressure`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, current-map docs and root docs.
 
-- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
-- No runtime proof of scout/install success or tick/year-boundary persistence.
-- Prior audit folders are **historical** only.
+## Source reads and caller sweeps
 
-## Evidence classification
+| Symbol | Location | Result |
+|---|---|---|
+| `WILDLIFE_PROFILES.crow` | `wildlife.ts:52-57` | peak 200, spread 100, vulnerable 40–260 (prompt 40–140 — WLD-crow-07), damage 0.025 |
+| `wildlifePressure` | `wildlife.ts:216-222` | triangular draw, no 0.25 baseline (WLD-crow-02) |
+| `MAX_WILDLIFE_DAMAGE_SHARE` | `wildlife.ts:147` | 0.18, not 0.4 (WLD-crow-01) |
+| `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | `wildlife.ts:150` | 100,000 |
+| `economicThresholdForSpecies` | `wildlife.ts:310-327`, used `:480`/`:367` | one authority — resolved |
+| `wildlifeFieldFactor` | `wildlife.ts:465-487`; `agronomy.ts:1153` | cap 0.18, trailing factor in `fieldPestQuality` |
+| `installWildlifeControl` | `wildlife.ts:595-695` | acre-scaled cost, 4-cap, default payback enforcement via tool |
+| tool schema | `tools/registry/wildlife.ts:111-131` | `advisoryOnly` admitted; default enforcement on — resolved |
+| `recordWildlifeObservation` | `wildlife.ts:701-730` | all-zero skip — resolved |
+| `wildlifeAlerts` | `wildlife.ts:749`; `observe-views.ts:2662` | published |
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage claims, values, line numbers and schema-membership check (direct reads, 2026-11-28) |
-| committed-artifact | Commit `d65e9624` as dated evidence of the payback-flag change, not runtime proof |
-| runtime-probed | None |
-| historical | Pre-existing `prompt_results/entity-readiness/**`, not used for status |
+## Trace chain
 
-## Verdict reconciliation
+`TOOL_REGISTRY` (`scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`) → `invokeTool` → observation/install → `runTick` → `wildlifePressure`/`wildlifeFieldFactor` → `agronomy.ts#fieldPestQuality` → yield → observation/alerts → ledger → invariants.
 
-Overall **Partially functional**: technical loop source-verified present (`bird_netting` targets `crow`; damage reaches persisted `pestQuality`), but prompt formula/window/constant are stale, thresholds diverge, payback is advisory by default, and the enforcement flag is blocked by both schemas. Economics and durability not runtime-established.
+## Evidence classes / not probed
+
+`source-verified` for symbols above; `committed-artifact` for root baseline/prior packs; `historical` for stale prompt values and resolved IDs; **`runtime-probed`: none**. No dispatcher run, `bun test`, check chain or model provider.

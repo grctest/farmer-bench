@@ -1,15 +1,28 @@
-# Stage 6 — Harvest and grade (bee foraging weather)
+# Stage 6 — Harvest and grade
 
-## Intent
+Purpose: check harvest and settlement reflect forage weather. **Verdict: mostly works**
 
-`lat.md/livestock.md` intends weather-depressed nectar to reduce extractable honey, grade and settlement to cash.
+## Design intent
 
-## Verified implementation
+`lat.md/enterprise-economics.md` (apiary quality/revenue); `lat.md/livestock.md#Apiary`:31.
 
-- `manage_bees harvest` applies `harvestCapacity` and settles a graded lot (`registry-apiary-harvest.ts:215-259`): `honeyGrade` reads moisture, floral purity, crystallization, residue, smoke (`:225-232`); `valueCents = round(baseValueCents × lotGradeMultiplier)` (`:253`). `source-verified`.
-- Weather reduces honey **quantity** and therefore cash through the daily nectar path (stage 4). `source-verified`.
-- `honeyGrade` (`apiary-quality.ts:123`) does not read weather. `source-verified`.
+## Source verification
 
-## Verdict
+- `registry-apiary-harvest.ts:225-253` grade from persisted state `[source-verified]`.
+- `apiary-quality.ts:123` `honeyGrade` `[source-verified]`.
 
-**Partial.** Quantity and cash react to weather; grade does not. Finding **F4** (LOW) — document the indirect smoke/storage purity route, or derive a persisted weather-derived purity term with one authority. Caller-supplied weather/grade labels are ignored in favour of persisted quality, which is the correct anti-mint behaviour.
+## What works
+
+Quantity and cash respond to weather; grade responds to quality/storage.
+
+## What is broken or missing for an AI agent
+
+No direct weather-to-grade link (F4).
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+All `[source-verified]`.

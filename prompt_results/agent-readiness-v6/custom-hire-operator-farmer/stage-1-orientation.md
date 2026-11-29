@@ -1,25 +1,35 @@
 # Stage 1 — Orientation
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `get_contractor_market`, `quote_custom_job`, `get_reputation`, `get_community`, `get_machinery_status`, `get_profit_levers` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass (schema gap F26-02) |
-| Reachable | Reads are phase `*`; quoting needs a published neighbour offer. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `invokeTool` routes to handlers; `quoteCustomJob` derives terms from published offers. | src/farmbench/engine/custom-job-market.ts#quoteCustomJob | source-verified | Pass |
-| Effective | Owner-hour requirements, deadlines and capacity come from state/catalog. | src/farmbench/engine/custom-job-market.ts#customJobOwnerHours | source-verified | Pass |
-| Observable / recoverable | Standing and published offers are observable; service tools lack explicit fallback keys (F26-02). | src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS | source-verified | Partial |
-| Settled / durable | Read-only stage. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | Repeatable reads; economics not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Published neighbour offers, owner-hour requirements, deadlines, capacity, fleet and standing are visible; dedicated fallback keys absent (F26-02). | src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries; src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS | source-verified | Partial |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `get_contractor_market` (*), `quote_custom_job` (M/A/E), `get_reputation` (*), `get_community` (*), `get_machinery_status` (*), `get_profit_levers` (*).
+- **Registration and availability predicate** — Market/finance/community registry entries; reads phase `*`.
+- **Handler** — Handlers derive offers/deadlines from published state.
+- **Engine mutation** — No mutation (orientation).
+- **Scheduler/Night caller** — Not applicable to reads.
+- **Persisted state and invariants** — State validated at commit.
+- **Observation/alert** — `buildObservation` exposes offers and deadlines.
+- **Ledger/NAV settlement** — No posting.
+- **Exact source symbol / evidence class** — registry/market-channels.ts, registry/finance.ts, registry/community.ts, engine/custom-job-market.ts#publishedCustomJobOffers — source-verified
 
 ## Stage verdict
 
-Partially functional: discovery works, but the two custom-job tools rely on the shared common key set rather than explicit schemas.
+Partially functional only on schema drift (F26-02, Low); reads themselves are sound.
 
 ## Findings touching this stage
 
-- **F26-02 (Low):** no per-tool fallback entry for `quote_custom_job`/`accept_custom_job`.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- **F26-02 (Low):** no dedicated fallback key entries for quote/accept tools.

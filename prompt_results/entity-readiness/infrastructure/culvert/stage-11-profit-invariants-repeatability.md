@@ -1,26 +1,16 @@
-# Stage 11 — Profit, invariants and repeatability
+# Stage 11 — Profit, invariants and repeatability (`culvert`)
 
-Reconcile a 365-day year and a second year; report technical support and economics separately. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Not verifiable at runtime; technical support partial**. Evidence **source-verified** (structural) only.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Tick boundary | runTick calls Night systems including automation.ts:385 | source-verified | live |
-| Invariants | state/invariants.ts `assertStateInvariants` | source-verified | enforced |
-| Persistence | asset state and notices survive tick/year boundary | source-verified | by construction |
-| Economics | no fixed-seed dispatcher run performed | not re-probed | unestablished |
+| Gate | Source | Result |
+|---|---|---|
+| Fixed-seed season | not executed | Not re-probed |
+| Repeatable state | `registeredYearIndex`, `lastInspectedYearIndex`, `failedYearIndex`, unique ids | Pass (source) |
+| Invariants | `assertInfrastructureState`, `assertStateInvariants` | Pass (source) |
+| Economics | 100,000c registration, 15,000c repair, drainage derate tiled-only | Partial (CUL-06/07) |
 
-## End-to-end trace
+**Complete trace**: all stage tools remain callable in later years → year rollover via `clock.ts#advancePhase`; `infrastructureOverdueDays` uses stored year stamps so due days advance across the boundary; failure history persists in `failedYearIndex`/`failedDay`; `advanceInfrastructureNight` allows one inspection per year → invariants run at night close and on snapshot reads, bounding ids, due days, condition and repair costs → status tool still reports the asset in year 2, with repeated due notices within a year (CUL-05) → registration and repair post balanced single entries; NAV uses persisted condition with no year reset. Exact symbols: `assertInfrastructureState`, `assertStateInvariants`, `infrastructureOverdueDays`, `scoring-nav-helpers.ts`.
 
-- **Exposed**: n/a
-- **Reachable**: n/a
-- **Executed**: source path traced only
-- **Effective**: no runtime confirmation
-- **Observable**: observation fields present
-- **Settled / durable**: source-verified only
-- **Repeatable**: **not verifiable** without authorized fixed-seed run; technical support partial, economics unestablished
-
-## Verdict
-
-Not verifiable at runtime; technical support partial. Finding: open findings above.
+**Economics statement**: no fixed-seed 365-day reconciliation of cost against avoided loss was run. Source arithmetic proves the opening asymmetry (CUL-06) and the missing storm/drainage legs (CUL-01/CUL-07), but neither generic reference profitability nor one seed establishes culvert profitability. Technical and economic results are reported separately.

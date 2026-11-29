@@ -1,47 +1,48 @@
 # Stage 7 — Profit and repeatability
 
-Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Not verifiable** (economics); technical support partially functional (F18-01, F18-02).
 
 ## Scope
 
-Run two offering/settlement cycles or an equivalent second season path through day 365; test denied coverage, exhausted caps, duplicate annual settlement, retirement and invariant durability.
+Two offering/settlement cycles or equivalent second season path through day 365; denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability. Separate technical support from economic viability.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | source supports all diversified revenue/settlement tools. | source-verified |
-| Reachable | Tools gated on real enterprise/cap state. | source-verified |
-| Executed | Handlers and settlement tools run. | source-verified |
-| Effective | State-derived economics; two accounting gaps remain (F18-01, F18-02). | source-verified |
-| Observable/recoverable | Readouts and result codes disclose outcomes. | source-verified |
-| Settled/durable | `assertDiversifiedState`/`assertStateInvariants` at commit/tick. | source-verified |
-| Repeatable/economical | Second cycle proposed but not re-probed; no persona margin measured. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All diversified tools registered. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `diversification.ts#diversificationToolEntries` | source-verified | Pass |
+| Reachable | Gates verified per stage. | `active-domains.ts#activeDomains` | source-verified | Pass |
+| Executed | Handler→engine→ledger chains verified. | `diversified-enterprises.ts`; `ancillary-income.ts`; `power-system.ts` | source-verified | Partial |
+| Effective | Caps/idempotency real; digestate income (F18-02) and residual liability (F18-01) distort settlement. | `findings-and-fixes.md` | source-verified | Partial |
+| Observable / recoverable | Typed rejections and enabling tools. | `observe.ts#buildObservation`; `tool-codes.ts#TOOL_RESULT_CODES` | source-verified | Pass |
+| Settled / durable | Invariants asserted after mutation/tick by construction; no runtime confirmation. | `state/invariants.ts#assertStateInvariants`; `state/invariants-extra.ts#assertDiversifiedState` | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; **no fixed-seed 365-day run**, so profitability not measured. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** offering/settlement/retirement tools.
-- **Registration and availability predicate:** Enterprise/cap prerequisites.
-- **Handler:** Diversified handlers mutate state and post ledger entries.
-- **Scheduler / Night caller:** Finance Night sweeps; annual settlement tools.
-- **Persisted state and invariants:** `assertDiversifiedState`, `assertStateInvariants`.
-- **Observation / alert:** `buildObservation` discloses diversified state.
-- **Ledger / NAV / settlement:** Structures, liabilities and receivables in NAV; accounting gaps at F18-01/F18-02.
+- **Public tool / action and schema:** see stages 1–6.
+- **Registration / availability predicate:** diversified/power/digester domains.
+- **Handler:** verified per stage.
+- **Engine mutation:** revenue, capital, inventory and liability mutations traced.
+- **Scheduler / Night caller:** energy/biogas settlement are manual tools; finance Night passes handle obligations.
+- **Persisted state / invariants:** diversified records bounded.
+- **Observation / alert:** typed codes and enabling tools.
+- **Ledger / NAV / settlement:** revenue/liability postings; two findings distort correctness.
 
-Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
+## Positive path (proposed, not executed)
 
-## Positive path
+Fixed-seed run: two agritourism offerings, one energy settlement, one biogas settlement with digestate use, ancillary jobs within caps; assert positive diversified margin and correct NAV.
 
-Run two offering/settlement cycles; assert durable invariants, single postings and correct NAV.
+## Negative / guard path (proposed, not executed)
 
-## Negative / guard path
+Duplicate annual settlement, exhaust caps, retire with zero cash; assert no double income and residual liability visible (currently fails per F18-01/F18-02).
 
-Test denied coverage and exhausted caps; assert specific rejection with unchanged cash.
+## Findings touching this stage
 
-## Findings raised in this stage
-
-None; economic viability not verifiable from source alone. See `findings-and-fixes.md`.
+- **F18-01 (Medium)**, **F18-02 (Medium)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no persona margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; no dispatcher run; terminal state/invariants/profitability **not runtime-probed**.

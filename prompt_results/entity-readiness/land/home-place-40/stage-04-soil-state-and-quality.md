@@ -1,32 +1,33 @@
-# Stage — Soil state and quality (home_place_40 (Home place 40))
+# Stage — Soil state and quality — Home place 40 — Fully functional
 
-`createSoil`, `SOIL_NITROGEN_BASELINES`, `SOIL_TEXTURES`, `fieldCapacityMmForTexture`/`wiltingPointMmForTexture`, `phQualityFactor`, `nutrientSufficiency`, `applyLime` and `nutrientMassBalance` reach biological yield; `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE = 8_000` (line 251, module-private) applies a 0.5–1.1 clamp with compaction/deep/stone write-downs at :395 and :845.
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Soil creation | soil.ts#createSoil, #SOIL_NITROGEN_BASELINES, #SOIL_TEXTURES | source-verified | present |
-| NAV adjustment | scoring.ts:251,395,845 | source-verified | present |
-| Yield path | agronomy/crop-nutrients consume soil state | source-verified | present |
+| createSoil + texture baselines live | SV | `soil.ts#createSoil/#SOIL_NITROGEN_BASELINES/#SOIL_TEXTURES` | PASS |
+| Field capacity / wilting point / pH / sufficiency | SV | `soil.ts#fieldCapacityMmForTexture/#wiltingPointMmForTexture; crop-quality.ts#phQualityFactor` | PASS |
+| Lime and nutrient mass balance reach yield | SV | `soil.ts#applyLime; crop-nutrients.ts#nutrientMassBalance` | PASS |
+| SOIL_QUALITY_CENTS_PER_ACRE=8000 is live NAV adjustment | SV | `scoring.ts:251,395,845` | PASS — 0.5–1.1 clamp and write-downs applied |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_field_status`, `apply_lime` work order.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Soil state derived from catalog.
-- **Engine mutation:** Soil quality feed yield and NAV.
-- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Soil fields disclosed.
-- **Ledger/NAV:** Soil-quality NAV adjustment live.
+- **Tool**: `apply_lime` / soil read actions via registry work-order-lime.ts and get_field_status.
+- **Schema**: fieldId, rate/unit args admitted by the exported schema.
+- **Availability**: Gated by cash, lime inventory and a lime-capable spreader through `availableToolsForState`.
+- **Handler**: `applyLime` mutates soil pH and nutrient pools; `nutrientMassBalance` enforces pool conservation.
+- **Mutation**: Soil pH, organic matter and N/P/K persist; write-downs (compaction/deep/stone) applied in scoring.
+- **Night**: Soil flux and nutrient uptake applied in the crop-completion Night path.
+- **State**: FieldState.soil persists across ticks; invariant checks reject duplicate soil-test ids (invariants.ts:572).
+- **Observation**: get_field_status publishes texture, organicMatterPct, N/P/K, ph, waterFilledPoreSpace, stoneLoad (observability.ts:525-575).
+- **Ledger**: Lime purchase posts once through input order settlement; soil quality value adjusts NAV once at scoring.ts:395.
 
-## Related findings
+## Open findings for this stage
 
-- F-01 (private constants).
+- `L-01` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

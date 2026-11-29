@@ -1,27 +1,28 @@
-# Stage 5 — Task assignment, review and delegation
+# Stage 5: Task assignment, review and delegation — Elevator buyer
 
-**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Sale validates lot/slot/counterparty | `src/farmbench/tools/registry/logistics.ts:625-636`; `advanced-systems.ts:541-636` | source-verified |
-| `ORG_OWNER_ID` binding authority | `src/farmbench/tools/registry/community.ts:184-191` | source-verified |
-| Alias normalization | `src/farmbench/tools/registry.ts:306-310` | source-verified |
-| Caller price/grade ignored | `src/farmbench/tools/registry/advanced-systems.ts:611-664` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Lot/slot validation | `tools/registry/logistics.ts` sale/booking handlers validate lot, slot and counterparty before mutating inventory/cash. | source-verified | pass |
+| Authority | `delegation.ts:30` `ORG_OWNER_ID`; alias keys normalized via `stringArgAny`. | source-verified | pass |
+| Rollback | Rejected delivery returns unchanged state with specific codes; no caller-supplied price overrides `buildSettlementTicket`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- `settle_negotiated_sale` validates session/lot/quantity/price band/standing before `sellSpotLot`; rejection leaves state unchanged.
-- Slot booking validates hours/slots and capacity before consuming a booking (`logistics.ts:1195-1206`).
-- Authority default gap is shared with community tools (CR-02/FB-03 analogue); buyer sale itself derives terms from engine state.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Rejected delivery rolls back — yes. Aliases normalize — yes. No caller price/grade override — yes.
-
-## Findings raised here
-
-- EL-03 (Low) (admission source), EL-04 (Low) (ticket id).
+A rejected delivery neither mints cash nor loses the lot.

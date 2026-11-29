@@ -1,29 +1,23 @@
-# Stage 7 — Daily chores (`careForFishPond`)
+# Stage 7 — Daily chores (fish pond, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding FP-02 (no worker binding).
+Verified current: `CARE_TASK_SPECS.pond` exists and `careForFishPond` charges 500¢ and stamps care, but no qualified worker is bound. Verdict: mostly functional (FP-02).
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `CARE_TASK_SPECS.pond` exposed with exact schema | `engine/care.ts:148`, `:181` | source-verified |
-| `careForFishPond` charges 500¢ and stamps care | `animal-enterprises.ts:913-940` | source-verified |
-| No `workerAvailable` call in handler | `animal-enterprises.ts:913-940` (verified grep) | source-verified |
-| Care changes health/trajectory | `animal-enterprises.ts:498-521` (`caredRecently` +3 health) | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Care task spec | `engine/care.ts#CARE_TASK_SPECS.pond` | source-verified | pass |
+| Handler charge | `animal-enterprises.ts#careForFishPond` posts 500¢ feed/cash once | source-verified | pass |
+| Persisted effect | health +10, lastCareDay, ration stamp | source-verified | pass |
+| Worker binding | no `workerAvailable` call in handler | source-verified | FP-02 |
 
 ## Full trace
 
-- **Public tool/schema:** `care_for_fish_pond` (pondId).
-- **Registration/availability:** requires stocked pond; no worker-capacity gate (FP-02).
-- **Handler:** `careForFishPond` (`:913`) posts 500¢ `feed`/`cash` (`:932`) and stamps `lastCareDay/YearIndex`.
-- **Engine mutation:** `caredRecently` → +3 health nightly (`:498-521`).
-- **Scheduler/Night:** nightly via `advanceAquacultureNight` (`runTick`).
-- **Persisted state/invariants:** care stamps; `state/invariants.ts:104`.
-- **Observation/alert:** care-due state in `buildObservation`.
-- **Ledger/NAV:** 500¢ once; blocked care recoverable (source-verified).
-- **Exact symbols:** `careForFishPond` `animal-enterprises.ts:913`; `CARE_TASK_SPECS.pond` `care.ts:148`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `care_for_fish_pond`.
+- **Handler:** charges once, mutates pond health/ration; blocked/skipped care is recoverable.
+- **Night:** care trajectory affects survival/growth.
 
-## §3 checks
+## Findings / now-fixed
 
-Care live and consequential (pass). Wages charged once (pass). No qualified worker bound (FP-02, Medium). Skipped care recoverable (pass at source).
+- FP-02 (Medium): bind a qualified worker before posting 500¢.
+- Now-fixed: care does change the pond trajectory; no duplicate charge path.

@@ -1,16 +1,7 @@
-# Stage 01 — Identity, registration and discovery (gate)
+# Stage 1 — Identity, registration and discovery (`gate`)
 
-**Intent.** One `gate` asset is bounded, uniquely identified, provider-visible, 140-day due day, published cost.
+**Verdict: Fully functional.** Evidence **source-verified**; runtime not re-probed.
 
-| Gate | Current source | Result |
-|---|---|---|
-| Tool/schema | `register_infrastructure_asset` (infrastructure.ts order 59.91, operations, M/A/E); fallback schema over-advertises ignored keys | Pass/drift (F-06) |
-| Availability | One `infrastructureToolEntries` entry; cash gate -> `INSUFFICIENT_CASH` | Pass |
-| Handler | Validates kind, derives cost, id `gate-<day>`, posts one ledger pair, calls `addInfrastructureAsset` at condition 80, due `infrastructureDueDay('gate')=140` | Pass |
-| Mutation/invariants | `addInfrastructureAsset` rejects duplicate/unknown kind, stamps `registeredYearIndex`; `assertInfrastructureState` bounds 1-365 / 0-100 / <=100 assets / unique ids | Pass |
-| Observation | `get_infrastructure_status` (phase *) shows condition, due day, overdue, enabling tool | Pass |
-| Ledger/NAV | Cash -100,000c, NAV +~80,000c opening asymmetry | Partial (F-07) |
+**Evidence matrix**: Exposed — `infrastructureToolEntries#register_infrastructure_asset` (`tools/registry/infrastructure.ts:101-186`), unique in `TOOL_REGISTRY` (`registry.ts:579-645`): Pass. Schema — `input-schema-fallbacks.ts:174`, ignored keys echoed (`infrastructure.ts:167-171`): Pass. Kind/bounds — `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts:137-151`), `assertInfrastructureState` (1543-1603): Pass. Discovery — `get_infrastructure_status` (`infrastructure.ts:335-387`): Pass.
 
-**Evidence matrix:** kind `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (line 140) [source-verified Pass]; due day `infrastructure-service.ts#infrastructureDueDay` [source-verified Pass]; basis 100,000c [source-verified Pass]; ignored caller values (infrastructure.ts 166-171) [source-verified F-06]; NAV gap (scoring-nav-helpers.ts 35-48) [source-verified F-07].
-
-**Findings:** F-06 (Low), F-07 (Medium). **Regression:** + valid register -> one asset, cash once, due 140; - duplicate/forge/insufficient cash -> specific rejection, no mutation.
+**Complete trace**: tool `register_infrastructure_asset` (M/A/E, `kind`, optional `assetId`/`fieldId`) → handler derives 100,000c from `infrastructureRegistrationCostCents`, checks cash, posts `structures`/`cash` → `addInfrastructureAsset` (490-530) sets `dueDay = infrastructureDueDay('gate') = 140`, `registeredYearIndex`; caller economics keys ignored → persisted in `extendedSystems.infrastructure.assets`, validated for unique id, due day 1..365, condition 0..100, ≤100 assets → Night consumer `advanceInfrastructureNight` via `automation.ts:385` → status tool discloses condition/due/overdue/failed/serviceFactor → no extra NAV posting beyond the priced asset. No shadow registration; due day cannot be forged.

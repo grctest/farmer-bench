@@ -1,37 +1,29 @@
-# Stage 9: Harvest execution and quality grading
+# Stage 9: Harvest execution and quality grading — Oats
 
-**Crop**: Oats (`oats`). **Stage verdict**: Partially functional. **Persona**: Fixed seed `farmbench-crop-audit-oats`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Partially functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Header/combine settings, cracked grain and rock ingestion wired | `harvest.ts#checkMachineConfigure,#combineLossFromSettings,#crackedGrainDockPct,#applyCombineLoss,#headerMismatchOutcome,#rockIngestionOutcome; crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | confirmed |
-| Integer bushels, 32 lb/bu, 16% gate, grade/dock persisted, rollback | `harvest.ts#harvestToInventory; crop-completion.ts#harvestCompletion` | source-verified | confirmed |
-| 90 bu/ac ceiling bounds the lot | `crops/oats.json#yield_ceiling; crop-completion.ts` | source-verified | confirmed |
-| US No.1 unreachable at 32 lb/bu | `harvest.ts#harvestGrade (>=58); crop-quality.ts#grainTestWeightBand (oats 30-32)` | source-verified | finding F-OAT-03 |
-| straw byproduct lot persists but income booked at creation | `crop-completion.ts#harvestCompletion (strawLot ~2504-2531); crop-operations.ts (bale_straw ~1795)` | source-verified | finding F-OAT-01 |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Harvest grade | harvest.ts#harvestGrade:188 >=58; grainTestWeightBand:1782 | source-verified | 32 lb/bu cannot reach US No.1 (F-OAT-03) |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Harvest settlement checks header scope and combine settings, persists an integer lot with grade/dockage, and reconciles nutrient export.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+- **F-OAT-03 (Medium, Current)** — top oat lot at 32 lb/bu can only grade US No.2. Evidence: `harvest.ts#harvestGrade:172-189` hardcodes US No.1 at `testWeight >= 58`; `crop-quality.ts#grainTestWeightBand:1782-1827` derives 30-32 lb/bu for oats from the grain-handling profile; `crop-completion-harvest.ts:1116-1120` feeds that value in.
+  - Fix: Give the low-test-weight band its own top-grade ladder or normalise the realised test weight to the crop band in `crop-quality.ts#grainTestWeightBand` / `harvest.ts#harvestGrade`.
+  - Positive: A high-quality oat lot at 32 lb/bu reaches its top published grade. Negative: A genuinely light oat lot below the crop floor is still docked.
 
-## Stage conclusion
-
-Execution is wired; two economic grading defects remain.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

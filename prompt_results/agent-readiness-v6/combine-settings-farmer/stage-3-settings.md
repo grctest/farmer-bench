@@ -1,29 +1,19 @@
-# Stage 3 — Settings (combine-settings farmer)
+# Stage 3 — Settings
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
-
-The five settings reach persisted effect data, rotor loss, cracked grain and downstream dockage through a live completion caller; exported schema parity is missing (V32-01).
+**Verdict:** Not functional via public dispatcher. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `harvest_field` settings args | `field-work.ts:382-390`; `registry-work-order-harvest.ts:354-395` | source-verified |
-| `combineLossFromSettings` | `harvest.ts:248`; `crop-completion.ts:1873` | source-verified |
-| Rotor/cracked helpers | `machinery.ts#combineRotorLossPct:1374/#crackedGrainDockPct:1403` | source-verified |
-| Double-count guard | `crop-completion.ts:2217`; `machinery-system.ts:1277` | source-verified |
-| Schema gate | `tool-validation.ts#validateToolArgs` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `field-work.ts#harvest_field:418-438` description lists five settings | advertised | source-verified |
+| Reachable | `registry.ts:594-631` closed generated schema | **FAIL**: five keys absent from `input-schema-fallbacks.ts`/`registry.ts` | source-verified |
+| Executed | `tool-validation.ts:59-68` via `dispatcher.ts:1291` | tuned call rejected before handler | source-verified |
+| Effective | `registry-work-order-harvest.ts:354-395`; `harvest.ts#combineLossFromSettings:248` | unreachable with tuned values | source-verified |
+| Observable | n/a | n/a | source-verified |
+| Settled | untuned harvest still posts once | source-verified |
+| Repeatable | blocked for tuned calls | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** settings described but no `inputSchema` on `harvest_field` (V32-01); handler bounds-checks concave/fan/ground speed.
-- **Registration & availability:** `field-work.ts#fieldWorkToolEntries`, `phase:'*'`.
-- **Handler:** `createHarvestWorkOrder` stores settings in effectData; `combineLossFromSettings` runs at completion (source-verified live caller).
-- **Engine mutation:** loss-adjusted yield and cracked-grain dock persist on the lot.
-- **Scheduler/Night caller:** Night `combineRotorLossPct`/`crackedGrainDockPct` skip flagged lots (V32-02 verified guard).
-- **Persisted state/invariants:** `combineLossApplied:true` on lot; no double charge.
-- **Observation/alert:** cracked-grain report in sale/observation.
-- **Ledger/NAV settlement:** dockage reaches cash once.
-- **Exact source symbols:** `harvest.ts#combineLossFromSettings`, `crop-completion.ts:1873`, `machinery.ts#combineRotorLossPct/#crackedGrainDockPct`.
-
-**Finding:** V32-01 (Low) — add typed input schema. The live completion caller proves which calculator settlement consumes; no cosmetic-only behavior.
+`cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`, `sieveOpeningMm` are read by `registry-work-order-harvest.ts` and priced by `harvest.ts#combineLossFromSettings`, but none is in the schema vocabulary. The closed validation schema rejects them, so the persona cannot express its edge through the only public tool that accepts them. **V32-01 (High, escalated from Low)** is this stage's finding; the proposed fix is a declared `schemaWithExtraArgs` on `harvest_field` with bounds matching the handler.

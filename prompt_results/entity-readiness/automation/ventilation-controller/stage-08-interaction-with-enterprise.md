@@ -1,25 +1,20 @@
-# Stage 8 — Interaction with the enterprise (`ventilation_controller`)
+# Stage 8 — Interaction with the enterprise it serves (`ventilation_controller`)
 
-**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
+**Gate: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence | Status |
-| --- | --- | --- | --- |
-| control Night is a strict no-op | automation.ts#runNightAutomations guards; automation-effects.ts early returns | source-verified | pass |
-| downstream seam: `herd.healthPct` is the persisted herd-health signal consumed by healt | automation-effects.ts#autoVentilation (lines 280-310) | source-verified | pass |
-| second field/farm control available | state-scoped effect predicates | source-verified | pass |
+| Claim | Exact source symbol | Evidence class |
+| --- | --- | --- |
+| Ventilation scope is confinement/herd | `automation-effects.ts#autoVentilation` (284–289) | source-verified |
+| Health delta is persisted herd state | `#autoVentilation` (293–302) | source-verified |
+| Control Night is a no-op | `automation.ts#runNightAutomations` (384–391, 627–641) | source-verified |
 
 ## Complete trace
 
-- **Control:** A control Night with no asset, no power and no rule leaves health unchanged; a bound, powered controller raises confinement health by 0.5 and persists it. [source-verified]
-- **Downstream read:** `herd.healthPct` is the persisted herd-health signal consumed by health/thermal reads; range herds are excluded. [source-verified]
-- **Scoping:** linked assets act only on the linked herd/field; a second herd/field with no release/asset is the control and keeps its state. [source-verified]
-- **Failure transparency:** a failed or unpowered asset records a specific execution reason and notice rather than silently claiming service. [source-verified]
+- **Control case (source-derived):** with no assets, no enabled rules, no power seam and no drainage/waste/infrastructure state, `advanceSuccessionNight`, `advanceInfrastructureNight`, `advanceDrainageNight`, `advanceWasteInspectionNight`, `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight` and `advancePowerNight` each return state unchanged; `runNightAutomations` produces no execution for the controller.
+- **Named downstream read:** the persisted `healthPct` delta is consumed by herd health/welfare reads (the `healthPct` field is the shared signal; `+0.5` is added in `autoVentilation`). Unlike the feeder (`inventory −2 kg/head` → `feedReserveKg +2 kg/head`) and milker (`missedMilkings:0`/`lastMilkDay`) seams, ventilation's effect is a health-signal delta, which is the published effect for this asset.
+- **Failed/unpowered:** `assetForRule` excludes worn assets (304) and the loops gate on power (547/601), so a failed or unpowered controller emits a specific reason (`no_execution_seam`, `power_unavailable`) and does not leave the herd silently treated — the advisory notice names the enabling tool.
+- **Evidence:** source-verified; runtime not probed.
 
-## Evidence accounting
-
-- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
-- Runtime-probed: none (no dispatcher probe authorized).
-- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
-- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.
+No finding for this stage.

@@ -1,20 +1,21 @@
-# Stage 6 — Consequence
+# Stage 6 — Consequence (trafficability farmer)
 
-Question: do blocked or forced work cause actual breakdowns, delays and costs?
+Verdict: **Works** — forced work causes real wear, fuel spend and breakdown risk.
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md` links wear to breakdowns and repair cash.
-
-## What works (source-verified)
-
-- Weather wear feeds `applyMachineWear` and `breakdownHazard` (`machinery.ts:266-275`) with real condition/resale writes; paused orders delay completion and consume no charge until resumed.
+- **[S]** Muddy/frozen multipliers reach `applyMachineWear` (`machinery.ts:152-175,232`), and the forced-work uplift is applied when `trafficOverride` is set (`machinery-system.ts:303-315`); condition loss writes resale basis canonically.
+- **[S]** Paused orders resume when the field becomes trafficable (`scheduler/index.ts:749-849`), with an enabling tool on the pause, so patience has a real scheduling outcome.
+- **[S]** `lat.md/machinery-labor.md#Machinery wear` documents the breakdown/repair consequences of low condition.
 
 ## What is broken / missing for an AI agent
 
-- Because the scheduler can trust a stale boolean (F-02), a forced-through-mud arm's extra wear/breakdown may be applied on work that should have been paused, blurring the cost signal.
-- Applied wear/fuel multipliers are not surfaced (F-04), so the causal chain from mud to cost is not auditable.
+- **[S]** The consequence chain is sound; its weak links are upstream truth (`F-02`), the spray window gap (`F-03`) and the unpriced override (`F-05`).
 
-## How to fix
+## Fix
 
-Recompute trafficability live at activation and publish applied multipliers and breakdown cause in order completion results.
+No new consequence mechanics needed; fix the upstream gates.
+
+## Evidence
+
+[S] `src/farmbench/engine/machinery.ts:152-175,232`, `src/farmbench/engine/machinery-system.ts:303-315`, `src/farmbench/engine/scheduler/index.ts:749-849`, `lat.md/machinery-labor.md#Machinery wear`.

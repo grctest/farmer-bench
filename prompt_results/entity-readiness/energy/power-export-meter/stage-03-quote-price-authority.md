@@ -1,34 +1,43 @@
-# Stage 03 — Quote and price authority — power export meter
+# Stage 03 — Quote and price authority — Power export meter
 
 Gate classification: **Fully functional**.
 
+## Claim under audit
+
+Verify `powerExportQuoteCents` prices the state meter at 8¢/kWh with integer kWh/cents and ignores caller price; quote derived not fixed.
+
+## End-to-end trace (source-verified; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_power_export`/`settle_power_export` accept no price; price/kWh args echoed in `ignoredArgs` |
+| Registration + availability predicate | two markets entries with lien gate |
+| Handler | `powerExportQuoteCents(state)` reads `power.exportMeterKwh` (:450-453), tariff from catalog (:454-459) |
+| Engine mutation | none (quote only) |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | integer meter kWh and credit cents |
+| Observation / alert | `exportQuote` disclosed in `get_power_status` (`operations.ts:1040`) |
+| Ledger / NAV settlement | quote feeds one settlement posting |
+| Exact source symbols | `power-system.ts#powerExportQuoteCents:441-461`; `diversification.ts:254-258,318-322` |
+| Evidence class | source-verified |
+
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: quote reads `exportMeterKwh` from state | `engine/power-system.ts:450-453` |
-| source-verified: catalog-backed tariff with 8¢ fallback | `engine/power-system.ts:53-78,454-460` |
-| source-verified: integer kWh and cents | `engine/power-system.ts:375,459` |
-| source-verified: settlement tools ignore caller price/KWh and echo `ignoredArgs` | `tools/registry/diversification.ts:254-258,318-322` |
+| # | Claim | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | 8¢ buy tariff from state | `power-system.ts:454-459`; `power-system.ts:51` | source-verified | PASS |
+| 2 | integer kWh/cents | `power-system.ts:450-453,459` | source-verified | PASS |
+| 3 | caller price ignored | `diversification.ts:254-258,318-322` | source-verified | PASS |
+| 4 | quote derived from metered kWh | :450-459 | source-verified | PASS (below/above-floor counterfactual not executed) |
 
-## Full implementation trace
+## Gate assessment
 
-**Public tool/action.** `sell_power_export` / `settle_power_export` call `powerExportQuoteCents(state)` with no price argument (`diversification.ts:253,317`).
+All seven gates PASS in source.
 
-**Registration/availability.** Phase `M/A/E`; quote is derived even when settlement later fails, so the agent sees the credit before the guard.
+## Findings pinned to this stage
 
-**Handler → engine mutation.** `powerExportQuoteCents` reads and rounds `state.extendedSystems.power.exportMeterKwh`, resolves prices through `catalogPowerPrices` (finite non-negative catalog values else `POWER_EXPORT_CENTS_PER_KWH = 8` / `POWER_BUY_CENTS_PER_KWH = 8`), and returns `exportableKwh`, `tariffCentsPerKwh`, `buyCentsPerKwh` and `creditCents = round(kWh × tariff)`.
+None.
 
-**Scheduler/Night.** No Night re-pricing; each quote is derived from persisted state at call time.
+## Stage verdict
 
-**Persisted state/invariants.** Integer kWh and cents; no caller-controlled multiplier reaches the ledger.
-
-**Observation/alert.** Quote fields are echoed in settlement result data; status omits the tariff (F-PE-02, Stage 07).
-
-**Ledger/NAV/settlement.** Credit amount consumed by `settlePowerExport` is the same quote, so disclosed and posted values agree.
-
-**Counterfactual note.** A below-floor or above-floor metered season changes `exportMeterKwh`, hence `creditCents`; the tariff stays state-derived rather than fixed by a caller. No runtime counterfactual was executed.
-
-## Conclusion
-
-Quote is meter-derived, integer and caller-proof. Fully functional. Evidence class: **source-verified**; no dispatcher probe.
+Export quote is state-derived, integer and caller-proof. Evidence class: **source-verified**; no dispatcher probe.

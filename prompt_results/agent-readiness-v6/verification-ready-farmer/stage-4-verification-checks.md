@@ -1,26 +1,19 @@
-# Stage 4: verification checks
+# Stage 4: verification checks (verification-ready, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| All eight check kinds are wired | `verify_field` (M/A/E) | `VERIFY_CHECK_OPERATIONS` covers eight kinds | `evaluateVerificationCheck` + `recordVerificationOutcome` | scheduler verify tools | outcomes seam | finding reasons | priced findings | verification.ts | source-verified |
-| Prior order, machine and operator are validated | `verify_field` | prior completed order lookup, condition, skill | findings for missing/worn/low-skill | n/a | effect data | reasons | rework hours | verification.ts:225-241,253-289 | source-verified |
-| Free-text log string satisfies record check | `verify_field` with filed log | `loggedActions.includes(requiredRecord)` | n/a | n/a | operations log | n/a | missing record price | verification.ts:285-287 | source-verified |
-| Rejection leaves state unchanged | `verify_field` | invalid input rejected before mutation | n/a | n/a | no mutation | error code | n/a | scheduler.ts verify entry | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `verify_field action=verify` | `tools/registry/scheduler.ts#schedulerToolEntries`; `engine/verification.ts#VERIFY_CHECK_OPERATIONS` | eight kinds: dig/stand/coverage/spray/loss/bin/feed/calibration | source-verified |
+| Executed | `evaluateVerificationCheck` | `engine/verification.ts:261-287` (`requiredRecord` at `:286`) | priced findings, follow-up orders | source-verified |
+| Effective | machine condition, operator skill, calibration | prior-order lookup in `verification.ts`; `workerSkillFactor` (`engine/workforce.ts`) | quality/grade effects | source-verified |
+| Reachable (gap) | required record | `loggedActions` from `loggedActionsFor(state)` (`:232`), caller override at `:271` | **V-01**: free-text match passes | source-verified |
+| Recoverable | rejection leaves state unchanged | validation paths return without mutation | non-destructive | source-verified |
 
-## Complete source trace
+## Trace
 
-`evaluateVerificationCheck` evaluates machine condition, calibration, logged actions, effect data and worker skill into reasons and rework hours; `recordVerificationOutcome` persists bounded outcomes consumed by conduct, audit packets and rankability. The record prerequisite is met by any matching raw log action string (V-01), so a filed entry can stand in for the work. Finding-specific downstream effects (rework, follow-up orders, notices) are live; invalid check requests leave state unchanged.
+All eight check kinds resolve through `VERIFY_CHECK_OPERATIONS` and `evaluateVerificationCheck`, which look up the prior order, machine condition, operator skill, calibration and logged actions, then persist a priced outcome via `recordVerificationOutcome` with a stable `(workOrderId, checkKind, yearIndex, day)` key (`verification.ts:626-711`). Synthetic check-order completion and notices are live. The defect is V-01: `requiredRecord` membership is tested against raw `loggedActions` strings (`verification.ts:286`), so a filed entry named "spray" can pass a coverage check without a real spray work order. No runtime probe was run.
 
-## Stage findings
-
-- V-01: free-text log strings can satisfy a missing-record prerequisite.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [V-01](../findings-and-fixes.md#v-01--agent-filed-log-strings-can-satisfy-verification-record-checks).

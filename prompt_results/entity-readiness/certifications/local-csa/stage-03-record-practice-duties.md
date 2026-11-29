@@ -1,17 +1,36 @@
-# Stage 3 — Record and practice duties (`local_csa`)
+# Stage 3 — Record and practice duties (`local_csa` re-run)
 
-**Verdict: Partially functional.** One dated record gates the premium; evidence-free calls post OK; observation misreports completion.
+**Stage verdict:** Partially functional — authoritative records gate live, but a bare counter can be filed and observation disagrees.
+
+**Persona / evidence record.** Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+
+**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
+
+## Complete trace (tool → handler → engine → settlement)
+
+| Gate | Current reality | Evidence class |
+|---|---|---|
+| Exposed | `log_certification_record` phase M/A/E with fieldId/herdId/kind/day/yearIndex aliases (`certification.ts:209-236`). | source-verified |
+| Reachable | Requires an existing application and corroborated dated work (`certification.ts:264-293`). | source-verified |
+| Executed | Evidence-free input still reaches `recordCertificationPractice`, which bumps recordCount (`certifications.ts:737-772`). | source-verified |
+| Effective | `certificationRecordsComplete:442-474` requires 1 dated evidence record(s) per certified year; failure triggers seeded audit/suspension. | source-verified |
+| Observable | Result reports recordCount, recordsComplete, evidenceFiled (`certification.ts:314-326`); `get_certifications` publishes expectedRecords. | source-verified |
+| Settled | No sale is blocked; the premium is withheld and a fraud fine posted if an audit catches the gap. | source-verified |
+| Repeatable | `auditCertificationsNight` is idempotent per day via `certificationNightAuditKey` (`certifications.ts:498-501,605-615`). | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Claim | Source symbol | Class | Status |
 |---|---|---|---|
-| Record tool | `registry/certification.ts#log_certification_record:212-335` | source-verified | dated field/herd evidence |
-| One-record gate | `certifications.ts#certificationRecordsComplete:443-474` | source-verified | ≥1 dated record per certified year |
-| Evidence rules | `certifications.ts:287-301,388-425` | source-verified | completed work, not future-dated |
-| Evidence-free OK | `certification.ts:254-263,294-326` | source-verified | counter +1, no record, `OK` (CER-05) |
-| Sale consequence | `certifications.ts#resolveCertificationSale:979-1013` | source-verified | premium withheld/notice or suspension |
+| Authoritative records gate | `certifications.ts:442-474` | source-verified | Reproduces |
+| Evidence corroboration | `certifications.ts:381-425` | source-verified | Reproduces |
+| Bare counter accepted | `certification.ts:254-263,294-326; certifications.ts:758-760` | source-verified | Reproduces — CER-05 |
+| Audit/suspension live | `certifications.ts:592-694; lending-night.ts:130-142` | source-verified | Reproduces |
 
-## Complete trace
+## Analysis
 
-`log_certification_record` → `recordCertificationPractice` → `certificationRecordsComplete` → sale resolver; night audit via `finance/lending-night.ts:132`. No runtime probe.
+The annual requirement for this entity is 1 record(s) (`certifications.json:98-119`). A missing record produces `CERTIFICATION_PREMIUM_WITHHELD` at sale with a specific reason and the next enabling tool `log_certification_record` (`certification.ts:418-427,1007-1029`).
+
+## Findings carried by this stage
+
+CER-01, CER-05

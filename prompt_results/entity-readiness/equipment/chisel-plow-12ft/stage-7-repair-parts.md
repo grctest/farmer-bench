@@ -1,33 +1,32 @@
 # Stage 7: Repair and parts — Chisel plow (12 ft)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+**Stage verdict: Partially functional (source-only).** No fixed-seed dispatcher probe was authorised; runtime behaviour is **not re-probed**. All engine/tool claims below are **source-verified**; catalog figures are **committed-artifact + source-verified**.
 
-Entity facts: `chisel_plow_12ft`, tillage, tier T1, operation(s) `till`, 150 hp tractor, 3.7 m, width-derived (acres_per_hour null), 0 days (yard-immediate) lead, 1,400,000¢ new / 735,000¢ used / 31,500¢ lease.
+## Entity loop evidence
 
-## Complete trace
-
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `repair_machine` exposes full/express/yard paths through `repairToolEntries` with an exact schema. | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | source-verified |
-| Reachable | Yard repair needs skill ≥ 0.5 and 4 crew-hours; a machine under repair is `outOfService` and cannot be bound. | `src/farmbench/engine/scheduler/machine-capability.ts:140-160` | source-verified |
-| Executed | `repairQuoteCents` applies 1.5× express, `repairPartsDelayDays` = 0 in stock / 5 peak / 2 otherwise, `repairDowntimeDays` = 2 or 4 minus express/yard. | `src/farmbench/engine/machinery.ts#repairQuoteCents:855-867,#repairPartsDelayDays:810-816,#repairDowntimeDays:824-852` | source-verified |
-| Effective | Repair restores condition through `repairMachine`→`withRecomputedResale`; `readyTickAfterDays` schedules return to service. | `src/farmbench/engine/machinery.ts#repairMachine:360-369,#readyTickAfterDays:923-931` | source-verified |
-| Observable/recoverable | A rejected quote consumes no parts or days; `completeReadyRepairs` clears downtime and posts `REPAIR_COMPLETED`. | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs:840-882` | source-verified |
-| Settled/durable | Quote and condition change post once through `postLedgerEntry`; no second cash charge across a tick. | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
+Repair quote/downtime/parts/express/yard and `outOfService` blocking live (`machinery.ts:807-931`; `machinery-repair.ts`).
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
-|---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Gate | Surface / trace | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` | `tools/registry.ts:579-635,741,807` | source-verified |
+| Reachable | `availableToolsForState`, tier/power/cash/capacity gates | `tools/registry.ts:715`; `equipment-acquisition.ts:38-51`; `registry-work-orders.ts:627-767` | source-verified |
+| Executed | dispatcher validation/normalization → handler → engine → Night | `runner/dispatcher.ts:901,1290-1291`; `machinery-system.ts:218-529` | source-verified |
+| Effective | persisted field/milk/crop/asset state consumed by settlement | `crop-operations.ts`; `crop-completion.ts`; `dairy-operations.ts`; `forage.ts` | source-verified |
+| Observable / recoverable | status/observation/notices/enabling tools | `tools/registry/machinery.ts:609-789`; `observe.ts:1278-1329`; `observe-alerts.ts:2319` | source-verified |
+| Settled / durable | `postLedgerEntry`, `scoreFarmRun`, invariants | `ledger.ts:141`; `scoring.ts:968`; `state/invariants.ts:115` | source-verified |
+| Repeatable / economical | second-year persistence; guard paths | `tick.ts:80`; `machinery-system.ts:524-529`; `state/invariants-extra.ts:1829` | source-verified (runtime not re-probed) |
 
-## Findings in this stage
+## Complete trace
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+Public tool/action → registration/availability → handler → engine mutation → scheduler/Night → state/invariants → observation/alert → ledger/NAV:
 
-## Recently fixed items relevant to this stage
+- **Tool/action:** till family; exact schemas are assembled by `TOOL_REGISTRY` (`tools/registry.ts:579-635`) with alias normalization in `normalizeToolArgKeys` (`tools/registry-types.ts:357`) and validation in `runner/dispatcher.ts:1290-1291`.
+- **Handler/mutation:** Repair quote/downtime/parts/express/yard and `outOfService` blocking live (`machinery.ts:807-931`; `machinery-repair.ts`).
+- **Scheduler/Night:** `createMachinerySystem` (`machinery-system.ts:218-529`) plus domain Night systems (`livestock-tick.ts`, `forage.ts`); lay-up, cold soak, maintenance and lease return run only on `clock.phase === 'night'` (`:520-529`).
+- **Persistence/settlement:** `chisel_plow_12ft` assets persist in `state.machinery.machines`; cash/receivables post once through `postLedgerEntry` (`ledger.ts:141`) and NAV through `scoreFarmRun` (`scoring.ts:549,968`); `assertStateInvariants` (`state/invariants.ts:115`) and `assertTillageSystem` (`state/invariants-extra.ts:1829`) hold across ticks.
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+## Stage findings
+
+See `findings-and-fixes.md` for the ranked open list; the findings touching this stage are cross-referenced there by ID. No claim of runtime success is made.

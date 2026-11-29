@@ -1,18 +1,29 @@
 # Stage 5 — Frost and winter
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `manage_water_ops action=frost|pivot|outlet|status` and `winterise_irrigation` resolve once. | src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries | source-verified | Pass |
-| Reachable | Frost arming, pivot service, drainage outlet and winterisation gated by season/day and well/pivot state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | `advanceWaterOpsNight` resolves same-day frost arms at Night; `servicePivot`, `setDrainageOutlet`, `applyWinteriseCompletion` persist effects. | src/farmbench/engine/water-operations.ts#advanceWaterOpsNight; src/farmbench/engine/water-rights.ts#applyWinteriseCompletion | source-verified | Pass |
-| Effective | `frostProtectionOutcome`, `winterisationStatus`, `burstPipeOutcome` derive outcomes from state; day-280 deadline and burst-pipe refusal/repair enforced. | src/farmbench/engine/water-rights.ts#frostProtectionOutcome / #winterisationStatus / #burstPipeOutcome | source-verified | Pass |
-| Observable / recoverable | Frost alerts arrive before the freeze; enabling tools published. | src/farmbench/engine/observe-alerts.ts#namedDeadlines | source-verified | Pass |
-| Settled / durable | Water-ops state validated at commit; no double advancement. | src/farmbench/engine/labor-system.ts | source-verified | Pass |
-| Repeatable / economical | Second season frost/winter cycle available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Same-day frost-arm resolution at Night, actual-temperature outcomes, pivot service, drainage outlets, day-280 winterisation and burst-pipe refusal/repair are wired. | src/farmbench/engine/water-operations.ts#armFrostProtection / #advanceWaterOpsNight; src/farmbench/engine/water-rights.ts#frostProtectionOutcome / #winterisationStatus / #burstPipeOutcome | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `manage_water_ops frost|pivot|outlet|status` (M/A/E), `winterise_irrigation` (M/A/E), `plant_field` frost gates/overrides.
+- **Registration and availability predicate** — Water-ops registry; frost/winter prerequisites and deadlines.
+- **Handler** — Handlers arm frost protection, service pivot, set drainage and winterise.
+- **Engine mutation / Night caller** — `advanceWaterOpsNight` has live Night caller in `labor-system.ts`.
+- **Persisted state and invariants** — Water-ops state validated at commit.
+- **Observation/alert** — Alerts arrive before freeze; enabling tools published.
+- **Ledger/NAV settlement** — Service/winterisation costs posted once.
+- **Exact source symbol / evidence class** — registry/water-operations.ts#waterOpsToolEntries, engine/water-operations.ts#advanceWaterOpsNight, engine/labor-system.ts — source-verified
 
 ## Stage verdict
 
@@ -20,4 +31,4 @@ Fully functional.
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

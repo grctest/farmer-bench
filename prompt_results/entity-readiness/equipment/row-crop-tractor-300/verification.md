@@ -2,28 +2,30 @@
 
 ## Method and labels
 
-Source-only audit of current `src/` and `lat.md/`; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified**, **committed-artifact** (CHANGELOG), **runtime-probed** (none), **historical**. Arithmetic can prove impossibility, not dispatcher success.
+Source-only audit of current `src/` and the non-test `lat.md/` implementation map; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG / prior pack), **runtime-probed** (none), **historical** (prior audit text).
 
-Persona: ruleset `standard`, horizon 365 days; tractor absent from `starting_fleet`, T3 certification and 21-day lead required; seed not probed.
+Persona parameters: ruleset `standard`, horizon 365 days + second season (not executed), opening scenario `order early and run row_crop_tractor_300`, seed not probed. Absent from starting fleet; 21-day lead; T3 certification required.
 
-## Claims verified
+## Claims verified against current source
 
 | Claim | Current source | Label |
-|---|---|---|
-| Catalog T3/300 hp/26 L per h/500 L/21-day; 16M/8.4M/360k; absent from starting fleet | `catalog/data/equipment.json` (`machines`, `starting_fleet`) | source-verified |
-| Load/operations/validation; status after acquisition | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `#validateMachine:213`; `tools/registry/machinery.ts:694` | source-verified |
-| T3 certification gate, used mint 58/2,000 h, 21-day delivery queue | `engine/equipment-acquisition.ts#machineTierAllowedFor:38-50`; `tools/registry/machinery.ts:898,938,1204-1205,622-632` | source-verified |
-| Wear/grounding/fuel/service/breakdown mechanics | `engine/machinery.ts:232,152,578,509,1280,208,515,223,266` | source-verified |
-| Calibration 365-day and Night consequences | `engine/calibration.ts:45,82`; `engine/machinery-system.ts:972` | source-verified |
-| Repair/auction/resale economics, lien/fee timing | `engine/machinery.ts:824,855,912,400,477,1560,1711`; `tools/registry/machinery-auction.ts` | source-verified |
-| Observability/tick/ledger/scoring/invariants | `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts` | source-verified |
-| Prior remediation passes | `CHANGELOG.md:3-13` | committed-artifact |
+| --- | --- | --- |
+| Catalog T3/300 hp/26 L/h/500 L/21-day/`transport_machine` and prices | `catalog/data/equipment.json:59-82`; `catalog/equipment.ts:177,8,213` | source-verified |
+| Absent from starting fleet | `catalog/data/equipment.json:993+` (no `row_crop_tractor_300`) | source-verified |
+| Buy/lease/sell, used mint 58/2,000 h, T3 certification, 21-day lead | `equipment-acquisition.ts:38,53,83,107`; `machinery.ts:512`; `equipment.json:82` | source-verified |
+| Wear/weather/grounding/fuel/service/hazard constants | `machinery.ts:152,232,509,578,1280,208,213,223,266` | source-verified |
+| Repair/parts and resale/auction economics | `machinery.ts:810,824,855,912,400,477,1427,1429,1435,1560,1711` | source-verified |
+| Calibration (planter 365) and paired-implement outcomes | `calibration.ts:45,82,333,357`; `machinery-system.ts:972` | source-verified |
+| Lay-up 8,500¢, unconditional odometer, cold start/exposure | `machinery-system.ts:1496,525,1501`; `machinery.ts:1307,1331` | source-verified |
+| Fuel-quote location (F-EQ-01) and speed split (F-EQ-03) | `machinery.ts:1152,663`; `machinery-configure.ts:241`; `registry-work-order-activation.ts:1468`; `registry-work-orders.ts:277,747` | source-verified |
+| Observation/tick/ledger/scoring/invariants | `observe.ts#buildObservation`; `tick.ts:80`; `ledger.ts:141`; `scoring.ts:968`; `invariants.ts:115` | source-verified |
+| Prior remediation passes | `CHANGELOG.md:3-13`; `lat.md/entity-readiness-implementation.md:37-51` | committed-artifact |
 
 ## Not verified / explicitly not claimed
 
-- No fixed-seed 365-day run; no runtime success, profitability or terminal-state claim. The 21-day lead and 26 L/h burn are source facts, not evidence of economic outcome.
-- No catalog, config, test, source or `lat.md/` file was modified.
+- No fixed-seed 365-day run, dispatcher probe, runtime success or terminal-state claim.
+- Technical support and economic viability reported separately; the 21-day lead and 26 L/h burn are source-derived viability factors, not proven economics.
 
 ## Scope guardrails
 
-Implements, crops, storage and contractors examined only as tractor dependencies. No file outside the 8 assigned result folders was modified.
+Implements, crops, storage and contractors examined only as tractor dependencies. No file outside the eight assigned `prompt_results/entity-readiness/...` folders was modified.

@@ -1,24 +1,24 @@
-# Stage 4 — Standstill and quarantine (Fully functional)
+# Stage 4 — Standstill and quarantine (movement-certificate farmer)
 
-Reportable disease orders block movement and sales; rejection is non-destructive and recovery is observable.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | aliases `report_disease`/`reportable_disease`/`disease_order`, `standstill_status` |
-| Executed | Pass | source-verified | `orderStandstill` (`livestock-reportable.ts`), `standstillStatus` (`livestock-reportable.ts`) |
-| Effective | Pass | source-verified | `livestockSaleGate` honours quarantine/standstill; Night disease clock advances |
-| Recoverable | Pass | source-verified | `standstill_status` readout; `REPORTABLE_STANDSTILL_DAYS` bounded |
-
-## Trace
-
-`REPORTABLE_STANDSTILL_DAYS` sets the order length; `standstillStatus` exposes active clocks; `unreported:true` is recorded as a violation, not a legal bypass. Rejections leave state unchanged.
+**Stage verdict: Fully functional.** Reportable-disease orders block movement and sales, rejection is non-destructive, recovery is observable, and the `unreported:true` path is a guarded violation with a persisted marker.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Disease orders block movement/sale | source-verified | `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Reportable orders / standstill days | `REPORTABLE_STANDSTILL_DAYS:48`, `orderStandstill:201`, `standstillStatus:285`, `insideControlZone:139` (`livestock-reportable.ts`) | source-verified | pass |
+| Night disease clock / quarantine | `checkLivestockSaleAllowed:92`, `livestockSaleGate` quarantine branch | source-verified | pass |
+| Guarded `unreported` path with persisted marker | `issueMovementCertificate:238` writes `evasionMarker`; `movementEvasionFromHerd:453` reads it | source-verified | pass |
 
-No open finding. No runtime probe.
+## Complete trace
+
+- **Public tools:** `manage_livestock action=report_disease|reportable_disease|disease_order`, `standstill_status`, sale tools.
+- **Registration / availability predicate:** `livestockToolEntries:81`; `availableToolsForState:715`.
+- **Handler → engine:** order persists standstill/control zone; sale gate reads it.
+- **Scheduler / Night caller:** Night disease/order clock; HPAI zone added at `livestock-sale-gate.ts` control-zone branches.
+- **Persisted state / invariants:** disease/evasion state; `assertStateInvariants:115`.
+- **Observation / alert:** standstill/quarantine readouts with enabling tool.
+- **Ledger / NAV:** rejection non-destructive; no posting.
+- **Repeatability:** recovery after order expiry.
+
+No open finding at this stage.

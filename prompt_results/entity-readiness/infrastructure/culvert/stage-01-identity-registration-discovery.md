@@ -1,27 +1,16 @@
-# Stage 01 — Identity, registration and discovery
+# Stage 1 — Identity, registration and discovery (`culvert`)
 
-Verify the asset kind is registered, bounded, uniquely identified and engine-priced with the published due day. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
+Verdict **Fully functional**. Evidence **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+**Evidence matrix**
 
-| Aspect | Current source symbol | Evidence | Status |
-|---|---|---|---|
-| Kind registration | infrastructure-assets.ts:134-138 `INFRASTRUCTURE_ASSET_KINDS` | source-verified | present |
-| Due day | infrastructure-service.ts:36-45 `infrastructureDueDay` -> 120 | source-verified | matches prompt |
-| Add / id | infrastructure-assets.ts:249-270 `addInfrastructureAsset`, `dueDay: input.dueDay ?? infrastructureDueDay(kind)` | source-verified | state-derived |
-| Bounds | infrastructure-assets.ts:1293-1352 `assertInfrastructureState` (1-365 day, 0-100 condition, <=100 assets) | source-verified | enforced |
-| Registration cost | infrastructure-service.ts `infrastructureRegistrationCostCents`; tool ignores caller dueDay/basis | source-verified | engine-only |
+| Gate | Source | Result |
+|---|---|---|
+| Exposed | `infrastructureToolEntries#register_infrastructure_asset` (`tools/registry/infrastructure.ts:101-186`); unique name in `TOOL_REGISTRY` (`registry.ts:579-645`) | Pass |
+| Schema | `input-schema-fallbacks.ts:174` (`assetId`,`kind`); ignored keys echoed (`infrastructure.ts:167-171`) | Pass |
+| Kind/bounds | `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts:137-151`); `assertInfrastructureState` (1543-1603) | Pass |
+| Discovery | `get_infrastructure_status` (`infrastructure.ts:335-387`) | Pass |
 
-## End-to-end trace
+**Complete trace**: public tool `register_infrastructure_asset` (M/A/E, `kind`, optional `assetId`/`fieldId`) → handler derives 100,000c cost and checks cash, posts `structures`/`cash` ledger pair → `addInfrastructureAsset` (490-530) sets `dueDay = infrastructureDueDay('culvert') = 120` and `registeredYearIndex`; caller `conditionPct`/`dueDay`/`repairCostCents` ignored → persisted in `extendedSystems.infrastructure.assets` and validated by `assertInfrastructureState` (unique id, 1..365 due day, 0..100 condition, ≤100 assets) → Night consumer `advanceInfrastructureNight` via `automation.ts:385` → status tool discloses condition/due/overdue/failed/serviceFactor → no separate NAV posting beyond the priced asset bucket. No shadow registration exists; a caller cannot forge a longer due day.
 
-- **Exposed**: single `register_infrastructure_asset` entry in tools/registry/infrastructure.ts, phase '*'/'M/A/E', provider-visible
-- **Reachable**: domain operations; no hidden prerequisite; cash debited once at registration
-- **Executed**: handler calls `addInfrastructureAsset`; unique id from engine counter
-- **Effective**: asset persisted under `extendedSystems.infrastructure.assets`; due day not caller-forgeable
-- **Observable**: `get_infrastructure_status` exposes condition and due day
-- **Settled / durable**: registration basis enters NAV via scoring.ts:557; invariants hold
-- **Repeatable**: second registration assigns a new unique id; no cash mint
-
-## Verdict
-
-Fully functional. Finding: none.
+**Finding**: none.

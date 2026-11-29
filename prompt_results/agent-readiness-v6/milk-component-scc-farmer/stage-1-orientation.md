@@ -1,23 +1,24 @@
-# Stage 1 — Orientation (Fully functional)
+# Stage 1 — Orientation (milk-quality farmer)
 
-`get_herd_status`, `manage_dairy action=get_dairy_status` and `get_observation` disclose lactation, SCC, tank temperature, cooler state and withdrawals.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_herd_status`, `manage_dairy`, `get_observation` registered once |
-| Reachable | Pass | source-verified | dairy/livestock domains; `availableToolsForState` `registry.ts:714` |
-| Observable | Pass | source-verified | herd status projects lactation, minerals, withdrawal (`foundation.ts:322-338`); dairy status projects tank state |
-
-## Trace
-
-`get_dairy_status` reads persisted `herd.tankTempC`, cooler state and lactation day; `get_observation` projects SCC/cull quality. No single threshold table is published (MC-03), but the state itself is readable.
+**Stage verdict: Fully functional.** Lactation, components, SCC, tank temperature, cooler state, withdrawals and next actions are visible.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Tank/lactation observable | source-verified | `foundation.ts#get_herd_status`, `manage_dairy` status handler |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Herd/dairy status readable | `get_herd_status` (`foundation.ts:1021`), `manage_dairy action=get_dairy_status` (`animalCareToolEntries:1897`) | source-verified | pass |
+| Observation with alerts/deadlines | `buildObservation` `engine/observe.ts:2702` | source-verified | pass |
+| SCC/tank fields in health and dairy reads | `dairy-operations.ts#milkSccDiscountFactor:568`, `#dairyTankTick:343` | source-verified | pass |
 
-Finding MC-03 (low, threshold drift). No runtime probe.
+## Complete trace
+
+- **Public tools / schema:** `get_herd_status`, `manage_dairy action=get_dairy_status`, `get_observation`; provider schemas via `exportToolSchemas:807`.
+- **Registration / availability:** `livestockToolEntries` `tools/livestock/livestock.ts:81`, `animalCareToolEntries:1897`, `herdHealthToolEntries` `tools/registry/herd-health.ts:20`; `availableToolsForState:715`.
+- **Handler → engine:** read handlers → `buildObservation:2702`.
+- **Scheduler / Night caller:** `dairyTankTick:343` per tick; `advanceHerdForTick`.
+- **Persisted state / invariants:** herd dairy seams; `assertStateInvariants:115`, `assertLivestock`.
+- **Observation / alert:** withdrawal/temperature readouts.
+- **Ledger / NAV:** read-only.
+- **Repeatability:** safe.
+
+No open finding at this stage.

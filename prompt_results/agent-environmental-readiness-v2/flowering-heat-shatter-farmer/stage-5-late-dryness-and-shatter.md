@@ -1,23 +1,20 @@
 # Stage 5 — Late dryness and shatter
 
-**Verdict: Functional settlement, weak perception.**
+## What the agent needs
 
-## Design intent
+Late-season dry weather must produce a shatter loss that reduces standing crop before harvest, and the risk must be visible before settlement.
 
-`lat.md/crops.md#Planting timing and weather losses` expects late dry weather to reduce standing crop before harvest.
+## What works
 
-## Traced caller chain
+- `shatterLossFactor(moisturePct, daysDelayed)` (`timing-curves.ts:677-691`) is real: [runtime-probed] dry 12% moisture × 5 days → 0.96, wet 30% → 0.98. [source-verified]
+- Called at settlement in `crop-completion-harvest.ts:537` (soybean uses `soybeanShatterBushelsPerAcre`); a calibrated soybean shatter curve exists (`calibrated-weather.ts:471-481`). [source-verified]
+- NEW: `get_field_harvest_outlook` predicts moisture per field from field-resolved weather (`quotes.ts:1043-1085`). [source-verified]
+- Docs: `lat.md/crops.md#Crops and soil#Yield and harvest`, `lat.md/weather.md#Weather and climate#Field weather`. [source-verified]
 
-`estimateHarvestMoisture` (`crop-completion.ts:551-620`) → `shatterLossFactor` (`:1660`) → lot quantity.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] `shatterLossFactor` reduces realized harvest (`crop-completion.ts:1660`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `estimateHarvestMoisture` uses raw `dailyWeather` (`:609`), ignoring persisted regimes; no `shatterRiskPct`/projected moisture in `FieldObservation`.
+- **F-05 (Medium, partial):** harvest moisture still derives from `dailyWeather` (`crop-completion.ts:515,549`), not the regime-aware `weatherForRunDay`; `FieldObservation` has no `shatterRiskPct`. The new outlook tool mitigates perception but is not wired to settlement or to a shatter-risk signal. [source-verified]
 
 ## How to fix
 
-- Use regime-aware `weatherForRunDay` and publish projected moisture/risk with `enablingTool: harvest_field`.
+Use the regime-aware authority for drydown; publish projected moisture and `shatterRiskPct` with `enablingTool: harvest_field`.

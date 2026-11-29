@@ -1,49 +1,25 @@
-# Stage 10 — Sale economics by quality grade
+# Stage 10 — Sale economics by grade — Fully functional
 
-## Claim under audit
-
-Verify grade discounts, settledLotPriceCents and contract fallback across outlets.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `sell_spot`, `sell_direct`, `sell_product` |
-| Registration + availability predicate | market registry |
-| Handler | market-sale-paths.ts#settledLotPriceCents:205; elevator.ts#buildSettlementTicket:871 |
-| Engine mutation | Cash/receivable/inventory mutate |
-| Scheduler / Night caller | Night settlement |
-| Persisted state + invariants | Ledger postings |
-| Observation / alert | Sale result reports grade/price |
-| Ledger / NAV settlement | postLedgerEntry once |
-| Exact source symbols | market-sale-paths.ts:128-129,205-290; grade-discounts.ts:21-65 |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | All outlets read persisted grade | market sale paths | source-verified | PASS |
-| 2 | Caller price ignored | settledLotPriceCents market+lot truth only | source-verified | PASS |
-| 3 | Prompt 20,000¢/t figure stale | alfalfa.json:46 | source-verified | GAP — AF-02 |
-| 4 | 0.8 fallback for unsigned alfalfa lot | timing-curves.ts:1012,1036 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Grade haircuts and settled price | grade-discounts.ts#GRADE_DISCOUNTS; market-sale-paths.ts#settledLotPriceCents:205-290 | source-verified | Effective | US No.2 < US No.1. |
+| 15,000¢/t quote is catalog-authoritative | alfalfa.json#base_price; markets.ts DEFAULT_PRICE_PROFILES.alfalfa | source-verified | Effective | Caller price ignored. |
+| Fallback 0.8 | timing-curves.ts#contractSettlementMode,#CONTRACT_FALLBACK_FACTOR | source-verified | Settled | No cash mint. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PARTIAL | AF-02 |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Downgrades reduce cash — source-derived; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-- **AF-02 (Medium, open)** — Base price is 15,000¢/t in catalog, 20,000¢/t in the prompt
-
-## Stage verdict
-
-Stage 10 verdict: sale integrity live; prompt price figure stale.
+- AF-02 (Medium): prompt reference figure is stale.

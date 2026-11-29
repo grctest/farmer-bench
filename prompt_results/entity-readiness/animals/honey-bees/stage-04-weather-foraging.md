@@ -1,29 +1,22 @@
-# Stage 4 — Weather and foraging conditions
+# Stage 4 — Weather and foraging conditions (honey bees, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: `forageWeatherFactor`, `apiaryBloomActive` and near-bloom 1.15 gate nectar intake in the daily tick and `updateColony`; forecast disclosed in observation. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `forageWeatherFactor` + `apiaryBloomActive`, near-bloom 1.15 | `engine/bees.ts:608/:562` | source-verified |
-| Nectar 0.08 kg/day gated by bloom/weather, read by daily tick/`updateColony` | `bees.ts:325`, `engine/tick.ts:80` | source-verified |
-| Observation discloses forecast | `engine/observe.ts:2377` | source-verified |
-| Weather persists into honey yield and `deriveWinterRisk` | `bees.ts:263`, `apiary-quality.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Forage weather factor | `bees.ts#forageWeatherFactor` | source-verified | pass |
+| Bloom gate | `bees.ts#apiaryBloomActive` | source-verified | pass |
+| Nectar 0.08 kg/day gated | `bees.ts#updateColony` | source-verified | pass |
+| Observation / winter risk | `observe.ts#buildObservation`, `deriveWinterRisk` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** forecast tools + feed/plan_move actions.
-- **Registration/availability:** weather provider-visible; apiary actions require colonies.
-- **Handler:** `forageWeatherFactor`/`apiaryBloomActive` gate nectar; `updateColony` applies intake.
-- **Engine mutation:** stores, health, honey yield, winter risk.
-- **Scheduler/Night:** nightly via `runTick`.
-- **Persisted state/invariants:** colony stores/health; `assertApiaryContracts`.
-- **Observation/alert:** forecast disclosed before foraging window.
-- **Ledger/NAV:** honey yield value at settlement.
-- **Exact symbols:** `forageWeatherFactor` `bees.ts:608`; `apiaryBloomActive` `:562`; `updateColony` `:325`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** forecast/status observation; feeding as enabling tool.
+- **Handler/Night:** weather × bloom × colony health determine nectar; stored in honey/syrup and `deriveWinterRisk`.
+- **Observation:** forecast and forage conditions published before action.
 
-## §3 checks
+## Findings / now-fixed
 
-Bad weather suppresses nectar and pushes winter shortfall (pass). Observation discloses forecast (pass). Weather effects reach honey/winter risk, not cosmetic (pass).
+- No current finding at this stage.

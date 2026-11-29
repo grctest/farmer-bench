@@ -1,28 +1,24 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability (dairy cow, rerun3)
 
-**Verdict: Partially functional (technical support only; economics not verifiable).** Source-verified; runtime not re-probed. DC-01/DC-02 distort a second-lactation reconciliation.
+Verified current: purchases, TMR, water, milking labour, treatments, genetics, calf/manure and graded milk (components/SCC) post through ledger and NAV; second-lactation persistence is source-supported. Verdict: partially functional because DC-01/DC-02 remain; economic viability not verifiable.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `runTick` four phases/day, 365-day horizon | `engine/tick.ts:80`, `engine/clock.ts` | source-verified |
-| `buildObservation`/`postLedgerEntry`/`scoreFarmRun`/`assertStateInvariants` | `observe.ts:2377`, `ledger.ts`, `scoring.ts`, `state/invariants.ts:104` | source-verified |
-| Wood curve, dry-off, rebreeding wait, mastitis memory persist across boundary | `calibrated-livestock.ts`, `livestock-breeding.ts:233`, `livestock-disease.ts:151` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Ledger/NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` | source-verified | pass |
+| Invariants across tick/year | `state/invariants.ts#assertStateInvariants` | source-verified | pass |
+| Observation | `observe.ts#buildObservation` | source-verified | pass |
+| Repeat lactation / genetics merit | `advanced-reproduction.ts#advanceReproductionNight`, `livestock-genetics.ts#selectionIndex` | source-verified | pass; DC-01 dry-off |
+| Guard paths | over-capacity, missing TMR, hot tank, mastitis, withdrawal, HPAI, dead sale all gate | source-verified | pass |
+| Fixed-seed profitability | no dispatcher run | not re-probed | economic not verifiable |
 
 ## Full trace
 
-- **Public tool/schema:** `run_tick`/`advance`, `get_observation`, `get_ledger`, `get_farm_status`.
-- **Registration/availability:** orchestration provider-visible.
-- **Handler:** `runTick` calls herd enrichment, observe, ledger, scoring; milk settlement via `milkAndBlock`.
-- **Engine mutation:** lactation/day-245 vs day-305 dry-off (DC-01), mastitis memory, genetics merit persist.
-- **Scheduler/Night:** Night settlement in `runTick`.
-- **Persisted state/invariants:** herd, tank, milk lots, receivables, NAV; `state/invariants.ts:104`.
-- **Observation/alert:** `buildObservation` discloses state + next tool.
-- **Ledger/NAV:** cash from ledger; NAV includes herd/tank/milk once.
-- **Exact symbols:** `runTick` `tick.ts:80`; `buildObservation` `observe.ts:2377`; `postLedgerEntry` `ledger.ts`; `scoreFarmRun` `scoring.ts`; `assertStateInvariants` `state/invariants.ts:104`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Settlement:** each milk/sale/manure event posts once; `scoreFarmRun` includes herd/tank/receivables.
+- **Durability:** invariants and snapshots survive tick/phase/year boundaries.
+- **Technical vs economic:** supported with DC-01/DC-02; no runtime profitability claim.
 
-## §3 checks / reconciliation
+## Findings / now-fixed
 
-Source arithmetic: 283-d gestation + 60-d dry period fit 365 d, but two dry-off authorities (DC-01) and two SCC tables (DC-02) make a single-source reconciliation ambiguous. Guard paths (over-capacity, missing TMR, hot tank, mastitis, withdrawal/HPAI sale, dead-cow sale) fail safely at source. **Not established:** fixed-seed 365-day profit, runtime NAV durability, harness-fault freedom, or second-lactation economic reconciliation. Technical support and economic viability reported separately.
+- Carries DC-01…DC-06; no new finding. No resolved finding at this stage.

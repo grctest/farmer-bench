@@ -1,23 +1,19 @@
 # Stage 4 — Impact bands
 
-**Verdict: Notice-only for crops.**
+## What the agent needs
 
-## Design intent
+Magnitude bands must map to real stress on development, flowering and yield rather than a notice-only message.
 
-`lat.md/events-markets#Markets and risks#Events` expects magnitude bands to map to real stress on development, flowering and yield.
+## What works
 
-## Traced caller chain
+- `extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay') = 0.075` is now published by `get_extreme_outlook` (`tools/registry/events.ts:137-140`) — the stale "impact bands cosmetic at the tool layer" gap is partially resolved. [source-verified]
+- Agronomy has a real heat-kill path after ≥5 consecutive hot days at flowering (`agronomy.ts:1386-1397`) and `floweringHeatYieldFactor` applies per-day loss. [source-verified]
+- Docs: `lat.md/events-markets.md#Markets and risks#Events`, `lat.md/crops.md#Crops and soil#Planting timing and weather losses`. [source-verified]
 
-`cornPollinationLossPerDay [0.05,0.1]` (`calibrated-weather.ts:313-321`) vs `FLOWERING_HEAT_RULES` at `agronomy.ts:1319-1324`.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] A calibrated severity midpoint helper exists (`calibrated-weather.ts:383-395`).
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] `extremeSeverityMidpoint` has no production caller; agronomy uses separate flowering-heat rules, so the dome band never reaches crop stress.
+- **D-03 (High):** the dome severity midpoint is not wired into the crop stress path: agronomy uses `FLOWERING_HEAT_RULES` and local `tMaxC`, not `extremeSeverityMidpoint` or dome-window state. [source-verified] Arming a `heat_dome` event alone does not change weather, so it cannot add the 7.5%/day pollination loss. [source-verified]
 
 ## How to fix
 
-- Wire the midpoint into the flowering-heat multiplier inside an active dome window without double-counting.
+Pass the dome severity midpoint into the flowering-heat multiplier inside an active dome window, with a single-writer guard against double-counting.

@@ -2,31 +2,29 @@
 
 ## Overall verdict
 
-**Partially functional.** The single authoritative livestockSaleGate is now called across every sale outlet checked (processing, product, cull, auction, depth), so standstill/quarantine/withdrawal/certificate gates reject before inventory or cash mutation. Residual gaps are at the permit-time evasion fine, certificate identity surviving movement-cap eviction, and day-only evasion notice ids.
+**Partially functional.** livestockSaleGate is called at every sale outlet, rejecting before inventory/head/cash mutation. Purchase certificate and evasion marker now survive movement-cap eviction. Residual gaps: permit-time evasion fine and day-only evasion notice ids.
 
 - **Technical support:** Partial.
-- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
+- **Economic viability:** Not demonstrated; no fixed-seed season executed.
 
 ## Scope and evidence frame
 
-Prompt `prompts/scenario-prompts/53-biosecurity-disease-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening herd(s), livestock/disease/movement/reportable domains active, no active standstill; horizon: 365 days / four phases; disease ticks run per Night.
+Prompt `prompts/scenario-prompts/53-biosecurity-disease-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: standard opening herd(s), livestock/disease/movement/reportable domains active, no standstill; horizon: 365 days / four phases. Night disease passes run owner-only; livestockSaleGate is the single authority for every sale outlet.
 
 ## Method and evidence labels
 
-Source-first: every named symbol in prompt section 4 was read in current src/, then focused lat.md docs and README/CHANGELOG were cross-checked. Prior folder text used only as a lead. No dispatcher probe or test run (no operator authorization); runtime not re-probed.
-
-Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
 ## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
-| --- | --- | --- | --- |
-| 0 | 0 | 2 | 1 |
+|---|---|---|---|
+| 0 | 0 | 1 | 1 |
 
 ## Stage documents
 
 | Stage | Verdict | Document |
-| --- | --- | --- |
+|---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 Prevention | Partially functional | [stage-2-prevention.md](stage-2-prevention.md) |
 | 3 Arrival control | Partially functional | [stage-3-arrival-control.md](stage-3-arrival-control.md) |
@@ -38,11 +36,11 @@ Labels used: **source-verified** (current code read this session), **committed-a
 ## Top open issues
 
 1. BF-02 — [Medium] Unreported HPAI evasion fine is deferred to a later sale
-2. BF-03 — [Medium] Movement cap eviction can drop certificate history
-3. BF-04 — [Low] Evasion and contact-spread notices use day-only ids
+2. BF-04 — [Low] Evasion and contact-spread notices use day-only ids
 
 ## Now-fixed since the prior v6 audit (source-verified)
 
-- BF-01 (sale-gate parity)
+- BF-01 (High) — sale-gate parity across every outlet
+- BF-03 (Medium) — certificate identity survives movement-cap eviction
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

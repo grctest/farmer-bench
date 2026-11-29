@@ -1,26 +1,27 @@
-# Verification — nitrogen fertilizer
+# Verification — fertilizer-n
 
-**Method / labels.** Direct reads of current `src/farmbench/` and designated `lat.md/` on 2026-11-28. Prior packs are **historical/committed-artifact**. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing is **runtime-probed**. All findings are **source-verified**.
+**Method / labels.** Direct reads of current `src/farmbench/` and the designated `lat.md/` docs on 2026-11-28. Prior packs are **historical/committed-artifact**, not current evidence. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing is **runtime-probed**. All active findings are **source-verified**.
 
 | Step | Current symbol | Evidence |
 |---|---|---|
-| Catalog | `catalog/data/products/fertilizer.json#fertilizer-n`, `products.ts#loadProductCatalog`, `schemas.ts#CROP_IDS` | source-verified |
-| Tool registry | `tools/registry.ts#TOOL_REGISTRY`, `tools/registry/inputs.ts#order_input`, `registry-work-orders.ts#createFertilizerWorkOrder` | source-verified |
-| Handler/mutation | `engine/input-market.ts#placeInputOrder`, `deliverInputOrder`, `postLedgerEntry` | source-verified |
-| Application | `fertilizer.ts#isFertilizerProductId`/`#fertilizerNutrientApplication`, `soil.ts#applyNutrients`, `crop-operations.ts#applyFieldOperationCompletion` | source-verified |
-| Enterprise | `yield.ts`, `nutrient-demand.ts`/`nutrient-sufficiency`, `scoring.ts` | source-verified |
-| Observation | `get_input_market`, `buildObservation` scouting/inventory views | source-verified |
-| Ledger/NAV/invariants | `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` | source-verified |
+| Catalog | `catalog/products.ts#ProductCatalogSchema / #loadProductCatalog` | source-verified |
+| Product helpers | `fertilizer.ts#isFertilizerProductId / #fertilizerNutrientApplication` | source-verified |
+| Expiry | `nutrient-timing.ts#isFertilizerProductExpired 340-356` | source-verified |
+| Order creation | `registry-work-orders.ts 942-1065` | source-verified |
+| Completion | `crop-operations.ts 248-275` | source-verified |
+| Ledger/NAV | `ledger.ts#postLedgerEntry / scoring.ts#scoreFarmRun` | source-verified |
 
 | Stage | Verdict | Findings |
 |---|---|---|
-| 01 Identity/catalog | Functional | — |
-| 02 Purchase/inventory | Functional | F-I4 |
-| 03 Application mechanics | Functional | F-I1, F-I2, F-I3 |
-| 04 Best/worst use | Functional with caller-label gap | F-I1, F-I2 |
-| 05 Enterprise effect | Functional | — |
-| 06 Observation/alerts | Functional | F-I4 |
-| 07 Failure/recovery | Partial | F-I1, F-I2 |
-| 08 Profit/repeatability | Not verifiable | F-I5 |
+| stage-01-identity-catalog | Functional | none |
+| stage-02-purchase-inventory | Functional | none |
+| stage-03-application-mechanics | Functional with gaps | ['F-I1', 'F-I2'] |
+| stage-04-best-worst-use | Partial | ['F-I1', 'F-I2'] |
+| stage-05-enterprise-effect | Functional | none |
+| stage-06-observation-alerts | Functional | none |
+| stage-07-failure-recovery | Partial | ['F-I1'] |
+| stage-08-profit-repeatability | Not verifiable | ['F-I5'] |
 
-**Guard checks:** catalog product required (category `fertilizer`, unit `lb`, `isFertilizerProductId`); rate must be finite/positive or come from a planned prescription; top-dress past crop cut-off -> `TOP_DRESS_CUTOFF`; caller price keys ignored. **Limitation:** source proves defects, not dispatcher success or entity profitability; no runtime claim.
+**Guard checks.** Caller price/rate aliases are echoed but state-derived price wins; rate only bounded >0; `expiredOverride` can bypass the expiry block; rejected work orders post nothing.
+
+**Limitation.** Source reads prove defects, reachability gaps and arithmetic impossibilities; they cannot prove a `invokeTool` path succeeds, that a 365-day run reaches terminal state without harness faults, or that the entity is profitable. Those claims stay **Not verifiable** until an authorized fixed-seed dispatcher probe is run.

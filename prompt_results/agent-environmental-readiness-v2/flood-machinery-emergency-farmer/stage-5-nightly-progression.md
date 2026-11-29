@@ -1,21 +1,20 @@
-# Stage 5 — Nightly progression
+# Stage 5 — Nightly progression (flood-emergency farmer)
 
-Question: do unmitigated incidents worsen and damage assets?
+Verdict: **One-shot loss** (`F-03`).
 
-## Design intent
+## What works
 
-`lat.md/compliance-trade.md` defines nightly incident progression with a per-day loss.
-
-## What works (source-verified)
-
-- `advanceIncidentsNight` (`:412-467`) posts a real `losses`/`cash` entry with containment-based reduction, and records `lossPosted`/`lastLossDay`.
-- `events.ts:636-656` applies flood asset exposure each night while the flood is active and the incident is open.
+- **[S]** `emergency-response.ts#advanceIncidentsNight:451-505` notices an overdue incident, computes loss from `lossPerDayCents` reduced by containment, and posts a balanced `losses`/`cash` ledger entry (`:468-488`).
+- **[S]** `incidentContainmentFraction` means a well-responded incident pays less, so mitigation is priced.
 
 ## What is broken / missing for an AI agent
 
-- **F-03:** progression is one-shot: after the first overdue night `status` becomes `escalated` (`:450-455`) and the `:425` early return prevents further losses, contradicting the published `lossPerDayCents`.
-- **F-04:** a protected asset loses protection on the first exposure night, so night 2 damages it despite mitigation.
+- **[S]** `F-03`: the first overdue night sets `status: 'escalated'`, `lossPosted: true`, `lastLossDay` (`:489-494`); all later nights return early at `:464`. The published `lossPerDayCents: 22_000` therefore pays once regardless of how long the flood lasts.
 
-## How to fix
+## Fix
 
-Post bounded per-night losses while the incident remains open, and key protection to the flood event window.
+Post per-night losses with a bounded cap, or rename the field to `oneShotLossCents` and disclose the semantics; publish `lossPosted`/`lastLossDay`.
+
+## Evidence
+
+[S] `src/farmbench/engine/emergency-response.ts:42,451-505`.

@@ -1,14 +1,23 @@
 # Entity readiness audit — Row-crop tractor (150 hp) (`equipment/row-crop-tractor-150`)
 
-## Overall verdict
+**Overall verdict: Fully functional (technical support). Economic viability: Not established.**
 
-**Fully functional.** Technical support: **Fully functional** across all seven gates on current source; two Low findings documented. Economic viability: **Not established** — no fixed-seed 365-day dispatcher run; costs are source-derived.
+- **Technical support:** Fully functional across all seven gates on current source: T2/150 hp identity, 7-day lead with a saved `equipment_training` certification gate, three prices, 14 L/h burn and 250 L tank, T2 implement compatibility, wear/service/breakdown, repair, lay-up, calibration, resale/auction/NAV, observation and invariants. Two Low findings remain (citation drift, travel-speed split).
+- **Economics:** Not established — no fixed-seed 365-day dispatcher run; costs are source-derived.
+- **Audit record:** seed `not executed (source-only)`; ruleset `standard`; opening scenario `acquire/run row_crop_tractor_150 for T2 planters, cultivators and grain movement`; horizon `365 days + second season (not run)`. T2 acquisition requires a saved `equipment_training` certification (`equipment-acquisition.ts#machineTierAllowedFor:38`).
+- **Evidence policy:** **source-verified** by direct reads of current `src/` and non-test `lat.md/`; **runtime-probed** none; prior pack is **committed-artifact / historical**. No source, test, catalog, config, prompt or `lat.md/` file was modified.
 
-## Persona and evidence basis
+## Findings summary
 
-Persona: acquire/run `row_crop_tractor_150` (T2, 150 hp) for T2 planters, cultivators and grain movement over a 365-day `standard` season; new 7,000,000¢ / used 3,675,000¢ / lease 157,500¢ with a 7-day lead; T2 acquisition requires a saved `equipment_training` certification. Seed not probed. No `bun test`, full check chain, dispatcher probe or live provider.
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| F-EQ-01 | Low | open | `dieselQuoteCentsPerL` cited at `fuel-pricing.ts`; implemented at `machinery.ts:1152` |
+| F-EQ-03 | Low | open (partially resolved) | Tractor rating reaches switch-trip math only; field plans use implement/header catalog speed with 6 kph fallback |
 
-Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+## Now-fixed items
+
+- **F-EQ-02 RESOLVED:** `lat.md/machinery-labor.md:61` now correctly describes the unconditional Night odometer pass; prior "realism_v1-only" claim is fixed (`machinery-system.ts:525,1501`). Source-verified.
+- Prior caller-price, double-NAV, unwired-lay-up and auction-fee claims re-checked and absent on current source.
 
 ## Stage index
 
@@ -19,7 +28,7 @@ Stages 1–12: [identity/acquisition](stage-1-identity-catalog-acquisition.md), 
 ## Results by gate
 
 | Gate | Result | Basis |
-|---|---|---|
+| --- | --- | --- |
 | Exposed | Pass | machinery/status/repair/refuel tools registered once |
 | Reachable | Pass | catalog load, T2 certification gate, 7-day lead, cash/delivery |
 | Executed | Pass | dispatcher → tool → engine; work orders and Night pass live |
@@ -27,13 +36,3 @@ Stages 1–12: [identity/acquisition](stage-1-identity-catalog-acquisition.md), 
 | Observable and recoverable | Pass | status, alerts, specific enabling-tool codes |
 | Settled and durable | Pass | ledger/NAV/invariants survive tick/year |
 | Repeatable and economical | Technical pass / economics unmeasured | no runtime season |
-
-## Top findings
-
-- **F-EQ-01 [Low]** `dieselQuoteCentsPerL` cited at `fuel-pricing.ts`; implemented at `machinery.ts:1152`.
-- **F-EQ-03 [Low, partially resolved]** Tractor catalog travel rating reaches switch-trip math only; field plans now use implement/header catalog speed with a 6 kph fallback.
-
-## Now-fixed items
-
-- **F-EQ-02 RESOLVED:** `lat.md/machinery-labor.md:61` now correctly describes the unconditional Night odometer pass; prior "realism_v1-only" claim is fixed (`engine/machinery-system.ts:520-529`).
-- Prior caller-price, double-NAV, unwired lay-up and auction-fee claims re-checked and absent.

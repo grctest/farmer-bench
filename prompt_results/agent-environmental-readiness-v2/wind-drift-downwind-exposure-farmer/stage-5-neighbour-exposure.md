@@ -1,23 +1,19 @@
 # Stage 5 — Neighbour exposure
 
-**Verdict: Signal live, consequence weak.**
+## What the agent needs
 
-## Design intent
+Downwind distance and bearing must drive a continuous neighbour exposure and complaint-risk signal.
 
-`lat.md/community-welfare.md` expects downwind distance/direction to drive exposure and complaint risk.
+## What works
 
-## Traced caller chain
+- `driftComplaintRisk` (`community.ts:571-609`) is continuous in wind (`windMs/5`), distance (`1/(1+d²)`), sensitivity and downwind bearing alignment (`cos`), capped at 0.9. [runtime-probed] downwind 0.437 vs calm 0.215 for the same neighbour. [source-verified]
+- `get_drift_risk` publishes the risk plus neighbour rows with standing/complaints. [source-verified]
+- Docs: `lat.md/community-welfare.md#Community and welfare#Community standing`, `lat.md/weather.md#Weather and climate#Field weather`. [source-verified]
 
-`driftComplaintRisk` (`community.ts:571-609`) → `recordNeighbourComplaint` → standing.
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Risk is continuous in wind/distance/bearing.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Complaint docks 12 standing and the multiplier moves ≤0.012; no standing in observation.
+- The risk is continuous and observed, but W-04 (centroid seam) means deposition source and neighbour geometry need not agree, and W-05 hides the underlying setback/deposition factors. [source-verified]
 
 ## How to fix
 
-- Publish standing and add a calibrated fine/complaint count with a paired counterfactual.
+Share one centroid; publish computed factors beside the risk.

@@ -1,48 +1,48 @@
 # Stage 5 — Claims and aid
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F16-01 fixed and re-verified).
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source** (F16-01 re-verified fixed).
 
 ## Scope
 
-`report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`; event/policy/asset evidence, notice windows, required documents, deduplication, denial codes and the Night caller for prevented-planting settlement.
+`report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`; event/policy/asset evidence, notice windows, documents, dedupe, denial codes, Night caller for prevented planting.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | claim/aid tools registered once with exact actions. | source-verified |
-| Reachable | Policy/event/asset prerequisites and notice windows. | source-verified |
-| Executed | `reportCropLossNotice`, `insuranceAppealDecision`, `evaluateDisasterAid`, `evaluateExtendedProgram` mutate state. | source-verified |
-| Effective | `documentsComplete` derived from `claimDocumentsFiledForCrop` (insurance.ts:371); caller flag echoed in `ignoredArgs` (F16-01). | source-verified |
-| Observable/recoverable | Denial codes and required documents disclosed. | source-verified |
-| Settled/durable | Indemnities/appeal payments/grants post once; dedupe keys. | source-verified |
-| Repeatable/economical | `settleDuePreventedPlanting` Night caller; duplicate claims rejected. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Insurance/disaster/program tools registered once with exact actions. | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`; `disaster-aid.ts#disasterAidToolEntries`; `programs.ts#programsToolEntries` | source-verified | Pass |
+| Reachable | Claim windows and policy/event evidence required; documents state-derived. | `insurance.ts:371`; `insurance-engine.ts#cropClaimReadiness` / `#reportCropLossNotice` | source-verified | Pass |
+| Executed | Handlers file claims/appeals with typed result codes and dedupe keys. | `insurance-engine.ts#insuranceAppealDecision`; `disaster-aid.ts#evaluateDisasterAid`; `programs.ts#evaluateExtendedProgram` | source-verified | Pass |
+| Effective | Indemnity from state-derived APH/price and adjuster evidence; caller labels ignored. | `insurance-engine.ts#indemnityCents`; `non-crop-insurance.ts#claimPayoutCents` / `#resolveNonCropLoss` | source-verified | Pass |
+| Observable / recoverable | Denial codes and enabling tools in result data; `settleDuePreventedPlanting` Night caller present. | `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` | source-verified | Pass |
+| Settled / durable | Receivable/payment postings once; dedupe keys prevent double claims. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `programs.ts#acreageReportKey` | source-verified | Pass |
+| Repeatable / economical | Second claim cycle structurally available; indemnity economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`.
-- **Registration and availability predicate:** `insuranceToolEntries`, `disasterAidToolEntries`, `programsToolEntries`.
-- **Handler:** `reportCropLossNotice`, `insuranceAppealDecision`, `resolveNonCropLoss`, `evaluateDisasterAid`, `evaluateExtendedProgram`.
-- **Engine mutation:** Claim/appeal/grant records and receivables persist; state-derived evidence only.
-- **Scheduler / Night caller:** `settleDuePreventedPlanting` invoked by insurance Night system.
-- **Persisted state and invariants:** Dedupe keys; `assertStateInvariants`.
-- **Observation / alert:** Denial codes and document requirements with enabling tools.
-- **Ledger / NAV / settlement:** Indemnities/appeals/grants post once to cash/receivable.
-
-Exact source symbols: src/farmbench/engine/insurance-engine.ts#reportCropLossNotice / #insuranceAppealDecision:641 / #settleDuePreventedPlanting; src/farmbench/tools/registry/insurance.ts#claimDocumentsFiledForCrop:371; src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss.
+- **Public tool / action and schema:** six named tools.
+- **Registration / availability predicate:** policy/event/asset evidence and windows.
+- **Handler:** claims/appeals/aid filed with state-derived evidence.
+- **Engine mutation:** claim/appeal/grant records and receivables persisted.
+- **Scheduler / Night caller:** `insuranceSettlementNight` settles prevented planting.
+- **Persisted state / invariants:** claim records deduped.
+- **Observation / alert:** denial codes and enabling tools.
+- **Ledger / NAV / settlement:** indemnities/aid posted once; receivables in NAV.
 
 ## Positive path
 
-File a timely documented crop loss and appeal a denial with state-derived evidence; assert payment posts once.
+File a timely documented crop loss; assert readiness, indemnity posting and no caller-label override.
 
 ## Negative / guard path
 
-File a late or undocumented claim; assert a specific denial code with unchanged cash (caller `documentsComplete` ignored — F16-01).
+File late or with caller-supplied `documentsComplete=true` but no filings; assert rejection with `ignoredArgs` (F16-01 fixed).
 
 ## Findings raised in this stage
 
-None (F16-01 fixed and re-verified). See `findings-and-fixes.md`.
+None (F16-01 re-verified fixed). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

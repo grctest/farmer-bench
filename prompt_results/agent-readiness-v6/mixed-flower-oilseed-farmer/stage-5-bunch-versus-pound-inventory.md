@@ -1,27 +1,17 @@
-# Stage 5 — Bunch versus pound inventory — mixed flower + oilseed farmer
+# Stage 5 — Bunch versus pound inventory (source-verified)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Flowers stay in integer `bunch` units; oilseed stays in `lb`/bushel; no `bu` fallback converts a flower lot.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Effective | flower unit | `engine/flower-contract.ts#FLOWER_SALE_UNIT='bunch'`, `flowerBunchesToPounds` | bunches stay count-denominated; lb used only for nutrients/residue | source-verified |
-| Effective | oilseed unit | `engine/yield.ts#harvestedYield`, `engine/storage-logistics.ts#isRootWeightUnit` | sunflower harvested by weight; integer quantity guards | source-verified |
-| Settled | consumption | `engine/storage-logistics.ts#consumeInventoryQuantity`, `engine/value-added-processing.ts#rawLotQuantityKg` | single consumption; kg conversion for processing only | source-verified |
-| Reachable | bushel fallback | `engine/crop-completion.ts` harvestLog `bushels: 0` for flowers | no `bu` conversion of a bunch lot | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| quote-unit authority | `engine/markets.ts:211-240` quote-unit overrides; `bushelOnlyCropBlock`/`bushelOnlyLotBlock` (`:557-571`) | source-verified | supported |
+| root-weight detection | `engine/storage-logistics.ts#isRootWeightUnit` (`:74`), `consumeInventoryQuantity` | source-verified | supported |
+| flower lot quantity | `engine/flower-contract.ts#flowerBunchesToPounds` (`:87`) converts only for nutrient/yield reporting, not sale unit | source-verified | supported |
+| flower sale unit | `flower-contract.ts#FLOWER_SALE_UNIT='bunch'` (`:25`) | source-verified | supported |
+| positive graded lot | `postharvest.ts#processHarvestLot`, `crop-completion.ts:1305-1324` | source-verified | supported |
 
-## Trace
+**Trace:** harvest → lot with booked unit → `consumeInventoryQuantity` validates unit at sale → ledger. A flower bunch cannot be reinterpreted as a bushel (`markets.ts:733-736` refuses ornamentals in bushel spot), so no cross-enterprise unit forgery is possible.
 
-- **Exposed / reachable:** no caller-supplied unit upgrades a bunch to a grain unit.
-- **Executed / effective:** units derive from crop id and handling class; integer quantity guards shared.
-- **Settled / durable:** inventory rows stay distinct by unit.
-- **Repeatable:** no runtime replay.
-
-## Gaps
-
-- MX-05 (Low): lot ids share a namespace, though unit separation holds.
-
-## Verdict rationale
-
-Unit separation is solid in source; only the cosmetic lot-id namespace gap remains.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

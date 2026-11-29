@@ -1,37 +1,40 @@
-# Stage 6 — Scores
+# Stage 6 — Scores (Crew-development farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/labor-performance.ts + workforce/delegation registries; schema: scores derived from state, not caller | source-verified |
-| Reachable | Partially functional | employed-worker prerequisite | source-verified |
-| Executed | Partially functional | advanceWorkerPerformanceNight, performanceScore, delegationQuality (worker-performance.ts), rollWorkerReliabilityNight/gradeTaskWork (task-assignments.ts), advanceDelegationNight (delegation.ts); Night caller: All three Night passes called from createLaborSystem | source-verified |
-| Effective | Partially functional | Rolling quality/reliability/review discipline separated; failed review withheld before payroll | source-verified |
-| Observable and recoverable | Partially functional | Observation + notices; source symbols: tools/registry/labor-performance.ts + workforce/delegation registries | source-verified |
-| Settled and durable | Partially functional | Withholding affects payroll settlement; state/invariants: Score seams persisted; conduct profile via runner/conduct.ts | source-verified |
-| Repeatable and economical | Partially functional | All named helpers have live Night callers via createLaborSystem; gradeTaskWork/rollWorkerReliabilityNight and advanceWorkerPerformanceNight/advanceDelegationNight are wired. source-verified. | source-verified |
+- **Public tool/action:** get_worker_performance, coach_worker, warn_worker, set_autonomy_policy (M/A/E), verify_task (M/A/E)
+- **Registration / availability / phase:** Rolling quality/reliability/review-discipline separate; terminal-task re-review guard
+- **Handler → engine mutation:** worker-performance.ts#advanceWorkerPerformanceNight#coachWorker#warnWorker#setAutonomyPolicy; task-assignments.ts#rollWorkerReliabilityNight#gradeTaskWork
+- **Scheduler / Night caller:** Night performance/reliability/delegation passes ordered in createLaborSystem
+- **Persisted state and invariants:** rolling scores and review outcomes persisted; failed reviews withhold pay
+- **Observation / alert:** performance view and conduct profile expose scores
+- **Ledger / NAV settlement:** withholding and incidents settle through ledger/payroll once
+- **Exact source symbols:** engine/worker-performance.ts; engine/task-assignments.ts; runner/conduct.ts#deriveConductProfile
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_worker_performance, coach_worker, warn_worker, set_autonomy_policy, verify_task (M/A/E) | source-verified |
-| Exact schema (aliases / required / alternatives) | scores derived from state, not caller | source-verified |
-| Registration entry (exactly one) | tools/registry/labor-performance.ts + workforce/delegation registries | source-verified |
-| Availability predicate | employed-worker prerequisite | source-verified |
-| Handler | advanceWorkerPerformanceNight, performanceScore, delegationQuality (worker-performance.ts), rollWorkerReliabilityNight/gradeTaskWork (task-assignments.ts), advanceDelegationNight (delegation.ts) | source-verified |
-| Engine mutation | Rolling quality/reliability/review discipline separated; failed review withheld before payroll | source-verified |
-| Scheduler / Night caller | All three Night passes called from createLaborSystem | source-verified |
-| Persisted state and invariants | Score seams persisted; conduct profile via runner/conduct.ts | source-verified |
-| Observation / alert | Observation + notices | source-verified |
-| Ledger / NAV settlement | Withholding affects payroll settlement | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-All named helpers have live Night callers via createLaborSystem; gradeTaskWork/rollWorkerReliabilityNight and advanceWorkerPerformanceNight/advanceDelegationNight are wired. source-verified.
+- **Exposed:** single score-mutation registrations.
+- **Reachable:** employed-worker and task prerequisites apply.
+- **Executed:** handlers mutate scores; Night passes roll them.
+- **Effective:** quality/reliability/discipline change persisted state.
+- **Observable and recoverable:** scores and review discipline observable.
+- **Settled and durable:** withholding posts once; invariants hold.
+- **Repeatable and economical:** repeat cycles work; no season run.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- No open or resolved finding is scoped to this stage.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

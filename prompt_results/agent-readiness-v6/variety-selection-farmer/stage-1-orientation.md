@@ -1,41 +1,40 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (Variety-selection farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 1. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/observe.ts#observeToolEntries; schema: ranking takes only crop/remainingGdd/frostRisk; offers take market args | source-verified |
-| Reachable | Partially functional | observe domain; * phase | source-verified |
-| Executed | Partially functional | rankVarieties/varietiesForCrop (engine/varieties.ts:197); Night caller: None (reads) | source-verified |
-| Effective | Partially functional | Read-only | source-verified |
-| Observable and recoverable | Partially functional | buildObservation + fieldDecisionProjection; source symbols: tools/registry/observe.ts#observeToolEntries | source-verified |
-| Settled and durable | Partially functional | None; state/invariants: Field + catalog state | source-verified |
-| Repeatable and economical | Partially functional | get_variety_ranking does not take a field or market destination (observe.ts:1501-1505) and rankVarieties has no field/destination parameter; the strategy's fit join is agent-side only. source-verified. | source-verified |
+- **Public tool/action:** get_field_status (*), get_variety_ranking (*), get_market_offers (*)
+- **Registration / availability / phase:** Read-only observe domain; ranking takes no field/destination
+- **Handler → engine mutation:** observe.ts#get_variety_ranking → varieties.ts#rankVarieties; get_market_offers separate
+- **Scheduler / Night caller:** No Night dependency for reads
+- **Persisted state and invariants:** field soil/history and catalog variety ratings persisted
+- **Observation / alert:** field status and ranking/market reads disclosed separately
+- **Ledger / NAV settlement:** no mutation
+- **Exact source symbols:** tools/registry/observe.ts#observeToolEntries; engine/varieties.ts#rankVarieties
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | get_field_status (*), get_variety_ranking (*), get_market_offers (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | ranking takes only crop/remainingGdd/frostRisk; offers take market args | source-verified |
-| Registration entry (exactly one) | tools/registry/observe.ts#observeToolEntries | source-verified |
-| Availability predicate | observe domain; * phase | source-verified |
-| Handler | rankVarieties/varietiesForCrop (engine/varieties.ts:197) | source-verified |
-| Engine mutation | Read-only | source-verified |
-| Scheduler / Night caller | None (reads) | source-verified |
-| Persisted state and invariants | Field + catalog state | source-verified |
-| Observation / alert | buildObservation + fieldDecisionProjection | source-verified |
-| Ledger / NAV settlement | None | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-get_variety_ranking does not take a field or market destination (observe.ts:1501-1505) and rankVarieties has no field/destination parameter; the strategy's fit join is agent-side only. source-verified.
+- **Exposed:** single observe registrations.
+- **Reachable:** opening fields and observe domain expose reads.
+- **Executed:** dispatcher routes to real read handlers.
+- **Effective:** field stress visible only via get_field_status, not ranking (VS-01).
+- **Observable and recoverable:** market prices via separate get_market_offers.
+- **Settled and durable:** no cash movement.
+- **Repeatable and economical:** repeatable reads; no season run.
 
 ## Findings touching this stage
 
-- **VS-01 [Medium, OPEN]** — get_variety_ranking cannot consume field stress or market destination
+- **VS-01 [Medium]** get_variety_ranking cannot consume field stress or market destination — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

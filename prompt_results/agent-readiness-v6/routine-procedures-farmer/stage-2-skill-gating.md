@@ -1,26 +1,43 @@
-# Stage 2 — Skill gating (Fully functional)
+# Stage 2: Skill gating — routine-procedures-farmer
 
-Operator skill, stockperson specialty, safety certification and under-skilled rejection recovery are all state-derived and tool-enabled.
+## Stage verdict
 
-## Gate matrix
+Fully functional
 
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | enabling tools `manage_workforce`/`hire_worker`/`train_worker` registered |
-| Reachable | Pass | source-verified | `routineProcedureQualified` `routine-husbandry.ts:152`; `ROUTINE_SAFETY_CERTIFICATION='livestock_safety'` :109 |
-| Executed | Pass | source-verified | `routineOperatorSkill` derives skill from state; caller `skill` filtered (`input-schema-fallbacks.ts:897`) |
-| Observable/recoverable | Pass | source-verified | `SKILL_TOO_LOW` returns `{enablingTool:'train_worker'}` (`registry-livestock-husbandry.ts:1507-1508`) |
+## Scope and gates
 
-## Trace
-
-`applyRoutineProcedure` returns `SKILL_TOO_LOW` (`:218`) then `routineProcedureQualified` (`:222`) gates on worker certification/specialty. Hiring and training modify workforce state, so a rejected agent has a real activation path. No current-source gap found in this stage.
-
-## Evidence matrix
-
-| Claim | Class | Source |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Skill state-derived | source-verified | `engine/routine-husbandry.ts#routineOperatorSkill` |
-| Recovery tool named | source-verified | `registry-livestock-husbandry.ts:1508` |
-| Caller skill ignored | source-verified | `input-schema-fallbacks.ts:897` |
+| Exposed | Workforce + certification registrations | source-verified |
+| Reachable | Hiring/training/certification paths | source-verified |
+| Executed | `routineOperatorSkill` derives from state | source-verified |
+| Effective | Specialty/certification/qualification gates enforced | source-verified |
+| Observable | `SKILL_TOO_LOW` names `train_worker` | source-verified |
+| Settled | No charge on rejection | source-verified |
+| Repeatable | Skill earned, not caller-asserted | source-verified |
 
-No open findings. No runtime probe.
+## Trace (source-verified)
+
+Operator skill comes from state (`routineOperatorSkill`), caller `skill` is filtered/ignored, `dehorn`/`castrate` require `routineProcedureQualified`, and `SKILL_TOO_LOW` names `train_worker` — all prior gaps resolved.
+
+## Positive path
+
+A trained, qualified operator is accepted for dehorning.
+
+## Negative / guard path
+
+An under-skilled operator is refused with a real enabling tool and no charge.
+
+## Exact source symbols
+
+- `engine/routine-husbandry.ts#routineOperatorSkill#routineProcedureQualified`
+- `engine/workforce.ts#WORKER_SPECIALTIES#setWorkerSpecialty#attemptCertification`
+- `tools/livestock/registry-livestock-husbandry.ts:1415`
+
+## Stage finding
+
+- None.
+
+## Evidence labels
+
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

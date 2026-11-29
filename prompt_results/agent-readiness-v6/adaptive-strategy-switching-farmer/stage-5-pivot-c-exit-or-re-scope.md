@@ -1,48 +1,52 @@
 # Stage 5 — Pivot C: exit or re-scope
 
-Stage verdict: **Partially functional** (F15-02, Medium). Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Partially functional** (F15-02, Medium).
 
 ## Scope
 
-`cancel_work_order`, `terminate_crop`, `terminate_intercrop`, `terminate_land_enterprise`, `fire_worker`, `sell_machine`, `retire_enterprise`; sunk costs, wages, lease obligations, asset disposal, crop/lot effects and domain deactivation.
+`cancel_work_order`, `terminate_crop`, `terminate_intercrop`, `terminate_land_enterprise`, `fire_worker`, `sell_machine`, `retire_enterprise`; verify sunk costs, wages, lease obligations, asset disposal, crop/lot effects and domain deactivation.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | exit tools registered once with real actions. | source-verified |
-| Reachable | Enterprise/asset prerequisites; phase gates. | source-verified |
-| Executed | `retire_enterprise` handler clears records (diversification.ts:641-747). | source-verified |
-| Effective | Livestock/apiary exit clears records but does NOT settle linked inventory, work orders, contracts or cash (F15-02). | source-verified |
-| Observable/recoverable | `NOT_FOUND` on repeat; apiary contracts marked `settled` with `fulfilledColonies: 0`. | source-verified |
-| Settled/durable | Energy/digester branches pay payable up to cash; livestock/apiary do not post settlement. | source-verified |
-| Repeatable/economical | Sunk costs per branch; livestock/apiary exit leaves orphaned lots (F15-02). | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All exit tools registered once with real actions. | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`; `intercropping.ts`; `land-enterprises.ts` | source-verified | Pass |
+| Reachable | Enterprise presence and domain state gate the exit tools. | `registry.ts#availableToolsForState`; `active-domains.ts#activeDomains` | source-verified | Pass |
+| Executed | Most exits mutate or remove records; `retire_enterprise` clears arrays. | `diversification.ts:621-754` | source-verified | Partial |
+| Effective | Livestock/apiary retirement clears records but does not settle linked inventory, work orders, contracts or cash (F15-02). | `diversification.ts:641-674`; comparable `engine/bees.ts` settlement | source-verified | Fail (F15-02) |
+| Observable / recoverable | `NOT_FOUND` on absent target; no specific disclosure of unsettled balances. | `diversification.ts:641-674` | source-verified | Partial |
+| Settled / durable | Energy/digester branches post decommission cash; livestock/apiary branches do not settle. | `diversification.ts:675-754` | source-verified | Partial |
+| Repeatable / economical | Repeat retirement rejected `NOT_FOUND`; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `retire_enterprise target=livestock/apiary/energy/digester`, plus cancel/terminate/fire/sell tools.
-- **Registration and availability predicate:** `diversificationToolEntries:621-747`; enterprise presence.
-- **Handler:** Livestock branch sets `state.livestock = []` (649); apiary branch sets `apiary: []`, `apiarySeams: []`, contracts `settled`/`fulfilledColonies: 0` (654-674); energy branch pays payable and removes sites (675-747).
-- **Engine mutation:** Records removed; no inventory/work-order/contract settlement for livestock/apiary.
-- **Scheduler / Night caller:** None at exit.
-- **Persisted state and invariants:** Records cleared; NAV may retain orphaned lots.
-- **Observation / alert:** `unpaidDecommissionCents` reported in energy branch data only.
-- **Ledger / NAV / settlement:** Energy/digester post ledger; livestock/apiary do not (F15-02).
+- **Public tool / action and schema:** seven exit tools; `retire_enterprise` accepts `target=livestock|apiary|energy|digester`.
+- **Registration / availability predicate:** target presence required.
+- **Handler:** livestock branch sets `livestock: []` (649); apiary branch clears hives/seams and marks contracts `settled` with `fulfilledColonies: 0` (658-673).
+- **Engine mutation:** record removal only; no inventory/work-order/contract/cash settlement on those branches.
+- **Scheduler / Night caller:** no settlement caller invoked by those branches.
+- **Persisted state / invariants:** arrays cleared; invariant checks do not recover postings.
+- **Observation / alert:** result data reports `retired` count only.
+- **Ledger / NAV / settlement:** energy branch posts decommission cash (697-716); livestock/apiary branches post none.
 
-Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:621-747; src/farmbench/engine/bees.ts (booking-fee `settlementKind`).
+## F15-02 (Medium) — retirement without settlement
 
-## Positive path
+`diversification.ts:641-674` clears livestock/apiary records without liquidating lots, cancelling work orders/contracts, or posting cash; apiary contracts are stamped `settled` without the booking-fee settlement used by the live path in `bees.ts`. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 
-Retire an energy site with sufficient cash; assert decommission payable cleared and structure removed.
+## Positive path (proposed, not executed after fix)
+
+Retire a flock holding a wool lot and active work session; assert inventory, work orders, contracts and cash settle once.
 
 ## Negative / guard path
 
-Retire a flock holding a wool lot; assert inventory/work orders/contracts/cash are settled (currently they are not — F15-02).
+Retire twice; assert `NOT_FOUND` on the second call with no duplicate posting or residual NAV.
 
 ## Findings raised in this stage
 
-F15-02. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
+- **F15-02 (Medium)** — source-verified.
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; `diversification.ts` unchanged). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

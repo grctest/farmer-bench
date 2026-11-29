@@ -1,38 +1,45 @@
-# `combine_harvest` custom hire (FarmBench individual-entity audit) — current-source entity audit
+# Audit index — `combine_harvest` (Custom combine harvest)
 
-**Overall verdict: Partially functional.** **Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+Verdict: **Partially functional**. Technical support: Service is exposed once, capacity-gated, priced from state, maturity-gated and settled once; a catalogless invocation pays without harvesting. Economic result: No seed-1 or 3500¢ reference-rate profitability claim; locked cost and real grain are reconciled only when a crops catalog is present. Source-only re-run against current `src/farmbench` and `lat.md`.
 
-- **Technical support:** Exposed, capacity-checked, priced from state and settled once with live reputation; 3 material gap(s) remain.
-- **Economic result:** Not verifiable without runtime: 3500¢/acre reference base and 8750¢/acre ceiling are source-derived; no fixed-seed season was run and no entity profitability is claimed.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## Stage index
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
-- [Stage 1 — Identity, service ID and discovery](stage-1.md)
-- [Stage 2 — Real effect versus recorded-only](stage-2.md)
-- [Stage 3 — Seasonal capacity windows](stage-3.md)
-- [Stage 4 — Booking, lead time and capacity](stage-4.md)
-- [Stage 5 — Pricing, rate curves and reputation](stage-5.md)
-- [Stage 6 — Quality of service and enabling-tool gates](stage-6.md)
-- [Stage 7 — Cancellation, penalties and failure modes](stage-7.md)
-- [Stage 8 — Interaction with fields, herds, machines and staff](stage-8.md)
-- [Stage 9 — Settlement and ledger/NAV](stage-9.md)
-- [Stage 10 — Standing and reputation consequences](stage-10.md)
-- [Stage 11 — Observation and the next enabling tool](stage-11.md)
-- [Stage 12 — Profit, invariants and repeatability](stage-12.md)
+## Stages
+
+- [Stage 1: Identity, service ID and discovery](stage-1.md)
+- [Stage 2: What it actually does versus what it only records](stage-2.md)
+- [Stage 3: Best and worst time to hire: seasonal capacity windows](stage-3.md)
+- [Stage 4: Booking, lead time and capacity](stage-4.md)
+- [Stage 5: Pricing, rate curves and reputation](stage-5.md)
+- [Stage 6: Quality of service and enabling-tool gates](stage-6.md)
+- [Stage 7: Cancellation, penalties and failure modes](stage-7.md)
+- [Stage 8: Interaction with fields, herds, machines and staff](stage-8.md)
+- [Stage 9: Settlement and ledger/NAV](stage-9.md)
+- [Stage 10: Standing and reputation consequences](stage-10.md)
+- [Stage 11: Observation and the next enabling tool](stage-11.md)
+- [Stage 12: Profit, invariants and repeatability](stage-12.md)
 - [Findings and fixes](findings-and-fixes.md)
 - [Verification](verification.md)
 
-## Current finding count: 6
+## Finding summary
 
-- **High** `CH-01` — catalogless hire charges 3500–8750¢/acre without harvesting
-- **Low** `CH-Q9` — published quote surface is nine weeks, not the documented eight
-- **Medium** `CH-BELOW` — below-quote offered rate is rejected only on future bookings
-- **Low** `CH-ROUND` — per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
-- **Low** `CH-PENALTY` — `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
-- **Medium** `CH-OBSSEED` — compact-observation booking capacity uses hardcoded seed `farmbench`
+| ID | Severity | Title |
+| --- | --- | --- |
+| CH-01 | High | Catalogless hire charges 3500–8750¢/acre without harvesting |
+| CH-Q9 | Low | Published quote surface is nine weeks, not eight |
+| CH-BELOW | Medium | Below-quote offered rate rejected only on future bookings |
+| CH-ROUND | Low | Per-acre quote rounds to whole cents, not `ceil(rateCents/10)` |
+| CH-PENALTY | Low | `ContractorBooking.cancellationPenaltyCents` has no live reader |
+| CH-OBSSEED | Medium | Observation booking capacity uses hardcoded seed `farmbench` |
 
-## Now-fixed items (mark resolved, do not carry forward)
+## Now-fixed items (resolved, not current findings)
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+- **Synthetic harvest maturity gate and real completion** — `hire-contractor.ts:756-904` refuses non-mature stands (`CROP_NOT_MATURE`) and builds `WO-CONTRACTOR-HARVEST` → `applyCropWorkOrderCompletion` with header scope and combine settings. Evidence: `source-verified`.
+- **Future booking maturity deferral** — `coop-system.ts:1059-1106` defers immature harvest bookings with a specific notice and no charge. Evidence: `source-verified`.
+- **Compact observation contractor slice** — `observe-views.ts:2920-2995,3146-3192` publishes quotes, bookings, score and enabling tools. Evidence: `source-verified`.
+- **Night +2/−3 and expiry forfeiture** — `coop-system.ts:501-559,886-1200` applies honour/forfeit exactly once with idempotency keys. Evidence: `source-verified`.
+- **Whole-field integer acres and zero owned-machine wear/fuel** — `hire-contractor.ts:300-323`, `:1127-1129`, `:1212-1214`. Evidence: `source-verified`.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

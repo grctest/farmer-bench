@@ -1,50 +1,26 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — Fully functional
 
-## Claim under audit
-
-Verify `loadCropCatalog`/`findCropDefinition`, CROP_IDS membership, published window/stages/forecast, root flag, contract gating and specialty terms.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_crop_guide` / `get_field_status` (observability.ts:1480, :441); no crop-id arg at sale |
-| Registration + availability predicate | TOOL_REGISTRY tools/registry.ts:578; providerVisibleTools :736; exportToolSchemas :802; get_crop_guide/field_status published as read-only info tools |
-| Handler | catalog/crops.ts#loadCropCatalog / #findCropDefinition; catalog loader.ts:120 ROOT_CROPS = {potato, sugar_beet} |
-| Engine mutation | Catalog row loaded into `CropCatalog`; no mutation in the read tools |
-| Scheduler / Night caller | None (discovery reads are phase-free) |
-| Persisted state + invariants | Catalog `sugar_beet` row; invariants do not pin catalog text |
-| Observation / alert | get_crop_guide/get_field_status expose window, stages and forecast |
-| Ledger / NAV settlement | No ledger effect |
-| Exact source symbols | src/farmbench/catalog/{schemas.ts:43-61, data/crops/sugar_beet.json:1-104, crops.ts, seed-populations.ts:83,158}; engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | CROP_IDS contains sugar_beet | schemas.ts:56 | source-verified | PASS |
-| 2 | 55,000 seeds/ac, 0.65 stand, 34 L/ha | sugar_beet.json:33-43; seed-populations.ts:83 | source-verified | PASS |
-| 3 | 1,550 GDD, 4.4/30 °C, season basis | sugar_beet.json:4-10 | source-verified | PASS |
-| 4 | root_crop flag and coop contract basis | sugar_beet.json:64-72; loader.ts:120 | source-verified | PASS |
-| 5 | contract-gated membership live | timing-curves.ts:991-1016 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| `sugar_beet` resolvable | catalog/crops.ts#loadCropCatalog; catalog/data/crops/sugar_beet.json | source-verified | Exposed | `get_crop_guide` reads row. |
+| 55,000 seeds/ac and 0.65 stand | sugar_beet.json#planting; seed-populations.ts:158-162 | source-verified | Reachable | 34 L/ha fs25 provenance. |
+| Coop contract and specialty membership | specialty-contracts.ts; catalog/crops.ts:218; timing-curves.ts:991 | source-verified | Effective | 0.8× fallback, not hard gate. |
+| 1,550 °C-days at 4.4 °C shown | observability.ts:1480; sugar_beet.json#gdd | source-verified | Observable | Second-highest catalog GDD. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | single info-tool registry entries, provider-visible. |
-| Reachable | PASS | discovery tools are phase-free and need no hidden state. |
-| Executed | PASS | dispatcher + schema path exists (runner/dispatcher.ts:835). |
-| Effective | PASS | catalog truth consumed by planning/stand creation. |
-| Observable and recoverable | PASS | get_crop_guide/get_field_status publish the window. |
-| Settled and durable | PASS | (n/a) — no cash effect at discovery. |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args are normalized and validated before the handler runs — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Root flag and contract membership reach settlement — source-verified.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 1 verdict: catalog identity is fully resolvable from current source; no gap.
+- SB-02 (Medium): two cited storability helpers are module-private.

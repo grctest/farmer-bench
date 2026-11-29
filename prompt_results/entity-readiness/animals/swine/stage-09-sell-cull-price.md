@@ -1,29 +1,24 @@
-# Stage 9 — When to sell or cull, and price by grade
+# Stage 9 — When to sell or cull, and price by grade (swine, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
+Verified current: one sale gate covers spot/processor/contract outlets, withdrawal/quarantine/standstill animals are blocked, and `cullClassForHerd` grades aged sows at the 900-day lifespan. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Sell at 140 kg / ~120 d, healthy, outside all withdrawals | `engine/livestock-growth.ts:75-86`, `livestock-cohorts.ts:678-710` | source-verified |
-| `cullClassForHerd` ages sows at 900 d under 0.4 replacement | `livestock-cohorts.ts:1424-1466` | source-verified |
-| Spot/processor/contract all route through `livestockSaleGate` | `livestock-sale-gate.ts:274`, `engine/markets.ts` | source-verified |
-| No buyer overrides grade/price; withdrawal/quarantine unsellable | `markets.ts:1284-1287`, `livestock-cohorts.ts:1515-1650` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Single gate on all outlets | `livestock-sale-gate.ts#livestockSaleGate` called from `registry-livestock-sales.ts`, `registry-livestock-depth.ts`, markets tools | source-verified | pass |
+| Withdrawal/quarantine/standstill blocks | `livestockSaleGate` codes `WITHDRAWAL_BLOCK`, `QUARANTINE_BLOCK`, `STANDSTILL_BLOCK` | source-verified | pass |
+| Cull classes / aged sow | `livestock-cohorts.ts#cullClassForHerd` (`aged_sow`, `prime`; 900-day lifespan; 0.4 replacement floor) | source-verified | pass |
+| Grade/paid distinctly | `cullSettlementCents`, `livestock-processing.ts` grade curves | source-verified | pass |
+| Buyer cannot override | no price/grade input accepted at sale | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** spot/processor/contract sale actions; `cull_class` read.
-- **Registration/availability:** all outlets require a sale-gate pass.
-- **Handler:** `cullClassForHerd` (`:1383`) → `aged_sow`/`prime`; `saleGateForHerd` (`:1493`) applies withdrawal; `livestockSaleGate` (`:274`) enforced per outlet.
-- **Engine mutation:** cull removes head; sale posts cash/receivable once; no grade override.
-- **Scheduler/Night:** settlement at Night (`ledger.ts`, `tick.ts:80`).
-- **Persisted state/invariants:** lot grade/weight, head; `state/invariants.ts:104`.
-- **Observation/alert:** cull-ready/withdrawal notices in `observe-alerts.ts`.
-- **Ledger/NAV:** graded price × lb; cash once; cull distinct from market pork.
-- **Exact symbols:** `cullClassForHerd` `livestock-cohorts.ts:1383`; `livestockSaleGate` `livestock-sale-gate.ts:274`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `sell_product`, `sell_direct`, `send_to_processing`.
+- **Handler:** all route through `livestockSaleGate`; state-derived grade/weight/price.
+- **Ledger/NAV:** single settlement; `assertStateInvariants` rejects double sale.
+- **Observation:** gate rejection codes name the enabling tool.
 
-## §3 checks
+## Findings / now-fixed
 
-Cull of aged/unproductive/poor-condition sows live (pass, resolved). Every outlet shares the gate (pass). Withdrawal/quarantine/standstill unsellable — note reportable standstill itself is absent (SW-01). Too-late burns feed past FCR 3.0 (source arithmetic).
+- No current finding. Now-fixed: aged-sow cull branch and uniform gate confirmed at source.

@@ -1,37 +1,45 @@
-# Crow pressure — individual-entity audit index
+# Crow pressure — agentic-readiness audit
 
-**Overall verdict: Partially functional.** Technical support for `crow` is source-verified end to end (seeded pressure → optional seam → persisted crop quality → bounded tools). The prompt's formula/constant/window are stale, the live and advertised payback floors diverge, and the 2026-11-28 payback-enforcement fix is not reachable through the exported tool schema. No runtime dispatcher run was authorized or performed.
+## Verdicts
 
-- Technical support: **source-verified present with defects**.
-- Economic result: **not established**; source-only arithmetic plus provisional published costs, no fixed-seed run.
-- Evidence classes: **source-verified** (direct reads 2026-11-28, HEAD `b22a8a34`); **committed-artifact** (fix commit `d65e9624`, 2026-11-28); **runtime-probed** (none); **historical** (prior audit folders, not used for status).
+| Dimension | Verdict |
+|---|---|
+| **Overall** | **Partially functional** |
+| Technical support | **Partially functional** — the crow pressure/damage/control loop is live and settled; the residual gaps are stale prompt claims (pressure formula, damage cap, active-days window, cap provenance) |
+| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized |
 
-## Persona / opening scenario
+Method: read-only, source-first at **HEAD `b170effb`** (prior pack: `b22a8a34`). Intent from `lat.md/precision-agronomy.md#Vertebrate pests`, `crops.md`, `weather.md`, `enterprise-economics.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md` and root docs. No `bun test`, check chain, dispatcher probe or model provider.
 
-Fixed analysis seed `farmbench-audit-049-crow` (recorded, not executed), ruleset `standard`, opening scenario = planted host field (`corn`/`soybean`/`sunflower`) with cash and no wildlife seam, horizon 365 days / M-A-E-N phases. Runtime not re-probed.
+## Entity under audit
 
-## Stage index
+`crow` vertebrate pressure: peak day 200, spread 100, vulnerable days 40–260 in source (prompt claims 40–140), 0.025 damage/animal-day.
 
-| Stage | File | Verdict |
+## Persona (recorded, not executed)
+
+Seed 3 (`committed-artifact`), ruleset `standard`, canonical opening scenario, 365-day horizon; runtime **not re-probed**.
+
+## Evidence labels
+
+`source-verified` = direct read at HEAD `b170effb` + caller sweeps; `committed-artifact` = dated prose/JSON; `runtime-probed` = none; `historical` = prior traceability only.
+
+## Severity counts
+
+| Critical | High | Medium | Low | Verdict-level |
+|---:|---:|---:|---:|---:|
+| 0 | 1 | 1 | 2 | 1 |
+
+## Top issues
+
+| ID | Sev | One-line finding |
 |---|---|---|
-| 1 Identity and profile | stage-01-identity-profile.md | Partially functional (prompt window/cap drift) |
-| 2 Seeded seasonal pressure | stage-02-seeded-seasonal-pressure.md | Functional; stale spec formula |
-| 3 Economic threshold floor | stage-03-economic-threshold-floor.md | Partially functional (two floors; advisory default) |
-| 4 Live damage path | stage-04-live-damage-path.md | Functional |
-| 5 Control installation | stage-05-control-installation.md | Functional with advisory payback and schema gap |
-| 6 Observation and alerts | stage-06-observation-alerts.md | Functional |
-| 7 Failure modes and recovery | stage-07-failure-recovery.md | Functional |
-| 8 Profit, invariants, repeatability | stage-08-profit-invariants-repeatability.md | Not verified economically |
+| WLD-crow-02 | High | Prompt pressure formula stale; source is a stream-addressed triangular draw with no 0.25 baseline |
+| WLD-crow-01 | Medium | Damage cap 0.18 in source, not 0.4 |
+| WLD-crow-07 | Low | Prompt active-days 40–140 vs source 40–260 |
 
-## Top findings
+## Stage documents
 
-1. `WLD-crow-09` **High** — `enforcePayback` is read by the handler (`tools/registry/wildlife.ts:122`) but absent from both exported/dispatcher schemas, so the Nov-28 enforcement fix is unreachable via the public tool surface.
-2. `WLD-crow-02` **High** — pressure is `uniform × triangular band` rounded to 2 dp (`wildlife.ts:216-222`), not the prompt's `0.25 + 0.75×max(0,1−|day−200|/100)`.
-3. `WLD-crow-07` **Low** — prompt "active days 40–140" contradicts source window 40–260 (`wildlife.ts:54-55`).
-4. `WLD-crow-05` **Medium (PARTIALLY FIXED)** — payback advisory by default; dispatcher forwards the flag but the schema blocks it.
+stages 1–8: [identity-profile](stage-01-identity-profile.md), [seeded-seasonal-pressure](stage-02-seeded-seasonal-pressure.md), [economic-threshold-floor](stage-03-economic-threshold-floor.md), [live-damage-path](stage-04-live-damage-path.md), [control-installation](stage-05-control-installation.md), [observation-alerts](stage-06-observation-alerts.md), [failure-recovery](stage-07-failure-recovery.md), [profit-invariants-repeatability](stage-08-profit-invariants-repeatability.md).
 
-## Now-fixed since the prior audit
+## Supporting documents
 
-- Prior `WLD-crow-05` (High) "dispatcher never sets the payback flag" — **partially fixed** in commit `d65e9624` (2026-11-28): `tools/registry/wildlife.ts:122` forwards `enforcePayback`. Residual gaps tracked as `WLD-crow-05`/`WLD-crow-09`.
-
-See `findings-and-fixes.md` and `verification.md`.
+[findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md). Re-audited 2026-11-28 at HEAD `b170effb`.

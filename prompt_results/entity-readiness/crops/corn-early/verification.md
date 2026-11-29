@@ -1,46 +1,39 @@
-# Verification — corn early hybrid
+# Verification — corn early hybrid (re-run 3)
 
-| Scope | Verdict | Basis |
-|---|---|---|
-| Overall | **Partially functional** | source-verified; runtime not re-probed |
-| Technical support | **Partially functional** | source-verified gates; runtime not re-probed |
-| Economic viability | **Not verifiable** | no fixed-seed A/B probe for this entity |
+## Method
 
-## Seven gates
+Source-first re-audit of the single `corn_early` crop. Design intent from non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; reality re-derived by direct reads of current `src/` following `TOOL_REGISTRY` → schema export → availability → dispatcher → handler → engine mutation → observation → ledger/scoring → invariants. No `bun test`, full check chain, live provider, or fixed-seed dispatcher probe was run.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | distinct `corn_early` row, SKU and narrow aliases; one entry per tool |
-| Reachable | Pass | standard phase/capacity/cash gates; no hidden early-corn predicate |
-| Executed | Pass | work orders bind machine/operator and mutate stand/soil state |
-| Effective | Partial | identity/GDD/ceiling distinct; planting slopes and storage flag inherited (CE-01/CE-02) |
-| Observable + recoverable | Pass | get_field_status publishes stage, frost exposure and next tool |
-| Settled + durable | Pass | graded lot and settled price survive ticks |
-| Repeatable + economical | Not verifiable | no early-vs-full-season A/B; maturity claim is delta-based (CE-04) |
+## Evidence legend
 
-## Symbols opened and callers searched
+- **source-verified** — direct read of current symbol and line.
+- **source-derived** — arithmetic/control-flow consequence of source, not executed.
+- **committed-artifact** — dated file; not proof of today's behavior.
+- **historical** — prior-report pointer only.
+- **runtime-probed** — fixed-seed dispatcher probe. None run.
 
-Opened: catalog/crops.ts, schemas.ts, seed-populations.ts, corn_early.json, varieties.ts, specialty-contracts.ts, phenology.ts, timing-curves.ts, yield.ts, crop-nutrients.ts, nutrient-demand.ts, harvest.ts, harvest-moisture.ts, postharvest.ts, crop-completion.ts, crop-quality.ts, drying.ts, storage-logistics.ts, calibrated-finance.ts, market-sale-paths.ts, tick.ts, scoring.ts, invariants*.ts, observability.ts
+## Claim verification results
 
-Callers searched: isStorageSensitiveCrop, timingSlopeForCrop, TIMING_CROP_ALIASES, waterStressCropIdFor, grainProfileForCrop aliases, settledLotPriceCents, RMA_CROP_PROFILES.corn_early
+| Claim | Source symbol / citation | Evidence class | Result |
+|---|---|---|---|
+| `corn_early` catalog identity 1,250 GDD / 195 bu/ac / Apr 10–May 25 / Sep 5–Oct 15 | `catalog/data/crops/corn_early.json:1-72` | source-verified | Confirmed |
+| `corn_early_95rm` distinct SKU, −3 RM / 0.96 / 0.55 / −4% | `varieties.ts:32-51` | source-verified | Confirmed |
+| `storage_sensitive` flag reaches engine mirror | `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS:250-261`, validation `:133-140`; `crop-quality.ts:1201,1227` | source-verified | Confirmed — CE-01 FIXED |
+| Inherits corn planting slopes | `timing-curves.ts#PLANTING_SLOPES:36`, `#TIMING_CROP_ALIASES:183-185` | source-verified | Confirmed — CE-02 open |
+| Provisional RMA profile | `calibrated-finance.ts#RMA_CROP_PROFILES.corn_early:148-160`; `timing-curves.ts:931-940` | source-verified | Confirmed — CE-03 open |
+| −8-day maturity = 175 GDD-day delta | `corn_early.json:7`, `varieties.ts:34,45` | source-verified + source-derived | Confirmed — CE-04 open |
+| Low-confidence provenance | `corn_early.json:73-102` | source-verified | Confirmed — CE-05 open |
+| Grain-handling alias to corn live | `postharvest.ts:167`; `crop-completion.ts:374,425` | source-verified | Confirmed fixed |
+| Every outlet pays settled truth | `market-sale-paths.ts#settledLotPriceCents:205` | source-verified | Confirmed fixed |
+| Aliased Ky / stress / disease live | `yield.ts#WATER_STRESS_KY#waterStressFactor`; `varieties.ts:49` (disease 0.55) | source-verified | Confirmed |
+| Invariants across tick/year | `tick.ts#runTick:80` → `state/invariants.ts#assertStateInvariants:106` | source-verified | Confirmed |
 
-## Now-fixed items
+## Changes from prior audit
 
-- The grain-handling profile alias to `corn` is **live and complete** (`postharvest.ts:167`, `crop-completion.ts:374,425`); there is no missing-profile default.
-- `MULCH_BONUS_CROPS` includes `corn_early` and is consumed (`timing-curves.ts:1074`, `crop-completion.ts:894`) — earlier caution resolved.
-- Every outlet calls `settledLotPriceCents`; caller-controlled pricing is **fixed**.
+- **CE-01 resolved**: `STORAGE_SENSITIVE_CROP_IDS` now includes `corn_early` and catalog loading enforces the mirror; the High finding no longer reproduces and is retained as a now-fixed item.
+- **No regressions** found in the remaining alias/calendar/provenance items on the current tree.
+- **CE-02/CE-03/CE-04/CE-05 re-confirmed** against current source.
 
-## What was NOT verified
+## Runtime and economics
 
-No fixed-seed dispatcher probe (not authorized); runtime is **not re-probed** and no tool-call success is claimed. No `bun test`, full check chain, or live model provider was run. No source, test, catalog, config, `lat.md/`, prompt, golden/reference artifact, or folder outside the eight assigned was modified.
-
-## Evidence-class ledger
-
-| Claim | Class |
-|---|---|
-| Published profiles, handler mutations, settlement and observation wiring | **source-verified** |
-| 365-day/1,460-tick horizon, standard ruleset and seed results | **committed-artifact** (`docs/reference/scripted-year-baseline.json`); not proof of this entity |
-| Prior audit verdicts and finding IDs | **historical**; re-derived against current source |
-| Any fixed-seed dispatcher or sale result | **not present** — no **runtime-probed** evidence |
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+No dispatcher probe was authorized or run. All magnitudes are state-derived; a fixed-seed 365-day `corn_early` season compared against full-season corn (including frost-escape value and the −4% premium) is required to establish economic viability, which remains **Not verifiable**.

@@ -1,32 +1,21 @@
-# Stage 5 — Harvest and postharvest — greenhouse farmer
+# Harvest and postharvest — greenhouse specialty crop farmer
 
-**Verdict: Partially functional. Evidence: source-verified.**
-
-`harvest_field`, `build_postharvest_line`, `process_harvest_lot` and `get_postharvest_status` must enforce daily capacity, labor/energy, trim loss, positive `*-GRADED` lots, grade-table pricing and caller-price rejection.
+**Verdict: Partially functional — capacity/provenance under-observed (GRH-04).** Evidence: source-verified (runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Symbol / action | Current source | Evidence |
+| Gate / claim | Current source | Status | Evidence |
 |---|---|---|---|
-| Exposed | `harvest_field`, `build_postharvest_line`, `process_harvest_lot`, `get_postharvest_status` | `tools/registry/crop-animal-expansion.ts:129`, `registry-work-order-harvest.ts` | source-verified |
-| Engine | `engine/postharvest.ts#buildPostharvestLine`, `#processHarvestLot` | line capital, per-day capacity, source-lot consumption (`:397`), graded lot mint | source-verified |
-| Pricing | `engine/market-sale-paths.ts#settledLotPriceCents` | grade-table price, caller price ignored | source-verified |
-| Capacity projection | `get_postharvest_status` | no `pendingRawLb`/`capacityLbPerDay`/`projectedProcessingDays`; no `confirmLotId` guard (GRH-04) | source-verified |
-| Ledger | labor/energy postings | once per processing day | source-verified |
+| Exposed | `harvest_field`, `build_postharvest_line`, `process_harvest_lot`, `get_postharvest_status` | registries live | source-verified |
+| Executed | `buildPostharvestLine:321`, `processHarvestLot:398` | consumes source lot, mints `*-GRADED` | source-verified |
+| Economics | daily capacity, labor/energy, trim loss, grade-table pricing | live | source-verified |
+| Provenance | no `confirmLotId` guard for ambiguous lots (GRH-04) | hidden | source-verified |
+| Capacity view | no `pendingRawLb`/`capacityLbPerDay`/`projectedProcessingDays` (GRH-04) | hidden | source-verified |
 
 ## Trace
 
-- **Exposed / reachable:** all tools registered; line must exist and have daily capacity.
-- **Executed / effective:** source lots consumed and positive `*-GRADED` lots minted; trim loss and grade pricing engine-owned.
-- **Observable / recoverable:** status exists but under-projects pending pounds against capacity and lacks an ambiguity guard (GRH-04).
-- **Settled / durable:** unique lot ids; NAV includes graded inventory after Night.
-- **Repeatable:** second processing cycle works; consumed-lot reprocess fails safely.
-
-## What works
-Source-lot consumption, positive graded lots, grade-table pricing and caller-price rejection are live.
-
-## What is broken or missing
-GRH-04 (Medium) — capacity/provenance under-observed; ambiguous lot match has no `confirmLotId` guard.
+Postharvest lines consume raw lots and mint positive graded lots with grade-table pricing; capacity projection and lot-confirmation guard are missing (GRH-04 Medium).
 
 ## How to fix
-Add `pendingRawLb`, `capacityLbPerDay`, `projectedProcessingDays` to `get_postharvest_status` and require `confirmLotId` when several raw lots match in `engine/postharvest.ts#processHarvestLot`.
+
+Add `pendingRawLb`/`capacityLbPerDay`/`projectedProcessingDays` to status and require `confirmLotId` for ambiguous processing.

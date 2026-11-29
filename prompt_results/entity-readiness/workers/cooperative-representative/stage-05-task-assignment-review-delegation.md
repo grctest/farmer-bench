@@ -1,28 +1,28 @@
-# Stage 5 — Task assignment, review and delegation
+# Stage 5: Task assignment, review and delegation — Cooperative representative
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `deliver_to_coop` validates counterparty/lot/standing | `src/farmbench/tools/registry/community.ts:381-462` | source-verified |
-| `counterpartyKind(COOP_DELIVERY_BUYER_ID)` guard | `src/farmbench/tools/registry/community.ts:429-438` | source-verified |
-| `ORG_OWNER_ID` binding authority | `src/farmbench/tools/registry/community.ts:184-191` | source-verified |
-| Alias normalization | `src/farmbench/tools/registry.ts:310-316` | source-verified |
-| Caller premium/price ignored | `src/farmbench/tools/registry/community.ts:423-428` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Validation before mutation | `tools/registry/community.ts:373-720` `deliver_to_coop` validates counterparty/commodity/quantity/standing/booking before consuming inventory. | source-verified | pass |
+| Authority gap | `community.ts:184-191` `actingAs` defaults to `ORG_OWNER_ID` when omitted; `canSupervise` only checks non-owner ids. | source-verified | open gap CR-02 |
+| Rollback | Rejected delivery posts no premium and consumes no lot. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Delivery validates lot/unit/quantity, co-op membership, wrong-counterparty, blacklist, food-safety and moisture gates before mutating inventory/cash; rollback is state-unchanged on rejection.
-- Authority check defaults to owner when `actingAs` omitted (CR-02); no explicit authenticated operator id is required.
-- `sellSpotLot` consumes the lot and posts a balanced entry; patronage/cash post once.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Rejected delivery rolls back — yes. Aliases normalize — yes. No caller premium override — yes. Authority — degraded (CR-02).
-
-## Findings raised here
-
-- CR-02 (Medium).
+An unattributed call is treated as owner action; the dispatcher should supply the authenticated operator id.

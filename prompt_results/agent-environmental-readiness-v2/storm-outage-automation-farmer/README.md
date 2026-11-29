@@ -1,50 +1,35 @@
-# Storm-outage automation farmer — agentic readiness audit (v2, re-run)
+# Storm-outage automation farmer — agent readiness (re-run vs current source)
 
-## Verdict
+Verdict: **PARTIAL / IMPROVED — outages are genuinely modelled and campaign steps now cut the grid; 4 findings remain.** 1 High, 2 Medium, 1 Low. One previously reported High finding is **resolved** this pass (see below).
 
-**Core outage mechanics work; compound-disaster outage steps do not cut the grid, and the profit lens remains a 1-day proxy.** `report_grid_outage` / `get_power_status` are exposed with fallback schemas, outages are bounded at 30 days, nightly fuel burn posts a real ledger entry and automation rules/assets skip during an outage. Still broken: campaign `power_outage` steps open an incident but never set `gridUp === false`; two independent outage probabilities are undisclosed; repeated reports silently extend an outage; no fuel-exhaustion notice.
+Scope: storm-driven grid outages, generator fuel, standing Night automation rules that skip safely, and compound-disaster playbooks. Fixed seed, public tools, no live provider.
 
-Evidence labels: **source-verified**, **runtime-probed** (read-only Node TS-strip calls), **committed-artifact** (committed catalog/config values). No live provider; nothing outside this folder modified.
+Evidence key: **[S]** source-verified, **[R]** runtime-probed, **[C]** committed-artifact.
 
-## Lens
+## Design intent (docs read this pass)
 
-Storm-driven grid outages only: do storms truly cut power and stop standing automation, or are they notices? Out of scope: crop agronomy, livestock, energy sales except where a power decision changes them.
+- `lat.md/land-water.md#Farm utilities` — grid/generator outage, fuel burn, automation stop; `lat.md/weather.md#Climate regimes` — compound-disaster campaigns and `runNightAutomations`; `lat.md/cli-and-operations.md` — operations tooling; `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — power/automation tools and fallbacks.
 
-## Key design docs (read first)
+## Stage index
 
-`lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/cli-and-operations.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+| # | Stage | Verdict | Doc |
+|---|-------|---------|-----|
+| 1 | Orientation | Works | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Outage report | Partial (`F-03`, `F-04`) | [stage-2-outage-report.md](stage-2-outage-report.md) |
+| 3 | Fuel burn | Works | [stage-3-fuel-burn.md](stage-3-fuel-burn.md) |
+| 4 | Automation skip | Works | [stage-4-automation-skip.md](stage-4-automation-skip.md) |
+| 5 | Compound disaster | Fixed; probability disclosure gap (`F-03`) | [stage-5-compound-disaster.md](stage-5-compound-disaster.md) |
+| 6 | Recovery | Works with notice gap (`F-05`) | [stage-6-recovery.md](stage-6-recovery.md) |
+| 7 | Profit | Unproven (`F-02`) | [stage-7-profit.md](stage-7-profit.md) |
 
-## Key source symbols (source-verified)
+## Headline findings
 
-- `power-system.ts#powerAvailable` (`:155`), `#MAX_OUTAGE_DAYS = 30` (`:103`), `#reportGridOutage` (`:167-196`, no `gridUp === false` guard), `#advancePowerNight` (`:232-281`), `#reportStormGridOutage` (`:309`), `STORM_OUTAGE_EVENT_IDS` (`:284`).
-- `automation.ts#runNightAutomations` skip reasons (`:445-462,545-560,599-614`).
-- `weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS` (`:37`), `power_outage` steps (`:52,91,125,150`); re-exported by `weather.ts:1651`.
-- `events.ts#GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25` (`:60`), `STORM_OUTAGE_EVENT_IDS` (`:66-76`), `CAMPAIGN_STEP_EVENT_IDS.power_outage` (`:293`), incident-open branch (`:568-570`), storm-outage call (`:595-597`).
-- `emergency-response.ts#INCIDENT_PLAYBOOKS.power_outage` (`:77`).
-- `tools/registry/operations.ts` `report_grid_outage` / `get_power_status` (`:966-1044`).
-- `runner/lifecycle-drivers-environmental.ts#powerLens` (`:522`), id (`:933-939`); `scenario-library.ts:791` (`days = 1`).
-- **(committed-artifact)** `catalog/data/events/events.json:302-308` `power_outage.annual_probability = 0.2`.
+1. **High `F-02`** — committed continuity lens is a 1-day power proxy, not a storm season.
+2. **Medium `F-03`** — two independent outage probabilities (25% engine roll vs 20% catalogue) are undisclosed.
+3. **Medium `F-04`** — repeated `report_grid_outage` can silently extend an outage.
 
-## Stage documents
+Full list and fixes: [findings-and-fixes.md](findings-and-fixes.md).
 
-1. [Orientation](stage-1-orientation.md) · 2. [Outage report](stage-2-outage-report.md) · 3. [Fuel burn](stage-3-fuel-burn.md) · 4. [Automation skip](stage-4-automation-skip.md) · 5. [Compound disaster](stage-5-compound-disaster.md) · 6. [Recovery](stage-6-recovery.md) · 7. [Profit](stage-7-profit.md)
+## Now fixed / no longer reproducing this pass
 
-## What works (source-verified unless labelled)
-
-- Tools registered phase `*` with fallback schemas (`operations.ts:966-1044`).
-- Outage bounded at 30 days; storm severity → 1..4 days. **Runtime-probed:** `stormOutageDays('storm',1)=4`, `MAX_OUTAGE_DAYS=30`.
-- Rules/assets skip with `power_unavailable` reasons and notices before `advancePowerNight`; nightly fuel burn posts a balanced ledger entry and reduces fuel; power restores at zero remaining days.
-
-## What is broken / missing for an AI agent
-
-1. **High** — compound `power_outage` steps open an incident but never cut the grid (`events.ts:568-570,595-597`).
-2. **High** — profit lens is a 1-day power proxy (`lifecycle-drivers-environmental.ts:933-939`; `scenario-library.ts:791`).
-3. **Medium** — two outage probabilities (catalog 0.2 vs hardcoded 0.25) are undisclosed.
-4. **Medium** — repeated `report_grid_outage` silently extends an outage (`power-system.ts:167-196`).
-5. **Low** — no fuel-exhaustion notice and no last-night execution readout.
-
-## Previously-reported items that no longer reproduce
-
-None: all five prior findings still reproduce against current source.
-
-Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+- **Prior F-01 (High): "compound `power_outage` step opens an incident but never cuts the grid" is RESOLVED.** `events.ts:255-259` now defines `GRID_OUTAGE_EVENT_IDS = STORM_OUTAGE_EVENT_IDS ∪ {'power_outage'}`, and the grid-down loop at `:785-794` uses that set — a campaign `power_outage` step calls `reportGridOutage` (with `stormOutageDays('storm', severity)`) in addition to opening the incident. The old claim no longer reproduces and has been removed.

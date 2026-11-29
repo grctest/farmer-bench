@@ -1,41 +1,40 @@
-# Stage 6 — Windows
+# Stage 6 — Windows (Compaction and trafficability farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 6. Verdict: **Partially functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/work-windows.ts#workWindowToolEntries; schema: enable is terminal; no disable action | source-verified |
-| Reachable | Partially functional | * read / M-A-E mutation | source-verified |
-| Executed | Partially functional | workWindowForDay, advanceWorkWindowNight, assessWorkWindow, workWindowAlerts, workWindowGate (engine/work-windows.ts); Night caller: advanceWorkWindowNight via createLaborSystem (engine/labor-system.ts:697), owner-only | source-verified |
-| Effective | Partially functional | Smoke/lightning/trafficability statuses for spray/harvest/outdoor work; default-enabled caching | source-verified |
-| Observable and recoverable | Partially functional | workWindowAlerts + fieldDecisionProjection; source symbols: tools/registry/work-windows.ts#workWindowToolEntries | source-verified |
-| Settled and durable | Partially functional | No direct cash; state/invariants: Window cache persisted | source-verified |
-| Repeatable and economical | Partially functional | Only read and enable actions exist (work-windows.ts:35-61); no public disable/reset, so enabling is terminal for the season (CT-04). source-verified. | source-verified |
+- **Public tool/action:** manage_work_windows action=read|enable (M/A/E), get_field_microclimate (*)
+- **Registration / availability / phase:** Only read/enable cases; enabling terminal (CT-04)
+- **Handler → engine mutation:** work-windows.ts#workWindowForDay#assessWorkWindow#workWindowAlerts#workWindowGate; observability microclimate
+- **Scheduler / Night caller:** createLaborSystem calls advanceWorkWindowNight owner-only
+- **Persisted state and invariants:** cached window state persisted per day
+- **Observation / alert:** window status disclosed; no public disable/reset (CT-04)
+- **Ledger / NAV settlement:** no direct cash; missed windows affect priced work
+- **Exact source symbols:** engine/work-windows.ts#advanceWorkWindowNight; tools/registry/work-windows.ts#workWindowToolEntries
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | manage_work_windows action=read and enable (M/A/E), get_field_microclimate (*) | source-verified |
-| Exact schema (aliases / required / alternatives) | enable is terminal; no disable action | source-verified |
-| Registration entry (exactly one) | tools/registry/work-windows.ts#workWindowToolEntries | source-verified |
-| Availability predicate | * read / M-A-E mutation | source-verified |
-| Handler | workWindowForDay, advanceWorkWindowNight, assessWorkWindow, workWindowAlerts, workWindowGate (engine/work-windows.ts) | source-verified |
-| Engine mutation | Smoke/lightning/trafficability statuses for spray/harvest/outdoor work; default-enabled caching | source-verified |
-| Scheduler / Night caller | advanceWorkWindowNight via createLaborSystem (engine/labor-system.ts:697), owner-only | source-verified |
-| Persisted state and invariants | Window cache persisted | source-verified |
-| Observation / alert | workWindowAlerts + fieldDecisionProjection | source-verified |
-| Ledger / NAV settlement | No direct cash | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-Only read and enable actions exist (work-windows.ts:35-61); no public disable/reset, so enabling is terminal for the season (CT-04). source-verified.
+- **Exposed:** single work-window registration with read/enable only.
+- **Reachable:** field prerequisites apply.
+- **Executed:** Night advance runs; mutation is enable-only.
+- **Effective:** smoke/lightning/trafficability statuses gate work.
+- **Observable and recoverable:** status disclosed; enabling is terminal (CT-04).
+- **Settled and durable:** no cash at this stage.
+- **Repeatable and economical:** next-day recovery exists; no season run.
 
 ## Findings touching this stage
 
-- **CT-04 [Low, OPEN]** — Work-window enable is terminal with no public reset
+- **CT-04 [Low]** Work-window enable is terminal with no public reset — see findings-and-fixes.md.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

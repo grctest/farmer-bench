@@ -1,25 +1,25 @@
 # Foreman — verification record (re-run 2026-11-28)
 
-## What was verified
+## Verified directly from current source
 
-- Direct reads at HEAD `b22a8a34` of `delegation.ts`, `labor.ts`, `labor-system.ts`, `worker-performance.ts`, `crew-morale.ts`, `labour-management.ts`, `task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `workforce.ts`, `observe.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `tools/registry/labor.ts`, `labor-payroll.ts`, `labor-performance.ts`, `delegation.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `lat.md/machinery-labor.md`, `lat.md/tools.md`, `README.md`, `CHANGELOG.md`.
-- Exact symbols/lines for `FOREMAN_SPAN_OF_CONTROL`, `FOREMAN_TASK_ALLOWLIST`, `FOREMAN_BLOCKED_OPERATIONS`, `foremanCanAssign`, `foremanCanAssignOrder`, `verifyTask`, `delegateWorkOrder`, `setAutonomyPolicy`, `taskReviewScore`, `coachWorker`, `warnWorker`, `moraleBand`, `resignationRisk`, `payrollPenaltyCents`, `workersCompPremiumCents`, `noShowProbFor`, `TASK_KIND_SPECS`, and the single registrations of the foreman-relevant tools.
-- Git history confirming no recent fix to foreman review/span/performance code.
+- `HEAD = b170effb` (prior audit used `b22a8a34`); foreman-relevant files re-read: `delegation.ts`, `labor.ts`, `labor-system.ts`, `worker-performance.ts`, `crew-morale.ts`, `labour-management.ts`, `task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `workforce.ts`, and tool registries.
+- Symbols confirmed: `FOREMAN_SPAN_OF_CONTROL = 5` (`delegation.ts:36`), `FOREMAN_TASK_ALLOWLIST` (`:428`), `FOREMAN_BLOCKED_OPERATIONS` (`:446`), `foremanCanAssign` (`:441`), `foremanCanAssignOrder` (`:454`), `verifyTask` (`:221`, failed-critical short-circuit `:268-272`, policy check `:296-313`), `delegateWorkOrder` (`:590`), `setAutonomyPolicy` (`worker-performance.ts:191-229`), `createLaborSystem` (`labor-system.ts:719`), private `runNightDomainPasses` (`:678`) and private `rollInjury` (`:184`).
+- Tool-layer allowlist at `tools/registry/labor.ts:1164`; scheduler blocklist at `scheduler/index.ts:309`; `ROLE_WAGE_BAND.foreman = 'machinery'` (`labour-management.ts:139-145`).
 
-## What was NOT verified
+## Not verified
 
-- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
+- No `bun test`, no full check chain, no live model provider, no public-dispatcher invocation, no fixed-seed 365-day run.
 - No runtime proof of review enforcement, quit/no-show, payroll posting or year-boundary persistence.
-- Prior audit folders are **historical** only.
+- Prior audit folders are `historical`; they did not establish current status.
 
 ## Evidence classification
 
 | Class | Used for |
 |---|---|
-| source-verified | All stage claims and symbol citations (direct reads, 2026-11-28) |
-| committed-artifact | None relied on for foreman status |
-| runtime-probed | None |
-| historical | Pre-existing `prompt_results/entity-readiness/**`, not used for status |
+| `source-verified` | All five open findings and every symbol citation |
+| `runtime-probed` | None |
+| `committed-artifact` | None relied on for foreman status |
+| `historical` | Pre-existing `prompt_results/entity-readiness/**`, excluded from status |
 
 ## Verdict reconciliation
 

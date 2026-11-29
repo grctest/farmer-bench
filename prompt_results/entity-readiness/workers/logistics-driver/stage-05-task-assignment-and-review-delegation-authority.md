@@ -1,33 +1,36 @@
-# Stage 5 — Task Assignment And Review Delegation Authority
+# Stage 5 — Task assignment and review/delegation authority
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | delegation once |
-| Reachable | PASS | owner allowlist |
-| Executed | PASS | haul binds |
-| Effective | PASS | rollback coded |
-| Observable/recoverable | PASS | review observable |
-| Settled/durable | PASS | persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify haul binds through `delegateWorkOrder`, rejected haul rolls back inventory/fuel/queue, and hired haul stays in the worker channel. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Haul work binds via `delegateWorkOrder`/`verifyTask` with rollback | `src/farmbench/engine/delegation.ts:221,590; src/farmbench/engine/scheduler/index.ts:270-393` | source-verified |
-| Observation exposes CDL/exempt miles/queue/load gate | `src/farmbench/tools/registry/logistics.ts; src/farmbench/engine/observe-views.ts:2597,2643` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Haul binding | `delegateWorkOrder` (`delegation.ts:590`), `verifyTask` (`:221`), `operatorQualifiedForOperation` (`scheduler/index.ts:280-393`) | source-verified | qualified bind only |
+| Rollback | guards precede inventory/fuel mutation; hours only on progress | source-verified | no phantom completion |
+| Review authority | owner/foreman review where allowed; owner supervision never assignable | source-verified | as designed |
+| Channel separation | hired haul via worker tools; CONTRACTOR booking via separate registry | source-verified | no conflation |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221). _[source-verified]_
-- **Engine mutation.** Haul binding rechecks `operatorQualifiedForOperation` (src/farmbench/engine/scheduler/index.ts:270) and compliance verdict. _[source-verified]_
-- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `delegate_work_order`, `verify_task`, logistics delivery tools |
+| Registration / availability | delegation/logistics registries |
+| Handler | dispatcher → compliance gate → inventory mutation |
+| Engine mutation | lots move only on successful bind |
+| Scheduler/Night caller | `advanceDelegationNight` in Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | review backlog and blocked hauls disclosed |
+| Ledger/NAV settlement | freight/shrink via sale path |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Hired haul stays in the worker channel, not the CONTRACTOR channel; rollback unprobed.
+None open; rollback runtime proof absent (LG-06). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: owner reviews a completed haul and inventory/receivable settle.
+- Negative: rejected haul leaves inventory, fuel and queue unchanged.
+- Probe status: **not run**.

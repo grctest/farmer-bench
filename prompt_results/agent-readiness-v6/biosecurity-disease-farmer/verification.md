@@ -1,48 +1,32 @@
 # Verification — Biosecurity and reportable-disease farmer
 
-## Evidence labels
+## Re-derivation performed
 
-- **source-verified**: read directly from current `src/` during this audit. All material claims below use this label.
-- **committed-artifact**: dated committed evidence (`CHANGELOG.md`, `lat.md/*`) consulted as context only, not proof of runtime behavior.
-- **historical**: a prior report's claim, re-checked; status never inherited from it.
-- **runtime-probed**: none. No fixed-seed dispatcher probe, `bun test`, check chain, CLI dispatch or live model provider was run (no operator authorization).
+Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
 
-## Source files read (source-verified)
+Prompt: `prompts/scenario-prompts/53-biosecurity-disease-farmer.md`. Only the eight assigned `prompt_results/agent-readiness-v6/` folders were written; no source, test, config, `lat.md/`, prompt, or reference artifact was modified.
 
-- `src/farmbench/engine/livestock-disease.ts`
-- `src/farmbench/engine/livestock-tick.ts`
-- `src/farmbench/engine/livestock-detail-tick.ts`
-- `src/farmbench/engine/livestock-cohorts.ts`
-- `src/farmbench/engine/livestock-reportable.ts`
-- `src/farmbench/engine/livestock-movements.ts`
-- `src/farmbench/engine/livestock-health.ts`
-- `src/farmbench/engine/livestock-sale-gate.ts`
-- `src/farmbench/engine/predation.ts`
-- `src/farmbench/engine/labor-system.ts`
-- `src/farmbench/tools/livestock/livestock.ts`
-- `src/farmbench/tools/livestock/registry-livestock.ts`
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts`
-- `src/farmbench/tools/registry/animal-care.ts`
-- `src/farmbench/tools/registry/markets.ts`
-- `src/farmbench/tools/registry/herd-health.ts`
-- `src/farmbench/tools/registry/predation.ts`
+## Symbol-by-symbol re-check (current source, source-verified)
 
-## Committed artifacts consulted (dated evidence, not proof of today's behavior)
+| Symbol / path | Re-check result |
+|---|---|
+| `engine/livestock-disease.ts#HERD_PATHOGENS#advanceHerdDisease#vaccinateHerd#herdQuarantined` | Live Night disease path; efficacy applied through vaccineEfficacy. |
+| `engine/livestock-reportable.ts#REPORTABLE_PATHOGENS#orderStandstill#depopulationPlan#DEPOPULATION_INDEMNITY_RATE` | Closed pathogen set; once-only indemnity; caller severity/duration checked. |
+| `engine/livestock-sale-gate.ts#livestockSaleGate#postEvasionFine` | Single authority; now derives evasion via movementEvasionFromHerd (:491). |
+| `engine/livestock-movements.ts#appendHerdMovement#certificateForHerd#issueMovementCertificate#HERD_MOVEMENT_CAP` | purchaseOnFile (:163) and evasionMarker (:272) preserve identity across the cap; BF-03 resolved. |
+| `engine/livestock-cohorts.ts#advanceAnimalsSeir#saleGateForHerd` | Detailed-herd SEIR and cohort sale scoping live. |
+| `engine/predation.ts#advancePredationNight` | Runs from createLaborSystem owner-only Night path. |
+| `engine/observe-alerts.ts#herdDecisionProjection#noticeEnablingTool#namedDeadlines` | Enabling tools published; day-only evasion notice ids remain (BF-04). |
 
-- `CHANGELOG.md` (Unreleased remediation entries)
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
-- Focused domain docs named by the prompt; `README.md`
+## Findings removed or marked resolved
 
-## What was explicitly NOT re-probed
+- **BF-01** (High): livestockSaleGate is called before mutation in markets.ts, registry-livestock-sales.ts, animal-care.ts, registry-livestock.ts and registry-livestock-depth.ts; each echoes gate.evasionFinePosted. **source-verified**
+- **BF-03** (Medium): appendHerdMovement now retains earliestPurchase.certificateId in purchaseOnFile after the 256-row ring evicts the purchase row, certificateForHerd consults purchaseOnFile, and issueMovementCertificate persists evasionMarker independently of the capped list. **source-verified**
 
-No runtime success is claimed. Dispatcher validation/normalization/idempotency, work-order activation, scheduler/Night execution and cash/NAV posting were verified by reading handlers and their callers only; a second-cycle or full-365-day fixed-seed run was not executed. Economic viability is therefore not established for this persona by any seed.
+## Not re-probed
 
-## Source-derived limits and arithmetic
+No fixed-seed public-dispatcher probe was executed (no operator authorization), so no dispatcher-success claim is made. No bun test or full check chain was run. Economic viability is not inferred from seed 1 or the generic reference year; the committed reference marks all three published seeds unprofitable (committed-artifact).
 
-Where a bound exceeds the horizon or a helper has no caller, that is established from source (e.g. a staleness window or a dead helper) and labeled source-verified; no dispatcher outcome is inferred from it. The published reference year is a committed artifact and is unprofitable on its published seeds; it does not prove this persona.
+## Source drift since the prior deliverable
 
-## Files rewritten in this audit
-
-- `README.md`, `findings-and-fixes.md`, `verification.md`, and 7 stage documents in `prompt_results/agent-readiness-v6/biosecurity-disease-farmer/`.
-
-No source, test, catalog, config, `lat.md/`, prompt, golden or reference artifact was modified.
+Re-read 2026-11-29. Changed since prior deliverable: engine/livestock-movements.ts (18:22), engine/livestock-sale-gate.ts (18:24), tools/livestock/registry-livestock-sales.ts (17:45), runner/dispatcher.ts (17:13), engine/observe.ts (17:21), engine/observe-alerts.ts (17:09), core/ids.ts (18:49). BF-03 resolved by these changes; BF-02/BF-04 still reproduce.

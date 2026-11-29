@@ -1,25 +1,17 @@
-# Stage 5 — Fatigue, PPE and safety — flower seasonal-labor farmer
+# Stage 5 — Fatigue, PPE, safety (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Rest, PPE, and safety incidents change cut capacity/cost through state-derived factors.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `rest_worker`, `buy_ppe`, `complete_safety_inspection` | `tools/registry/labor.ts#laborToolEntries`, `engine/safety.ts#evaluateWorkSafety` | single registrations | source-verified |
-| Effective | hazard / PPE | `engine/safety.ts#safetyHazardRate`, `engine/labour-compliance.ts#ppeStatus`, `#ppeHazardFactor` | fatigue/PPE affect hazard rate | source-verified |
-| Effective | owner exposure | `engine/owner-exposure.ts#ownerExposureHazard` | generic owner hazard live | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| rest / fatigue | `rest_worker`, `safety.ts#evaluateWorkSafety`, `safetyHazardRate` | source-verified | supported |
+| PPE stock / hazard | `labour-compliance.ts#ppeStatus`, `ppeHazardFactor`, `buy_ppe`, `complete_safety_inspection` | source-verified | supported |
+| compliance night | `advanceLabourComplianceNight` | source-verified | supported |
+| owner exposure | `owner-exposure.ts#ownerExposureHazard`, `requiredOwnerCapability` | source-verified | supported |
+| cut-level effect | `workerSkillFactor` divides per-cut labour (`crop-completion.ts:1370`); fatigue lowers skill factor | source-verified | supported |
 
-## Trace
+**Trace:** fatigue/PPE state → safety evaluation → skill/hazard factor → cut value and per-cut labour charge → ledger/observation. Incidents and missing PPE are actionable alerts, not silent misses.
 
-- **Exposed / reachable:** rest, PPE purchase and safety inspection tools are available.
-- **Executed / effective:** fatigue/rest and PPE stock change hazard and thus cost/availability.
-- **Settled / repeatable:** no runtime replay; no flower-cut-specific incident basis.
-
-## Gaps
-
-- No flower-cut-specific fatigue cost per stem/bunch (shared with SL-04).
-
-## Verdict rationale
-
-Fatigue/PPE/safety mechanics are live and consequential; qualified as source-only.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

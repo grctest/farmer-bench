@@ -1,23 +1,34 @@
 # Stage 2 — Rights
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
 ## Trace and evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `buy_water_right` (`M/A/E`) and `test_well` resolve once; no `acquireWaterRight` public tool is advertised. | src/farmbench/tools/registry/water.ts#waterToolEntries | source-verified | Pass |
-| Reachable | Requires field id, catalog source id, acres/years and well capacity acknowledgment. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
-| Executed | Handler computes price from catalog source limits/flow and acres, enforces annual cap and `allowCapacityRegression` (V27-01 fixed). | src/farmbench/engine/water-rights.ts#acquireWaterRight | source-verified | Pass |
-| Effective | Reliable-flow/drought math, right/well ids and cash/land posting are engine-derived. | src/farmbench/engine/water-rights.ts#acquireWaterRight | source-verified | Pass |
-| Observable / recoverable | Regressive-well rejection is specific with the acknowledgment argument. | src/farmbench/tools/registry/water.ts#waterToolEntries | source-verified | Pass |
-| Settled / durable | Right/well state persisted; scoring includes water-right NAV. | src/farmbench/engine/scoring.ts#scoreFarmRun | source-verified | Pass |
-| Repeatable / economical | Second right purchasable within annual limits; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | All named tools resolve to exactly one registry entry with matching actions/aliases. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Phase locks, domain prerequisites, capacity and inventory/cash gates let a correct agent arrive without hidden state. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Dispatcher validation/normalization routes to the real handler; work orders bind resources or queue with an activation path. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Handler-computed purchase price from catalog source limits/flow and acres, annual cap and reliable-flow math; cash/land/NAV posted. | src/farmbench/engine/water-rights.ts#acquireWaterRight / #checkIrrigationFeasibility | source-verified | Pass |
+| Observable / recoverable | Observations, status reads, deadlines and enabling tools disclose prerequisites; rejections are specific and non-destructive. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Cash/inventory post once; invariants validate state at commit and across the next tick. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second cycle structurally available; persona economics not verifiable (committed-artifact). | README.md / docs/reference/scripted-year-baseline.json | committed-artifact | Not verifiable |
+
+## Complete trace
+
+- **Public tool/action + schema** — `buy_water_right` (M/A/E) with `fieldId`, `sourceId`, acres, years, capacity acknowledgement; `test_well`.
+- **Registration and availability predicate** — Water registry; catalog source and annual-cap prerequisites.
+- **Handler** — Handler computes price from catalog limits; `checkIrrigationFeasibility` gates regressive wells.
+- **Engine mutation / Night caller** — Right/well state mutated synchronously.
+- **Persisted state and invariants** — Right/well state validated at commit.
+- **Observation/alert** — `get_water_status` exposes rights and flow.
+- **Ledger/NAV settlement** — Cash/land posting and NAV once.
+- **Exact source symbol / evidence class** — registry/water.ts#waterToolEntries, engine/water-rights.ts#acquireWaterRight — source-verified
 
 ## Stage verdict
 
-Fully functional.
+Fully functional (not an `acquireWaterRight` public tool — that is the engine helper).
 
 ## Findings touching this stage
 
-None in current source.
+None reproduce in current source.

@@ -2,35 +2,32 @@
 
 ## Claim under audit
 
-Does `recordViolationReputation` (−12 severe / −4 otherwise) follow a compliance breach, and are neighbour spatial flags used where a documented seam requires them?
+Do violation hits follow compliance breaches and use state-derived facts rather than caller labels?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `reputation.ts#recordViolationReputation:270-293` | source-verified | `hit = severe ? 12 : 4`; reason `violation: <kind>`; writes regulator key + mark |
-| `compliance.ts:369-373` | source-verified | late filing calls `recordViolationReputation(next, requirement.id, severe)` |
-| `compliance.ts:489` | source-verified | audit finding calls it with `'application_records', true` |
-| `compliance-night.ts:119` | source-verified | inspection calls it with `'inspection', caught>1` |
-| `catalog/data/community/neighbours.json` | source-verified | spatial fields exist for neighbour/water seams, not regulator |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| `compliance.ts:369,489` | source-verified | violation reputation on filing / application records |
+| `compliance-night.ts:119` | source-verified | inspection violation on caught breach |
+| `reputation.ts#recordViolationReputation:270-293` | source-verified | −12 severe, −4 otherwise; keyed marks |
+| `community.ts#neighbourIsDriftExposed:550-568` | source-verified | generic drift geometry, not regulator-specific |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Effective | compliance event | compliance tools | regulator score −4/−12 + mark | `sweepComplianceFilings`/Night | `state.reputation.regulator`, `violationMarks` | `COMPLIANCE_PENALTY` notice | later sale reads score via compliance factor | `reputation.ts:270-293` | source-verified |
-
-No regulator spatial seam is documented; neighbour `distance_km`/`bearing`/`sensitive_crop`/`water_body` flags belong to the drift/setback seams and are out of this counterparty's scope. A later sale consumes the updated score through `buyer-standing.ts#regulatorComplianceFactor`. The same-day suppression that should bound repeated breaches is the open R-01 defect, not a spatial gap.
+| Effective | compliance breach | obligation/breach check | keyed violation mark | Night sweep | marks persist | notice | score hit | `compliance.ts:369` | source-verified |
+| Geometry | neighbour setback | generic drift only | advisory | n/a | — | — | — | `community.ts:554-562` | source-verified |
 
 ## Verdict
 
-**Partially functional (source)** — the hit is real and read back; the suppression seam is dead (R-01). Runtime not re-probed.
+**Mostly functional.** Violation magnitude and marking are live; suppression seam dead (**R-01**, stage 5). Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a severe breach posts −12 and the next buyer quote is lower. Negative: a repeated same-day breach posts a second hit; test must fail after R-01 fix.
+Positive: a severe breach posts −12 with a keyed mark. Negative: a caller cannot forge a violation kind to avoid the hit.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

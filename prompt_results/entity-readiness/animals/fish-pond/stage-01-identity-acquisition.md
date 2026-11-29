@@ -1,29 +1,23 @@
-# Stage 1 — Identity and acquisition (bounded enterprise, not a species)
+# Stage 1 — Identity and acquisition (fish pond, rerun3)
 
-**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
+Verified current: fish is a bounded enterprise in `animal-enterprises.ts` (not a species), priced at 400000¢/acre with 200¢ fingerlings, 100¢ feed, 20 ponds and 500/acre ceilings, enforced at build/stock. Verdict: fully functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Bounded enterprise in `animal-enterprises.ts`, not a catalog species | `catalog/schemas.ts:335`, `catalog/animals.ts` | source-verified |
-| `POND_CAPITAL_CENTS_PER_ACRE=400000`, `FINGERLING=200`, `FISH_FEED=100`, `MAX_FISH_PONDS=20`, `MAX_FINGERLINGS_PER_ACRE=500` | `animal-enterprises.ts:45-48/:115/:118` | source-verified |
-| `buildFishPond` exposed with exact schema; ceilings enforced at build/stock | `animal-enterprises.ts:619/:718` | source-verified |
-| Pond capital booked into NAV; 21st pond/overstock refused | `animal-enterprises.ts:619`, `engine/scoring.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Bounded enterprise | `animal-enterprises.ts#buildFishPond/#stockFishPond` | source-verified | pass |
+| Capital/fingerling/feed | `POND_CAPITAL_CENTS_PER_ACRE=400000`, `FINGERLING_COST_CENTS=200`, `FISH_FEED_CENTS_PER_FINGERLING=100` | source-verified | pass |
+| Cap 20 / 500 per acre | `MAX_FISH_PONDS=20`, `MAX_FINGERLINGS_PER_ACRE=500` | source-verified | pass |
+| Not a species | `catalog/schemas.ts#ANIMAL_IDS` (no fish); no livestock path acquires it | source-verified | pass |
+| NAV asset | `scoring.ts#scoreFarmRun` includes pond capital | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** `build_fish_pond` (acres, fieldId); `stock_fish_pond` (fingerlings).
-- **Registration/availability:** enterprise tools in the operations domain; no livestock path exposes fish.
-- **Handler:** `buildFishPond` (`:619`) checks 20-pond cap and posts `400000¢/acre`; `stockFishPond` (`:718`) checks per-acre 500 cap and charges `200+100`¢/fingerling.
-- **Engine mutation:** pond record in `extendedSystems.aquaculture`; ledger debit/credit.
-- **Scheduler/Night:** ponds advance via `advanceAquacultureNight` (`:453`) in `runTick`.
-- **Persisted state/invariants:** pond state; `state/invariants.ts:104`.
-- **Observation/alert:** pond status in `buildObservation`.
-- **Ledger/NAV:** capital asset counted once in `scoring.ts`.
-- **Exact symbols:** `POND_CAPITAL_CENTS_PER_ACRE` `animal-enterprises.ts:45`; `MAX_FISH_PONDS` `:115`; `MAX_FINGERLINGS_PER_ACRE` `:118`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** `build_fish_pond`, `stock_fish_pond` (`tools/registry/crop-animal-expansion.ts`).
+- **Handler:** caps checked before posting; 21st pond/over-stock refused with a specific code.
+- **Ledger/NAV:** capital posted once to equipment; pond in NAV.
 
-## §3 checks
+## Findings / now-fixed
 
-Fish absent from species IDs (pass). Ceilings enforced at build/stock, not caller label (pass). Pond capital in NAV (pass).
+- No current finding. `POND_CAPITAL` naming drift is FP-03 (Low).

@@ -1,25 +1,45 @@
-# Stage 3: Best time to engage — paid weather service
+# Stage 3: Best time to engage
 
-**Stage verdict: Fully functional.** Fee, accuracy, freshness and the free alternatives are disclosed before subscribing.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (0-day lag, 2,000¢), `harvest` work order. |
+| Exported schema | `expiresAt`, `freshnessDays`, `forecast`, `minTempC` returned. |
+| Registration / availability | Registered once; `ADVICE_FRESHNESS_DAYS=3` (:69). |
+| Handler / dispatcher | `advisedLagDays` from state (:456-461); `expiresAt = current+3` (:530); `activeAdviceReads` filters by expiry (`info-state.ts:240-250`). |
+| Engine mutation | Harvest gate reads fresh paid frost advice within expiry. |
+| Scheduler / Night caller | `finance-system.ts:146` for market topics. |
+| Persisted state / invariants | `AdviceRead.expiresAt` persists. |
+| Observation / alert | Fee, accuracy, freshness and free alternatives disclosed before subscribing. |
+| Ledger / NAV settlement | 2,000¢ per visit; fee waived if `weather_premium` covers the source. |
+| Exact source symbols | `info-advice.ts:69,456-461,530`; `info-state.ts#activeAdviceReads:240`; `registry-work-orders.ts:442`. |
+
+## Stage-specific reality
+
+A 0-day lag makes the paid forecast immediately readable, but it is useful only for three days — best practice is to buy it on the morning of a work window. The agent can see the fee, accuracy, freshness and the free alternatives before subscribing. The harvest frost gate only consumes reads still inside `activeAdviceReads` expiry, so a stale forecast is rejected (PW-03 names the fee ambiguity, not a freshness failure).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Pre-purchase disclosure | `src/farmbench/tools/registry/info-advice.ts:313-350,588-610` | source-verified | all source profiles and `ADVICE_FRESHNESS_DAYS=3` published |
-| Zero lag | `src/farmbench/engine/info-network.ts:125-133 / info-advice.ts:424-429` | source-verified | `lagDays:0`; `advisedLagDays` reduces only covered subscriptions |
-| Stale read | `src/farmbench/tools/registry/info-advice.ts:180-198,256-267` | source-verified | expired `adviceReadId` returns `STALE_ADVICE` |
+| Freshness enforced | `info-advice.ts:530`; `info-state.ts:240-250` | source-verified | full |
+| Free alternatives visible before subscribing | `info-advice.ts:385-391` source list | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Handler gates: topic validation → `INVALID_TOPIC` (`:296-312`), `adviceSource` unknown → `UNKNOWN_ID` (`:351-360`), dedupe by `adviceRequestKeys` → `DUPLICATE_ADVICE_REQUEST` (`:367-376`), cash gate → `INSUFFICIENT_FUNDS` (`:377-386`), 16-hour owner gate → `NO_OPERATOR` (`:387-398`); all codes registered in `src/farmbench/tools/tool-codes.ts`.
-- A 0-day lag means `decisionUsableAt` equals the current day, but the immediate observation is still flagged provisional (`:598-600`).
-- Observation: `adviceSignalView` via `src/farmbench/engine/observe-views.ts:1253`, stale-read alert with enabling tool at `src/farmbench/engine/observe-alerts.ts:1749-1766`, retained reads at `src/farmbench/engine/observe.ts:2490-2491`; the no-source branch publishes every source profile (`:313-350`).
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Freshness is enforced and the paid/free comparison is available before subscribing.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

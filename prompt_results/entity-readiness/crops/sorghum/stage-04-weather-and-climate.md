@@ -1,36 +1,30 @@
-# Stage 4: Weather and climate - good and bad
+# Stage 4: Weather and climate: good and bad — Sorghum (millet)
 
-**Crop**: Sorghum (millet) (`sorghum`). **Stage verdict**: Partially functional. **Persona**: Fixed seed `farmbench-crop-audit-sorghum`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Fully functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| 10/38 C ceiling, 1,300 GDD, flowering date published | `phenology.ts#gddForDay,#predictedFloweringDayFor; timing-curves.ts#floweringHeatYieldFactor` | source-verified | confirmed |
-| Shallow sorghum Ky shallower than corn and consumed | `yield.ts#WATER_STRESS_KY,#etDeficitYieldFactor,#waterStressStageFor` | source-verified | confirmed |
-| Extreme heat above 38 C still hurts; crusting/hail/frost/disease live | `timing-curves.ts#crustingEmergenceLossFraction; yield.ts#frostStressFactor; crop-quality.ts#diseaseSeverityYieldFactor` | source-verified | confirmed |
-| Named advisory helpers unwired | `yield.ts#waterStressFactor; timing-curves.ts#lodgingLossFactor` | source-verified | finding F-SOR-04 |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Heat ceiling | sorghum.json upper 38 C; timing-curves.ts#floweringHeatYieldFactor | source-verified | highest ceiling live |
+| Water stress | yield.ts:190-210,224,263 | source-verified | shallow overall Ky consumed |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Agronomy folds daily weather (rain, heat, ET, frost, hail) into `dailyQualityProduct`; flowering heat and water stress reach the realised yield factor.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+- **F-SOR-04 (Low, Current)** — waterStressFactor and lodgingLossFactor have no production caller. Evidence: `yield.ts#waterStressFactor:89` has no caller; `timing-curves.ts#lodgingLossFactor:694` is called only by `validity/metamorphic.ts:120`. The live ET-Ky path is `etDeficitYieldFactor` (`yield.ts:293-309`).
+  - Fix: Wire the named helper into the live path or mark it deprecated in the public schema/docs; do not count it as a settlement mechanic.
+  - Positive: Response is identical whether the helper is called or not. Negative: Removing the helper does not change settlement.
 
-## Stage conclusion
-
-The central drought-hedge thesis is source-supported; only the named advisory helpers remain unwired.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

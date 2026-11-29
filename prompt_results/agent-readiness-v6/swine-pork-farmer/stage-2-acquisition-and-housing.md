@@ -1,48 +1,48 @@
 # Stage 2 — Acquisition and housing
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · `herd` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`buy_livestock` for `swine`, `order_input` for feed/minerals, `create_housing`/`move_herd` for confinement capacity; catalog head limits, arrival movements and housing activation.
+`buy_livestock(species=swine)`, `order_input` for feed/minerals, `create_housing`/`move_herd` where confinement capacity applies; catalog head limits, arrival movements and housing activation.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | `buy_livestock`, `order_input`, `create_housing`, `move_herd` registered once. | source-verified |
-| Reachable | Livestock domain gate; input quote catalog-derived; housing requires a field/structure. | source-verified |
-| Executed | `buyLivestock` applies `HERD_CAPACITY_CAPS` and starter reserves; arrival writes standstill. | source-verified |
-| Effective | Housing capacity and departure/arrival change live herd state; purchased pigs are not immediately saleable without a gate pass. | source-verified |
-| Observable/recoverable | `get_herd_status` and `get_observation` expose new herd, standstill and housing. | source-verified |
-| Settled/durable | Purchase debits cash; housing capital posts to structures/NAV. | source-verified |
-| Repeatable/economical | Positive head count → unique herd id, arrival standstill, activated housing; over-capacity/insufficient cash → specific rejection. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `buy_livestock` registered once via livestock entries; schema admits species and head quantity. | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified | Pass |
+| Reachable | Purchase requires sufficient cash and an active livestock domain; aliases normalized before validation. | `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified | Pass |
+| Executed | Dispatcher routes to the real handler; purchase appends a herd with an arrival record. | `src/farmbench/runner/dispatcher.ts#invokeTool`; `registry-livestock-sales.ts#buyLivestock` | source-verified | Pass |
+| Effective | Head count, species and arrival standstill are persisted; housing capacity gates confinement. | `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill` | source-verified | Pass |
+| Observable / recoverable | Insufficient cash/head returns a specific rejection without state mutation. | `registry-livestock-sales.ts#buyLivestock` | source-verified | Pass |
+| Settled / durable | Capital/cost posting balanced once; inventory/cash in NAV via scoring. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified | Pass |
+| Repeatable / economical | Second purchase path structurally available; profitability not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `buy_livestock` (`swine` and aliases), `order_input`, `create_housing`, `move_herd`.
-- **Registration and availability predicate:** Livestock domain gate; `createSession` supplies `animals: catalog.animals` (dispatcher.ts:401).
-- **Handler:** `buyLivestock` applies `HERD_CAPACITY_CAPS`, `PURCHASE_STARTER_RESERVE_DAYS`; housing handlers post capital and structure ids.
-- **Engine mutation:** Arrival standstill (`arrivalStandstill`); housing capacity and movement persist.
-- **Scheduler / Night caller:** New herd simulated in canonical `animals` system; no extra Night wiring.
-- **Persisted state and invariants:** `assertLivestock` and structure/expansion invariants hold at commit.
-- **Observation / alert:** `get_herd_status`, `get_observation` expose new herd, reserves and standstill.
-- **Ledger / NAV / settlement:** Purchase debits cash; housing capital in NAV structures bucket.
-
-Exact source symbols: src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock; src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill; src/farmbench/engine/housing.ts#checkHousingCapacity; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock.
+- **Public tool / action and schema:** `buy_livestock` (species, head count, optional housing id); `order_input` (feed/minerals); `create_housing`, `move_herd` where capacity requires them.
+- **Registration / availability predicate:** single registry entry; `availableToolsForState` requires active livestock/structures domains; phase M/A/E.
+- **Handler:** `buyLivestock` validates catalog species and cash, creates the herd record with arrival day.
+- **Engine mutation:** herd appended; cash debited; arrival standstill and housing occupancy recorded.
+- **Scheduler / Night caller:** arrival movement does not require a work order for acquisition itself; housing activation is read by the next tick.
+- **Persisted state / invariants:** `assertLivestock` validates head/capacity and duplicate ids after mutation.
+- **Observation / alert:** herd status reflects new head; arrival notice names next enabling tool.
+- **Ledger / NAV / settlement:** purchase cost posted once; herd value enters NAV.
 
 ## Positive path
 
-Buy a breeder band within catalog head limits, activate confinement housing and move the herd; assert standstill and capacity in observation.
+Buy a swine cohort into available housing; herd status shows head, species and arrival standstill; feed tools become reachable.
 
 ## Negative / guard path
 
-Buy beyond head limits or with insufficient cash; assert a specific rejection with unchanged herd list, cash and structures.
+Buying beyond cash or catalog head limit returns a typed rejection; no herd or ledger mutation occurs.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

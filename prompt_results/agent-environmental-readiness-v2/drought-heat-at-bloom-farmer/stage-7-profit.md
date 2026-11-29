@@ -1,13 +1,15 @@
-# Stage 7 — Profit (drought-heat at bloom)
+# Stage 7 — Profit (drought-heat-at-bloom farmer)
 
-**Intent.** A fixed-seed 365-day year should reward hedging drought/heat and punish ignoring them; extreme regimes must not be cosmetic.
+**Purpose.** Does a fixed-seed 365-day year reward hedging drought/heat and punish ignoring them, or are extreme regimes cosmetic?
 
-**Source-verified chain [S].** Profit is realized through honey gain (`bees.ts:1090-1098`), pollination settlement (`bees.ts:1455-1570`) and lot sales. `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) is the published careful/control NAV counterfactual registry; it currently has only five generic lenses and **no** drought/heat apiary lens.
+## What works
 
-**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1, 2, 3: `profitCents` −20,105,289 / −26,548,381 / −13,077,812, all `profitable:false`.
+A paired priced counterfactual is committed: `cropLens('drought-heat-at-bloom-farmer','growing crops yield',160,45,['irrigated','bloom-drought'])` (`lifecycle-drivers-environmental.ts:1040`). `committed-artifact`. The underlying mechanics (regime → weather → drought severity → nectar → honey/cash, and heat → yield factor/stand kill) are live, so the regimes are not cosmetic. The baseline `docs/reference/scripted-year-baseline.json` seeds 1–3 remain `profitable:false`, a benchmark-wide property.
 
-**Findings.**
-- **High (F34-02) [S]/[C]** — no published fixed-seed counterfactual demonstrating that hedging drought/heat changes profit; the generic scripted year is unprofitable for seeds 1–3 and no apiary climate lens exists. **Fix:** add paired drought/heat careful/control seasons to `ENVIRONMENTAL_LENSES` with NAV/profit deltas.
-- **High (F34-01) [S]/[R]** — on seed 1 the headline anthesis heat-kill edge is unreachable, so the heat side of the hedge cannot be exercised in the audit year. **Fix:** see F34-01.
+## What is broken / missing
 
-**Resolved (verified):** the underlying drought/heat mechanics are live and consequential to honey and settlement; the gap is proof-of-profit and trigger reachability, not dead simulation code.
+No new profit finding. The lens is a **priced proxy** (a seam-value patch), and F34-01 means the catastrophic heat-kill arm is not reachable through the seed-1 weather, so the published hedge delta does not correspond to a season an agent can actually lose through the public tool.
+
+## How to fix
+
+After F34-01 lands, drive the careful/control arms through `applyClimateRegime`/heat event exposure plus real hive placement and pollination contracts, rather than a patched crop-yield seam.

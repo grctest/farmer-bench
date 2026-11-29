@@ -1,13 +1,27 @@
-# Stage 7 — Observation and alerts
+# Stage 07 — Observation and alerts — postharvest lines
 
-Verifies capacity, batch age, shelf life and enabling tools are disclosed.
+**Stage verdict:** Fully functional (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Status tool exposes line state | `tools/registry/crop-animal-expansion.ts#get_postharvest_status:129-181` returns `lines`, `processedKg`, `profiles`, `capacityRemainingKgByLine`, `gradedLots` with `gradeAgeDays`/`shelfLifeDays`/`spoiled` and `enablingTool: 'sell_direct'` | source-verified |
-| Capacity alert | `engine/observe-alerts.ts:1468-1469`: "no remaining capacity today … call process_harvest_lot tomorrow" | source-verified |
-| Spoilage/value-added alert | `engine/observe-alerts.ts:1429`; `engine/observe-views.ts:508` enables `process_value_added_batch` | source-verified |
-| Sale-block enabling tool | `tools/registry/market-channels.ts:650` returns `enablingTool: 'process_harvest_lot'`/`'get_food_safety_status'` | source-verified |
+`get_postharvest_status` discloses line capacity and graded-lot age; `postharvestAlerts` emits capacity and dated shelf-life alerts with enabling tools.
 
-**Trace:** `buildObservation` → `observe-alerts`/`observe-views` → `get_postharvest_status` → enabling tool (`process_harvest_lot` → `sell_direct`). Rejections are specific and non-destructive.
-**Verdict:** PASS.
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Status capacity/age | `tools/registry/crop-animal-expansion.ts:149-183` | source-verified | PASS — remaining kg + gradeAgeDays. |
+| Capacity alert | `engine/observe-alerts.ts:1460-1472` | source-verified | PASS — enables process_harvest_lot. |
+| Shelf-life alert | `engine/observe-alerts.ts:1473-1495` | source-verified | PASS — enables sell_direct. |
+| Observation wiring | `engine/observe-views.ts:2690` | source-verified | PASS — postharvestAlerts in buildObservation views. |
+
+## Complete trace
+
+1. Public tools: `get_postharvest_status` (read-only) and the generic observer.
+2. Registration: status entry phase `*`.
+3. Engine: age computed from persisted gradedAt stamps and the current clock.
+4. Alerts: specific codes/messages with `enablingTool` for capacity and expiry.
+5. Recovery: stock out, wait for next day or sell now; all non-destructive.
+6. Persistence: read-only tools do not mutate state.
+
+## Findings touching this stage
+
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs: none. Every material claim above is labelled `source-verified` (direct current-source read) or, where noted, `historical`. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

@@ -1,37 +1,17 @@
-# Stage 7: Operation, capacity, buffers and refuel — `flower_cutter`
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Overview
+# Stage 7 — Operation, capacity, buffers and refuel
 
-Cooler capacity gates the cut; the cutter has no on-board tank and diesel is debited against the bound tractor, a documented boundary.
-## Gate classification
+**Entity:** `flower_cutter` · **Verdict: Functional (FC-05 boundary)**
 
-| Gate | Result | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | partial | source-verified | See trace/evidence matrix. |
-| Reachable | partial | source-verified | See trace/evidence matrix. |
-| Executed | partial | source-verified | See trace/evidence matrix. |
-| Effective | pass | source-verified | See trace/evidence matrix. |
-| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
-| Settled and durable | pass | source-verified | See trace/evidence matrix. |
-| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
-**Stage findings:** FC-05.
-## Complete trace
-
-| Dimension | Current-source detail |
-|---|---|
-| Public actions | `start_work_order`, `refuel_machine`, cooler/transfer tools. |
-| Handler | `storage-logistics.ts#storageCapacityAvailable` gates acceptance; `machinery-system.ts#fuelCapacityFor` returns null for the tankless implement and `#workOrderFuelBurnL` returns 0. |
-| Engine mutation | Fuel burn is charged to the tractor; cut lots are gated by cooler capacity. |
-| Night caller | Night refuel queue and storage-decay pass. |
-| Evidence class | source-verified |
 ## Evidence matrix
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Cooler/stem capacity gates bunches | `storage-logistics.ts#storageCapacityAvailable` | source-verified | Effective | PASS |
+| Full cooler blocks order with next step | capacity gate + enabling tool | source-verified | Recoverable | PASS |
+| Diesel price/delivery/reserve | `machinery.ts#dieselQuoteCentsPerL:1152`, `machineFuelBurnL:1280` | source-verified | Effective | PASS |
+| Cutter on-board tank | `equipment.json:751,765` null; `machinery-system.ts#fuelCapacityFor:673` | source-verified | Effective | PASS (FC-05 boundary) |
 
-| Claim | Evidence class | Source symbol / artifact | Result |
-|---|---|---|---|
-| Cooler full blocks the cut with a next step | source-verified | storage-logistics.ts#storageCapacityAvailable | present |
-| Cutter has no on-board tank | source-verified | equipment.json:751,765; machinery-system.ts#fuelCapacityFor, #workOrderFuelBurnL | present — tractor is power unit |
-| Tractor dry queues refuel rather than free completion | source-verified | machinery.ts#machineFuelBurnL / fuel gate | present |
-## Stage verdict
+**Full trace:** work order → capacity gate → fuel burn against tractor → completion. **Gates:** all PASS. **Findings:** FC-05 (Low) documented boundary.
 
-**Partially functional** — technical support and economics reported separately; source-only audit makes no runtime-success claim.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

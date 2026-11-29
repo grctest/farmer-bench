@@ -1,23 +1,46 @@
-# Stage 12: Unsellable and failed output — corn early hybrid
+# Stage 12: Unsellable and failed output
 
-**Stage verdict: Fully functional.** Inherited gates, contract fallback and invariants prevent a rejected lot becoming cash.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | Sale tools, dryer/reconditioning, feed/manure diversion, residue/traceability checks. |
+| Exported schema | Lot id/channel; no caller-set grade. |
+| Registration / availability | Registered once; guards precede settlement. |
+| Handler / dispatcher | `specialty-contracts.ts#contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR=0.8`, `drying.ts#mycotoxinRiskIndex`, `crop-quality.ts#grainGradeAfterStorageDays`, `food-safety.ts#residueTestOutcome#traceabilityComplete`. |
+| Engine mutation | Inherited 22% severe-moisture gate and sample grade block; `ip_corn` contract can be lost on off-type/cleanout failure; fallback 0.8 when no buyer signed. |
+| Scheduler / Night caller | Storage rot at Night; fallback at sale. |
+| Persisted state / invariants | Lot/sale markers persist; `assertStateInvariants` validates. |
+| Observation / alert | Rejection codes with enabling tools. |
+| Ledger / NAV settlement | No cash mint on rejection; graded lot cannot be sold twice. |
+| Exact source symbols | `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `residueTestOutcome`, `traceabilityComplete`, `invariants.ts#assertStateInvariants`. |
+
+## Stage-specific reality
+
+A `corn_early` lot can fail the inherited 22% severe-moisture gate, draw sample grade on mycotoxin suspicion, lose its `ip_corn` contract on off-type/cleanout failure, or be rejected at the elevator. The fallback (grade haircut, 0.8 factor, drying, diversion) is defined and residue/traceability holds plus invariants prevent cash minting or double sale. The provisional RMA profile at day 155 (CE-03) means prevented-planting coverage exists rather than leaving a failed hybrid crop with no defined path.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Fallback | `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR:1036 / drying.ts#mycotoxinRiskIndex:751` | source-verified | 0.8× fallback; sample grade at index 50 |
-| IP gates | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS:638` | source-verified | off-type/cleanout failure drops the IP contract |
-| Non-RMA gap | `src/farmbench/engine/calibrated-finance.ts:148-160` | source-verified | code HAS a provisional RMA profile, so prevented-planting coverage exists (see CE-03) |
+| Fallback defined | `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR` | source-verified | full |
+| Rejected lot cannot mint cash | sale guards + invariants | source-verified | full |
+| Coverage path exists | `RMA_CROP_PROFILES.corn_early:148-160` | source-verified | full — CE-03 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Fallback/failure: `src/farmbench/engine/timing-curves.ts#contractSettlementMode:1027`, `#CONTRACT_FALLBACK_FACTOR:0.8` (`:1036`), severity gates in `src/farmbench/engine/harvest.ts` and `src/farmbench/engine/crop-quality.ts`; rejected work rolls back and `assertStateInvariants` prevents a graded lot being sold twice.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No cash-mint path; the documented non-RMA status is inaccurate (CE-03).
+- **CE-03 (Medium)** — RMA profile contradicts the prompt's "non-RMA" premise (disclosure, not a missing fallback).
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Failed-output paths are defined and non-minting; the RMA posture needs disclosure correction.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

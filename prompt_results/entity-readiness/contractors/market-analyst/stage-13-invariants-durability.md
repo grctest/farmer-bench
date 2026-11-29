@@ -1,24 +1,47 @@
-# Stage 13: Invariants, guard paths and 365-day durability — market analyst
+# Stage 13: Invariants and 365-day durability
 
-**Stage verdict: Fully functional.** Advice state is bounded and every guard leaves cash and NAV intact across ticks and the year boundary.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot(signalRef)`. |
+| Exported schema | Closed schemas; unsupported topics rejected before charge. |
+| Registration / availability | Registered once; no shadow entry. |
+| Handler / dispatcher | Fee and owner-hour posting guarded; dedupe and stale checks fail safely. |
+| Engine mutation | `adviceRequestKeys`/`deliveredSignals` bounded by `MAX_PENDING_ADVICE`/`MAX_DELIVERED_ADVICE_SIGNALS`. |
+| Scheduler / Night caller | `tick.ts#runTick:80` runs canonical system order and calls `state/invariants.ts#assertStateInvariants:106`. |
+| Persisted state / invariants | Advice/fee state survives tick and year boundary. |
+| Observation / alert | `observe.ts#buildObservation:2377` publishes state and next enabling tool. |
+| Ledger / NAV settlement | Balanced fee posting; cash from ledger; no money mint in guard paths. |
+| Exact source symbols | `tick.ts#runTick`, `state/invariants.ts#assertStateInvariants`, `ledger.ts#postLedgerEntry`. |
+
+## Stage-specific reality
+
+Insufficient-cash, stale, wrong-phase and duplicate paths fail safely with specific codes and no charge; source review found no money mint. Invariant wiring is present via `runTick` → `assertStateInvariants`. A full fixed-seed 365-day dispatcher run using the analyst was not probed, so terminal-state durability is **Not verifiable** rather than a finding. MA findings are advisory-value and disclosure gaps, not invariant breaches.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Invariant guard | `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState:1191 / invariants.ts:174` | source-verified | pending keys/requests bounded at 24 by `MAX_PENDING_ADVICE` |
-| Tick durability | `src/farmbench/engine/tick.ts:99-104` | source-verified | `assertStateInvariants` runs after every tick |
-| Info date wrap | `src/farmbench/engine/info-state.ts#addInfoDays` | source-verified | absolute-day arithmetic wraps 365 → next year consistently |
+| Invariants asserted across tick | `tick.ts#runTick:80` → `invariants.ts#assertStateInvariants:106` | source-verified | full |
+| Guard paths non-destructive | `info-advice.ts:361-419` | source-verified | full |
+| No money mint | guards precede posting | source-verified | full |
+| 365-day terminal state | not probed | not verifiable | not claimed |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Guard paths return unchanged state; no money minting observed in source.
-- A 365-day run cannot be claimed as probe-verified; source shows no harness fault on the advice seam.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | partial | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- **MA-01..MA-05** — advisory-value/disclosure findings; not invariant breaches.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Invariant wiring and guards are present; full-season runtime durability is not claimed without a probe.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

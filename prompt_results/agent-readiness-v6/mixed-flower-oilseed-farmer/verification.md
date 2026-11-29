@@ -1,28 +1,25 @@
-# Verification — mixed flower + oilseed farmer audit (current-source re-run, 2026-11-28)
+# Verification — The mixed flower + oilseed sunflower farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-## Done
+## Method
 
-Designated `lat.md/*.md` + root docs read (**source-verified** / **committed-artifact**). Source symbol searches for prompt section-4 symbols: `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `TOOL_ARG_KEYS_BY_NAME`, `invokeTool`, `CROP_IDS`, `varietiesForCrop`, `rankVarieties`, `seedRateSeedsPerAcre`, `floweringHeatYieldFactor`, `recordCropPlan`, `withFieldHistory`, `rotationAcceptance`, `yearsSinceHistoryCrop`, `rotationDiversityIndex`, `createLaborSystem`, `dailyLaborCycle`, `runScheduler`, `applyCropWorkOrderCompletion`, `performanceScore`, `consumeInventoryQuantity`, `isRootWeightUnit`, `rawLotQuantityKg`, `harvestedYield`, `processHarvestLot`, `marketsToolEntries`, `marketChannelsToolEntries`, `specialtyMarketToolEntries`, `settledLotPriceCents`, `identityPreservedSettlementCents`, `cleanoutComplete`, `buyerStandingBlock`, `buildObservation`, `scoreFarmRun`, `detailedNavSync`, `assertStateInvariants` — all **source-verified**. Catalog reads (crops, varieties, markets) — **committed-artifact**.
+Read the current `lat.md/` map, `README.md`, `CHANGELOG.md` source-first, then re-derived claims directly from `src/farmbench/` following `TOOL_REGISTRY` → visibility/schema → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Searched for callers of every named helper; every prior finding was re-checked against current source.
 
-## Not done
+## Claims re-verified this run
 
-No `bun test`, check chain, CLI/scripted driver, fixed-seed probe (no authorization), or live provider. Runtime claims **not runtime-probed**; no runtime success asserted. No files outside the eight assigned folders modified.
-
-## Evidence-class legend
-
-**source-verified** = current `src/`/`lat.md/` read on 2026-11-28; **committed-artifact** = checked-in catalog/CHANGELOG; **runtime-probed** = unused; **historical** = prior report as lead only.
-
-## Finding-status changes versus prior audit
-
-| Prior finding | Status now | Evidence |
+| Prior claim | Current source | Result |
 |---|---|---|
-| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` at `market-channels.ts:359` | source-verified |
-| Prompt premise "no flower enterprise" | **superseded** | source-verified / committed-artifact |
-| AUD-02 flowering heat no flower branch | still open | source-verified |
-| MX-04 no flower variety rows | still open | source-verified |
-| MX-05 no flower lot-id namespace | still open | source-verified |
-| MX-06 no cull outlet (new) | open | source-verified |
+| no flower variety rows (MX-04) | `varieties.json:95-127`, `varieties.ts:190` | **fixed** |
+| no flower lot namespace (MX-05) | `crop-completion.ts:1306` `FL-` | **fixed** |
+| no cull outlet (MX-06) | `markets.json:108-122` | **fixed** |
+| buyer standing missing (AUD-03) | `market-channels.ts:359` | **fixed** |
+| heat rule ignores flowers (AUD-02) | `crop-zones.ts:1343-1377`, `timing-curves.ts:595-653` | **reproduces** |
+| no flower NAV line (MX-07) | `scoring.ts`/`nav.ts` have no flower bucket; observation view only | **new (Low)** |
+| no flower crop id / unit (AUD-01) | `schemas.ts:68`, `flower-contract.ts:25` | premise stale |
 
-`lat check` not run: no `lat.md/` changes made by this audit.
+## Limits
+
+- No runtime probe/authorization: dispatcher success, per-enterprise profit, and seed-1 profitability are not claimed. `bun test`, full check chain, and live providers not run, per prompt.
+- Committed artifacts (`markets.json`, `varieties.json`, `sunflower.json`, `CHANGELOG.md`) are dated corroboration only.
+- Technical support **partial** (AUD-02, MX-07 open). Economic viability **not verifiable** from source, reported separately.

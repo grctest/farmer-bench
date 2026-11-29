@@ -2,37 +2,33 @@
 
 ## Claim under audit
 
-Are missing-key, out-of-range standing, blocked purchase, missed notice and caller-forged-band rejections specific, non-destructive and recoverable?
+Are a missing supplier key, out-of-range standing, stock-out, cancellation and caller-forged band specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
-| Artifact / symbol | Evidence class | Observation |
+| Failure | Evidence class | Observation |
 |---|---|---|
-| `reputation.ts#getCounterpartyReputation:141-149` | source-verified | missing key → neutral record, non-destructive |
-| `reputation.ts#clampScore:393-400` | source-verified | out-of-range/non-finite → 0..100 / 50 |
-| `reputation.ts#adjustReputation:206-211` | source-verified | empty id → `TypeError`; non-finite delta → `RangeError` |
-| `input-market.ts:630-638` | source-verified | `STOCK_OUT` with reason, no mutation |
-| `input-market.ts:640-660` | source-verified | seeded supplier strike with actionable context |
-| `input-market.ts:618-619` | source-verified | caller `supplierStockUnits` ignored |
-| `input-supplier-standing.ts:31` | source-verified | duplicate marker → zero delta, non-destructive |
-| Runtime probe | not re-probed | no dispatcher probe authorized |
+| Missing per-id key | source-verified | global fallback at `reputation.ts:320-322` |
+| Out-of-range standing | source-verified | clamp in `adjustReputation:199-242` |
+| Stock-out | source-verified | `STOCK_OUT` with reason (`input-market.ts:633-642`) |
+| Replayed settlement | source-verified | marker check (`input-supplier-standing.ts:31-32`) |
+| Caller-forged score/factor | source-verified | score read from state (`input-market.ts:624-628`) |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Guard | validation + clamp + stock/strike checks | n/a | returns unchanged state on rejection | n/a | invariants hold | specific `code` + reason | no ledger/score mutation | `input-market.ts:630-660`, `reputation.ts:206-211` | source-verified |
-
-Caller-forged band is impossible: score/band/factors come from persisted state; no purchase tool accepts a score. Missed lease notice is a landlord concern (`landlordReputationKey`), out of supplier scope. All observed guards are specific and non-destructive.
+| Guard | stock-out / replay / forged input | state derivation | clean reject or no-op | n/a | no double gain | specific code | no debit on reject | `input-market.ts:633-642`, `input-supplier-standing.ts:31-32` | source-verified |
+| Guard | cancellation | cancel marker | docks once | n/a | marker persists | data | debit reversal | `input-market.ts:392-413` | source-verified |
 
 ## Verdict
 
-**Fully functional (source)** for specific, non-destructive recovery. Runtime not re-probed. No new finding.
+**Mostly functional.** Failure paths are specific, non-destructive and recoverable. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a `STOCK_OUT` order leaves ledger and standing unchanged. Negative: a forged `supplierStockUnits` changes fill; test must fail.
+Positive: a stock-out and a replayed settlement leave cash/score unchanged. Negative: a forged `score`/`factor` argument must not change availability or quote.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

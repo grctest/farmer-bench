@@ -1,25 +1,18 @@
-# Stage 2: foreman setup
+# Stage 2: foreman setup (hands-off delegator, v6 re-run)
 
-**Verdict:** Partially functional.
+**Verdict:** Partially functional. Audit control: seed 1 (recorded, not executed), `standard`, `standard`, 365 days / 1460 ticks; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Foreman via hire or promotion | `hire_worker role=foreman`, `promote_worker` | registered in labor/delegation registries | employment + role seam updated | n/a | worker role | n/a | n/a | delegation.ts, labor.ts | source-verified |
-| `assign_report` builds a bounded tree | `assign_report` | `assignReport` validates employment | manager span/cycle guards | n/a | org seam | rejection codes | n/a | delegation.ts#assignReport, #assertOrgHierarchy | source-verified |
-| Ordinary hand cannot become supervisor by caller label | tool surface | role check enforced | guarded mutation | n/a | invariant | n/a | n/a | delegation.ts#canSupervise, invariants-extra.ts#assertDelegationState | source-verified |
+| Gate | Public tool / symbol | Current source | Settlement / invariant | Evidence |
+|---|---|---|---|---|
+| Exposed | `hire_worker role=foreman`, `promote_worker`, `assign_report` | `tools/registry/labor.ts`, `tools/registry/delegation.ts#delegationToolEntries` | M/A/E | source-verified |
+| Executed | `assignReport`, `canSupervise`, `orgChart` | `engine/delegation.ts` | bounded org tree, manager/span/cycle guards | source-verified |
+| Durable | `assertOrgHierarchy` | `engine/delegation.ts` | invariant guard on hierarchy | source-verified |
+| Recoverable (drift) | shadow filter | `tools/registry.ts:200` filters `get_delegation_status` though only one registration exists (`delegation.ts:330`) | D-03 | source-verified |
 
-## Complete source trace
+## Trace
 
-`promote_worker`/foreman hire set an employment-backed role; `assignReport` builds a bounded org tree with span-of-control and cycle rejection, and `assertOrgHierarchy`/`assertDelegationState` validate the seam. Enabling hints name the next tool. No ordinary hand becomes a supervisor through a caller label alone.
+A foreman is hired or promoted, then `assignReport` builds a bounded tree with `canSupervise` enforcing role, manager, span-of-control and cycle rejection; `assertOrgHierarchy` guards persistence. An ordinary hand cannot become a supervisor through a caller label alone, and enabling-tool hints are published. The only issue at this stage is D-03 (Low): the `.filter(tool.name !== "get_delegation_status")` at `registry.ts:200` suggests a second registration that no longer exists — `TOOL_BY_NAME` (`registry.ts:635`) already throws on duplicates.
 
-## Stage findings
-
-- No new finding.
-
-## Evidence class note
-
-All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
-
-Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)
+Finding link: [D-03](../findings-and-fixes.md#d-03--vestigial-shadow-filter-for-get_delegation_status).

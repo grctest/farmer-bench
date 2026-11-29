@@ -1,36 +1,22 @@
-# Stage 12 — Profit, invariants and repeatability (TMR mixer wagon)
+# Stage 12 — Profit, invariants and repeatability — TMR mixer wagon
 
-Technical seams were verified in source; the economic verdict cannot be established without a fixed-seed probe.
+**Stage verdict: Technical pass (source-verified) with one Medium defect; economic viability not established.** No fixed-seed 365-day run.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Persistence | source-verified | `runTick`/`postLedgerEntry`/`scoreFarmRun`/`assertStateInvariants` persist wagon, ration, fuel and cash. |
-| Economic | source-verified | Milk response to ration **not verifiable** from source alone. |
-| Findings carried | source-verified | `tmr-tank`, `auction-fee`; `odom-drift` now fixed. |
+| Ledger/NAV/invariants survive tick/year with fuel/ration work | `tick.ts`, `ledger.ts`, `scoring.ts#scoreFarmRun`, `state/invariants.ts` | source-verified |
+| Wear/condition/service history/feed state persist second year | `MachineState` stamps; `calibration.ts:302` | source-verified |
+| Guards fail safely | Stage 11 | source-verified |
+| `tmr-tank` phantom tank | `inputs.ts:109,965,1051-1055` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **tmr-tank** (Medium) — TMR mixing invents a default tank instead of reading the catalog. Full fix and regressions in `findings-and-fixes.md`.
-- **auction-fee** (Low) — The 7,500¢ fee is charged on failed settlement, not on relisting (prompt wording divergence). Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Not verifiable (economic) / Partially functional (technical)**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** full season loop via dispatcher (not runtime-probed).
+- **Registration/availability:** stages 01–11 source-verified.
+- **Handler:** arithmetic closes acquisition→diesel→service→repair→lay-up→sale against lost milk; one tank defect logged.
+- **Engine mutation:** balanced postings, one settlement per asset.
+- **Scheduler/Night:** 4-phase/365-day clock.
+- **Persisted state/invariants:** invariants hold across tick/year.
+- **Observation/alert:** notices disclose costs/deadlines.
+- **Ledger/NAV:** `scoreFarmRun` includes wagon and milk receipts.
+- **Evidence class:** source-verified; **runtime-probed: none.** One seed/reference dairy margin would not prove profitability.

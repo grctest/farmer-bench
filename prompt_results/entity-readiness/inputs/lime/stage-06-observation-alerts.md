@@ -1,14 +1,25 @@
-# Stage 06 — Observation and alerts (lime)
+# Stage 6 — Observation and alerts
 
-**Intent.** Status/scouting tools disclose inventory, rate, window and next tool.
+**Stage verdict:** Functional
+**Findings:** none
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Gate | Current source | Result |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Input market | `get_input_market` exposes catalog price/availability | Pass |
-| Scouting | soil pH/sufficiency surfaced by scouting/observation views | Pass |
-| Enabling tools | notices map to `order_input`/`start_work_order`; expected pH delta disclosed before spend (`registry-work-order-lime.ts` 185, 202) | Pass |
-| Schema drift | fallback `order_input` over-advertises | F-I4 |
+| Observation | `observe.ts#buildObservation` | source-verified |
 
-**Evidence matrix:** input market [source-verified Pass]; pH views [source-verified Pass]; expected delta disclosure [source-verified Pass]; schema drift [source-verified F-I4].
+## Complete trace
 
-**Findings:** F-I4 (Low). **Regression:** + agent sees price/inventory/rate and expected pH change; - empty inventory -> `order_input`.
+- **Exposed:** status/scouting tools
+- **Reachable:** inventory/field state
+- **Executed:** read-only projections
+- **Effective:** rate/window disclosed
+- **Observable:** next enabling tool disclosed
+- **Settled:** n/a
+- **Repeatable:** n/a
+
+## Fix / next step
+
+No fix required.

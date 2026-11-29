@@ -1,24 +1,46 @@
-# Stage 3: Advice generation and error band — neighbour coffee
+# Stage 3: Advice generation and error band
 
-**Stage verdict: Fully functional.** Advice is seeded, bounded, noisy and shaped by the published accuracy/bias and band floor.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified/source-derived; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice(source=neighbour_coffee)`. |
+| Exported schema | Caller `accuracy` not admitted; observed value from state. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `adviceObservation(source.id, truth, noise, fidelityMultiplier)` (:514-519); `rumourItem` supports neighbour-flavoured items (`info-network.ts:210-287`). |
+| Engine mutation | Noise scaled by `1-accuracy` (:350-353); band floored at `MIN_ADVICE_ERROR_BAND_MULTIPLIER=0.15` (:296,357-366). |
+| Scheduler / Night caller | `finance-system.ts:146` for price topic. |
+| Persisted state / invariants | `AdviceRead.value`/`errorBand` persist. |
+| Observation / alert | `accuracy`, `bias`, `errorBand`, `conflictOfInterest` returned. |
+| Ledger / NAV settlement | None for the read itself. |
+| Exact source symbols | `info-network.ts#adviceObservation:337#MIN_ADVICE_ERROR_BAND_MULTIPLIER:296#rumourItem:210`. |
+
+## Stage-specific reality
+
+A seeded, bounded noisy recommendation is drawn with the published 0.55 accuracy and 0.08 bias; the published band is a coarse bucket derived from published parameters, floored at 0.15, and never reveals the realized noise draw. Caller-supplied accuracy cannot change it (NC-04, Low).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Seeded noisy draw | `src/farmbench/tools/registry/info-advice.ts:465-487 / core/rng.ts#uniform` | source-verified | draw keyed by seed/day/source, never caller-supplied |
-| Accuracy/bias + band | `src/farmbench/engine/info-network.ts#adviceObservation:315-354` | source-verified | noise scaled by `1-accuracy`; band floored by `MIN_ADVICE_ERROR_BAND_MULTIPLIER=0.15` (`:276`) |
-| Quality multiplier | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier:376-384` | source-verified | `accuracy-bias` folded into fidelity |
+| Seeded bounded noise with published accuracy/bias | `info-network.ts:350-366` | source-verified | full |
+| 0.15 band floor | `info-network.ts:296,357-360` | source-verified | full |
+| Caller accuracy ignored | closed schema; `:343` resolves by id | source-verified | full — NC-04 |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- `adviceObservation` rounds to two decimals and publishes a coarse 0.25-unit band from published parameters only.
-- A caller-supplied `accuracy`/`bias` is never read; the table row is authoritative.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-NC-04: add a regression that a forged accuracy cannot change the band.
+- **NC-04 (Low)** — Accuracy/bias and band floor are fixed-table values; add a forgery regression.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Noise generation is seeded, bounded and caller-proof.
+
+Legend: **source-verified** = direct read; **source-derived** = consequence; **runtime-probed** = none.

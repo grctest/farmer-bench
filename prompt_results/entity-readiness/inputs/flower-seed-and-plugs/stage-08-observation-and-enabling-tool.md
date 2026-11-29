@@ -1,32 +1,32 @@
-# Stage — Observation and the enabling tool (flower_seed_and_plugs)
+# Stage — Observation and enabling tool — Flower seed and plug SKUs — Fully functional
 
-`buildObservation` and `availableToolsForState` disclose on-order/inventory seed, lead time and crop identity; the plant-order gate requires a matching lot, though `REFUGE_ENABLING_TOOL`-style gates are not extended to flowers specifically.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Observation | `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts). | source-verified | present |
-| Availability | registry.ts#availableToolsForState (714) | source-verified | present |
-| Plant gate | input-market.ts:1297 with enablingTool | source-verified | present |
+| buildObservation / availableToolsForState disclose seed state | SV | `observe.ts#buildObservation; tools/registry.ts#availableToolsForState` | PASS |
+| REFUGE_ENABLING_TOOL requires seed before planting | SV | `input-market.ts#REFUGE_ENABLING_TOOL; refugeOrderGate:1187` | PASS |
+| Lead time and lot identity observable | SV | `observability.ts; input-market.ts#inputOrdersInTransitCents` | PASS |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_observation`, `get_seed_population`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Read-only + availability predicate.
-- **Engine mutation:** None.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** n/a
-- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
-- **Ledger/NAV:** None.
+- **Tool**: Observation and status reads; `availableToolsForState` gating.
+- **Schema**: No caller-forged values accepted into observation.
+- **Availability**: Plant order appears only after seed inventory/identity gates are met.
+- **Handler**: Observation assembled from persisted order/inventory state.
+- **Mutation**: None on read.
+- **Night**: Alerts refreshed each tick.
+- **State**: Projection of persisted truth.
+- **Observation**: On-order and in-inventory seed, lead time, crop identity and next enabling tool disclosed.
+- **Ledger**: None on read.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

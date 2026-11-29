@@ -1,27 +1,31 @@
-# Verification — `lacewing` (re-run)
+# Verification — Lacewing (`lacewing`)
 
-## Persona / configuration actually used
+## Method
 
-Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); horizon 365 days (yearIndex 0, days 1–365). No dispatcher probe, no `bun test`, no full check chain, no live model provider.
+Direct reads of current `src/` and non-test `lat.md/`. No `bun test`, full check chain, live provider, or dispatcher probe (none authorized). Findings re-derived from source first.
 
-## Evidence labels
+## Evidence classification
 
-- **source-verified (primary):** `src/farmbench/engine/beneficials.ts` (full read), `agronomy.ts` (`fieldPestSuppression:441`, `fieldPestQuality:1166`), `tick.ts#runTick`, `state/invariants.ts#assertStateInvariants`, `tools/registry/field-work.ts` (`release_beneficials:1294`, `scout_field:595`), `tools/registry.ts:339`, `observe.ts:285`, `observe-alerts.ts:2079`, `core/ids.ts#uniqueBeneficialReleaseId`. Caller searches: `beneficialProvenanceId` (0 external callers), `beneficialFieldFactor` (scouting + view only), `cropRelevantBeneficialSuppression` (settlement + tool read), `activeBeneficialReleaseView` (observation only).
-- **committed-artifact:** `catalog/provisional.ts:856-859`, `catalog/source-register.ts:1392-1403`, `lat.md/precision-agronomy.md#Beneficial insects`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, root `README.md`, `CHANGELOG.md`.
-- **runtime-probed:** none. Every dispatcher-path claim is explicitly withheld.
-- **historical:** prior deliverable in this folder read once to preserve finding IDs and identify stale claims; it established no current status.
+| Class | Used for |
+| --- | --- |
+| source-verified | All 8 stage gates, all 8 current findings, all resolved/reclassified items |
+| committed-artifact | `CHANGELOG.md`; provisional/source-register rows backing efficacy bands |
+| runtime-probed | None — runtime **not re-probed** |
+| historical | Prior claims that no longer reproduce (resolved section only) |
 
-## What was verified
+## Cross-checks performed
 
-Exactly one `release_beneficials` registry entry; correct domain/phase; provider-visible; schema groups admit field/beneficial aliases; handler → engine → ledger path; six-release cap; deterministic 35-day expiry; live suppression seam into `fieldPestQuality`; `MIN_SUPPRESSION` floor arithmetic; observation view; failure guards; invariant call on each tick; NAV/scoring read from ledger.
+- Profile (33–40): efficacy 0.3, 2,200¢/acre, 35 days, `['soybean_aphid','corn_rootworm']`.
+- `releaseBeneficials` (119–206) charge/cap/record/lot handling confirmed; tool drops `lotId` (`field-work.ts:1348–1364`), schema row parsed (no `lotId`), no `beneficial:*` product in catalog → BEN-02.
+- Live settlement path traced to `fieldPestQuality` (1148); stale "dead path" claim refuted.
+- `beneficialProvenanceId` no callers (grep) → BEN-07; `lat.md:55` → BEN-05.
+- `scout_field` result lacks `beneficialReleases` (645–692) while `observe-alerts.ts:2079` adds it → BEN-04.
+- `MIN_SUPPRESSION` private (66) → BEN-03; description/result mismatch → BEN-09; per-acre basis disclosed in `observe.ts:304` → BEN-01 reclassified Low.
 
-## What was NOT verified / limitations
+## Gate summary
 
-- No fixed-seed paired release-vs-control run; quality deltas and entity profitability are source-derived mechanism only.
-- No proof a dispatcher path succeeds; no rejection path was executed at runtime.
-- Catalog/register rows are dated artifacts, not proof today's tool surfaces them.
-- `beneficial:` product absence was checked by directory-wide grep of `catalog/data/**/*.json`.
+Exposed/Reachable/Executed/Effective/Observable/Settled: Pass with BEN-02/04/07 caveats. Repeatable: Pass with BEN-06 caveat. Economics: not verifiable.
 
-## Source changes since the prior audit
+## Bottom line
 
-`git diff 9d40402a..HEAD` over the relevant files shows changes only to soil-test sampling, worker overtime, observation capabilities/lineage, work-order coverage invariants, and `pollinator_friendly` transition years — **none** touch `beneficials.ts`, the release handler, or the beneficial catalogue. All retained beneficial findings therefore still reflect current source; the two reclassified items in `findings-and-fixes.md` are honest re-reads, not claim-fixes.
+Technical support: **partial** (BEN-02 High, two Mediums, five Lows). Economic viability: **not verifiable**. Overall verdict: **Partially functional**.

@@ -1,33 +1,32 @@
-# Stage — Saved seed and relicensing (flower_seed_and_plugs)
+# Stage — Saved seed and relicensing — Flower seed and plug SKUs — Partially functional
 
-`SAVED_SEED_PRICE_SHARE=0.3` and `relicenseSeedLot` are live, and the generic `LICENSE_REQUIRED`/`SEED_LICENSE_REQUIRED` gate applies, but no flower-hybrid saved-seed or relicensing restriction exists.
+Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Saved share | input-market.ts#SAVED_SEED_PRICE_SHARE=0.3 (285) | source-verified | present |
-| Relicense | #relicenseSeedLot (465); registry/inputs.ts:560 | source-verified | present |
-| License gate | varieties.ts:342-355 SEED_LICENSE_REQUIRED; tool-codes.ts:320 | source-verified | present |
-| Flower restriction | no FLOWER_CROP_IDS branch in eligibility | source-verified | absent |
+| SAVED_SEED_PRICE_SHARE / relicenseSeedLot live | SV | `input-market.ts:285,467` | PASS |
+| Generic license gate live | SV | `varieties.ts#seedLotPlantingEligibility:334` | PASS — SEED_LICENSE_REQUIRED → relicense_seed |
+| Flower-specific saved-seed rule | SV | `no flower branch in seedLotPlantingEligibility` | GAP — F-04 |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `relicense_seed` (registry/inputs.ts).
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Trait-seed license check before planting.
-- **Engine mutation:** Lot license flag persists.
-- **Scheduler/Night:** Activation-time gate.
-- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
-- **Observation:** Enabling tool `relicense_seed`.
-- **Ledger/NAV:** Saved-seed share applied once.
+- **Tool**: `relicense_seed` enabling tool from the license gate.
+- **Schema**: lotId admitted; no caller can flip traitLicensed directly.
+- **Availability**: Offered only when SEED_LICENSE_REQUIRED is returned.
+- **Handler**: `relicenseSeedLot` returns a new lot record with traitLicensed true.
+- **Mutation**: Lot license flag persists; saved seed keeps 0.8 vigor until germ-tested.
+- **Night**: No Night caller needed for relicensing.
+- **State**: SeedLotState persists license and germ-test fields.
+- **Observation**: Untested saved seed warning and enabling tool disclosed at plant order.
+- **Ledger**: Saved seed priced at 30% share through the input-market path.
 
-## Related findings
+## Open findings for this stage
 
-- F-04 (flower saved-seed rule).
+- `F-04` (see `findings-and-fixes.md`)
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

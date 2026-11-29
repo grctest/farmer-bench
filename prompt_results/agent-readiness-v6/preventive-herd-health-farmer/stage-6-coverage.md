@@ -1,17 +1,15 @@
 # Stage 6 — Coverage — preventive herd-health farmer
 
-**Stage verdict: Fully functional by source.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Fully functional by source.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `healthProgrammeCoverage` / `programmeCoveragePct` | engine | livestock-health.ts / livestock-disease.ts | farm-wide and per-herd coverage computed from persisted tasks/doses | live disease-introduction caller applies coverage multiplier | quarantine/sale gates observable | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Disease caller | Evidence class |
+|---|---|---|---|---|
+| `healthProgrammeCoverage` vs `programmeCoveragePct` | engine | `engine/livestock-disease.ts#programmeCoveragePct/#advanceHerdDisease` | `engine/livestock.ts#createLivestockSystem`, `engine/livestock-tick.ts#advanceHerdForTick` | source-verified |
 
 ## Complete trace
 
-Both coverage views are computed from persisted programme records; `advanceHerdDisease` consumes vaccination coverage and creates quarantine. `programmeCoveragePct` is an infection-risk input, not a sale permission: `livestockSaleGate` and `checkLivestockSaleAllowed` enforce disease/withdrawal truth. No coverage-as-permission defect.
+Per-herd coverage fallback, live disease introduction, vaccination multiplier, quarantine creation and cross-tick persistence are wired. Coverage affects infection risk; sale permission is gated separately by `livestockSaleGate`/`checkLivestockSaleAllowed`, not by programme coverage. No stage-6 finding is open.
+
+No findings raised in this stage. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

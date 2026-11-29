@@ -1,15 +1,28 @@
-# Stage 1 — Orientation (bee foraging weather)
+# Stage 1 — Orientation
 
-## Intent
+Purpose: check the agent can see temperature, rain, wind and forage index per hive. **Verdict: working**
 
-`lat.md/weather.md` and `lat.md/livestock.md` intend that the agent sees temperature, rain, wind and the current forage index at each hive through `get_apiary_quality` and observation alerts.
+## Design intent
 
-## Verified implementation
+`lat.md/weather.md#Daily weather`:7; `lat.md/livestock.md#Apiary`:31.
 
-- `projectApiaryBlocks` (`observe-views.ts:2281-2354`) publishes `forageIndex` computed from live `weatherView` (tMax/tMin/wind/precip, blooming, smoke, drought) at `:2341-2354`, plus `inBloom`, `placement`, `sitingHazardFactor`, `driftExposureFactor`, `feedEtaTicks`. `source-verified`.
-- The bees-actions registry reports forage through `forageIndex` (`registry-livestock-bees-actions.ts:1506-1528`). `source-verified`.
-- Generated schema keys cover bee action arguments (`input-schema-fallbacks.ts#fallbackArgKeysFor:881-896`). `source-verified`.
+## Source verification
 
-## Verdict
+- `apiary-quality.ts:358` `forageIndex` consumes tMax/tMin/wind/precip `[source-verified]`.
+- `observe-views.ts` publishes forage constraints into observation `[source-verified]`.
 
-**Works.** The agent can see the weather-exposed nectar baseline before honey is lost.
+## What works
+
+Weather and forage state are visible before decisions.
+
+## What is broken or missing for an AI agent
+
+None here; the gaps are dead-code/comment issues (F1,F2,F5).
+
+## How to fix
+
+See F1/F2/F5.
+
+## Evidence
+
+All `[source-verified]`.

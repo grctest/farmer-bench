@@ -1,30 +1,21 @@
-# Stage 1 — Orientation: does the agent see per-field profiles and regional weather?
+# Stage 1 — Orientation
 
-Purpose: the agent must read each field's profile before differentiating risk. **Verdict: a dedicated tool publishes resolved profiles; the general observation still hides implicit ones.**
+**Verdict: Tools exist; implicit profiles hidden in general observation.**
 
 ## Design intent
 
-`lat.md/weather.md#Field weather`:19-24 and `lat.md/spatial-realism.md#Grid truth`:15; `lat.md/tool-domains.md#Schema fallbacks`:47.
-
-## Source verification
-
-- `tools/registry/observability.ts:2144` `get_field_microclimate` publishes resolved profiles `[source-verified]`.
-- `observe-views.ts:1963-1995` resolves `fieldWeatherProfileForField(field)` and always publishes `locationM`, but the `microclimate` block requires an explicit seam `[source-verified]`.
-- `weather.ts:789-800` `fieldWeatherProfileForField` supplies defaults; `scenario.ts:508` profiles only `F-001` (L6) `[source-verified]`.
+`lat.md/weather.md#Field weather` and `lat.md/spatial-realism.md#Field zones` expect per-field profiles to be visible before harvest.
 
 ## What works
 
-A dedicated read tool gives the agent frost-pocket offset, elevation, hail multiplier and drydown rate per field, alongside regional weather from `get_climate`.
+- [source-verified] `get_field_microclimate` (`tools/registry/observability.ts:2144+`) publishes resolved profiles; `set_field_microclimate` (`tools/registry/quotes.ts`) is a priced mutation tool.
+- [source-verified] `fieldWeatherProfileForField` (`weather.ts:803-814`) resolves `relativeElevationM`, `frostPocketOffsetC`, `drydownRatePctPerDay`, `hailRiskMultiplier` and a stable `locationM` from the explicit seam or defaults.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M5:** agents relying on `get_field_status`/`get_observation` see no profile for default fields because the implicit defaults are not published `[source-verified]`.
-- **L6:** only one field is profiled in the shipped scenario `[source-verified]`.
+- [source-verified] `observe-views.ts:1693-1721` emits `locationM` always but the `microclimate` block only when the *explicit* `field.microclimate` seam is defined (`:1702-1703`), so implicit/default profiles are invisible on the main read (M5).
+- [source-verified] Only `F-001` gets a profile at scenario creation (`scenario.ts:528`); no other canonical field-creation path assigns one (L6).
 
 ## How to fix
 
-Publish resolved profiles in `FieldObservation` with an `explicit` flag; profile every field or document the setup tool. See `findings-and-fixes.md` M5, L6.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Always publish the resolved profile fields in `FieldObservation` with an `explicit: boolean` marker; derive `microclimateForIdentity(field.id, parcelId)` for every field in the canonical creation path.

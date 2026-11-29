@@ -1,16 +1,19 @@
 # Stage 4 — Standing
 
-**Verdict: works.** Standing is bounded, deterministic and translates into both price terms and a NAV book adjustment. **[source-verified]**
+Question: does standing dock translate into economics?
 
-**Design intent.** `lat.md/community-welfare.md#Community standing` expects standing to matter beyond a score.
+## Design intent
 
-**Current source trace.**
-- `community.ts#adjustNeighbourStanding` (461+) clamps the delta and stamps the interaction day/year; `#communityStandingBand` buckets 0–100 into ally/friendly/neutral/strained/hostile.
-- `#communityStandingMultiplier` (129-131) = `0.95 + standing/1000`; `#communityTermsMultiplier` (137-140) = `1 − (standing−50)/1000`; `communityStandingNavHint` (1223-1225) exposes the aggregate multiplier.
-- `scoring.ts` values standing at 400 cents per point around a 50-point neutral baseline, accumulating `standingCents` into the book-quality adjustment and NAV; donation-originated points are neutralized. **[source-verified]**
+`lat.md/community-welfare.md` and `lat.md/compliance-trade.md` define standing consequences and market terms.
 
-**Runtime probe.** `communityStandingMultiplier(10)=0.96`, `(50)=1`, `(90)=1.04`; `communityTermsMultiplier(10)=1.04`, `(90)=0.96`; `communityStandingBand(10)='hostile'`. **[runtime-probed]**
+## What works (source-verified)
 
-**What works / gaps.** A −12 complaint is roughly −4,800 cents of NAV book adjustment plus a small surcharge. The 0.95 floor means even a hostile neighbour still pays 96% of spot — an intentionally mild lever. **[source-verified]**
+- `communityStandingMultiplier` (`:129`) and `communityTermsMultiplier` (`:137`) are real multipliers; `communityStandingNavHint` (`:1223`) books standing into NAV; `scoring.ts` includes a standing Cents term. Standing is not a cosmetic number.
 
-**Fix.** None required for agentic readiness; widen the band only if nuisance is meant to bite harder (calibration change).
+## What is broken / missing for an AI agent
+
+- The cash lever is narrow: only neighbour-gated spot sales use it (`tools/registry/community.ts:858`); generic outlets in `engine/markets.ts` ignore it. The multiplier is also mild (0.95–1.05), so a large standing collapse barely moves revenue (finding 1).
+
+## How to fix
+
+Apply `communityTermsMultiplier(averageCommunityStanding(state))` in the generic spot/elevator outlet and widen the multiplier band if standing is meant to be global reputation.

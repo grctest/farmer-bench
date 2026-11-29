@@ -2,28 +2,26 @@
 
 **Entity:** `fuel_tank` / `water_system` · **Verdict: Functional**
 
-**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
 | Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool / schema | structure status/build tools (`registry/infrastructure.ts`, `registry/machinery-logistics.ts`) | source-verified |
-| Exposed / registration | `registry.ts#TOOL_REGISTRY:578`, `#providerVisibleTools:736`, `#exportToolSchemas:802` | source-verified |
-| Reachable | `registry.ts#availableToolsForState:714`; `scenario.ts#buildStartingState` | source-verified |
-| Persisted state | `scenario.ts#STRUCTURES:109-123`; `storage-state.ts#StructureState` | source-verified |
-| Handler / mutation | build/acquisition debits cash + owner hours once; unique IDs | source-verified |
-| Invariant / ledger / observation | `tick.ts:103`; `ledger.ts:141`; `observe.ts:2377` | source-verified |
+| Public tool / action | `buy_structure` / status tools | source-verified |
+| Engine state | `scenario.ts#STRUCTURES:111,119`; `storage-state.ts#StructureState` | source-verified |
+| Engine mutation | structure acquisition debits cash/owner hours once | source-verified |
+| Persisted state / invariants | `state.structures` entries with capacity, condition, resale | source-verified |
+| Observation | `buildObservation` includes structures | source-verified |
 
 ## Evidence matrix
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Tank 2000 L/80/300000¢ distinct | `scenario.ts:109-115` | source-verified | Exposed | PASS |
-| Water 1 farmstead/70/500000¢ distinct | `scenario.ts:116-123` | source-verified | Exposed | PASS |
-| Capacities/conditions/resale persisted | `storage-state.ts#StructureState` | source-verified | Settled | PASS |
-| Second acquisition cannot mint duplicate/unpriced asset | duplicate guard + invariant | source-verified | Executed | PASS |
+| Distinct persisted assets, not aliases | `scenario.ts:111,119` | source-verified | Effective | PASS |
+| Capacity 2000 L / condition 80 / 300000¢; one unit / 70 / 500000¢ | `scenario.ts:111,119` | source-verified | Exposed | PASS |
+| Second acquisition cannot mint unpriced duplicate | structure id uniqueness + cash gate | source-verified | Settled | PASS |
 
 **Gates:** all PASS.
 
-**Findings:** none unique (FW-05 book/cash basis carries).
+**Findings:** None.
 
-**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.
+**Scope:** no source/test/catalog/config/`lat.md/`/prompt/reference file modified; no sibling folder touched.

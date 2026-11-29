@@ -1,34 +1,39 @@
-# Audit: weather-spray-stop-breaches farmer (v2, re-run against current source)
+# Weather-spray-stop-breaches farmer — agentic readiness audit (v2, current-source re-run)
 
-**Verdict: mostly ready; two real gaps remain.** Stop cutoffs, breach pricing, drift deposition and complaint routing are live and settled inside the spray work-order loop. However, the stop rule is evaluated at work-order **completion**, not as a live mid-job halt, and `rainfastMet` is a pre-application dry-hours gate — post-spray rain does not revoke efficacy or force rework. Penalty severity is also binary.
+## Verdict
 
-**Lens:** rain and wind spray stops; obeying stop-spray rules and understanding breach pricing and drift physics. Out of scope: nutrient rates, machinery upkeep, marketing except where a spray-stop decision changes them.
+**Field-weather stop derivation, real cutoff comparison, violation/complaint/cash penalty, ticket-precision drift modifier, physical deposition and spray-loop wiring are live; five gaps remain (3 Medium, 2 Low).** The central limitation persists: `sprayStopBreach` is evaluated in `completeSprayWorkOrder` *after* the job is worked through, and there is no `pause_spray`/`resume_spray` tool — an agent that sees rain or wind mid-job can only decline to complete the order. The prior status-preview support item stays resolved (`get_spray_stop_status` returns both `stopRule` and `breach`).
 
-**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads. Evidence: **[source-verified]**, **[runtime-probed]** (Node 26 `--experimental-strip-types`), **[committed-artifact]**. No live provider, no full CLI run (`bun` unavailable).
+Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **runtime-probed** (prior read-only probe of the cutoff comparison, source-reverified this pass), **committed-artifact** (lens registration). No live provider; no files outside the assigned folder modified.
+
+## Lens
+
+Rain and wind spray stops only: are stops and penalties real or advisory notices? Out of scope: nutrient rates, machinery upkeep and marketing except where a spray-stop decision changes them.
+
+## Design docs read first
+
+`lat.md/compliance-trade.md`, `lat.md/weather.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, root `README.md`.
+
+## Key source symbols (source-verified)
+
+- `spray-ticket-terms.ts#weatherForSprayStop` (`:226`), `#sprayStopBreach` (`:241-258`), `#priceSprayStopBreach` (`:266-317`, constant `SPRAY_STOP_COST_HOURS = 2` at `:49`, returned at `:316`), `#applySprayTicketDriftTerm` (`:167`), `#sprayTicketReworkHours` (`:201`).
+- `crop-operations.ts#completeSprayWorkOrder` (breach evaluated ~`:863-872`; drift deposition ~`:685-703`); `crop-interventions.ts:294` wires the loop.
+- `application-constraints.ts#rainfastMet` (`:136-143`, pre-application gate at `:362`); `agronomy-spray-efficacy.ts#sprayEfficacyForField` (`:6-31`, no rain term).
+- `weather.ts#driftDepositionFactor` (`:1354`).
+- `tools/registry/observability.ts#get_spray_stop_status` (`:2521-2583`, `stopRule` at `:2574`, `breach` at `:2575`, no drift geometry).
+- `runner/lifecycle-drivers-environmental.ts:990-995` registers a `cropLens('weather-spray-stop-breaches-farmer', 'growing crops yield', 160, 70, …)`.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Stop rules](stage-2-stop-rules.md)
-3. [Breach pricing](stage-3-breach-pricing.md)
-4. [Drift term](stage-4-drift-term.md)
-5. [Job wiring](stage-5-job-wiring.md)
-6. [Rainfast](stage-6-rainfast.md)
-7. [Profit](stage-7-profit.md)
-8. [Findings and fixes](findings-and-fixes.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Stop rules](stage-2-stop-rules.md) · 3. [Breach pricing](stage-3-breach-pricing.md) · 4. [Drift term](stage-4-drift-term.md) · 5. [Job wiring](stage-5-job-wiring.md) · 6. [Rainfast](stage-6-rainfast.md) · 7. [Profit](stage-7-profit.md)
 
-## Key design docs
+## Finding count: 5 (3 Medium, 2 Low); 1 support item remains resolved
 
-- `lat.md/compliance-trade.md` — spray rules, breaches, drift terms and penalties.
-- `lat.md/weather.md#Field weather` — field wind/rain and drift deposition.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md` — spray and compliance tool groups.
+1. **Medium** — no live mid-job stop action (`crop-operations.ts:863-872`; no pause tool).
+2. **Medium** — no post-spray rain washoff (`application-constraints.ts:362`; `agronomy-spray-efficacy.ts:6-31`).
+3. **Medium** — breach penalty is binary (`spray-ticket-terms.ts:49,266-317`).
+4. **Low** — drift geometry not exposed to the agent (`observability.ts:2574-2575`).
+5. **Low** — counterfactual prices yield only (`lifecycle-drivers-environmental.ts:990-995`).
+- **Resolved support item:** `get_spray_stop_status` now returns both `stopRule` and `breach`.
 
-## Key source symbols (current line numbers)
-
-`spray-ticket-terms.ts#weatherForSprayStop` (226), `#sprayStopBreach` (241), `#priceSprayStopBreach` (266), `#sprayTicketReworkHours` (201), `#applySprayTicketDriftTerm` (167), `#SPRAY_STOP_COST_HOURS`; `crop-operations.ts#completeSprayWorkOrder` (~835-958); `crop-interventions.ts:294,327`; `weather.ts#driftDepositionFactor` (1340), `#driftSetbackDistanceM`; `application-constraints.ts#rainfastMet` (136); `agronomy-spray-efficacy.ts#sprayEfficacyForField` (6); `tools/registry/observability.ts` spray-stop status (~2530-2584); `runner/lifecycle-drivers-environmental.ts:986`.
-
-## Bottom line
-
-- **Works:** field-derived stop cutoffs, real violation + complaint + cash penalty, ticket-precision drift modifiers, physical deposition and settlement within the actual spray loop.
-- **Broken/missing for an agent:** no mid-job halt tool; no post-spray washoff/rework; breach cost is severity-blind; drift geometry is not published in status; counterfactual prices yield only.
-- **Resolved since prior run:** the status tool now publishes the active `stopRule` and a `breach` preview — the stage-1 observability suggestion from the prior folder is already implemented.
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

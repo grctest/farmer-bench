@@ -2,41 +2,41 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium M-62-1.
+Partially functional (Medium M-62-1)
 
-## Scope
+## Scope and gates
 
-Trace control decay and stage-weighted damage through crop quality and harvest; verify a control suppresses only existing loss and never creates damage.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Field quality factor and control efficacy published | source-verified |
-| Reachable | Wildlife seam active for damage | source-verified |
-| Executed | `createAgronomySystem` calls `wildlifeFieldFactor(field, clock, seed)` | source-verified |
-| Effective | Decay/habituation reduce damage; factor bounded `<= 1`; no-seam factor exactly 1 | source-verified |
-| Observable | Efficacy and pressure disclosed | source-verified |
+| Exposed | Control decay + damage factor | source-verified |
+| Reachable | Seam present after scouting | source-verified |
+| Executed | `wildlifeFieldFactor` multiplies `fieldPestQuality` in settlement | source-verified |
+| Effective | Stage-weighted damage via `controlEfficacy`; no control creates damage | source-verified |
+| Observable | Factor + alerts disclosed | source-verified |
 | Settled | Quality feeds sale gates | source-verified |
-| Repeatable | Stage/vulnerability windows are day/year aware | source-verified |
+| Repeatable | Habituation decay year-aware | source-verified |
+
+## Trace (source-verified)
+
+`wildlifeFieldFactor` reduces quality only on vulnerable days with above-threshold seeded pressure, and an installed efficacious control reduces remaining damage; it never creates damage. But the seam itself is created by paid scouting, so observation alone activates latent loss (M-62-1).
 
 ## Positive path
 
-An installed efficacious control reduces stage-weighted damage relative to an unprotected field.
+An installed targeted control cuts damage from the same seeded pressure.
 
 ## Negative / guard path
 
-Controls never create damage (factor never > 1). **M-62-1:** scouting alone activates seeded damage before a control exists, so observation changes yield.
+A field with no seam stays at factor 1; an uncontroled scouted field still suffers latent damage.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/wildlife.ts#wildlifeFieldFactor#controlEfficacy#wildlifePressure#wildlifeDamageRemainingForSpecies
-- src/farmbench/engine/agronomy.ts#createAgronomySystem#fieldPestQuality
+- `engine/wildlife.ts#wildlifeFieldFactor#controlEfficacy#wildlifeDamageRemainingForSpecies`
+- `agronomy.ts#fieldPestQuality#createAgronomySystem`
+
+## Stage finding
+
+**M-62-1 (Medium):** observation-only fields are not neutral.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-62-1 (Medium):** observation-only fields are not neutral.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

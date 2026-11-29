@@ -1,67 +1,51 @@
-# Verification record — Tile drainage system (`DEFAULT_TILE_SYSTEM`) audit (2026-11-28)
+# Verification record — Tile drainage system
 
-## Authorization and boundaries
+Re-audited 2026-11-28. Current source HEAD `b170effb` (prior pack was written at `b22a8a34`; four newer commits changed `wildlife.ts`, `soil.ts`, `tile-drainage.ts`, `agronomy.ts`, `input-schema-fallbacks.ts`, the wildlife tool registry and the prompts). Every claim below is `source-verified` against direct reads at HEAD unless otherwise labelled.
 
-- Worked only inside `/workspace/farmer-bench`; wrote only to the 8 `prompt_results/entity-readiness/<family>/<entity>/` folders named by the assigned batch.
-- No changes to `src/`, `tests/`, catalogs, configuration, `lat.md/`, golden/reference artifacts or sibling audit folders.
-- No `bun test`, full check chain, public-dispatcher probe or live model provider (the audit contract forbids them without operator authorization).
-- Prior reports and sibling packs were not used to establish current status; they are `historical` only.
+## Design docs read (intent)
 
-## Documents read (intent and implementation map only)
+`lat.md/land-water.md` (Water rights, Irrigation timing, Irrigation hazards and frost, Drainage, Farm utilities, Water operations), `lat.md/crops.md` (Soil; Yield and harvest), `lat.md/precision-agronomy.md` (Vertebrate pests), `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/plan-prompts.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, plus root `README.md` and `CHANGELOG.md`. Excluded: `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`.
 
-- Focused direct reads of non-test `lat.md/` docs (excluding `lat.md/tests/**` and `lat.md/.cache/**`): `land-water.md`, `plan-prompts.md`, `entity-readiness-implementation.md`, `precision-agronomy.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `catalog-domains.md`, `weather.md`, `crops.md`, `information-programs.md`, `scoring.md`, `finance-night.md`; plus `README.md` and `CHANGELOG.md` at root for dated status.
-- `plans/` and `deferred/` were not used to establish current status. This is a focused coverage record, not a claim that every `lat.md` file was read end to end.
+The docs describe drainage as a durable physical grid sharing gates with irrigation; the source implements that at `tile-drainage.ts` and `automation.ts`. Where the prompt's helper-liveness claims conflict with the docs (`frostGuardActiveOn`, `fieldWaterBudgetView`), source and docs agree with each other and the prompt is stale (TD-04).
 
-## Source-first procedure
+## Source reads and exact symbols
 
-Findings were derived by direct reads of current source before consulting any prior audit pack. `lat locate` / direct reads were used rather than semantic search. Every cited symbol and tool name was checked with a caller sweep; a gap was kept only if current source still shows it. A previously reported gap whose mechanism is now live is listed under **Now-fixed items**, not counted as an open finding.
+| Area | Symbol / location | What was confirmed |
+|---|---|---|
+| Identity | `engine/tile-drainage.ts#DEFAULT_TILE_SYSTEM:68-73`, `#TILE_DESIGN_BOUNDS:82-90`, `#validateTileSystem:93-138` | 15 m / 1.1 m / 12 mm/day / 95,000¢; bounded design; RangeError rejections |
+| Installation | `tools/registry/field-work.ts#install_tile:1045-1150`, `engine/tile-drainage.ts#tileInstallationCostCents:141-150`, `#installTile:154-161` | one ledger posting; duplicate and frozen-ground rejection; grid persisted |
+| Coefficients | `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-195`, `#dailyTileDrainageMm:199-214`, `#tileDrainageForSoilWater:222-238` | blowout ×0.15, blocked outlet ×0.25, condition/control/asset-service derate; hours guard |
+| Waterlogging | `tile-drainage.ts#drainedWaterloggingFactor:286-323`, `#drainageTrafficabilityGain:361-373`, `#tileReopensField:380-421` | WFPS 0.55→0.8, gain cap 0.25, soil-temp ≥2 °C gate, stale persisted gain clamped |
+| Soil write | `engine/agronomy-field-weather.ts:257-272` | `tileDrainageForSoilWater` → `updateSoilWithFlux`; single writer with night notice |
+| Night | `tile-drainage.ts#drainageNightEffects:733-769`, `engine/automation.ts#advanceDrainageNight:201-274` | advisory drainedMm; decay persisted; one `DRAINAGE_MAINTENANCE` posting on day 1 |
+| Decay | `tile-drainage.ts#decayTileCondition:592-605`, `#tileAnnualMaintenanceCents:651-655`, `#waterwayAnnualMaintenanceCents:658-662` | 0.015/yr floor 0.35; 250¢/acre; 1,200¢/acre × waterway fraction |
+| Yield/uniformity | `water-rights.ts#pivotUniformityFactor:601-619`, `#walkPivotInspection:622-640`; `agronomy.ts:1145-1153` | ≥85%→1 else max(0.5,0.55+pct/200); uniformity factor and pest factor reach settlement |
+| Blowout | `tile-drainage.ts#tileBlowoutProbability:458-503`, `#stormTileBlowoutProbability:510-549`, `#applyTileBlowout:562-578`, `#repairTileBlowout:581-589`, `#waterwaySedimentLossKgHa:608-626` | seeded rain/slope/age/outlet; 8% repair at `:552-559`; sediment cap 5,000 |
+| Settlement roll | `agronomy-field-weather.ts:139-154`, `tools/registry/infrastructure.ts#repair_tile:885-934` | field slope + outletBlocked at settlement; cost posted once; `NO_BLOWOUT` / `INSUFFICIENT_CASH` |
+| Setbacks | `water-rights.ts#fieldWaterSetbackCheck:1035-1071`, `:1186-1199`; `field-work-irrigation-gates.ts` | live at order/settlement; three distances optional and unseeded → TD-02 |
+| Observation drift | `tools/registry/infrastructure.ts:866-873`, `tools/registry/observability.ts:2237-2247` | hardcoded `slopePct: 2` / `0`; outlet state omitted → TD-01 |
+| Alerts | `observe-alerts.ts:947-948`, `observe-views.ts:2662` | blown-tile alert carries `enablingTool:'repair_tile'`, wildlife alerts published |
+| Ledger/NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#waterRightCapitalCents`, `state/invariants-extra.ts:1874` | single postings; tile validated at state boundary |
+| Completion no-op | `water-rights.ts#applyIrrigateCompletion:1110-1117` | unresolved right returns unchanged state → TD-03 |
+| Advisory helpers | `yield.ts:89,175`, `timing-curves.ts#lodgingLossFactor`, `water-rights.ts#frostGuardActiveOn:1388`, `#fieldWaterBudgetView:1417-1477` | first two advisory; latter two have live callers → TD-04/TD-05 |
 
-Trace chain exercised for every stage:
+## Caller sweeps
 
-`TOOL_REGISTRY (`tools/registry.ts`) → providerVisibleTools/exportToolSchemas → availableToolsForState → validateToolArgs/normalizeToolArgKeys (`tools/registry-types.ts`, alias groups in `tools/registry.ts`) → invokeTool → handler (`tools/registry/water.ts`, `field-work.ts`, `field-work-irrigation-gates.ts`, `water-operations.ts`, `infrastructure.ts`, `crop-animal-expansion.ts`) → engine mutation (`engine/water-rights.ts`, `water-operations.ts`, `tile-drainage.ts`, `variable-irrigation.ts`, `sensor-irrigation.ts`) → Night (`engine/labor-system.ts#advanceWaterOpsNight` call, `engine/automation.ts`, `engine/agronomy-field-weather.ts`, `engine/crop-completion.ts`) → observation (`engine/observe.ts#buildObservation`, `engine/observe-views.ts`, `tools/registry/observability.ts`) → settlement (`engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#waterRightCapitalCents`) → invariants (`engine/tick.ts#runTick`, `engine/state/invariants.ts`, `invariants-sensing-marketing-water.ts`)`
+- `drainageNightEffects` → `engine/automation.ts:212` only.
+- `tileDrainageForSoilWater` → `agronomy-field-weather.ts:260`, `tile-drainage.ts:737`.
+- `advanceWeedSeedbank` → `agronomy.ts:956`; `decayHerbicideCarryover` → `agronomy.ts:968`.
+- `frostGuardActiveOn` → `water-operations.ts:339`, `tools/registry/water-operations.ts:215` (live, not dead).
+- `fieldWaterBudgetView` → `tools/registry/observability.ts:566` (read-only reader).
+- `waterStressFactor` → barrels only; `lodgingLossFactor` → `validity/metamorphic.ts` only.
+- `distanceToWellM|WaterM|HouseM` assignments → grazing/manure pass-through inputs only; no opening-state producer.
 
-Caller sweeps performed (definition vs live call site):
+## Trace chain (per section 3)
 
-`selectWaterSource, waterSourceById, waterSourceDailyCapacityLpm, waterSourceDroughtAvailability, waterSourceCostCents, droughtSeverityForState, acquireWaterRight, permitId, wellId, wellCapacityMm, checkIrrigationFeasibility, parcelSupportsIrrigation, irrigationVolumeLitres, irrigationEnergyKwh, irrigationEnergyCostCents, irrigationStageWeight, irrigationWindowAdvice, pivotUniformityFactor, walkPivotInspection, sensorIrrigationAdvice, setVariableIrrigation, settleVariableIrrigation, variableIrrigationFactor, fieldWaterBudgetView, frostGuardActiveOn, applyWinteriseCompletion, winterisationStatus, frostPlantingGate, frostProtectionOutcome, armFrostProtection, advanceWaterOpsNight, burstPipeOutcome, burstActive, pipeBurstIrrigationGate, applyBurstToField, clearBurstFromField, repair_burst_pipe, fieldWaterSetbackCheck, distanceToWellM/WaterM/HouseM, tileDrainageForSoilWater, drainedWaterloggingFactor, drainageTrafficabilityGain, effectiveDrainageCoefficientMmPerDay, tileReopensField, drainageNightEffects, decayTileCondition, tileAnnualMaintenanceCents, waterwayAnnualMaintenanceCents, setDrainageOutlet, setOutletBlocked, applyTileBlowout, stormTileBlowoutProbability, tileBlowoutRepairCostCents, repairTileBlowout, installTile, verifyIrrigateCompletion, applyIrrigateCompletion, servicePivot, waterStressFactor, waterStress, lodgingLossFactor`
+`TOOL_REGISTRY` (`install_tile`, `get_drainage_status`, `repair_tile`, `manage_water_ops`, `irrigate_field`) → `providerVisibleTools`/`exportToolSchemas` (closed generated schemas; hand-written schema where extra args are read) → `availableToolsForState` (phase/domain gates) → `invokeTool` → `install_tile`/`repair_tile` handler → `installTile`/`repairTileBlowout`/`applyTileBlowout` engine mutation → `runTick` → `agronomy-field-weather` quarter-day soil write + `automation.advanceDrainageNight` → `buildObservation`/`observe-alerts`/`observe-views` → `postLedgerEntry` + `scoring` NAV → `assertStateInvariants`/`invariants-extra` at the tick and year boundary. Each link above has a live caller except where a finding says otherwise.
 
-## Stage gate summary
+## Evidence classes and what was not probed
 
-| # | Stage | Gate bottom line |
-|---:|---|---|
-| 1 | Identity and acquisition | PASS with an acres-pricing partial |
-| 2 | Right acquisition and cost | PASS except for a caller-controlled acres exploit |
-| 3 | Feasibility gates | PASS with one inert sub-gate |
-| 4 | Source selection under drought | PASS with an observation gap |
-| 5 | Volume, energy and stage weights | PASS with economic caveat |
-| 6 | Yield effect and uniformity | PASS with advisory duplicates |
-| 7 | Frost, winterisation and burst pipe | PASS; no remaining core hazard defect |
-| 8 | Setbacks and environmental gates | FAIL on the applicable data-producer gate |
-| 9 | Drainage interaction | PASS with a status/settlement slope divergence |
-| 10 | Observation and alerts | PASS with two observation gaps |
-| 11 | Ledger, NAV and settlement | PASS with one silent no-op |
-| 12 | Profit, invariants and repeatability | NOT VERIFIABLE (technical support partly proven) |
-
-## Evidence classes and confidence
-
-- `source-verified`: every file/symbol cited in the stage docs and findings was read directly on 2026-11-28; helper callers were checked by grep. Exact line numbers are given only where re-read this pass.
-- `committed-artifact`: the whole-farm scripted reference in root `README.md` and `CHANGELOG.md` is dated evidence only, not a per-entity margin.
-- `runtime-probed`: none. No runtime success is claimed anywhere in this pack.
-- `historical`: prior-report claims were used only to preserve finding-ID traceability and to locate suggested probes.
-
-## Fixed persona recorded but not executed
-
-- **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
-- **Ruleset:** `standard` (root `README.md`). **Opening scenario:** canonical standard farm.
-- **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
-- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no public-dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
-
-## Post-task checklist status
-
-- Read-only audit: no `lat.md/` file or `@lat:` code comment was added or changed, so the knowledge-graph update step does not apply.
-- `lat check`: not run as a documentation gate for this read-only audit; the graph was not modified.
-
-## Items requiring authorization
-
-1. One fixed-seed (seed 3) 365-day public-dispatcher run per entity, before and after the proposed fixes, recording NAV/cash/energy/right/hazard or weed-state deltas.
-2. A second-season replay to confirm expiry, drought state, burst/tile history or weed/resistance state persist across the year boundary.
-3. Runtime confirmation of the top findings on a cloned run, never against production state.
+- `source-verified`: all symbol/caller claims above (direct reads at HEAD `b170effb`).
+- `committed-artifact`: root `README.md`/`CHANGELOG.md` whole-farm baseline; git history of prior packs.
+- `historical`: prior finding IDs and the prompt's stale helper-liveness premises.
+- `runtime-probed`: **none**. No operator authorization for a fixed-seed dispatcher run, `bun test`, the full check chain or a model provider. Source arithmetic establishes mechanics, impossibilities and non-destructive rejection structure; it does not establish dispatcher success or per-entity profitability.

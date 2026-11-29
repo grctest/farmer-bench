@@ -1,48 +1,21 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8 — Harvest timing — Fully functional
 
-## Claim under audit
-
-Check moisture/drydown/discount helpers are consumed at settlement and published.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` / `start_work_order` |
-| Registration + availability predicate | work-order registry |
-| Handler | harvest.ts#moistureDiscountCents:193; harvest-moisture.ts#estimateFieldHarvestMoisturePct; drying.ts#safeStorageMoisture |
-| Engine mutation | Lot grade/value and storage moisture mutate |
-| Scheduler / Night caller | Harvest work order binds cutter |
-| Persisted state + invariants | Field/lot moisture state |
-| Observation / alert | get_field_status publishes moisture outlook |
-| Ledger / NAV settlement | No cash until sale |
-| Exact source symbols | harvest.ts:193; harvest-moisture.ts; drying.ts; grain-handling.json:205-216 hay profile |
-| Evidence class | source-verified |
+**Verdict: Fully functional.** Claims are **source-verified** from direct reads of the current tree; dispatcher-path claims are `runtime-probed: NOT RUN`. Design-map context is a `committed-artifact`, never `plans/` or `deferred/`.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Moisture discount helper is live | harvest.ts:193 | source-verified | PASS |
-| 2 | Hay storage profile 24–48 h published | grain-handling.json:205-216 | source-verified | PASS |
-| 3 | Rain damage degrades forage grade | crop-quality.ts:857-879 | source-verified | PASS |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Four harvest months and hay moisture bands | alfalfa.json#harvest; grain-handling.json#alfalfa | source-verified | Observable | 20–30% cut, 14–16% ideal. |
+| Delay degrades forage quality | crop-quality.ts#alfalfaForageQuality:540-560 | source-verified | Effective | 0.8%/day after 3 days. |
+| Cure-window forecast | observe-views.ts and observability.ts:866-882 | source-verified | Observable | Stand/forage stage visible. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PASS | pass |
-| Settled and durable | PASS | (n/a) |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
-
-## Findings pinned to this stage
-
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 8 verdict: harvest timing mechanics live.
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (src/farmbench/tools/registry-types.ts:357), `validateToolArgs` (src/farmbench/runner/tool-validation.ts:43), `invokeTool` (src/farmbench/runner/dispatcher.ts:901) — source-verified.
+- **reachable** — Cutter booking sees stage and weather — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (`createSchedulerSystem`, engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — `buildObservation` (engine/observe.ts:2702), `get_field_status` (tools/registry/observability.ts:441), `get_crop_guide` (:1480) — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.

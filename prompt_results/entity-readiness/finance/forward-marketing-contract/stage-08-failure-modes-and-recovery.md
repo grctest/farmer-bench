@@ -1,26 +1,31 @@
-# Stage 08 — Failure modes and recovery
+# Stage 8 — Failure modes and recovery — forward marketing contract
 
-Verify forged price, missed delivery, duplicate settlement and blocked sale are non-destructive. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Partial**. Insufficient capacity, invalid contract and blocked sales reject specifically; the force-majeure readout accepts caller booleans that settlement does not honour. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Failure | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Forged price | engine-set price; caller keys rejected | source-verified | safe |
-| Missed notice | FWD-03 fix required for cross-year delivery | source-verified | friction |
-| Duplicate settle | second settle rejected | source-verified | safe |
-| Blocked sale | lien/covenant gates | source-verified | safe |
+| Invalid contract id | source-verified | `get_contract_terms` filter / handler | specific |
+| Blocked sale | source-verified | `lienSaleGuard` | specific code |
+| Duplicate settlement | source-verified | contract status/receivable stamp | idempotent |
+| Caller force-majeure booleans | source-verified | `quotes.ts:690` | FWD-02 |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: rejection codes
-- **Reachable**: guards reachable
-- **Executed**: synchronous
-- **Effective**: no mutation
-- **Observable**: specific codes
-- **Settled / durable**: no mint
-- **Repeatable**: retry after cure
+| Gate | Trace |
+|---|---|
+| Public tool/action | `get_contract_terms`, sale/settlement tools |
+| Exact schema | caller booleans admitted for claim readout |
+| Registration / availability | markets domain |
+| Handler | settlement ignores readout booleans |
+| Engine mutation | no post on rejection |
+| Scheduler/Night caller | settlement pass |
+| Persisted state / invariants | contract status |
+| Observation / alert | claim status notice |
+| Ledger / NAV settlement | no post on rejection |
+| Exact source symbols | `forceMajeureClaimStatus`, `lienSaleGuard` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Partially functional (FWD-03 disclosure). Finding: FWD-03 (open).
+## Findings raised here
+FWD-02 recurs (disclosure defect, not a mint path).

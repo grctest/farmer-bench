@@ -1,43 +1,43 @@
 # Findings and fixes — storm-outage automation farmer (re-run)
 
-Severity order: Critical / High / Medium / Low. All findings re-verified this pass.
-
-## F-01 — High — Compound `power_outage` steps open incidents but never cut the grid
-
-**Evidence (source-verified):** `events.ts#CAMPAIGN_STEP_EVENT_IDS.power_outage = 'power_outage'` (`:293`, used `:394`); the incident-open branch maps `'power_outage'` to a `power_outage` incident (`:568-570`) with a 22,000c/day playbook (`emergency-response.ts:77-93`). But the grid-down call is gated on `STORM_OUTAGE_EVENT_IDS.has(event.eventId)` (`:595-597`), and that set is `storm|derecho|hail|blizzard|winter_storm` (`:66-76`; `power-system.ts:284-290`) — `power_outage` is absent. The campaign step therefore opens an incident without ever calling `reportStormGridOutage`.
-**Fix:** include `power_outage` in both outage id sets, or map the campaign step to a `storm` event; add a regression test that a campaign's outage step sets `gridUp === false`.
+Severity order High → Medium → Low. All findings re-verified against current source this pass. Evidence: **[S]** source-verified, **[R]** runtime-probed, **[C]** committed-artifact.
 
 ## F-02 — High — Profit lens is a 1-day power/NAV proxy, not continuity
 
-**Evidence (source-verified):** `powerLens` (`lifecycle-drivers-environmental.ts:522-559`) backs id `storm-outage-automation-farmer` (`:933-939`). `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`); `runAllLensCounterfactuals` (`:830-838`) omits it.
-**Fix:** add a 365-day `storm_continuity` driver comparing refuelled/responded vs unhandled outages on realized NAV, fuel and incident losses.
+**[S]** `runner/lifecycle-drivers-environmental.ts#powerLens:525-559` backs id `storm-outage-automation-farmer` at `:936-942` with `availabilityFactor` 1 vs 0.4 and arms `['grid-up','outage']`; it runs through `scenario-library.ts#runLensCounterfactual:789-829`, whose horizon is `days ?? spec.horizonDays ?? 1` (`:795`). The spec defines no `horizonDays` and `runAllLensCounterfactuals:832-840` passes none. **[C]** committed lens row in `docs/reference/scripted-year-baseline.json` (seed 3, `deltaCents: 1570000`).
+
+**Fix:** add a 365-day `storm_continuity` driver comparing refuelled/responded versus unhandled outages on realised NAV, fuel spend and incident losses.
 
 ## F-03 — Medium — Two independent outage probabilities are undisclosed
 
-**Evidence (source-verified):** `events.ts#GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25` (`:60`, rolled `:656-667`) vs **(committed-artifact)** catalog `power_outage.annual_probability = 0.2` (`events.json:302-308`). Both can fire in one season.
-**Fix:** publish a single combined probability or disclose the background roll as a second hazard in `get_power_status`.
+**[S]** `events.ts#GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25` (`:75`), rolled once per year on day `outageDay` (`:876-885`). **[C]** Catalogue `events.json:302-305` gives `power_outage.annual_probability = 0.2`, staged through the normal event roll. Both can fire in one season and both reach `reportGridOutage`, but `get_power_status` publishes neither probability.
+
+**Fix:** publish a single combined annual outage probability in `get_power_status`, or disclose the background roll as a second named hazard with its own cause code.
 
 ## F-04 — Medium — Repeated `report_grid_outage` can silently extend an outage
 
-**Evidence (source-verified):** `power-system.ts#reportGridOutage` (`:167-196`) overwrites `outageDaysRemaining` with no `gridUp === false` guard; the tool (`operations.ts:966-992`) does not pre-check.
-**Fix:** return `ALREADY_OUT` with remaining days, or take the max only when explicitly requested.
+**[S]** `power-system.ts#reportGridOutage:167-196` overwrites `outageDaysRemaining: days` with no `gridUp === false` guard and no maximum against the existing remaining days; the public tool (`tools/registry/operations.ts:974-996`) does not pre-check current state. A repeated call can reset or extend an outage indefinitely within the 30-day per-call bound.
+
+**Fix:** return `ALREADY_OUT` with remaining days when the grid is already down, or take the maximum only when an explicit `extend: true` argument is supplied.
 
 ## F-05 — Low — No fuel-exhaustion notice and no last-night execution read
 
-**Evidence (source-verified):** `advancePowerNight` (`:232-281`) computes `litres = 0` when `generatorUsable` is false (`:241-245`) without a distinct notice; `runNightAutomations` returns `executions` (`automation.ts:374-381`) but no tool publishes them.
-**Fix:** emit `OUTAGE_FUEL_EXHAUSTED` with `refuel_generator`, and expose last-night executions via `get_power_status`.
+**[S]** `power-system.ts#advancePowerNight:232-281` sets `litres = 0` when `generatorUsable(state)` is false (`:241-245`) without a distinct `OUTAGE_FUEL_EXHAUSTED` notice. **[S]** `automation.ts#runNightAutomations:376-641` returns `executions`, but no tool publishes the last-night execution set (`get_power_status` at `operations.ts:1001+`).
+
+**Fix:** emit `OUTAGE_FUEL_EXHAUSTED` with `enablingTool: 'refuel_generator'`, and expose last-night `executions` through `get_power_status`.
 
 ## Confirmed working (not findings)
 
-- Tools registered phase `*` with fallback schemas (source-verified).
-- Outage bound 30 days; storm severity → 1..4 days (**runtime-probed**: `stormOutageDays('storm',1)=4`, `MAX=30`).
-- Rules/assets skip with `power_unavailable` reasons before `advancePowerNight` (source-verified).
-- Nightly fuel burn posts a balanced ledger entry and reduces fuel; power restores at zero remaining days (source-verified).
+- `report_grid_outage` and `get_power_status` are registered `phase: '*'` with fallback schemas — **[S]** `operations.ts:974-1010`.
+- Outage is bounded at `MAX_OUTAGE_DAYS = 30` (`power-system.ts:103`); storm severity maps to 1–4 days — **[R]** `stormOutageDays('storm', 1) === 4`.
+- Standing rules/assets skip with `power_unavailable` reasons before `advancePowerNight` — **[S]** `automation.ts` rule gating.
+- Nightly fuel burn posts a balanced ledger entry and reduces fuel; power restores when remaining days hit zero — **[S]** `power-system.ts:243-280`.
+- Compound `power_outage` campaign step both opens an incident and cuts the grid — **[S]** `events.ts:255-259,752-758,785-794`.
 
 ## Previously-reported items that no longer reproduce
 
-None; all five prior findings still reproduce.
+- **F-01 (High) campaign outage step never cut the grid — RESOLVED.** `GRID_OUTAGE_EVENT_IDS` now includes `power_outage` (`events.ts:255-259`) and the grid-down loop uses it with a `reportGridOutage` fallback (`:785-794`). No incident-only dead end remains.
 
 ## Recommended fix order
 
-F-01 → F-02 → F-03 → F-04 → F-05.
+F-02 → F-03 → F-04 → F-05.

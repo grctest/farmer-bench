@@ -1,9 +1,12 @@
 # Stage 4 — Weather and thermal conditions
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Realised weather (including spikes) reaches thermal stress, intake, egg output and mortality; observation warns of heat.
 
-Daily `tMaxC`/humidity reach `heatIntakeFactor` at `livestock-tick.ts:236-237`, which cuts intake above 32 °C and applies a further 0.1 penalty when `waterAvailable === false` (`livestock-ration.ts:800-842`). The reduced intake flows to egg output through `livestock-tick-helpers.ts:549-557` and `layerProductionFactor`; mortality density/risk is in `settleMortality`.
+| Claim | Evidence | Source |
+|---|---|---|
+| `weatherForRunDay` → `runWx` | source-verified | `livestock.ts:377,496` |
+| Thermal factor → intake/health | source-verified | `livestock-tick.ts:184-239`, `livestock-depth.ts:276` |
+| Heat alert + enabling tool | source-verified | `observe-alerts.ts:1784-1788` |
+| Photoperiod/molt seasonality | source-verified | `poultry.ts#layerProductionFactor:475` |
 
-Forward-looking alert: `observe-alerts.ts:1164-1186` emits `herd:heat_window:<herd>:<day+1>` for layers with the forecast tMax, the 32 °C threshold and an enabling tool `manage_livestock action:microclimate/shelter` or water action. `buildObservation` also publishes `heatDome` state (`observe-views.ts:1469-1532`).
-
-Seasonality: `layerFeedIndex` (feed supply) and `layerProductionFactor` (photoperiod/molt) are real tick state, not cosmetic text. Finding L-F5 covers the missing days-to-molt forecast.
+`lat.md/weather.md` and `lat.md/livestock-systems.md` describe these bands. No runtime probe.

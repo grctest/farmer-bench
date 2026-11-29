@@ -1,25 +1,30 @@
-# Stage 09 — Observation and auditability of the margin
+# Stage 9 — Observation and auditability of the margin — flower budget
 
-Verify observation reports per-cut revenue, cumulative costs, cull share, demand headroom and net margin. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
+Verdict: **Not supported**. `buildObservation` still has no flower revenue/cost/cull/headroom/margin view; the helper `flowerEnterpriseObservation` has no caller. Evidence: source-verified.
 
 ## Evidence matrix
 
-| Aspect | Current source symbol | Evidence | Status |
+| Claim | Evidence class | Source symbol | Status |
 |---|---|---|---|
-| Observation | engine/observe.ts `buildObservation` — grep for `flower|bunch|florist` yields only `floweringHotDays` weather field | source-verified | absent |
-| Nearby but unrelated | `retainedMarginCents` at :2638 is futures margin, not flower margin | source-verified | not a substitute |
-| Plan vs result | `get_field_budget` is a caller-authored plan, not a result | source-verified | not a substitute |
+| `buildObservation` flower match only `floweringHotDays` | source-verified | `observe.ts:850-852` | reproduces FBE-03 |
+| Margin helper unwired | source-verified | grep of `flowerEnterpriseObservation` callers | reproduces FBE-03 |
+| `get_field_budget` is caller-authored plan | source-verified | field-plan tools | present |
 
-## End-to-end trace
+## Complete trace
 
-- **Exposed**: no margin view
-- **Reachable**: n/a
-- **Executed**: n/a
-- **Effective**: agent cannot manage the bottom line from observation
-- **Observable**: **gap**
-- **Settled / durable**: n/a
-- **Repeatable**: n/a
+| Gate | Trace |
+|---|---|
+| Public tool/action | no flower margin observation |
+| Exact schema | n/a |
+| Registration / availability | none |
+| Handler | none |
+| Engine mutation | none |
+| Scheduler/Night caller | none |
+| Persisted state / invariants | ledger only |
+| Observation / alert | missing margin view |
+| Ledger / NAV settlement | read-only gap |
+| Exact source symbols | `buildObservation`, `flowerEnterpriseObservation` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Not functional. Finding: FBE-03 (High).
+## Findings raised here
+FBE-03 (High, source-verified, open): wire a `flowerEnterprise` observation view from the budget helper plus florist capacity and cull share, with enabling tool hints.

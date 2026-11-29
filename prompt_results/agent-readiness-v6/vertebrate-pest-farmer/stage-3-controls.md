@@ -2,37 +2,41 @@
 
 ## Stage verdict
 
-Fully functional (source-verified); prior hidden-catalogue finding closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-Discover species targets, crop coverage, cost and efficacy for exclusion, netting, repellent and rodent profiles before installation.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Control profiles published in observation and status | source-verified |
-| Reachable | Discoverable without purchase | source-verified |
-| Executed | Read-only projection | source-verified |
-| Effective | `WILDLIFE_CONTROLS` is the same authority used by installation and `wildlifeTreatmentDecision` | source-verified |
-| Observable | Targets, cost/acre, efficacy and payback disclosed | source-verified |
-| Settled | No direct settlement | source-verified |
-| Repeatable | Stable | source-verified |
+| Exposed | `WILDLIFE_CONTROLS` published in observation/status | source-verified |
+| Reachable | Available before install | source-verified |
+| Executed | Static profile read | source-verified |
+| Effective | Species targets, crop coverage, cost, efficacy disclosed | source-verified |
+| Observable | Profiles in `buildObservation` | source-verified |
+| Settled | No cash at read time | source-verified |
+| Repeatable | Deterministic profiles | source-verified |
+
+## Trace (source-verified)
+
+Control profiles are published through observation and the status read (prior hidden-catalogue gap closed), so an agent can compare species targets, coverage, cost and efficacy before installing.
 
 ## Positive path
 
-An agent compares targets, cost and efficacy and selects a control matched to observed species.
+An agent picks a control matched to the observed species.
 
 ## Negative / guard path
 
-Unknown control ids refused at install; no caller-supplied efficacy accepted.
+No profile is caller-forgeable; stale controls are pruned at install.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS#WILDLIFE_PROFILES#wildlifeTreatmentDecision
-- src/farmbench/engine/observe.ts (control profile projection)
+- `engine/wildlife.ts#WILDLIFE_CONTROLS`
+- `engine/observe.ts#buildObservation`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

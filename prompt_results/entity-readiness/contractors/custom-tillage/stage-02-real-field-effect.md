@@ -1,40 +1,39 @@
-# Stage 2: What it does versus what it only records — Custom tillage
+# Stage 2: Real field effect versus recorded-only — Custom tillage
 
-Verdict: Partially functional (source-only). Re-audited against current source on 2026-11-28.
+**Stage verdict:** Partially functional (source-only). This stage was re-derived from current source; no runtime probe was authorized.
 
-A hire is a booked `contractor_booking` scheduled item (`machinery.ts:2448-2482`), not a cash-only receipt. The real field effect is written by `applyFieldOperationCompletion` (`machinery.ts:2923-2948`) on immediate use and by `coop-system.ts#contractorBookingFieldEffect:731-801` at Night.
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only; no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report, not proof of current behavior), **runtime-probed** (none — no public-dispatcher probe was authorized), **historical** (superseded claim). Source-derived arithmetic can prove an impossibility but cannot prove a dispatcher path succeeds. No `bun test`, check chain or live provider was run.
+
+## Complete trace (current source)
+
+| Layer | Current-source trace | Evidence |
+|---|---|---|
+| Public tool / action and schema | `hire_contractor` (machinery domain, phase M/A/E, `available: externalLaborAllowed`) and read tools `get_machinery_status`/`get_contractor_market`/`get_shared_market` (`machinery.ts#machineryToolEntries:605+`; `hire-contractor.ts#hireContractorToolEntry:151-160`; `foundation.ts#sharedMarketReport`). Closed schemas via `exportToolSchemas` (`registry.ts:807-820`). | source-verified |
+| Registration / availability predicate | Exactly one entry in `TOOL_REGISTRY`; `findTool` (registry.ts:675), `availableToolsForState` (registry.ts:715-734) applies the phase and external-labour guard (registry.ts:727-729). No shadow registration. | source-verified |
+| Handler / engine mutation | `hireContractorToolEntry.invoke` (hire-contractor.ts:161-1223) resolves a real fieldId, validates integer acres, calls `bookContractor` (contractor-capacity.ts:352) and prices from `contractorWeekQuote` state truth. `crewDays = max(1, ceil(acres/10))`; caller rate never prices the job. Stage effect: A real `till` field operation runs through applyFieldOperationCompletion (hire-contractor.ts:1055-1081), changing residue/compaction/seedbed; no-till fields are refused at hire (:259-270) and at Night with CONTRACTOR_TILLAGE_CONFLICT (coop-system.ts:995-1017). | source-verified |
+| Scheduler / Night caller | Booked items (`kind: contractor_booking`) settle in `settleDueContractorBookings` (coop-system.ts:886-1201), invoked by the Night labour/finance pass (labor-system.ts:702); expiry and deferral use `settleBookingForfeiture` (coop-system.ts:501-559). | source-verified |
+| Persisted state / invariants | `state.scheduled` contractor_booking item with effectKind, weekIndex, ratePerAcreCents, contractorSpec, dueYearIndex; `state.reputation.counterparties.contractor`; `assertStateInvariants` validates shape and bounds. | source-verified |
+| Observation / alert | `buildObservation` -> `contractorView` (observe-views.ts:2921-3192) publishes bookings, quotes and nextAvailableWeek; `observe-alerts.ts:1630-1691` names cancel/rebook enabling tools; `contractorMarketView` (machinery.ts:446-496) feeds both read tools. | source-verified |
+| Ledger / NAV settlement | `postLedgerEntry` debits `contractor_expense` (or `structures` for tiling) and credits cash once (hire-contractor.ts:1114-1126 immediate; coop-system.ts:1158-1170 Night); `scoreFarmRun` counts expense and any real inventory/field-state change in NAV. | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class |
+| Claim | Symbol / artifact | Class |
 |---|---|---|
-| Service id/label/rate/peak/pool constants | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS,#PEAK_WEEK,#SEASON_SPREAD_WEEKS,#BASE_POOL_CREW_DAYS (60-99)` | source-verified |
-| Seeded pool and Gaussian booked share | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays,#contractorBookedShare (121-175)` | source-verified |
-| Rate curve and 2.5x ceiling | `src/farmbench/engine/commercial-helpers.ts#contractorRate,#CONTRACTOR_RATE_CEILING_MULTIPLE` | source-verified |
-| Quote floor, 9-week scan, 0% refusal | `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents,#bookContractor,#nextWeekWithCapacityFor (238-415)` | source-verified |
-| 25% penalty and 0.8-1.2 reputation factor | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT,#cancellationPenaltyCents,#reputationAdjustedContractorCapacityPct (102,440-494)` | source-verified |
-| Single provider-visible hire/market tool entries | `src/farmbench/tools/registry/machinery.ts#hireContractorToolEntry,#getContractorMarketToolEntry (2015-2024,3156-3164); registry.ts#exportToolSchemas (802-822)` | source-verified |
-| Night effect, cash gate and ledger post | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect,#settleDueContractorBookings (731-801,895-1195)` | source-verified |
-| Tick/observation/invariants | `src/farmbench/engine/tick.ts#runTick; observe-views.ts#contractorView (3371-3399); state/invariants.ts#assertStateInvariants` | source-verified |
-| Stage-specific: What it does versus what it only records | A hire is a booked `contractor_booking` scheduled item | source-verified |
-
-## Complete trace
-
-| Layer | Current-source trace |
-|---|---|
-| Public tool / action and schema | `hire_contractor` (domain `machinery`, action `hire_contractor`, phase `M/A/E`) at `machinery.ts:2015-2024`; read surfaces `get_machinery_status` (`:727-732`), `get_contractor_market` (`:1992-1999`) and `get_shared_market` (`foundation.ts:679-771`). Closed generated schema via `registry.ts#TOOL_REGISTRY` and `REQUIRED_TOOL_ARGS`. |
-| Registration / availability | Single entries via `machineryToolEntries`; named exports `hireContractorToolEntry`/`getContractorMarketToolEntry` at `:3156-3164`; `providerVisibleTools`/`exportToolSchemas` at `registry.ts:736-738,802-822`. **H-01:** no `available: externalLaborAllowed` predicate. |
-| Handler / engine mutation | `hireContractorToolEntry.invoke` (`machinery.ts:2024-2517` scheduled window, `:2518-3050` immediate) validates service/field/acres/cash/rate, calls `bookContractor` and either applies a real effect or persists a `contractor_booking` item. |
-| Scheduler / Night caller | `coop-system.ts#settleDueContractorBookings` (`:895-1195`) rechecks gates, applies `contractorBookingFieldEffect` and posts settlement; `tick.ts#runTick` runs the canonical system order. |
-| Persisted state / invariants | `state.scheduled` booking item; `state.fields` residue/soil via `applyFieldOperationCompletion`; `state.ledger`/`finance.cashCents`; `state.reputation` via `COUNTERPARTY.contractor`; `assertStateInvariants` after tick. |
-| Observation / alert | `observe-views.ts#contractorView` (`:3371-3399`); `machinery.ts#withContractorRefusalNotice` (`:448-471`); `observe-alerts.ts` maps contractor codes to next tools. |
-| Ledger / NAV settlement | `ledger.ts#postLedgerEntry` posts balanced `contractor_expense` (or `structures`) debit + `cash` credit once; `scoring.ts#scoreFarmRun` derives NAV from ledger cash. |
+| Service identity and constants | `contractor-capacity.ts#BASE_RATE_CENTS`, `#PEAK_WEEK`, `#SEASON_SPREAD_WEEKS`, `#BASE_POOL_CREW_DAYS` | source-verified |
+| Registration and schema | `machinery.ts#machineryToolEntries`, `hire-contractor.ts#hireContractorToolEntry`, `registry.ts#exportToolSchemas` | source-verified |
+| Handler / engine effect | `hire-contractor.ts#hireContractorToolEntry.invoke`, `contractor-capacity.ts#bookContractor` | source-verified |
+| Night / settlement | `coop-system.ts#settleDueContractorBookings`, `#settleBookingForfeiture` | source-verified |
+| Observation | `observe-views.ts#contractorView`, `observe-alerts.ts` contractor alerts | source-verified |
+| Ledger / NAV / invariants | `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants` | source-verified |
 
 ## Findings touching this stage
 
-- **TILL-06** — no-till refusal at Night produced no specific notice (RESOLVED) (Medium) — **NOW-FIXED**. Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+No finding is owned by this stage; see [findings-and-fixes.md](findings-and-fixes.md) for cross-cutting findings.
 
 ## Regression expectation (source-derived, not probed)
 
-- Positive: a correctly-formed call with a real field, capacity, cash and an allowed enabling path routes to the handler and mutation in the trace above.
-- Negative: named guard paths reject with specific codes (e.g. `CONTRACTOR_UNAVAILABLE`, `ENABLING_TOOL_REQUIRED`, `TILLAGE_SYSTEM_CONFLICT`, `FIELD_NOT_TRAFFICABLE`, `INSUFFICIENT_FUNDS`) before money or field state moves. Neither outcome was executed in this audit.
+- Positive: a correctly-formed call through the trace above reaches the named handler, mutates the intended state and posts one balanced ledger entry.
+- Negative: the guard paths in the trace reject with specific, non-destructive codes before cash or state moves. Neither outcome was executed in this audit.
+
+## Now-fixed items relevant to this stage

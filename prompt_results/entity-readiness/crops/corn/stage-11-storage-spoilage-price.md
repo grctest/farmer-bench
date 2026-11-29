@@ -1,24 +1,46 @@
-# Stage 11: Storage: ideal conditions, rot by condition, spoilage-to-price — corn (field)
+# Stage 11: Storage, rot by condition, spoilage-to-price
 
-**Stage verdict: Partially functional.** Drying, bins and Night rot are live, but the catalog `storage_sensitive` flag never reaches grade aging.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | Bin prep/bait, dryer tools, aeration, sale tools. |
+| Exported schema | Storage actions from state; no caller-set spoilage. |
+| Registration / availability | Registered once; bin-entry safety gate present. |
+| Handler / dispatcher | `drying.ts#safeStorageMoisture#estimateDrying#planDryerBatch#mycotoxinRiskIndex`; `crop-quality.ts#grainGradeAfterStorageDays`; `storage-logistics.ts#binMixingSpoilageShare#siloHeatingRisk#advanceWetHoldingClocks`; `engine/bin-entry.ts`. |
+| Engine mutation | Wet holding clock counts down at harvest; shrink/spoilage remove bushels; grade ages at Night; storage-sensitive multiplier now applies to corn. |
+| Scheduler / Night caller | `grainNightShrinkLoss`, `binSpoilageLossBu`, `advanceStoredCropQuality` at Night. |
+| Persisted state / invariants | Lot quality/quantity persist; invariant hub validates. |
+| Observation / alert | Storage state and spoilage risk disclosed. |
+| Ledger / NAV settlement | Spoiled lot earns less through `settledLotPriceCents`. |
+| Exact source symbols | `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS:250-261`; `crop-quality.ts:1201,1227`; `market-system.ts:132,424`. |
+
+## Stage-specific reality
+
+Corn stores best dry (13–15%), cool, clean and aerated with a fresh prepped/baited bin (0.6/0.45/1.0 multipliers); it rots fastest wet and warm via shrink, spoilage, heating and mycotoxin. The High finding that the catalog `storage_sensitive` flag was ignored is **now-fixed**: `STORAGE_SENSITIVE_CROP_IDS` includes corn, catalog loading enforces the mirror, and `grainGradeAfterStorageDays`/`grainNightShrinkLoss` apply the multiplier. A badly stored lot visibly earns less.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Storage math | `src/farmbench/engine/drying.ts#safeStorageMoisture:91/#estimateDrying:132 / storage-logistics.ts#binMixingSpoilageShare:776` | source-verified | 13-15% safe, prep/bait multipliers 0.6/0.45/1.0, 180-day freshness |
-| Night rot | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks:405 / crop-quality.ts#grainGradeAfterStorageDays:1863` | source-verified | shrink, heating and mixing damage persist and feed sale price |
-| Flag gap | `src/farmbench/catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS:242 / #isStorageSensitiveCrop:245` | source-verified | hard-coded `['dry_bean']`; corn never receives the 1.5× effective-days multiplier (`crop-quality.ts:1872`) |
+| Storage-sensitive flag reaches rot/grade | `crops.ts:250-261,133-140`; `crop-quality.ts:1201,1227` | source-verified | full — CR-01 FIXED |
+| Night rot/spoilage live | `drying.ts#grainNightShrinkLoss`; `storage-logistics.ts#advanceWetHoldingClocks` | source-verified | full |
+| Spoilage reaches sale price | `settledLotPriceCents` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Storage/Night: `src/farmbench/engine/drying.ts#safeStorageMoisture:91`, `#estimateDrying:132` (dry-matter conserving), `#grainNightShrinkLoss:374`, `#mycotoxinRiskIndex:751`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks:405`, `#siloHeatingRisk:603`, `#binMixingSpoilageShare:776`, `#storageCapacityAvailable:371`; grade aging `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays:1863` (1.5× effective days only when `isStorageSensitiveCrop` is true).
-- Drying is dry-matter conserving and a bin-entry safety gate exists in the storage tool.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-CR-01: catalog `storage_sensitive` flag is ignored for corn.
+- None. CR-01 (High) is now-fixed — see `findings-and-fixes.md`.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Storage spoilage is fully wired to the catalog flag and the sale price; the prior High gap is resolved.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

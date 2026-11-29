@@ -1,34 +1,22 @@
-# Stage 4 — Settings and calibration (TMR mixer wagon)
+# Stage 04 — Settings, ration and calibration — TMR mixer wagon
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).** Prior "no mixer calibration seam" claim does not reproduce.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Calibration seam | source-verified | `CALIBRATION_KINDS` includes **`tmr_mixer`** at 180 d (`calibration.ts:45-97`); `calibrate_equipment` stamps `calibrationDays.tmr_mixer`. |
-| Consequence | source-verified | `inputs.ts:939-944,1092,1158` reads `tmrCalibrationDebitPct(mixerOverdue)` into the ration output — the prior 'no calibration seam' claim is RESOLVED. |
+| `tmr_mixer` in `CALIBRATION_KINDS`, 180-day interval | `calibration.ts#CALIBRATION_KINDS:45`, `#CALIBRATION_INTERVAL_DAYS:82` (`:91`) | source-verified |
+| `tmrCalibrationDebitPct` 0.1 consumed by mixing handler | `calibration.ts:349-354`; `inputs.ts:1031-1045` | source-verified |
+| `configure_machine` records attachment/rate, not caller label | `machinery-configure.ts:500-535` | source-verified |
+| Ration-setting error persisted (mixed-lot seam) | `inputs.ts` mixed-lot state | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `calibrate_equipment(kind="tmr_mixer")`, `configure_machine`, `mix_tmr`.
+- **Registration/availability:** single entries; tmr_mixer kind live.
+- **Handler:** calibration stamps `calibrationDays.tmr_mixer`; mix computes `mixerOverdue` and applies ration output debit.
+- **Engine mutation:** overdue ration setting debits persisted mixed-lot output; notice `CALIBRATION_STATUS` emitted.
+- **Scheduler/Night:** overdue evaluated at mix time against persisted ordinal.
+- **Persisted state/invariants:** ration-setting debit persists on lot, not caller label.
+- **Observation/alert:** `CALIBRATION_STATUS` notice; status publishes `configure`.
+- **Ledger/NAV:** fuel/wear posted from state.
+- **Evidence class:** source-verified.

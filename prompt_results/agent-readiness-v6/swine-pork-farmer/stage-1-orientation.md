@@ -1,48 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · `herd` detail · default opening · 365 days (1460 ticks). Evidence **source-verified** unless labelled otherwise; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_herd_status`, `get_processor_queue`, `manage_markets action=weight`, care-due observations and processing-slot notices; actual `manage_markets` actions (`enable`, `calendar`, `bid`, `weight`).
+`get_herd_status`, `get_processor_queue`, `manage_markets action=weight` plus the real `enable`/`calendar`/`bid` actions, care-due observations and processing-slot notices.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | named read tools registered once in their groups; `manage_markets` exposes `enable`/`calendar`/`bid`/`weight`. | source-verified |
-| Reachable | reads phase `'*'`, provider-visible; processor queue gated on processing domain. | source-verified |
-| Executed | handlers project persisted state. | source-verified |
-| Effective | care-due and processor-slot views derive from herd/processing state. | source-verified |
-| Observable/recoverable | notices name registered enabling tools. | source-verified |
-| Settled/durable | read-only, no cash effect. | source-verified |
-| Repeatable/economical | read-only, repeatable. | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | Named read tools registered once; `manage_markets` advertises `enable`, `calendar`, `bid`, `weight`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified | Pass |
+| Reachable | Read tools phase `'*'` and provider-visible; processor queue gated on active processing/herd domains. | `registry.ts#availableToolsForState` / `#providerVisibleTools` | source-verified | Pass |
+| Executed | Handlers project persisted state through the canonical dispatcher path. | `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified | Pass |
+| Effective | Care-due and processor-slot views derive from persisted herd/processing records, not caller labels. | `src/farmbench/engine/care.ts#careStatus` | source-verified | Pass |
+| Observable / recoverable | Notices name registered enabling tools; enabling-tool integrity checked at registry build. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Settled / durable | Read-only; no cash, inventory or ledger effect. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Repeatable / economical | Read-only and repeatable; economics not probed. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `get_herd_status`, `get_processor_queue`, `manage_markets action=weight` (alongside `enable`/`calendar`/`bid`), `get_observation`.
-- **Registration and availability predicate:** Registered once; reads phase `'*'`; `availableToolsForState` gates mutation names on relevant domains.
-- **Handler:** Handlers project current herd and processor state; care-due reasons from `careStatus`.
-- **Engine mutation:** None; `buildObservation` projects notices, deadlines and opportunities.
-- **Scheduler / Night caller:** Read-only; no Night dependence.
-- **Persisted state and invariants:** Observation rebuilt per round from persisted state.
-- **Observation / alert:** Care-due and processing-slot notices with enabling tools.
-- **Ledger / NAV / settlement:** Read-only; NAV via separate `get_nav_breakdown`.
-
-Exact source symbols: src/farmbench/tools/registry/foundation.ts#get_herd_status; src/farmbench/tools/registry/markets.ts#marketsToolEntries; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/care.ts#careStatus.
+- **Public tool / action and schema:** `get_herd_status`, `get_processor_queue`, `manage_markets(action=weight|enable|calendar|bid)`, `get_observation`; schemas exported via `exportToolSchemas`.
+- **Registration / availability predicate:** one entry per name in `TOOL_REGISTRY`; reads available across phases; `availableToolsForState` filters by active domains.
+- **Handler:** market/observation handlers read current state; no mutation.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** none (read-only projection).
+- **Persisted state / invariants:** observation rebuilt each round from persisted state; invariants asserted after mutations elsewhere.
+- **Observation / alert:** care-due, processing-slot and weight-opportunity notices with enabling tools.
+- **Ledger / NAV / settlement:** none; NAV exposed by a separate read tool.
 
 ## Positive path
 
-An agent with a swine herd sees care-due reasons, processor queue and weight opportunities before acting.
+An agent with a swine herd sees care-due reasons, processor queue and weight opportunities before committing feed or sale actions.
 
 ## Negative / guard path
 
-Notices reference only registered tools; `enabling-tool-integrity.ts` validates refs at registry construction.
+Notices reference only registered tools; a missing herd yields an empty projection, not a fabricated one.
 
 ## Findings raised in this stage
 
-None. See `findings-and-fixes.md`.
+None. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`. No dispatcher, test, check chain, CLI or live provider run; runtime **not re-probed**.

@@ -1,47 +1,32 @@
-# Verification — Logistics driver
+# Logistics driver — verification record (re-run 2026-11-28)
 
 ## Method
 
-Source-first audit of current `src/`: registry entries → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for a live caller. Design intent was read from `lat.md/*.md` (non-test), `README.md` and `CHANGELOG.md`; `plans/`/`deferred/` were not used for current status. `lat search` was unavailable (no LLM key), so direct reads and `lat locate`-style lookup were used.
+Source-first audit of current `src/` at `HEAD = b170effb`: registry entries → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for a live caller. Design intent was read from non-test `lat.md/`, `README.md`, `CHANGELOG.md`; `plans/`/`deferred/` were not used for current status. `lat search` was unavailable (no LLM key); direct reads and `lat locate`-style lookup were used.
 
 ## Evidence classes
 
-- **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
-
-- **committed-artifact** — dated published artifact or NAV/ledger note; not proof of today's runtime behavior.
-
-- **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
-
-- **historical** — prior-audit claim retained only to mark it stale/resolved.
+- `source-verified` — claim traced to a current `file:symbol/line` in `src/`.
+- `committed-artifact` — dated published artifact or ledger note; not proof of today's runtime behavior.
+- `runtime-probed` — none; no fixed-seed public-dispatcher probe was authorized.
+- `historical` — prior-audit claim retained only to mark it stale/resolved.
 
 ## Probe configuration
 
 Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain, or live model provider was run.
 
-## Recently resolved / now-fixed items
-
-- Unified farm+NPC elevator queue (`unifiedElevatorQueueBu`/`unifiedQueueIdleCostCents`) is now consumed by a public logistics tool. _[source-verified]_
-- Haul compliance (`haulComplianceVerdict`) now returns specific `GVW_BREACH`/`AXLE_FROST_LIMIT`/`PAYLOAD_EXCEEDED` codes. _[source-verified]_
-- Night recovery no longer blocked by ordinary day hours. _[source-verified]_
-
-## Stale or absent citations checked
-
-- `src/farmbench/engine/labor-management.ts` (American spelling): **absent**; British `labour-management.ts` is the single live hiring authority (documentation drift retained).
-
-- Prior union-of-all-bands wage claim: **stale**; validation is per-role via `ROLE_WAGE_BAND` when the catalogue is in context.
-
-- Prior 'buildObservation omits ramp day' claim: **fixed**; `readiness.crew[].rampDaysRemaining` is published via `crewPayRampProjection`.
-
-- Soil-test latency is an `availableAt` read-gate, not a Night-resolved pending flag; this is documented rather than treated as a regression.
-
-- Night −12 recovery is no longer blocked by ordinary day order hours; it remains conditional on overtime, injury and night-work exposure.
-
-
 ## Verified symbol coverage
 
-All symbols named in the prompt section 4 were located in current source and are cited in the stage evidence matrices. Claims of absence (American-spelling module, milker `SPECIALTY_FOR_OPERATION` mapping in the prior pack, stockperson work-order mapping, milker wage band, per-diem line) were verified as present/absent as stated in the findings.
+All section-4 symbols were located in current source and cited in stage matrices: `WorkerState`, `workerAvailable`, `updateWorkerDay`, `settleWorkerPay`, `createLaborSystem`, `runNightDomainPasses` (module-private), `rollInjury` (private), `operatorQualifiedForOperation`, `capacityResourcesForState`, `cdlGateForHaul` (`task-assignments.ts:302`), `FARM_CDL_EXEMPT_MILES = 150` (`:202`), `axleLimitLb` (`calibrated-livestock.ts:500`), `haulLoadGate` (`crop-haul.ts:59`) and `haulComplianceVerdict` (`scheduler/index.ts:403-496`) producing `PAYLOAD_EXCEEDED`/`GVW_BREACH`/`SPRING_FROST_AXLE_LIMIT`, fuel preflight (`registry-work-order-activation.ts:951-986`) with `FUEL_RESERVE_INSUFFICIENT`, `workerSkillFactor`, `CERT_EXAM_IDS` (cdl), `attemptCertification`, `hireWorker`, `hireMarketCandidate`, `trainWorker`, `TASK_KIND_SPECS`, `noShowProbFor`, `delegateWorkOrder`, `verifyTask`, `moraleBand`, `resignationRisk`, `workerPerformanceTier`, `coachWorker`, `warnWorker`, `setAutonomyPolicy`, `payrollPenaltyCents`, `workersCompPremiumCents`, all five tool registries, `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`.
 
+## Recently resolved / now-fixed (still fixed)
+
+- Unified farm+NPC elevator queue and idle cost consumed by a public logistics tool.
+- Haul compliance returns specific `GVW_BREACH`/`AXLE_FROST_LIMIT`/`PAYLOAD_EXCEEDED` codes.
+- Night recovery no longer blocked by ordinary day hours (still conditional on overtime/injury/night-work).
+- `labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority (documentation drift retained).
+- No per-diem ledger line exists (genuine absence, as the prompt expects).
 
 ## Verdict basis
 
-Technical support: **Partially functional/strong — CDL/exemption, payload/axle/GVW, unified queue and fuel reserve are enforced; conditional recovery and two-phase settlement remain.**. Economic result: **Not established — source-only; hired-haul kept separate from CONTRACTOR hauling.**. A source-only audit establishes defects and doc drift but cannot claim dispatcher success.
+Technical support: **Partially functional/strong** — CDL/exemption, payload/axle/GVW, unified queue and fuel reserve enforced; conditional recovery and two-phase settlement remain. Economic result: **Not established** — source-only; hired-haul kept separate from CONTRACTOR hauling. A source-only audit establishes defects and doc drift but cannot claim dispatcher success.

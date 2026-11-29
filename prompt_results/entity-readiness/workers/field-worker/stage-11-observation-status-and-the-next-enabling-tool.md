@@ -1,33 +1,37 @@
-# Stage 11 — Observation Status And The Next Enabling Tool
+# Stage 11 — Observation, status and the next enabling tool
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | `get_observation` once |
-| Reachable | PASS | reads reachable |
-| Executed | PASS | buildObservation runs |
-| Effective | PARTIAL | pending soil test not surfaced |
-| Observable/recoverable | PASS | crew ramp now surfaced |
-| Settled/durable | PASS | state persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify observation discloses field-worker role, skill, ramp day, fatigue, hours, wage, no-show risk, pending soil tests and blocked work. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| Observation exposes `readiness.crew[].rampDaysRemaining` via `crewPayRampProjection`; soil reads filter to available | `src/farmbench/engine/observe-alerts.ts:2201-2212; src/farmbench/engine/observe.ts:2694-2702; src/farmbench/tools/registry/observe.ts:718` | source-verified |
-| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Crew disclosure | `buildObservation` / readiness view (`observe.ts:3052`) | source-verified | role/skill/fatigue/hours |
+| Ramp day | `crewPayRampProjection` (`observe-alerts.ts:2201-2212`) | source-verified | `rampDaysRemaining` published (prior gap fixed) |
+| Soil reads | available tests filtered by `soilTestResultAvailable` | source-verified | pending latency not a distinct field (FW-06) |
+| Next enabling tool | `noticeEnablingTool` (`observe-alerts.ts`) | source-verified | train/clarify/rest/reassign/read matured test |
+| Gate-specific alerts | chore/work-order failures surfaced through observation | source-verified | exact gate named |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `get_observation` (src/farmbench/tools/registry/observe.ts). _[source-verified]_
-- **Observation / alert.** `readiness.crew[].rampDaysRemaining` now published (src/farmbench/engine/observe-alerts.ts:2201-2212; src/farmbench/engine/observe.ts:2694-2702) — prior ramp-day gap fixed; available soil tests filtered by `soilTestResultAvailable` (src/farmbench/tools/registry/observe.ts:718). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `get_observation`, `get_worker_exposure` |
+| Registration / availability | read-only observability tools |
+| Handler | handlers project persisted state |
+| Engine mutation | none |
+| Scheduler/Night caller | `runTick` refresh |
+| Persisted state / invariants | no mutation |
+| Observation / alert | ramp day visible; soil result hidden until available |
+| Ledger/NAV settlement | n/a for read-only tools |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Ramp day is now observable (recently fixed); pending soil-test latency remains a read-gate without a distinct pending field (FW-06).
+FW-06 (Medium, pending latency not distinct). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: observation shows a field hand's `rampDaysRemaining` and a blocked sub-skill task with `train_worker` named.
+- Negative: a matured soil test is readable; a pending one is not shown.
+- Probe status: **not run**.

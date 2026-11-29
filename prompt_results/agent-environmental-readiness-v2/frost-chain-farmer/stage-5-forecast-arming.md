@@ -1,23 +1,18 @@
 # Stage 5 — Forecast arming
 
-**Verdict: Functional same-day, not forecast-driven.**
+## What the agent needs
 
-## Design intent
+The agent must be able to arm protection ahead of a cold night, and the night advance must consume it correctly.
 
-`lat.md/weather.md#Field weather` expects the agent to arm protection ahead of a cold night.
+## What works
 
-## Traced caller chain
+- `armFrostProtection` (`water-operations.ts:272-319`) posts a bounded cost (`FROST_PROTECTION_COST_CENTS`), rejects duplicates (`ALREADY_CONTAINED`) and insufficient cash, and stores an arm record. `advanceWaterOpsNight` (`:322-364`) resolves due arms, reads `frostProtectionOutcome`, stamps a guarded survival factor and emits `FROST_PROTECTION_RESULT` notices. [source-verified]
+- Docs: `lat.md/land-water.md#Land, leases, and water#Water operations`, `lat.md/tool-catalog.md#Tool catalog#Field and animals`. [source-verified]
 
-`armFrostProtection` (`water-operations.ts:272-301`) sets `targetDay = clock.day`; `advanceWaterOpsNight` resolves against `dailyWeather(seed, clock.day).tMinC` (`:322-351`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] Persisted survival cannot be overwritten by a weaker guard.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Arming reads same-day `dailyWeather(seed, clock.day).tMinC` (`:218`) and targets the same day (`:301`); resolution reads same-day weather (`:343`).
+- **C-02 (High):** no forecast lead time. `armFrostProtection` reads `dailyWeather(seed, day).tMinC` and sets `targetDay = clock.day` (`water-operations.ts:218,301`); resolution reads the same-day weather (`:343`). The docstring says "for the following night", but the tool cannot arm ahead of a forecast cold night. [source-verified]
 
 ## How to fix
 
-- Accept `targetDay` and forecast `forecastMinC`, arm for the next night, resolve against the target night; keep the stronger-guard invariant.
+Accept `targetDay`/`forecastMinC`, arm for the next night, and resolve against the target night's weather; publish `armedForDay` in observation.

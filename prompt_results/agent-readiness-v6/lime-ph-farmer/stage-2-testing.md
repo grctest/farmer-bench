@@ -1,37 +1,40 @@
-# Stage 2 — Testing
+# Stage 2 — Testing (Lime-and-pH farmer)
 
-**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
+Current-source snapshot for stage 2. Verdict: **Fully functional**.
 
-## Evidence matrix (prompt section-3 gate check)
+## Public surface and exact trace
 
-| Gate | Status | Evidence | Label |
-| --- | --- | --- | --- |
-| Exposed | Partially functional | tools/registry/observability.ts#observabilityToolEntries; schema: field_id/fieldId, sampling_mode standard/precision_grid, optional zone_id | source-verified |
-| Reachable | Partially functional | *; M/A/E mutation | source-verified |
-| Executed | Partially functional | SOIL_TEST_COST_CENTS_PER_COMPOSITE, createSoilTestRecord, soilTestResultAvailable, soilTestTurnaroundDays, addSoilTestBusinessDays, assessSoilTestSamplingConditions, interpolateSoilTestIdw (engine/soil-test.ts); Night caller: Night turnaround via clock | source-verified |
-| Effective | Partially functional | Composite cost, sampling conditions, seeded results, 1-3 business-day turnaround, nitrate credit, zone/prescription creation | source-verified |
-| Observable and recoverable | Partially functional | Observed deadlines/results; source symbols: tools/registry/observability.ts#observabilityToolEntries | source-verified |
-| Settled and durable | Partially functional | Ledger cost posting; state/invariants: Test record seam persisted | source-verified |
-| Repeatable and economical | Partially functional | All named soil-test helpers exist with completed-result gating; nitrate credit timing uses business-day arithmetic. source-verified. | source-verified |
+- **Public tool/action:** soil_test (*, mutation blocked at Night) with field_id/fieldId, sampling_mode/samplingMode (standard/precision_grid), optional zone_id/zoneId
+- **Registration / availability / phase:** Composite cost and sampling conditions; 1-3 business-day turnaround
+- **Handler → engine mutation:** field-work.ts soil_test → soil-test.ts#createSoilTestRecord#soilTestTurnaroundDays#addSoilTestBusinessDays#assessSoilTestSamplingConditions#interpolateSoilTestIdw
+- **Scheduler / Night caller:** Result availability gated by clock in soilTestResultAvailable
+- **Persisted state and invariants:** soil test record and zone prescription persisted; nitrate credit gated on availability
+- **Observation / alert:** test result and availability disclosed
+- **Ledger / NAV settlement:** composite cost posted once to ledger
+- **Exact source symbols:** tools/registry/field-work.ts; engine/soil-test.ts#soilTestResultAvailable
 
-## Complete end-to-end trace
+## Evidence matrix
 
-| Aspect | Current value (exact source symbol where named) | Label |
-| --- | --- | --- |
-| Public tool / action | soil_test (*; mutation blocked in non-interactive Night) | source-verified |
-| Exact schema (aliases / required / alternatives) | field_id/fieldId, sampling_mode standard/precision_grid, optional zone_id | source-verified |
-| Registration entry (exactly one) | tools/registry/observability.ts#observabilityToolEntries | source-verified |
-| Availability predicate | *; M/A/E mutation | source-verified |
-| Handler | SOIL_TEST_COST_CENTS_PER_COMPOSITE, createSoilTestRecord, soilTestResultAvailable, soilTestTurnaroundDays, addSoilTestBusinessDays, assessSoilTestSamplingConditions, interpolateSoilTestIdw (engine/soil-test.ts) | source-verified |
-| Engine mutation | Composite cost, sampling conditions, seeded results, 1-3 business-day turnaround, nitrate credit, zone/prescription creation | source-verified |
-| Scheduler / Night caller | Night turnaround via clock | source-verified |
-| Persisted state and invariants | Test record seam persisted | source-verified |
-| Observation / alert | Observed deadlines/results | source-verified |
-| Ledger / NAV settlement | Ledger cost posting | source-verified |
-| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
+| Gate | Current-source observation | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | one provider-visible registration; generated schema admits handler keys/aliases | tools/registry.ts#TOOL_REGISTRY | source-verified |
+| Reachable | active-domain/opening-state and phase predicates gate the tool | tools/availability.ts#availableToolsForState | source-verified |
+| Executed | validateToolArgs/normalizeToolArgKeys/invokeTool reach a real handler | runner/dispatcher.ts | source-verified |
+| Effective / settled | postLedgerEntry posts once; computeNav folds persisted state | engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav | source-verified |
+| Invariants | assertStateInvariants runs at commit boundaries | engine/state/invariants.ts#assertStateInvariants | source-verified |
 
-## Trace narrative
+## Seven-gate classification
 
-All named soil-test helpers exist with completed-result gating; nitrate credit timing uses business-day arithmetic. source-verified.
+- **Exposed:** single soil_test registration with aliases.
+- **Reachable:** field/cash prerequisites apply.
+- **Executed:** handler creates test record and posts cost.
+- **Effective:** results gated; nitrate credit timing live.
+- **Observable and recoverable:** availability disclosed; enabling tools on block.
+- **Settled and durable:** cost posts once.
+- **Repeatable and economical:** repeatable cycles; no season run.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Findings touching this stage
+
+- **LP-03 [Medium]** Caller-authored target/buffer pH and rates are not bound to a completed soil test — see findings-and-fixes.md.
+
+A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.

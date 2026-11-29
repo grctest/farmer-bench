@@ -1,11 +1,15 @@
 # Stage 6 — Seasonal outcome
 
-Yield and marketing settlement must reflect the realized water regime, not just the forecast.
+Yield and marketing settlement must reflect realized water, not just the forecast.
 
-**Design intent:** `lat.md/crops.md#Yield and harvest` says harvested yield is `yieldPotentialPerAcre × cumulativeQuality` with stage-specific ET deficits; `lat.md/environmental-systems.md#Environmental readiness integration` requires effects to settle in a 365-day run.
+## What works
+Realized daily rain reaches soil water through `settleFieldWeatherAndSoil` and `updateSoilWithFlux` (`src/farmbench/engine/agronomy-field-weather.ts:266-272`), and settled yield uses `yieldPotentialPerAcre × cumulativeQuality` with stage-weighted ET deficits (`src/farmbench/engine/yield.ts`, `lat.md/crops.md#Yield and harvest`). Harvest creates graded lots (`harvest.ts#harvestToInventory`) and NAV is recomputed by `scoreFarmRun` (`lat.md/enterprise-economics`).
 
-**What works (source-verified):** `crop-completion.ts:947` calls `yieldPotential`; `etDeficitYieldFactor` (`yield.ts:293`) prices stage water deficits; `agronomy.ts:1444-1477` resolves water-stress crop/stage for the quality product; harvest creates priced lots through `harvestToInventory`. Realized daily rain from `dailyWeather` therefore reaches settled yield via soil water and ET deficit, not via the forecast.
+## What is broken or missing for an agent
+No tool attributes a settled yield difference to the realized rain regime versus the forecast; the agent sees the outcome but not a regime attribution. This is an observability gap rather than a broken settlement path.
 
-**Caveat (source-verified):** the settlement path is shared by all lenses; there is no rainfall-regime-specific settlement branch to inspect in isolation. Attribution of a yield difference to precipitation structure would need a controlled counterfactual (see F-4).
+## Fix
+Publish a bounded `regimeOutcomeAttribution` on the season summary, derived from realized season precipitation and the anchor gap already computed in `observe-views.ts:1613-1619`.
 
-**Verdict:** outcome is real and forecast-independent; attribution evidence is weak.
+## Evidence
+[S] source-verified; no golden/reference regeneration performed [A].

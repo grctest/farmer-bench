@@ -1,41 +1,33 @@
-# Stage 01 — Identity, catalog and zone creation (field zones (spatial sub-field truth))
+# Stage — Identity, catalog and zone creation — Field zones — Fully functional
 
-**Stage verdict:** Fully functional
-
-## Scope
-Verify the per-field zones state (1–6 zones with soil and yieldPotentialPct) is built and bounded on an existing FieldState.
-
-Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
-
-## Claim verification (current source)
-- `field-zones.ts#createFieldZones`/`#assertFieldZones` enforce `FIELD_ZONES_MIN=1`/`MAX=6` (27-30), `ZONE_YIELD_POTENTIAL_MIN=0`/`MAX=200` (32-34) and `ZONE_ACRES_TOLERANCE=0.01` (36,76-162) (source-verified).
-- `#buildFieldZonesFromSamples` (310)/`#buildFieldZonesFromPlan` (377) build zones from samples or a plan; `field-zones.ts:455-510` is the single writer for `zones`/`zoneSoils`/`zoneHistories` (source-verified).
-- Absent zone keys leave `standard` runs bit-identical: `zoneCropValues` returns null and `zonedRotationPenaltyFactor` returns 1 on zone-less fields (`zone-nav.ts:34-36`; `agronomy.ts:474-476`) (source-verified).
+Audited against current `src/` for entity `the field’s zones`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
-| Claim | Source symbol | Evidence class | Status |
+
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Bounds + single-writer commit | engine/field-zones.ts#assertFieldZones:76-162; #buildFieldZonesFromSamples:310; :455-510 | source-verified | yes |
-| Standard bit-identity | engine/realism/zone-nav.ts:34; engine/agronomy.ts:474 | source-verified | yes |
+| createFieldZones/assertFieldZones bounds 1–6, 0–200, 0.01 | SV | `field-zones.ts#assertFieldZones` | PASS |
+| Zones built from samples or a plan on FieldState | SV | `field-zones.ts:314,381,484-490` | PASS |
+| get_field_status + realism_v1 zone readers expose zones | SV | `observability.ts:441; describeFieldZones:532` | PASS |
+| Standard absent-zone keys bit-identical | SV | `realism/contracts.md; zone-nav.ts null on zone-less` | PASS |
 
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage-specific path: Verify the per-field zones state (1–6 zones with soil and yieldPotentialPct) is built and bounded on an existing FieldState.
+- **Tool**: `get_zones` read via describeFieldZones; zone commit action in registry-work-order-zones.ts.
+- **Schema**: Exactly one of samples/plan, maxZones, zone acres/yieldPotentialPct admitted.
+- **Availability**: realism_v1 only; standard fields have no zone keys and are byte-identical.
+- **Handler**: Zone commit builds, asserts and cross-checks with the reader before mutating.
+- **Mutation**: Invalid input throws before state change — non-destructive.
+- **Night**: Zone stands processed in crop-zone-commit.ts.
+- **State**: zones/zoneSoils/zoneHistories persist on FieldState.
+- **Observation**: describeFieldZones returns zoneCount, yieldFactor, scalars, sharePct.
+- **Ledger**: None at creation; zone value enters NAV at settlement.
 
-## Gate assessment
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | source-verified current handler/engine/Night path |
-| Reachable | PASS | source-verified current handler/engine/Night path |
-| Executed | PASS | source-verified current handler/engine/Night path |
-| Effective | PASS | source-verified current handler/engine/Night path |
-| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
-| Settled/durable | PASS | source-verified current handler/engine/Night path |
-| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+## Open findings for this stage
 
-## Linked findings
-- None.
+- `L-01` (see `findings-and-fixes.md`)
 
-## Conclusion
-field zones (spatial sub-field truth): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.
+## Regression scenarios
+
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

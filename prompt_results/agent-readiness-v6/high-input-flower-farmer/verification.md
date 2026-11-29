@@ -1,28 +1,24 @@
-# Verification — high-input premium flower farmer audit (current-source re-run, 2026-11-28)
+# Verification — The high-input premium flower farmer
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
 
-## Done
+## Method
 
-Direct reads of designated `lat.md/*.md` and root `README.md`/`CHANGELOG.md` (**source-verified** / **committed-artifact**); source symbol searches for all prompt section-4 symbols: `TOOL_REGISTRY`, `TRANSPLANT_CROPS`, `useTransplantBatch`, `buildProtectedStructure`, `advanceProtectedNight`, `protectedYieldFactor`, `frostBufferC`, `enableGreenhouseClimate`, `advanceGreenhouseNight`, `greenhouseDiseaseFactor`, `maybeActivateCropWorkOrder`, `runScheduler`, `requiredHivesPerAcre`, `pollinationFactor`, `apiaryBloomActive`, `bloomSprayHiveRisk`, `POLLINATION_EFFECT_SENSITIVITY`, `buildPostharvestLine`, `processHarvestLot`, `marketChannelsToolEntries`, `specialtyMarketToolEntries`, `settledLotPriceCents`, `settleDueCollections`, `buyerStandingBlock`, `scoreFarmRun`, `detailedNavSync`, `assertGreenhouseState`, `assertHistoryAndGradedLots` — all **source-verified**. Catalog reads for market channels and flower crops — **committed-artifact**.
+Read the current `lat.md/` map, `README.md`, `CHANGELOG.md` source-first, then re-derived claims directly from `src/farmbench/` by following `TOOL_REGISTRY` → visibility/schema → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Searched for callers of every named helper; a helper/constant/state field without a live caller is not counted as an implemented loop. Every prior finding was re-checked against current source.
 
-## Not done
+## Claims re-verified this run
 
-No `bun test`, check chain, CLI/scripted driver, fixed-seed probe (no authorization), or live provider. Runtime claims **not runtime-probed**; no runtime success asserted. No files outside the eight assigned folders modified.
-
-## Evidence-class legend
-
-**source-verified** = current `src/`/`lat.md/` read on 2026-11-28; **committed-artifact** = checked-in catalog/CHANGELOG; **runtime-probed** = unused; **historical** = prior report used as a lead only.
-
-## Finding-status changes versus prior audit
-
-| Prior finding | Status now | Evidence |
+| Prior claim | Current source | Result |
 |---|---|---|
-| HI-04 flowers absent from `TRANSPLANT_CROPS` | **FIXED** — both flower ids present | source-verified |
-| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` at `market-channels.ts:359` | source-verified |
-| Prompt premise "no flower enterprise" | **superseded** | source-verified / committed-artifact |
-| AUD-02 flowering heat no flower branch | still open | source-verified |
-| HI-05 no flower pollination contract | still open | source-verified |
-| HI-06 no cull outlet (new) | open | source-verified |
+| no flower pollination seam (HI-05) | `bees.ts:514-546,554`; `agronomy-field-weather.ts:8` | **fixed** (flower sensitivities live) |
+| no cull outlet (HI-06) | `markets.json:108-122`, `direct-channels.ts:76` | **fixed** |
+| no flower transplants (HI-04) | `engine/transplants.ts` | **fixed** |
+| buyer standing missing (AUD-03) | `market-channels.ts:359` | **fixed** |
+| heat rule ignores flowers (AUD-02) | `crop-zones.ts:1343-1377`, `timing-curves.ts:595-653` | **reproduces** |
+| no premium enterprise (AUD-01) | `schemas.ts:68`, `specialty-contracts.ts:933-966`, `infrastructure-assets.ts:246` | premise stale |
 
-`lat check` not run: no `lat.md/` changes made by this audit.
+## Limits
+
+- No runtime probe/authorization: no dispatcher success, payback, or seed-1 profitability is claimed. `bun test`, full check chain, and live providers not run, per prompt.
+- Committed artifacts (`markets.json`, `infrastructure-assets.ts` registrations, `CHANGELOG.md`) are dated corroboration only.
+- Technical support **partial** (AUD-02 open). Economic viability/payback **not verifiable** from source and reported separately.

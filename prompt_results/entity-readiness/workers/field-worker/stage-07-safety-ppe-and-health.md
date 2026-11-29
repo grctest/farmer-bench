@@ -1,35 +1,37 @@
-# Stage 7 — Safety Ppe And Health
+# Stage 7 — Safety, PPE and health
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | `rest_worker`/injury tools once |
-| Reachable | PASS | injured gated out |
-| Executed | PASS | rollInjury real |
-| Effective | PARTIAL | no field PPE-specific gate |
-| Observable/recoverable | PASS | injury notice specific |
-| Settled/durable | PASS | injury days persist |
-| Repeatable/economical | PARTIAL | guard paths unprobed |
+Scope: verify injury removes the field worker, queued work remains recoverable, and nightly recovery applies only to survivors. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `workerAvailable` gates employed/injury/fatigue<90/hours<=shift*1.5 | `src/farmbench/engine/labor.ts:270-277` | source-verified |
-| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
-| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Injury roll | private `rollInjury` (`labor-system.ts:184`, live caller near `:941`) | source-verified | sets `WorkerState.injury` |
+| Availability gate | `workerAvailable` (`labor.ts:418-425`) | source-verified | injured hand dropped |
+| Fatigue interaction | `fatigueGainForHours` (`labor.ts:136-141`), injury hazard | source-verified | fatigue feeds risk |
+| Recovery | Night pass (`labor-system.ts:1015-1044`) | source-verified | 12 on survivors; injured/night-exposed handled separately |
+| Field PPE | no field-specific PPE gate beyond generic safety systems | source-verified | generic compliance notices apply |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `rest_worker` (src/farmbench/tools/registry/labor.ts:775), `schedule_safety_inspection` (src/farmbench/tools/registry/labor.ts:2083). _[source-verified]_
-- **Handler.** `rollInjury` (src/farmbench/engine/labor-system.ts:184+) and `workerAvailable` injury gate (src/farmbench/engine/labor.ts:270). _[source-verified]_
-- **Night caller.** Injury days decrement and recovery only for survivors (src/farmbench/engine/labor-system.ts:845-871,1015+). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `rest_worker`, `schedule_safety_inspection` |
+| Registration / availability | labor registries; injury seeded at Night |
+| Handler | Night injury roll → persisted seam |
+| Engine mutation | scheduler gate fails closed on injury |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | injury notice specific; recovery named |
+| Ledger/NAV settlement | comp claim posted when covered |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Injury and availability gating are live; field work has no dedicated PPE gate beyond generic safety systems.
+FW-04 (conditional recovery). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: seeded injury sets `WorkerState.injury` and drops the hand from `workerAvailable`.
+- Negative: safe draw applies no injury; injured hand's queued work stays recoverable.
+- Probe status: **not run**.

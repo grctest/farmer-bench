@@ -1,13 +1,18 @@
-# Stage 3 — Nectar desiccation (drought-heat at bloom)
+# Stage 3 — Nectar desiccation (drought-heat-at-bloom farmer)
 
-**Intent.** A dry regime should cut honey gain toward zero by desiccating nectar/forage (`lat.md/livestock.md#Apiary`, `lat.md/weather.md#Climate regimes`).
+**Purpose.** Does a dry regime cut honey gain to near zero?
 
-**Source-verified chain [S].** `bees.ts#createApiarySystem:908-918` derives `droughtSeverity` (event 0.8 / drought regime 0.6 / ≥14-day dry streak ≤0.7) and passes it to `apiary-quality.ts#forageIndex:358` at both tick (`bees.ts:1090-1098`) and settlement (`bees.ts:1510-1518`). `forageIndex` multiplies by `droughtDesiccationFactor` (`:395`).
+## What works
 
-**Runtime probe [R].** Clean forage 1.0 → severity 0.8 gives 0.44, 0.6 gives 0.58, 1.0 gives 0.30 (`apiary-quality.ts:102-105` floor 0.3). Forage scale at settlement is floored at 0.4 (`bees.ts:1518`).
+`createApiarySystem` computes `droughtSeverity` from an active `drought` event (0.8), a `drought` climate regime (0.6), or a 14-day dry streak (`min(0.7, dryStreakDays/30)`), else 0 (`bees.ts:913-923`). It passes that severity into `forageIndex` at both the daily tick (`:1095-1103`) and pollination settlement (`:1522-1530`). `forageIndex` multiplies by `droughtDesiccationFactor(severity)` (`apiary-quality.ts:395,102-105`), which reduces the flight/nectar score, and the score multiplies `nectarFlow`/`forageWeather` in `updateColony` (`bees.ts:330-343,1112-1128`). Observation advisories publish a 0.5 drought severity to `forageIndex` (`observe-views.ts:2083`). `source-verified` + `runtime-probed`.
 
-**Findings.**
-- **Medium (F34-04) [S]/[R]** — desiccation floors at ~0.44 of clean nectar for the strongest event severity, not near zero. **Fix:** lower the floor / raise effective severity and assert the intended minimum in a test.
-- **Medium (F34-05) [S]** — advisory `manage_bees action:forage` (`registry-livestock-bees-actions.ts:1513`) calls `forageIndex` without `droughtSeverity`, so the agent's pre-harvest reading disagrees with settlement. **Fix:** share one `forageIndexForState` helper across advisory, tick and settlement.
+## What is broken / missing
 
-**Resolved (verified):** drought reaches apiary honey gain and pollination settlement, not just crop yield — confirmed live at `bees.ts:1090`/`:1510`.
+**OPEN F34-04 (MEDIUM) — desiccation floors well above zero.** `droughtDesiccationFactor` is `max(0.3, 1 - 0.7*severity)`. Runtime probe: severity 0.8 → 0.44, 0.6 → 0.58, 1.0 → 0.30. So even a maximal drought leaves ~30% of nectar flow; the prompt's "cut honey gain to near zero" expectation is not met. `runtime-probed`.
+
+**OPEN F34-05 (MEDIUM) — advisory forage omits drought severity.** `manageBeesForage` (`registry-livestock-bees-actions.ts:1460-1541`) builds weather and passes `smokeIndex` into `forageIndex` (`:1512-1521`) but never passes `droughtSeverity`, even though `droughtSeverityForState` exists (`engine/water-rights.ts:294`) and the advisory `forageIndex` disagrees with the tick/settlement value under drought. `source-verified`.
+
+## How to fix
+
+- Calibrate the drought floor against `CALIBRATED_EXTREMES#severe_drought` (0.4–0.6 yield loss band): either lower the 0.30 floor or map regime severity to that band, and assert the intended minimum in a test.
+- Add one shared `forageIndexForState(state, extra)` helper used by the tick, settlement and `manageBeesForage`, so drought (and smoke) cannot be omitted from any path.

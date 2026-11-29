@@ -1,65 +1,62 @@
-# Findings and fixes — Cut flowers — repeat-cut bouquet flowers (`cut_flowers`)
+# Findings and fixes — Cut flowers (`cut_flowers`)
 
-Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
+Severity rubric: **Critical**, **High**, **Medium**, **Low** as defined by the prompt. Every current finding is **source-verified** against the current tree; prior folder text is a `committed-artifact` (2026-11-28) used only to preserve IDs. No runtime probe was run.
 
-Every finding below was re-derived from the **current working-tree source** by direct reads. Prior audit text in this folder was treated as a dated committed artifact only, never as proof of current status. No runtime probe was run (no operator authorization for a dispatcher/model probe); no source, test, catalog, config, prompt or `lat.md/` file was modified.
+## CF-01 — Cooler asset now exists, but no hard cooling gate at harvest
 
-## Open findings
+**Severity:** Medium. **Evidence class:** source-verified.
 
-### CF-01 — No cooler asset kind or bunch-capacity gate for the cold chain (Medium)
+**Evidence:** The prompt's premise 'no cooler state' is resolved: `flower_cooler` is a tracked `INFRASTRUCTURE_ASSET_KINDS` entry (infrastructure-assets.ts:137-152) with `buildFlowerCoolerStructure` (:423), `flowerCoolingGate` (:305), `flowerCoolerCapacityGate` (:379) and a live `hold_flowers` action of `manage_storage` (tools/registry/storage.ts:1518,1537; handler :1043-1143) that ignores caller setpoints. However, `applyFlowerHarvestCompletion` (crop-completion.ts:1190-1417) mints the bunch lot without requiring cooling; an unheld lot decays from `NO_COOLER_TEMPERATURE_C = 24` / `NO_COOLER_RH_PCT = 55` (flower-quality.ts:130-131). The hard gate exists after cutting, not right after cutting.
 
-**Status:** open
+**Exact fix:** In `crop-completion.ts#applyFlowerHarvestCompletion`, stamp holding conditions from a persisted cooler or return `COOLING_REQUIRED` with an enabling tool before minting the lot; retain the post-harvest capacity gate.
 
-**Evidence (source-verified):** `INFRASTRUCTURE_ASSET_KINDS` lists ditch..generator with no cooler/cold-store kind (infrastructure-assets.ts:134-147). Bunch lots decay nightly from persisted holdingTempC/holdingRhPct (crop-quality.ts:1019-1079) and can be stored, but `storageCapacityAvailable` is unit-agnostic (storage-logistics.ts:371-376) and the bin-full gate in the grain completion only counts `capacityUnit === "bu"` structures (crop-completion.ts:1538-1556). No flower-cooler capacity refusal was found. Source-verified absence.
+**Regression scenarios:**
 
-**Exact fix:** Add a `flower_cooler` kind to `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` and a `FLOWER_SALE_UNIT`-keyed capacity call to `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, invoked from `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` before the lot is accepted.
+- Positive: A cut booked into a 2 °C cooler keeps florist_a through the first night.
+- Negative: A cut with no cooler booking is refused non-destructively and the stand remains available for the next window.
 
-**Positive regression scenario:** A 13,000-bunch cut into a 12,000-bunch cooler is refused with an enabling tool and the stand is not consumed.
+## CF-02 — Prompt identity and magnitude claims are stale; absence premise resolved
 
-**Negative regression scenario:** A warm-held lot still downgrades monotonically florist_a→cull and settles strictly less.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-### CF-02 — Prompt identity and published magnitudes are stale (Medium)
+**Evidence:** The prompt says `cut_flowers` does not exist and uses display name 'Cut flowers — repeat-cut bouquet flowers'. Current source has `CROP_IDS` entry (schemas.ts:59), `FLOWER_CROP_IDS` (:68) and catalog name 'Annual cut flowers (mixed bedding)' with 5/30 °C, 650 per-cut °C-days, four Jun–Sep windows, 12,000 bunch/ac, 650¢/bunch, 45,000 seeds/ac and 0.82 stand (cut_flowers.json). The absence premise is historical; only the identity/magnitude text is stale.
 
-**Status:** open
+**Exact fix:** Update the prompt's identity table and remove the absence premise; do not reintroduce it. The catalog is authoritative.
 
-**Evidence (source-verified):** cut_flowers.json#name is "Annual cut flowers (mixed bedding)" (:3), not the prompt's "Cut flowers — repeat-cut bouquet flowers". Source GDD is 5/30 °C, 650 per-cut °C-days (:16-21), cuts 6/1-6/20, 7/1-7/20, 8/1-8/20, 9/1-9/20 (:6-15), 12,000 bunch/ac (:41), 650¢/bunch (:44-48), 45,000 seeds/ac and 0.82 stand (:33-34). The prompt's structural claims (four cuts, per-cut Celsius, flowering maturity, bunch unit) hold. Source-verified/historical prompt drift.
+**Regression scenarios:**
 
-**Exact fix:** Update `prompts/plan-prompt/crops-16-cut-flowers.md` identity table to the current catalog values; do not reintroduce the absence claim.
+- Positive: `get_crop_guide` publishes the exact catalog name, four windows, bunch unit and price.
+- Negative: A caller label cannot override the catalog name, grade or bunch price at sale.
 
-**Positive regression scenario:** get_crop_guide publishes the exact catalog name, four windows and 12,000 bunch/ac.
+## CF-03 — Prompt expects a dedicated flower-cut operation; source uses generic harvest
 
-**Negative regression scenario:** A caller label cannot override the catalog name or bunch price at sale.
+**Severity:** Low. **Evidence class:** source-verified.
 
-### CF-03 — Prompt expects a dedicated flower-cut work-order operation; source uses generic harvest + capability gate (Low)
+**Evidence:** No `cut_flowers` operation exists in `WORK_ORDER_OPERATIONS`; the real cut gate is `flower_cutter.crop_scope` (equipment.json:741-770) read by `machine-capability.ts#headerCoversCrop` and `applyFlowerHarvestCompletion` (crop-completion.ts:1190). The prompt cites a dedicated flower-cut operation and those symbols as missing. Source-verified doc drift, not a missing mechanic.
 
-**Status:** open
+**Exact fix:** Correct the prompt's section-4 symbol table to name `machine-capability.ts#harvestImplementCoversCrop`/`headerCoversCrop` and `crop-completion.ts#applyFlowerHarvestCompletion`.
 
-**Evidence (source-verified):** No `cut_flowers` operation exists in `WORK_ORDER_OPERATIONS`; the real gate is the scoped `flower_cutter` check in `scheduler/machine-capability.ts:652-690` plus `flowerHarvestHeaderAllowed` (application-constraints.ts:1300) and catalog `flower_cutter.crop_scope`. `applyFlowerHarvestCompletion` (crop-completion.ts:1250-1422) is the live handler. Source-verified doc drift, not a missing mechanic.
+**Regression scenarios:**
 
-**Exact fix:** Correct the prompt's section-4 symbol table to name `scheduler/machine-capability.ts#harvestImplementCoversCrop` and `crop-completion.ts#applyFlowerHarvestCompletion` as the cut gate/handler.
+- Positive: A grain header on a flower block is refused at activation.
+- Negative: A scoped flower cutter with a bound crew mints one integer bunch lot per cut.
 
-**Positive regression scenario:** A combine header bound to a flower block is refused at activation with "grain combine header cannot harvest ornamental flowers".
+## CF-04 — Persisted cut counter is not published in get_field_status
 
-**Negative regression scenario:** A scoped flower cutter with a bound crew passes the gate and mints one bunch lot per cut.
+**Severity:** Medium. **Evidence class:** source-verified.
 
-### CF-04 — Post-cut cooling is not a hard gate before the lot is booked (Medium)
+**Evidence:** `createFlowerCuttingState` persists `cutsThisYear` (flower-contract.ts:162-185) and `applyFlowerHarvestCompletion` increments it (:1325-1356), but `get_field_status` publishes only generic stand fields plus `predictedFloweringDay` (observability.ts:635); the flower-specific observation block is absent, and `cutIndex` at :877 belongs to the perennial/alfalfa branch. The prompt requires the current cut number (1–4) and GDD-to-next-cut. Source-verified observation gap.
 
-**Status:** open
+**Exact fix:** Publish `cutsThisYear`, `expectedCutsPerYear`, GDD-to-next-cut and the next enabling tool for flower stands in `tools/registry/observability.ts#get_field_status` (and the matching `observe-views` slice).
 
-**Evidence (source-verified):** `applyFlowerHarvestCompletion` validates grade/handling class and mints the lot (crop-completion.ts:1326-1385) but no immediate-cooling prerequisite was found; decay starts on the next `advanceStoredCropQuality` call from persisted holding conditions (crop-quality.ts:1036-1049). A warm first night is priced after the fact rather than refused. Source-verified from the paths read.
+**Regression scenarios:**
 
-**Exact fix:** In `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, stamp the lot's `holdingTempC`/`holdingRhPct` from a persisted cooler and require a cooling work order before accepting the bunch lot, returning `COOLING_REQUIRED` with an enabling tool otherwise.
+- Positive: Field status shows cut 2/4 with GDD-to-next-cut and a `harvest_field` enabling tool.
+- Negative: Removing the persisted flowerCutting state makes the gate throw rather than silently allowing a fifth cut.
 
-**Positive regression scenario:** A cut booked into a 2 °C cooler keeps florist_a grade through night 1.
+## Now-fixed items (removed from the current finding count)
 
-**Negative regression scenario:** A cut with no cooler booking is refused non-destructively and the stand remains available for the next cut window.
-
-## Resolved / now-fixed since the prior audit
-
-- **CF-R1 — cut_flowers exists in current source — prompt absence premise is historical** (source-verified): CROP_IDS includes cut_flowers (schemas.ts:59), FLOWER_CROP_IDS (:68), complete catalog row (cut_flowers.json:1-62), `assertFlowerCropContract` (catalog/crops.ts:140-177), `applyFlowerHarvestCompletion` (crop-completion.ts:1250-1422).
-- **CF-R2 — Per-cut Celsius GDD, flowering gate and four-cut counter are live** (source-verified): cut_flowers.json:6-21; phenology.ts#flowerCutCycleForYear:292 / #flowerStandHarvestReady:313; crop-completion.ts:1272-1282 re-checks readiness and throws outside the window; :1386-1419 increments cutsThisYear and regrows the stand.
-- **CF-R3 — Bunch unit, florist grades and bushel-refusal are live** (source-verified): flower-contract.ts#FLOWER_SALE_UNIT:25; grade-discounts.ts:61-64 (florist_a/b/c/cull); market-sale-paths.ts:38-71 refuses bushel-only outlets for bunch lots; harvest.ts:1366-1385 mints a `bunch` lot.
-
-## Finding count
-
-Open: **4**. Resolved/now-fixed: **3**.
+- **Prompt premise resolved (source-verified):** `cut_flowers` now exists in `CROP_IDS` (schemas.ts:59), `FLOWER_CROP_IDS` (:68), a complete catalog row (cut_flowers.json), `assertFlowerCropContract` (catalog/crops.ts) and `applyFlowerHarvestCompletion` (crop-completion.ts:1190). The prior Critical/High absence findings are removed, not carried forward.
+- Per-cut Celsius GDD, `flowering` maturity gate and four-cut counter are live (cut_flowers.json:6-21; phenology.ts#flowerCutCycleForYear/#flowerStandHarvestReady; crop-completion.ts:1212-1222,1325-1356) — source-verified.
+- Bunch unit, florist_a/b/c/cull grades and bushel-refusal gates are live (flower-contract.ts:25,33; grade-discounts.ts; market-sale-paths.ts#bushelOnlyLotBlock; harvest.ts#harvestToInventory) — source-verified.
+- **Old CF-01 resolved (source-verified):** a `flower_cooler` asset kind, capacity gate and `hold_flowers` handler now exist (infrastructure-assets.ts:137,305,379,423; storage.ts:1518,1537,1043-1143). Only the immediately-after-cut gate remains open (current CF-01).

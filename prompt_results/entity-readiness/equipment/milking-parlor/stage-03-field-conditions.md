@@ -1,33 +1,21 @@
-# Stage 3 — Best and worst field conditions (milking parlor)
+# Stage 03 — Best and worst conditions — Milking parlor
 
-All applicable gates were located in current source for this stage.
+**Stage verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Conditions | source-verified | `weatherWearMultiplier` (`:152-175`) mud 2.5/frozen 1.6/forced 1.5; herd health and weather observable before collect. |
+| `wearPoints = min(5, h × wearFactor × 0.1 × weatherWearMultiplier)` per milking | `machinery.ts#applyMachineWear:232`; `registry-livestock.ts:1485-1491` | source-verified |
+| Mud ×2.5 / frozen ×1.6 / forced ×1.5 | `machinery.ts#weatherWearMultiplier:152` | source-verified |
+| Herd health/weather/parlor state observable before committing | `buildObservation` herd + `infrastructure.machines` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-None.
-
-## Stage verdict
-
-**Fully functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** milk collect with traffic override.
+- **Registration/availability:** shared gates, weather/herd state disclosed.
+- **Handler:** `milkingWeather` computed; `wearFactor` freezing ? 2 : 0.5 (`registry-livestock.ts:1486-1490`).
+- **Engine mutation:** `applyMachineWear` writes condition/liner hours; hazard roll may set `outOfService`.
+- **Scheduler/Night:** wear posted at collect; nightly exposure.
+- **Persisted state/invariants:** `linerHours`/condition persist.
+- **Observation/alert:** herd/weather/parlor state observable; forced milking is a chosen consequence.
+- **Ledger/NAV:** wear→`repairs`/`cash`.
+- **Evidence class:** source-verified.

@@ -1,31 +1,29 @@
-# Stage 01 — Identity and acquisition
+# Identity, catalog and discovery — Irrigation window, stage weights and energy — current-source re-audit
 
-**Gate bottom line:** PASS with an acres-pricing partial
-
-a stage-weighted mm decision becomes litres, kWh and cents, changes persisted field water and is priced once at the catalog tariff.
-
-## Trace
-
-- **Exposed** — `get_water_status` (`tools/registry/water.ts:103`) and `buy_water_right` (`:208`) are the single water registrations; `buy_water_right` aliases are declared in `tools/registry.ts#TOOL_REGISTRY`.
-- **Reachable** — `waterSourceById` (`catalog/water.ts:41`) resolves only the two catalog rows in `catalog/data/water/water.json` (`domestic_well`, `river_surface_right`); missing field or source returns typed `UNKNOWN_FIELD` / `UNKNOWN_SOURCE`.
-- **Executed** — `acquireWaterRight` (`engine/water-rights.ts:209`) writes `WR-<fieldId>` via `permitId` and `WELL-<fieldId>` via `wellId`, with `expiresYearIndex = yearIndex + Math.max(1, years)` (`:236`) and entitlement acres taken from `field.acres` (`:232`).
-- **Effective** — `get_water_status` publishes rights, `remainingLitres`, `capacityLpm`, tariff and window advice from persisted state (`water.ts:164-194`).
-- **Observable** — Per-source `availabilityFactor`, `reliableFlowLpm`, drought-adjusted capacity and a `recommended` flag are returned with each status read (`water.ts:144-163`).
-- **Settled** — The purchase posts one `land`/`cash` ledger pair and debits cash once (`water.ts:344-361`); a same-id re-buy replaces rather than duplicates the right and well (`water-rights.ts:249-256`).
-- **Repeatable** — Helper callers were confirmed by grep; no dispatcher season was run. The paid-acres/entitlement mismatch is WF-01.
+**Stage bottom line: PASS.** Entity: irrigation scheduling (window advice, stage weights, volume, energy). Findings carried into this stage: none.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Gate | Coverage in this stage | Exact source symbols cited | Evidence class |
 |---|---|---|---|
-| Right id and expiry are dated state | `water-rights.ts#acquireWaterRight:229-256` | source-verified | PASS |
-| Catalog carries only two water sources | `catalog/data/water/water.json` | source-verified | PASS |
-| Status reads persisted state | `water.ts#get_water_status:164-194` | source-verified | PASS |
-| Paid acres can understate a full-field right | `water.ts:229,251-255 vs water-rights.ts:232` | source-verified | FAIL — WF-01 |
+| Exposed | covered by trace fact 1 | catalog/data/water/water.json:3-26 | source-verified (structure) |
+| Reachable | covered by trace fact 2 | catalog/water.ts#loadWaterCatalog:10, #parseWaterCatalog:17, :23-31, #waterSourceById:41 | source-verified (structure) |
+| Executed | covered by trace fact 3 | waterSourceReliableFlowLpm:49, waterSourceDroughtAvailability:63, waterSourceDailyCapacityLpm:101 | source-verified (structure) |
+| Effective | covered by trace fact 4 | tools/registry/water.ts:103-201, :144-163 | source-verified (structure) |
+| Observable / recoverable | covered by trace fact 5 | selectWaterSource:118-151 | source-verified (structure) |
+| Settled / durable | structural facts only; runtime not re-probed | selectWaterSource:118-151 | source-verified (structure) |
+| Repeatable / economical | structural facts only; runtime not re-probed | selectWaterSource:118-151 | source-verified (structure) |
 
-## Findings raised in this stage
+Matrix cells reference numbered facts in the complete trace below; every material claim is labelled there.
 
-- **WF-01 (High)** — caller-paid acres can price a full-field entitlement at a discount. See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.
+1. Catalog rows `domestic_well` and `river_surface_right` in `catalog/data/water/water.json:3-26` carry the published flow, limit, kWh/ML, tariff and reliability.
+2. `catalog/water.ts#loadWaterCatalog:10` parses through `validateCatalogValue`; `#parseWaterCatalog:17` rejects duplicate ids (`:23-31`); `#waterSourceById:41` resolves a source.
+3. `waterSourceReliableFlowLpm:49` clamps the reliability factor to 0..1 and multiplies by `max_flow_lpm`; `waterSourceDroughtAvailability:63` applies well/reclaimed/surface cuts; `waterSourceDailyCapacityLpm:101` rounds to whole L/min on the 1,440 min/day convention.
+4. `get_water_status` (`tools/registry/water.ts:103-201`) publishes every catalog source with `availabilityFactor`, `reliableFlowLpm`, `capacityLpm` and `costCentsPerMl` (`:144-163`).
+5. `selectWaterSource:118-151` filters on annual limit ≥ required and availability > 0, then sorts cost → reliability desc → canonical id; no hidden input is accepted by the tool.
+
+## Verdict for this stage
+
+PASS. Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.

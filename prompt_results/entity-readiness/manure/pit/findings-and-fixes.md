@@ -1,24 +1,40 @@
 # Findings and fixes — manure pit (`pit`)
-Ranking: Critical 0, High 0, Medium 1, Low 0.
-Every finding is **source-verified** against current `src/`; none is runtime-probed. No source, test, catalog, config or `lat.md/` file was modified.
 
-## Now-fixed items (dated findings resolved by current source)
-### FIXED — advanceManureStorageNight is live and the "dead helper" guardrail is stale
-- **Evidence (source-verified):** `advanceManureStorageNight` is imported and called in `finance-system.ts:53,147` and moves the pit balance nightly; `manureStorageSafe` is live via `tools/registry/manure.ts:595` and `manureReconciliation` has multiple live callers. The dated "advisory-only/dead" premise is resolved (dual authority is the residual F-09).
-- **Classification:** source-verified. No source fix required; dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Pit constants and compliance deadlines are live
-- **Evidence (source-verified):** `MANURE_STORAGE_KINDS.pit.overflowFineCents=12_000` (`manure-storage.ts:85`), `MANURE_PROVISIONAL_CENTS_PER_KG=1.2` (570, pit 275), `MAX_MANURE_FACILITIES=12` (101), `COMPOST_TURNS_REQUIRED=3`/`CURE_DAYS=60`/`FINISHED_SHARE=0.55` (94-96), `MMP_ANIMAL_UNIT_THRESHOLD=500`/`MMP_INITIAL_FILING_FEE_CENTS=25_000` (`manure-management.ts:12,14`).
-- **Classification:** source-verified. No source fix required; dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Application setbacks and winter-spread gates are live
-- **Evidence (source-verified):** `manure-application.ts#MANURE_SETBACK_M` (560) with water/well 30 m and house 90 m and `#manureSetbackCheck` (612-673); `#manureWinterSpreadAssessment` and `soil-amendments.ts#applySoilAmendment` are live. Dated "report-only spread" claims are resolved.
-- **Classification:** source-verified. No source fix required; dated packs must be regenerated, not re-graded as open defects.
+Ranking: Critical 0, High 0, Medium 1, Low 2. Source-only; every finding **source-verified**; none runtime-probed. No source, test, catalog, config or `lat.md/` file modified.
 
 ## Open findings
-### F-09 — Nightly manure fill reads the reconciliation helper rather than dailyManureKg; two helpers are in fact live [Medium]
-- **Evidence (source-verified):** `manure-storage.ts#advanceManureStorageNight` (450-472, live via `finance-system.ts:147`) fills each facility from `manureReconciliation(state).fillKg / facilityCount` (461), not `dailyManureKg` (419, used by the status read at `tools/registry/manure-storage.ts:78`). Contrary to the prompt guardrail, both `waste-system.ts#manureStorageSafe` (live at `tools/registry/manure.ts:595`) and `#manureReconciliation` have production callers. The residual issue is a dual authority for generation and display.
-- **Exact fix:** Make `herdManureKg` the single generation authority used by both the Night fill and the status read, documenting `dailyManureKg` as a display projection, or consolidate the two helpers.
-- **Symbol targets:** engine/manure-storage.ts#advanceManureStorageNight/#dailyManureKg/#herdManureKg; engine/waste-system.ts#manureStorageSafe; engine/finance-system.ts
-- **Positive regression scenario:** The nightly mass added equals the status readout's daily generation times the number of days, and a second Night pass does not double-fill.
-- **Negative regression scenario:** With no herd and no haul the fill is zero and the facility balance is unchanged; an overflow posts one fine and one notice.
+
+### M-04 — No field-scout read of facility fill/days-to-full [Medium]
+
+- **Evidence (source-verified):** A caller search of `tools/registry/` finds `manureStorage`/`daysToFull` only in `tools/registry/manure-storage.ts` and `tools/registry/manure.ts`; no `scout*` tool reads `extendedSystems.manureStorage`. The sole facility read is `manage_manure action:status` (`manure-storage.ts:71-115`, publishing `fillFraction`, `freeboardKg`, `daysToFull`, `mmpCadence`, alerts). Ag/manure alerts surface through `observe-views.ts` (`manureAlerts`), so the gap is the field-scout path, not observation as a whole.
+- **Exact fix:** Add facility fill and days-to-full to `scout_field` with an `enablingTool: manage_manure`, or document `manage_manure action:status` as the sole facility read in `lat.md/environmental-systems.md`.
+- **Symbol targets:** `tools/registry/manure-storage.ts#manureStorageToolEntries` (status action); `tools/registry/scouting.ts` (`scout_field`); `engine/manure-storage.ts#daysToFull`/`#manureAlerts`.
+- **Positive regression scenario:** Scouting a field next to a near-full pit reports fill, days-to-full and the `manage_manure` next tool.
+- **Negative regression scenario:** A field with no facility yields empty facility data rather than a fault.
+
+### M-05 — Storage invariant hardcodes facility/windrow/haul caps [Low]
+
+- **Evidence (source-verified):** `state/invariants-extra.ts#assertManureStorageState` checks `storage.facilities.length > 12 || storage.windrows.length > 12 || storage.hauls.length > 24` with literals, while the authorities are `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS` (`manure-storage.ts:102-104`). No named constants are imported in `invariants-extra.ts` for these caps (caller search this session).
+- **Exact fix:** Import the three named constants into `invariants-extra.ts` and reference them in `assertManureStorageState`; add a bounded windrow-feedstock vs facility-level reconciliation check.
+- **Symbol targets:** `engine/state/invariants-extra.ts#assertManureStorageState`; `engine/manure-storage.ts#MAX_MANURE_FACILITIES`/`#MAX_COMPOST_WINDROWS`/`#MAX_MANURE_HAULS`.
+- **Positive regression scenario:** A legal facility/windrow set passes the invariant on the next tick.
+- **Negative regression scenario:** A forged oversized windrow is rejected before persistence.
+
+### M-06 — Prompt identity premise is stale: facility, species and duty tables are distinct [Low]
+
+- **Evidence (source-verified):** `MANURE_STORAGE_KINDS` (`manure-storage.ts:85-89`) is the sole facility pricing authority (pit 12,000¢ overflow; capacity rate in `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY:312`). `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) is keyed by four species profiles; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552+`) is keyed by duty kinds including `manure_storage`, not `pit`. The prompt clause that all three tables load `pit` is one-third accurate.
+- **Exact fix:** In facing docs/prompt, name `MANURE_STORAGE_KINDS` as the pit pricing authority with `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` as separate species and duty tables.
+- **Symbol targets:** `engine/manure-storage.ts#MANURE_STORAGE_KINDS`/`#MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY`; `engine/manure-application.ts#MANURE_PROFILE_BANDS`; `engine/waste-system.ts#WASTE_DUTY_REGULATIONS`.
+- **Positive regression scenario:** An agent queries `manage_manure action:status` for pit state rather than a nonexistent profile band.
+- **Negative regression scenario:** A caller-supplied nutrient value is ignored by `apply_manure`; state-derived soil nutrients only are used.
+
+## Now-fixed items (dated findings resolved by current source)
+
+- **FIXED — Night path live, guardrail helpers live.** `advanceManureStorageNight` imported/called at `finance-system.ts:53,147`; `manureStorageSafe` live at `manure-storage.ts:1061` and `tools/registry/manure.ts:595`; `manureReconciliation` live at `manure-storage.ts:511,630,1076` (**source-verified**).
+- **FIXED — Single generation authority; dual-estimator claim resolved.** `advanceManureStorageNight` fills from `herdManureKg` delta (`:510-511,614-620`); status labels `dailyGenerationKg` as `calibrated_per_head` and `nightFillKg` as `herd_pool_delta` (`manure-storage.ts:76-84`), so the two figures cannot be mistaken (**source-verified**).
+- **FIXED — Facility condition decays.** `finance/household-night.ts:40-52` subtracts `MANURE_FACILITY_MONTHLY_WEAR_PCT` nightly from `manureStorage.facilities[].conditionPct` (**source-verified**).
+- **FIXED — MMP filing invariant.** `state/manure-invariants.ts#assertManureManagementPlanState` checks `animalUnitCapacity > 500` and that `facilityInstanceIds` is an array but no longer requires it to be non-empty (`:190-215`) (**source-verified**).
+- **FIXED — Construction-review notice enabling tool.** `observe-alerts.ts:2310-2311` maps both review codes to `file_report` (**source-verified**).
+- **FIXED — Setbacks and winter gates.** `manure-application.ts#manureSetbackCheck`/`#manureWinterSpreadAssessment` are live through `applyFinishedCompost` and `applySoilAmendment` (**source-verified**).
+
+No runtime path was probed; no dispatcher success is claimed.

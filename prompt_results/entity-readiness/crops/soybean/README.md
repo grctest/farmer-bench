@@ -1,14 +1,15 @@
-# soybean
+# soybean — Soybeans
 
-Individual-entity agentic-readiness audit, re-run against current `src/` and `lat.md/`.
+Individual-entity agentic-readiness audit, fully re-run against current `src/` and `lat.md/`.
 
 | Field | Value |
 |---|---|
 | Overall verdict | **Partially functional** |
 | Technical support | **Partially functional** |
 | Economic viability | **Not verifiable** |
-| Evidence | source-verified; runtime not re-probed |
-| Prompt | `prompts/plan-prompt/` (see persona record in each stage) |
+| Evidence | source-verified (direct reads); runtime not re-probed |
+| Current finding count | 2 |
+| Prompt | `prompts/plan-prompt/` (persona record below) |
 
 ## Stage documents
 
@@ -31,10 +32,21 @@ Individual-entity agentic-readiness audit, re-run against current `src/` and `la
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
 - [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
 
-## Top findings
+## Top findings (current, source-verified)
 
-- SB-01 (High): catalog `storage_sensitive` flag never reaches soybean Night rot/grade aging.
-- SB-02/03 (Low): advisory-only `waterStressFactor`; low-provenance magnitudes.
-- Resolved: legume 40 lb credit and +2% rotation quality are live; `MULCH_BONUS_CROPS` includes soybean.
+- SB-02 (Low): waterStressFactor has no production caller; live Ky path is etDeficitYieldFactor
+- SB-03 (Low): seven provenance entries are estimate/fs25_reference with confidence low
+
+## Now-fixed / no longer reproduce
+
+- SB-01 (was High): storage_sensitive mirror now covers soybean — **RESOLVED** at current source.
+
+## Now-fixed items (previously reported, still resolved)
+
+- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
+- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
+- The prompt's `MULCH_BONUS_CROPS` caution is resolved: the set is in `timing-curves.ts:1066-1075` and consumed at `crop-completion.ts:834`.
+- The 40 lb/ac legume N credit and +2% rotation quality are consumed by live code: `crop-completion-harvest.ts:558` and `crop-quality.ts#refinedRotationQualityFactor` (`:582`) via `agronomy.ts:1503`; canola-only exclusion at `crop-quality.ts:571-578`.
+- The 0.5 bu/ac soybean shatter rule is live in `calibrated-weather.ts#soybeanShatterBushelsPerAcre:471-479` consumed at `crop-completion-harvest.ts:533`; calibrated drydown/EMC is in `calibrated-weather.ts:404-417`.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

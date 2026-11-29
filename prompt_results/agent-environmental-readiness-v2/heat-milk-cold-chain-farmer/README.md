@@ -1,37 +1,42 @@
-# Heat–milk cold-chain farmer — audit index (re-run)
+# heat-milk cold-chain farmer — audit index (re-run)
 
-## Scope and evidence basis
+**Lens:** Ambient heat warms bulk tanks and forces milk dumps, cutting saleable milk and quality; protection is the whole edge.
 
-Re-run of prompt 26 against current source at commit `b22a8a34` (working tree clean for this folder). The lens is narrow: ambient heat warms the bulk tank, forces graded milk dumps, and cuts saleable milk and quality across one fixed-seed 365-day season. Home life, succession, winter rationing and marketing strategy are out of scope.
+**Verdict:** Ambient wiring, graded dumping and settlement are live. No tool ends a cooler failure and `get_herd_status` reports a binary dump share. 5 open findings (2 medium, 3 low); three prior items resolved.
 
-**Evidence labels used throughout this folder**
+Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
 
-- `source-verified` — claim checked by direct read of current `src/farmbench/...` symbol and line.
-- `committed-artifact` — claim checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
-- `runtime-probed` — a fixed-seed dispatcher/lifecycle probe was executed. **None were re-executed in this re-run**; no live model provider was invoked.
+## Evidence legend
 
-## Verdict
+- `[source-verified]` — direct read of the cited symbol in current `src/` at commit `b170effb`.
+- `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
+- `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-The cold chain is **live and consequential**, not cosmetic. Ambient heat reaches the tank tick, the dump share is graded, dump notices now fire for a warm tank without a cooler-failure event, and milk revenue is reduced at settlement. The paired counterfactual for this exact persona is committed. Five residual gaps remain: one cannot end a cooler failure, one cross-projection disagreement, and three low-severity discoverability/calibration items.
-
-**Current open finding count: 5** (2 MEDIUM, 3 LOW). See `findings-and-fixes.md`.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
 
 ## Stage map
 
-| Stage | Document | Bottom line |
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Tank temp, cooler state and graded dump share surface in `buildObservation`; `get_herd_status` still reports a binary dump share. |
-| 2. Tank warming | [stage-2-tank-warming.md](stage-2-tank-warming.md) | `runWx.tMaxC → dairyTankTick.ambientC` is wired through the nightly pass. Works. |
-| 3. Dump decisions | [stage-3-dump-decisions.md](stage-3-dump-decisions.md) | Graded dump and real milk removal work; WARM_TANK alert fixed. No enabling tool on the sale-time full-dump rejection. |
-| 4. Quality | [stage-4-quality.md](stage-4-quality.md) | Two authoritative discount paths (grade label vs spoilage/dump multiplier); needs documentation, not a code fix. |
-| 5. Mitigation | [stage-5-mitigation.md](stage-5-mitigation.md) | `cool_tank`, `bind_tank`, `service_cooler` mutate real state; none ends the cooler-failure event, and service is all-or-nothing. |
-| 6. Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Dumped and spoiled milk cut payable cash through one `sellLivestockProduct` path. |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired `cold-chain` vs `broken-chain` lens exists; fixed-seed year rewards protection. |
+| Stage 1 — Orientation | Partial | Agent sees tank temperature and cooler status, but one read tool reports a binary dump share (F2). |
+| Stage 2 — Tank warming | Works | Ambient heat reaches the nightly dairy tank tick and warms the stored temperature. |
+| Stage 3 — Dump decisions | Works | Forced dumps remove saleable milk through a graded gate and a notice. |
+| Stage 4 — Quality | Works-with-caveat | Quality is graded, but the grade/spoilage/dump split is undocumented (F5). |
+| Stage 5 — Mitigation | Partial | Cooling actions mutate tank state, but cannot end a cooler failure (F1, F3). |
+| Stage 6 — Settlement | Works-with-caveat | Milk sales settle real revenue with dump/spoilage deductions; rejection lacks enabling tool (F4). |
+| Stage 7 — Profit | Works | A fixed-seed year rewards cold-chain management through realized milk revenue. |
 
-## Previously reported, now fixed
+## Design docs consulted
 
-- **WARM_TANK alert was dead code (was HIGH).** `observe-alerts.ts:1317-1326` now passes `dumpShare: tankDumpShare(herd.tankTempC ?? 3)` and guards only `if (dump !== null)`; `dairy-operations.ts:385-393` raises `WARM_TANK` for a warm, non-failed tank. `source-verified`.
-- **No published cold-chain profit counterfactual (was MEDIUM).** The persona lens `heat-milk-cold-chain-farmer` is present in `lifecycle-drivers-environmental.ts:823` and in `docs/reference/scripted-year-baseline.json`. `committed-artifact` + `source-verified`.
-- **Dairy alerts lacked a next-step tool (partial).** `salesAlertEnablingTool` (`observe-alerts.ts:2341`) maps `dairy:` alerts to `manage_livestock` and is applied at `observe-views.ts:2969`. `source-verified`.
+`lat.md/livestock.md#Dairy and processing`:65, `lat.md/crops.md#Yield and harvest`:27 (postharvest fallback), `lat.md/enterprise-economics.md` (sale/revenue), `lat.md/weather.md#Daily weather`:7, `lat.md/tool-domains.md#Schema fallbacks`:47, `lat.md/tool-catalog.md#Field and animals`:17, plus `README.md`.
 
-Ranked findings and exact symbol-level fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md` — Stage 1 — Orientation.
+- `stage-2-tank-warming.md` — Stage 2 — Tank warming.
+- `stage-3-dump-decisions.md` — Stage 3 — Dump decisions.
+- `stage-4-quality.md` — Stage 4 — Quality.
+- `stage-5-mitigation.md` — Stage 5 — Mitigation.
+- `stage-6-settlement.md` — Stage 6 — Settlement.
+- `stage-7-profit.md` — Stage 7 — Profit.
+- `findings-and-fixes.md` — severity-ranked findings, exact file/symbol fixes, and re-verified resolved items.

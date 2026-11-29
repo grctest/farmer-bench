@@ -1,33 +1,32 @@
 # Stage 2: Work enabled and compatibility — Field cultivator (15 ft)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+**Stage verdict: Partially functional (source-only).** No fixed-seed dispatcher probe was authorised; runtime behaviour is **not re-probed**. All engine/tool claims below are **source-verified**; catalog figures are **committed-artifact + source-verified**.
 
-Entity facts: `field_cultivator_15ft`, tillage, tier T1, operation(s) `till`, 150 hp tractor, 4.6 m, width-derived (acres_per_hour null), 0 days (yard-immediate) lead, 1,200,000¢ new / 630,000¢ used / 27,000¢ lease.
+## Entity loop evidence
 
-## Complete trace
-
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `configure_machine` exposes attachment switching; `machineryToolEntries` publishes `field_cultivator_15ft` capabilities till with a `required_power_hp` of 150 hp. | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry; src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
-| Reachable | `checkMachineConfigure` refuses a power unit below 150 hp with `IMPLEMENT_INCOMPATIBLE`; a tractor-mounted implement cannot power its own order (`NO_CAPABLE_EQUIPMENT`). | `src/farmbench/engine/machinery.ts#checkMachineConfigure:701-794; src/farmbench/engine/scheduler/machine-capability.ts:460-480,569-583` | source-verified |
-| Executed | Attach/switch time `ATTACH_SWITCH_HOURS` = 0.5 h and `SWITCH_TRAVEL_KMH` = 8 accrue on the bound order; work-order activation binds or queues with `enablingTool: configure_machine`. | `src/farmbench/engine/machinery.ts:633-639; src/farmbench/tools/registry-work-orders.ts:2116-2165` | source-verified |
-| Effective | No second shadow registration for the operation; capability and horsepower are read from the catalog row, never caller labels. | `src/farmbench/catalog/equipment.ts#assertOperationCoverage:269-290` | source-verified |
-| Observable/recoverable | Rejection codes `IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT` are specific, non-destructive and name `configure_machine`. | `src/farmbench/tools/registry-work-orders.ts:2130-2165` | source-verified |
-| Settled/durable | Switch hours feed operator-hours and engine-hour accrual; no stand or cash is created on a refused bind. | `src/farmbench/engine/machinery-system.ts#createMachinerySystem:267-429` | source-verified |
+`till` work order binds implement/tractor/operator/field; `checkMachineConfigure` rejects underpowered units with `IMPLEMENT_INCOMPATIBLE` and charges 0.5 h attach; single `start_work_order` registration.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
-|---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Gate | Surface / trace | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` | `tools/registry.ts:579-635,741,807` | source-verified |
+| Reachable | `availableToolsForState`, tier/power/cash/capacity gates | `tools/registry.ts:715`; `equipment-acquisition.ts:38-51`; `registry-work-orders.ts:627-767` | source-verified |
+| Executed | dispatcher validation/normalization → handler → engine → Night | `runner/dispatcher.ts:901,1290-1291`; `machinery-system.ts:218-529` | source-verified |
+| Effective | persisted field/milk/crop/asset state consumed by settlement | `crop-operations.ts`; `crop-completion.ts`; `dairy-operations.ts`; `forage.ts` | source-verified |
+| Observable / recoverable | status/observation/notices/enabling tools | `tools/registry/machinery.ts:609-789`; `observe.ts:1278-1329`; `observe-alerts.ts:2319` | source-verified |
+| Settled / durable | `postLedgerEntry`, `scoreFarmRun`, invariants | `ledger.ts:141`; `scoring.ts:968`; `state/invariants.ts:115` | source-verified |
+| Repeatable / economical | second-year persistence; guard paths | `tick.ts:80`; `machinery-system.ts:524-529`; `state/invariants-extra.ts:1829` | source-verified (runtime not re-probed) |
 
-## Findings in this stage
+## Complete trace
 
-No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
+Public tool/action → registration/availability → handler → engine mutation → scheduler/Night → state/invariants → observation/alert → ledger/NAV:
 
-## Recently fixed items relevant to this stage
+- **Tool/action:** till family; exact schemas are assembled by `TOOL_REGISTRY` (`tools/registry.ts:579-635`) with alias normalization in `normalizeToolArgKeys` (`tools/registry-types.ts:357`) and validation in `runner/dispatcher.ts:1290-1291`.
+- **Handler/mutation:** `till` work order binds implement/tractor/operator/field; `checkMachineConfigure` rejects underpowered units with `IMPLEMENT_INCOMPATIBLE` and charges 0.5 h attach; single `start_work_order` registration.
+- **Scheduler/Night:** `createMachinerySystem` (`machinery-system.ts:218-529`) plus domain Night systems (`livestock-tick.ts`, `forage.ts`); lay-up, cold soak, maintenance and lease return run only on `clock.phase === 'night'` (`:520-529`).
+- **Persistence/settlement:** `field_cultivator_15ft` assets persist in `state.machinery.machines`; cash/receivables post once through `postLedgerEntry` (`ledger.ts:141`) and NAV through `scoreFarmRun` (`scoring.ts:549,968`); `assertStateInvariants` (`state/invariants.ts:115`) and `assertTillageSystem` (`state/invariants-extra.ts:1829`) hold across ticks.
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+## Stage findings
+
+See `findings-and-fixes.md` for the ranked open list; the findings touching this stage are cross-referenced there by ID. No claim of runtime success is made.

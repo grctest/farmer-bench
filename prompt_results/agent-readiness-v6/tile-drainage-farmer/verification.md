@@ -1,31 +1,26 @@
 # Verification — tile-drainage-farmer
 
-Current-source snapshot produced without executing the benchmark. All citations re-checked against the current tree after the prior deliverable.
+Current-source re-audit 2026-11-29 produced without executing the benchmark. Citations were re-checked against the current tree.
 
 ## Design / implementation-map documents read
 
-`lat.md/land-water.md`, `crops.md`, `weather.md`, `finance.md`, `scoring.md`, `scheduler.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `environmental-systems.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`. Test/`plans/`/`deferred/` docs excluded.
+`lat.md/land-water.md`, `crops.md`, `weather.md`, `finance.md`, `scoring.md`, `scheduler.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `environmental-systems.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`. Test docs, `plans/` and `deferred/` excluded; no live model provider used.
 
-## Source modules read or symbol-verified
+## Source symbols re-verified
 
-`tools/registry/field-work.ts`, `tools/registry/infrastructure.ts`, `tools/registry/water-operations.ts`, `tools/registry/observability.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/tile-drainage.ts`, `engine/agronomy-field-weather.ts`, `engine/water-operations.ts`, `engine/agronomy.ts`, `engine/soil.ts`, `engine/work-windows.ts`, `engine/infrastructure-assets.ts`, `engine/automation.ts`, `engine/scheduler/index.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-sensing-marketing-water.ts`, `runner/scenario-library.ts`, `runner/lifecycle-drivers-environmental.ts`.
+`tools/registry/field-work.ts#fieldWorkToolEntries`, `tools/registry/infrastructure.ts#infrastructureToolEntries`, `tools/registry/water-operations.ts#waterOpsToolEntries`, `tools/registry/observability.ts#observabilityToolEntries`, `registry.ts#TOOL_REGISTRY#availableToolsForState#exportToolSchemas`, `input-schema-fallbacks.ts#fallbackArgKeysFor`, `registry-types.ts#normalizeToolArgKeys`, `runner/tool-validation.ts#validateToolArgs`, `runner/dispatcher.ts#invokeTool`, `engine/tile-drainage.ts` (install/drainage/trafficability/blowout/repair), `engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`, `engine/water-operations.ts#setDrainageOutlet#setDrainageBlocked#controlledDrainageRetention`, `engine/agronomy.ts#createAgronomySystem`, `engine/soil.ts#isTrafficable`, `engine/work-windows.ts#assessWorkWindow`, `engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS#infrastructureBlocksField#advanceInfrastructureNight#assertInfrastructureState`, `engine/automation.ts#runNightAutomations`, `engine/scheduler/index.ts#runScheduler`, `engine/observe.ts#buildObservation`, `engine/observe-views.ts#projectFieldBlocks`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#computeDetailedNav`, `engine/state/invariants.ts#assertStateInvariants`, `engine/state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState`.
 
 ## Evidence classes used
 
-**source-verified** for all wiring/symbol claims; **committed-artifact** for the reference lens baseline; **historical** for prior v6 leads. No claim is **runtime-probed**.
-
-## No runtime work performed
-
-No `bun test`, full check chain, CLI command, script, fixed-seed dispatcher probe, or live model provider was run.
+**source-verified** for all wiring/symbol claims; **committed-artifact** for the scripted-year baseline; **historical** for prior v6 leads. No claim is **runtime-probed**.
 
 ## Re-verification results
 
-- **M-63-1 open:** blowout repair order created with `operation: 'construct'`, `effectData.kind: 'repair_tile'`, no machineId; no `repair_tile` activation alias in `registry-work-order-activation.ts`.
-- **M-63-2 open:** `V6_PERSONA_LENS_IDS` has no drainage lens; only `v6-fuel-tier-bulk-discount-farmer` touches bulk inputs, not drainage workability.
-- **L-63-1 resolved:** drainage fields populated in `observe-views.ts#projectFieldBlocks`.
-- **TD-01/TD-03 closed:** design bounds validation and Night automation caller present.
+- **M-63-1 open:** `settleFieldWeatherAndSoil` creates an unbound `construct/repair_tile` order; no repair-tile activation alias; `repairPending` suppresses further rolls while drainage stays throttled. The order is generically activatable with machine+operator.
+- **M-63-2 open:** no drainage lens in `V6_PERSONA_LENS_IDS`; profitability unmeasured.
+- **L-63-1 / TD-01 / TD-03 closed:** drainage projection fields, design bounds, and Night caller are present in current source.
 
 ## Unresolved checks
 
 - No fixed-seed 365-day persona run; economic viability unmeasured.
-- Whether any non-catalog registration binds the auto repair order was not exhaustively enumerated.
+- Workable-day gains and erosion/sediment effects traced but not measured.

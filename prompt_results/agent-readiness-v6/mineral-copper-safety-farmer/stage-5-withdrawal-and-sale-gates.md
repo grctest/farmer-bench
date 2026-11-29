@@ -1,24 +1,24 @@
-# Stage 5 — Withdrawal and sale gates (Partially functional)
+# Stage 5 — Withdrawal and sale gates (mineral farmer)
 
-Copper withdrawal persists and blocks every outlet via the authoritative gate, but scope differs by detail level.
-
-## Gate matrix
-
-| Gate | Status | Evidence class | Exact source |
-|---|---|---|---|
-| Executed | Pass | source-verified | `recordTreatment` with `withdrawalTicks=COPPER_TOXICITY_WITHDRAWAL_DAYS*4` (`livestock-nutrition.ts:565-566`) |
-| Effective | Pass | source-verified | `livestockSaleGate` withdrawal branch blocks all live-animal and product outlets; `withdrawalTicksRemaining` observable |
-| Parity | Fail | source-verified | standard group treatment blocks whole herd; realism stamps ≤100 individuals → `COHORT_MIXED_WITHDRAWAL` for clean ones (MN-01) |
-
-## Trace
-
-`applyCopperPoisoning` branches on `herd.individuals`: empty → one group `recordTreatment` (`:705-718`); present → stamp up to `COPPER_DOSING_PER_HEAD_CAP` (`:731`) with `capped` reported (`:723,786`). `livestockSaleGate` reports blocked ids but no `attributionCapped` field. Release path: withdrawal ticks elapse, observable via `get_herd_status`.
+**Stage verdict: Partially functional.** Copper withdrawal persists in ticks/days and blocks outlets through the authoritative gate, but the 100-head attribution cap yields different scope across detail levels and the gate has no `attributionCapped` field (MN-01).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Withdrawal blocks all outlets | source-verified | `livestock-sale-gate.ts#livestockSaleGate` |
-| Detail-level scope divergence | source-verified | `livestock-nutrition.ts#applyCopperPoisoning:681-760` |
+| Claim | Source symbol / file | Evidence class | Status |
+|---|---|---|---|
+| Withdrawal persists in ticks/days | `COPPER_TOXICITY_WITHDRAWAL_DAYS:75` (28 days = 112 ticks), `withdrawalTicksRemaining:66` | source-verified | pass |
+| Authoritative gate withdrawal branch | `livestockSaleGate:400-416`, codes `WITHDRAWAL_ACTIVE`/`COHORT_MIXED_WITHDRAWAL` (`livestock-sale-gate.ts:52-54`) | source-verified | pass |
+| Cap divergence / no gate field | `applyCopperPoisoning:681-786` (`capped` `:723,:786`); gate withdrawal branch has no `attributionCapped` | source-verified | MN-01 (Medium) |
 
-Finding MN-01 (medium). No runtime probe.
+## Complete trace
+
+- **Public tools:** all sale outlets (`cull_livestock`, `sell_product`, `send_to_processing`, `manage_livestock action=sell|auction|processor_delivery`, `process_livestock`).
+- **Registration / availability predicate:** `livestockToolEntries:81`, `marketsToolEntries:223`; `availableToolsForState:715`.
+- **Handler → engine:** `withdrawalTicksRemaining:66` → `saleGateForHerd` → `livestockSaleGate`.
+- **Scheduler / Night caller:** Night withdrawal clock.
+- **Persisted state / invariants:** treatment/withdrawal records; `assertLivestock`.
+- **Observation / alert:** herd-level vs cohort/individual withdrawal codes; enabling tool.
+- **Ledger / NAV:** rejection non-destructive; no posting.
+- **Repeatability:** release after withdrawal expiry.
+
+**MN-01 (Medium):** document divergence in read tools and, if parity is intended, stamp group treatment in both detail tiers or return `attributionCapped` in the gate result. Positive: both detail levels report the same withdrawal scope for one dose. Negative: a capped flock in realism detail still shows mixed withdrawal when expected.

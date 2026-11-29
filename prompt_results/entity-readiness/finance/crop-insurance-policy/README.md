@@ -1,44 +1,21 @@
-# Entity readiness — `crop insurance policy`
-**Overall verdict: Partially functional.** Technical support: the core instrument loop is source-verified present with the findings below. Economic viability: not evidenced by a per-entity fixed-seed path.
-Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
-## Evidence classes used here
+# Crop insurance policy — entity readiness (re-run against current source)
 
-- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
-- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
-- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
-- **historical** — prior report content; cannot establish current status.
-## Scope guardrails
+Verdict: **Partially functional**. Technical support: partial (premium billing, indemnity settlement, notices, lien/covenant gates live; open findings below). Economics: not evidenced by a fixed-seed entity-specific driver — a source-only audit cannot claim runtime profitability.
 
-Only the `crop insurance policy` instrument and its cash flows are in scope. Farms, crops and buyers are examined only where an instrument action directly depends on them. `scoreEventResponse` is advisory with no scored effect and is not treated as a payout.
-
-## Findings summary
-
-| ID | Severity | Finding |
-|---|---|---|
-| CI-01 | Medium | Prompt deadlines stale; live tool uses calibrated 74/196/227 |
-| CI-02 | Medium | Fraud fine skipped when cash is insufficient |
-| CI-03 | Medium | Entity economics not evidenced |
-| CI-04 | Low | Adjuster is standing-neutral, contradicting prompt stage 6 |
-
-## Now-fixed items
-
-No stale finding in this pack was verified as fixed in current source: CI-01 through CI-04 remain open (see findings-and-fixes.md).
+Audit parameters recorded for all evidence below: seed `'3'` (committed v6 fallback), ruleset `standard`, opening scenario default 365-day crop-year state, horizon 365 days plus one repeat year. No dispatcher probe was authorized; **runtime behavior is not re-probed**. Evidence classes used: **source-verified** (direct reads of current `src/farmbench/`), **committed-artifact** (dated files whose content is evidence only of their commit date).
 
 ## Stage index
 
-| # | Stage | Verdict | Findings |
-|---|---|---|---|
-| 1 | [Identity and terms](stage-01-identity-and-terms.md) | Partially functional | CI-01 |
-| 2 | [Opening and eligibility](stage-02-opening-and-eligibility.md) | Partially functional | CI-01 |
-| 3 | [Pricing and settlement math](stage-03-pricing-and-settlement-math.md) | Partially functional | CI-01 |
-| 4 | [Nightly life and deadlines](stage-04-nightly-life-and-deadlines.md) | Partially functional | CI-01, CI-02 |
-| 5 | [Cross-instrument gates](stage-05-cross-instrument-gates.md) | Functionally supported in source | none |
-| 6 | [Reputation and standing](stage-06-reputation-and-standing.md) | Partially functional | CI-04 |
-| 7 | [Observation and alerts](stage-07-observation-and-alerts.md) | Partially functional | CI-01 |
-| 8 | [Failure modes and recovery](stage-08-failure-modes-and-recovery.md) | Partially functional | CI-02 |
-| 9 | [Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md) | Partially functional | CI-03 |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | Partial |
+| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional (with CI-01 drift) |
+| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
+| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Partial |
+| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
+| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Not supported |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Functional |
+| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partial |
+| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
 
-## Artifacts
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Findings: CI-01..CI-04 (all still reproduce). No prior finding was resolved by current source. See `findings-and-fixes.md`; verification in `verification.md`.

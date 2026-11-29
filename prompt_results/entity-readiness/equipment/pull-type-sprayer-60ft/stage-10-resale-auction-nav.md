@@ -1,33 +1,32 @@
 # Stage 10: Resale, auction and NAV — Pull-type sprayer (60 ft)
 
-Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
+**Stage verdict: Partially functional (source-only).** No fixed-seed dispatcher probe was authorised; runtime behaviour is **not re-probed**. All engine/tool claims below are **source-verified**; catalog figures are **committed-artifact + source-verified**.
 
-Entity facts: `sprayer_pull_60ft`, sprayer, tier T1, operation(s) `spray`, 75 hp tractor, 18.3 m boom, 7 ac/h (published acres_per_hour), 7 days lead, 2,200,000¢ new / 1,155,000¢ used / 49,500¢ lease.
+## Entity loop evidence
 
-## Complete trace
-
-| Gate | Reality in current source | Exact source symbol | Evidence |
-|---|---|---|---|
-| Exposed | `sell_machine`/`auction_machine` consume the same persisted condition; `auctionToolEntries` publishes full sale paths. | `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
-| Reachable | Private sale, auction and relist all read `machine.condition`; reserve failure does not settle. | `src/farmbench/engine/machinery.ts#auctionHammerWithReserve:1639-1656` | source-verified |
-| Executed | `resaleValueAtCondition` = basis × condition/100; `realisticResaleValueCents` adds hours/age depreciation and the 25% haircut on the primary path. | `src/farmbench/engine/machinery.ts#resaleValueAtCondition:400-412,#realisticResaleValueCents:477-492` | source-verified |
-| Effective | `auctionRealisedGrossCents` applies condition × hours × 4%/yr age depreciation with a 0.4 floor × ±10% noise; `auctionSettlement` deducts 3% commission + 15,000¢ transport; failed reserve posts the 7,500¢ fee once (`src/farmbench/engine/machinery.ts:1427-1435,1560-1616,1711-1730`). | `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents,#auctionSettlement` | source-verified |
-| Observable/recoverable | Hammer/reserve result and enabling relist are disclosed; a rejected sale changes no cash. | `src/farmbench/tools/registry/machinery-auction.ts` | source-verified |
-| Settled/durable | `scoreFarmRun` counts either the asset or proceeds in NAV, never both; `sellMachine` removes the unit; lease expiry removes equity. | `src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/equipment-acquisition.ts#sellMachine:83-104` | source-verified |
+Resale/auction/NAV live; fee action drift AUCTION-FEE.
 
 ## Evidence matrix
 
-| Claim | Class | Basis |
-|---|---|---|
-| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
-| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
-| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
-| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
+| Gate | Surface / trace | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` | `tools/registry.ts:579-635,741,807` | source-verified |
+| Reachable | `availableToolsForState`, tier/power/cash/capacity gates | `tools/registry.ts:715`; `equipment-acquisition.ts:38-51`; `registry-work-orders.ts:627-767` | source-verified |
+| Executed | dispatcher validation/normalization → handler → engine → Night | `runner/dispatcher.ts:901,1290-1291`; `machinery-system.ts:218-529` | source-verified |
+| Effective | persisted field/milk/crop/asset state consumed by settlement | `crop-operations.ts`; `crop-completion.ts`; `dairy-operations.ts`; `forage.ts` | source-verified |
+| Observable / recoverable | status/observation/notices/enabling tools | `tools/registry/machinery.ts:609-789`; `observe.ts:1278-1329`; `observe-alerts.ts:2319` | source-verified |
+| Settled / durable | `postLedgerEntry`, `scoreFarmRun`, invariants | `ledger.ts:141`; `scoring.ts:968`; `state/invariants.ts:115` | source-verified |
+| Repeatable / economical | second-year persistence; guard paths | `tick.ts:80`; `machinery-system.ts:524-529`; `state/invariants-extra.ts:1829` | source-verified (runtime not re-probed) |
 
-## Findings in this stage
+## Complete trace
 
-- **PULL-S2 (Medium, open):** Used purchase stamps the used price as the full-condition basis, causing a large immediate NAV discount — see `findings-and-fixes.md`.
+Public tool/action → registration/availability → handler → engine mutation → scheduler/Night → state/invariants → observation/alert → ledger/NAV:
 
-## Recently fixed items relevant to this stage
+- **Tool/action:** spray family; exact schemas are assembled by `TOOL_REGISTRY` (`tools/registry.ts:579-635`) with alias normalization in `normalizeToolArgKeys` (`tools/registry-types.ts:357`) and validation in `runner/dispatcher.ts:1290-1291`.
+- **Handler/mutation:** Resale/auction/NAV live; fee action drift AUCTION-FEE.
+- **Scheduler/Night:** `createMachinerySystem` (`machinery-system.ts:218-529`) plus domain Night systems (`livestock-tick.ts`, `forage.ts`); lay-up, cold soak, maintenance and lease return run only on `clock.phase === 'night'` (`:520-529`).
+- **Persistence/settlement:** `sprayer_pull_60ft` assets persist in `state.machinery.machines`; cash/receivables post once through `postLedgerEntry` (`ledger.ts:141`) and NAV through `scoreFarmRun` (`scoring.ts:549,968`); `assertStateInvariants` (`state/invariants.ts:115`) and `assertTillageSystem` (`state/invariants-extra.ts:1829`) hold across ticks.
 
-- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.
+## Stage findings
+
+See `findings-and-fixes.md` for the ranked open list; the findings touching this stage are cross-referenced there by ID. No claim of runtime success is made.

@@ -1,33 +1,43 @@
 # Neighbour farmer — agentic readiness audit (index)
 
-**Overall verdict: Partially functional.** Technical support: Partially functional/strong — catalogue, standing terms, trade/complaint/donation and unified NPC queue are live; dynamic reputation keys and probe remain. Economic result: Not established — source-only; no fixed-seed 365-day run.
+**Overall verdict: Partially functional.**
 
-All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
+- **Technical support:** Partially functional/strong — neighbour identity, standing/complaint mechanics, unified elevator queue and lend/borrow/donation are live; trade kind allow-list and standing disclosure remain.
+- **Economic result:** Not established — source-only; no fixed-seed 365-day run.
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Stage documents
 
 | Stage | Topic | Verdict |
 |---|---|---|
-| 1 | Identity Role And Reachability | Functional |
-| 2 | Best And Worst Relations And Assignment Of Trades | Functional |
-| 3 | Standing As The Gating Credential And Reputation | Functional |
-| 4 | Shared Capacity Elevator Slots And Fatigue Of Capacity | Functional |
-| 5 | Task Assignment Review And Delegation Of Trades | Functional |
-| 6 | Payroll Analogue: Prices Terms And Settlement | Functional |
-| 7 | Safety Complaints And Health Of The Relationship | Functional |
-| 8 | Performance Coaching And Autonomy | Partially functional |
-| 9 | Specific Duties: Trade Lend Borrow And Donation | Functional |
-| 10 | Interaction With The Elevator Buyer And Co Op | Partially functional |
-| 11 | Failure Modes | Partially functional |
-| 12 | Economics Invariants And Repeatability | Not verifiable beyond source |
-| 13 | Event Driven Durability Of The Relationship | Partially functional |
+| 1 | [Identity, role and reachability](stage-01-identity-role-and-reachability.md) | Functional |
+| 2 | [Best and worst relations and assignment of trades](stage-02-best-and-worst-relations-and-assignment-of-trades.md) | Partially functional |
+| 3 | [Standing as the gating credential, and reputation](stage-03-standing-as-the-gating-credential-and-reputation.md) | Functional |
+| 4 | [Shared capacity, elevator slots and fatigue of capacity](stage-04-shared-capacity-elevator-slots-and-fatigue-of-capacity.md) | Partially functional |
+| 5 | [Task assignment, review and delegation of trades](stage-05-task-assignment-review-and-delegation-of-trades.md) | Partially functional |
+| 6 | [Payroll analogue: prices, terms and settlement](stage-06-payroll-analogue-prices-terms-and-settlement.md) | Functional |
+| 7 | [Safety, complaints and health of the relationship](stage-07-safety-complaints-and-health-of-the-relationship.md) | Functional |
+| 8 | [Performance, coaching and autonomy](stage-08-performance-coaching-and-autonomy.md) | Partially functional |
+| 9 | [Specific duties: trade, lend/borrow and donation](stage-09-specific-duties-trade-lend-borrow-and-donation.md) | Partially functional |
+| 10 | [Interaction with the elevator, buyer and co-op](stage-10-interaction-with-the-elevator-buyer-and-co-op.md) | Partially functional |
+| 11 | [Failure modes](stage-11-failure-modes.md) | Partially functional |
+| 12 | [Economics, invariants and repeatability](stage-12-economics-invariants-and-repeatability.md) | Not verifiable beyond source |
+| 13 | [Event-driven durability of the relationship](stage-13-event-driven-durability-of-the-relationship.md) | Functional |
 
 ## Supporting documents
-- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regression scenarios.
-- `verification.md` — method, evidence classes, probe configuration and resolved/stale citations.
+
+- `findings-and-fixes.md` — severity-ranked findings, exact fixes, positive/negative regressions, and resolved items.
+- `verification.md` — method, evidence classes, probe configuration, resolved/stale citations.
 
 ## Top findings
 
-1. NF-04 (High) — No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts
-2. NF-01 (Low) — Shared elevator slots are no longer merely provisional: `unifiedElevatorQueueBu` and `unifiedQueueIdleCostCents` combine farm bookings with NPC arena slots and are consumed by a pu
-3. NF-02 (Low) — Standing-derived terms are now implemented and published rather than a bare provisional multiplier: `communityTermsMultiplier` is a bounded formula, exposed as `termsMultiplier` in
+1. NF-04 (High) — no authorized fixed-seed run.
+2. NB-01 (Medium) — non-commercial neighbour kinds accepted as trade counterparties.
+3. NB-03 / NF-03 (Low) — NAV standing disclosure and drift-exposure basis wording.
+
+## Now-fixed items (prior gaps that no longer reproduce)
+
+- NF-01 (elevator-slot contention) — RESOLVED: unified queue in `elevator.ts:1211-1240` with public logistics tool. _[source-verified]_
+- NF-02 (standing terms) — RESOLVED: `communityTermsMultiplier` published as `termsMultiplier` and applied by `trade_with_neighbour`. _[source-verified]_
+- Prior 'NPC farms do not contend for slots' claim — partially fixed with unified arena queue; standing priority still absent by design. _[source-verified]_

@@ -1,25 +1,27 @@
-# Stage 12 — Economics, invariants and repeatability
+# Stage 12: Economics, invariants and repeatability — Cooperative representative
 
-**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
+**Stage verdict: Not verifiable beyond source.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Patronage/equity/calls post via ledger | `src/farmbench/tools/registry/community.ts:593-634`; `engine/coop-system.ts#settleDueCoopCapitalCalls` | source-verified |
-| Equity valued in NAV | `src/farmbench/engine/coop.ts#coopEquityFromState`; `engine/scoring.ts#scoreFarmRun` | source-verified |
-| Invariants reject duplicate equity/standing corruption | `lat.md/community-welfare.md:31`; `engine/state/invariants.ts` | source-verified |
-| 365-day clock | `src/farmbench/core/calendar.ts` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Ledger path | `postLedgerEntry` for equity/patronage/calls; `scoreFarmRun` includes `coopEquityValueCents`; `assertStateInvariants:248` replay guard. | source-verified | pass |
+| Settlement, invariants & durability | `src/farmbench/engine/tick.ts:20-35` canonical 16-system order; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts:176,257-259,400-428`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Source supports one delivery/call cycle with balanced postings and persisted equity; a second season would start from persisted standing/equity.
-- No fixed-seed 365-day run executed (no authorization): terminal-state reachability and economic viability are unproven; do not infer from scripted reference.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Technical support: partial. Economic viability: not established.
-
-## Findings raised here
-
-- CR-01, CR-02 (economic consequence unverified at runtime).
+Technical support is source-supported; relationship profitability needs an authorized seeded run.

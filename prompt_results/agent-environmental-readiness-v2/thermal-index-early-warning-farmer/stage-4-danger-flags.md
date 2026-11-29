@@ -1,19 +1,28 @@
-# Stage 4 — Danger flags (thermal early warning)
+# Stage 4 — Danger flags
 
-## Intent
+Purpose: check threshold crossings and when warnings fire. **Verdict: mostly works**
 
-`lat.md/livestock-systems.md` intends one authoritative danger threshold so warnings fire consistently.
+## Design intent
 
-## Verified implementation
+`lat.md/information-programs.md#Advice and rumours`:9.
 
-- `stressIsDangerous(thi,'heat')` uses fixed `HEAT_DANGER_THI = 80` (`livestock-depth.ts:255,303`). `source-verified`.
-- `heatStressDanger(tMaxC, rhPct)` uses the humidity-aligned threshold `heatStressThresholdForHumidity(rhPct)` (`:280-281`). `source-verified`.
-- `observe-views.ts:2161-2168` publishes `heatDanger` (humidity-aligned) and `thermalThreshold` (humidity-aligned); `foundation.ts:443-451` publishes `heatDanger` plus `heatThreshold` and `coldThreshold`. `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:1892,1896` publishes flags `[source-verified]`.
+- `foundation.ts:443,447` recomputes them `[source-verified]`.
 
-**Partial.** Two heat-danger definitions coexist in one payload with no explanation. Finding **F3** (LOW): a threshold crossing under one definition can disagree with the other.
+## What works
 
-## Fix
+Threshold crossings produce boolean flags in both projections.
 
-Publish `heatDangerFixed80` and `heatDangerHumidityAligned` as separate fields, or pick one authority and document it in `lat.md/nutrient-herd-detail.md#Body condition and hazards`.
+## What is broken or missing for an AI agent
+
+No next-step tool named on the index rows; duplicated derivations.
+
+## How to fix
+
+See F1 and F2.
+
+## Evidence
+
+All `[source-verified]`.

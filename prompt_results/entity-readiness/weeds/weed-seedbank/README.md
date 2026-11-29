@@ -5,66 +5,41 @@
 | Dimension | Verdict |
 |---|---|
 | **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — seedbank/carryover dynamics, the priced ladder and resistance are wired to live state and settlement; remaining gaps are stale advisory-only premises, a residue plant-back refusal that is only a violation flag and un-backed cost provenance |
-| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized; the published whole-farm scripted-year result is a `committed-artifact`, not a per-entity margin. |
+| Technical support | **Partially functional** — live dynamics, bounded state, live Night writer, alerts and settled weed cost are wired; the residual gaps are a projection boundary that is live-advisory rather than dead, a residue-based plant-back gap elsewhere in the shared chain, and engine-constant ladder prices |
+| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized |
 
-Method: read-only, source-first. Focused direct reads of non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`, established intent; findings were then formed from current `src/` and catalog data before any prior audit pack was consulted. No `bun test`, full check chain, dispatcher probe or live model provider was run.
+Method: read-only, source-first at **HEAD `b170effb`**. Intent from non-test `lat.md/*.md` (`crops.md`, `compliance-trade.md`, `precision-agronomy.md`, `enterprise-economics.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`) and root docs; findings re-derived from `src/` before prior reports. No `bun test`, check chain, dispatcher probe or model provider.
 
 ## Entity under audit
 
-one 0–1 soil seedbank: nightly growth/control/cover dynamics, an advisory multi-season projection and a priced control ladder.
-
-seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
+`weed seedbank`: a 0–1 soil seedbank that grows (`(escaped ? 0.06 : 0.01)×days`), is controlled (`−0.18`) and suppressed by cover (`−0.05×days`), clamped 0..1.
 
 ## Persona (recorded, not executed)
 
-- **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
-- **Ruleset:** `standard` (root `README.md`). **Opening scenario:** canonical standard farm.
-- **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
-- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no public-dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
+Seed 3 (`committed-artifact`), ruleset `standard`, canonical opening scenario, 365-day horizon; runtime **not re-probed**.
 
 ## Evidence labels
 
-| Label | Meaning |
-|---|---|
-| `source-verified` | Direct read of current `src/` or catalog data on 2026-11-28 with exact file/symbol; caller sweeps used to confirm liveness. |
-| `committed-artifact` | Dated prose/JSON in `lat.md/`, root `README.md` or `CHANGELOG.md`; intent/evidence of a past change, not proof of today's runtime. |
-| `runtime-probed` | Fixed-seed public-dispatcher execution. **None in this audit** — no operator authorization was given. |
-| `historical` | Prior-report claim retained only for finding-ID traceability; never used to establish current status. |
-
-Source-derived arithmetic is used to prove mechanics and impossibilities only; it
-never asserts that a 365-day dispatcher run succeeded.
+`source-verified` = direct read at HEAD `b170effb` + caller sweeps; `committed-artifact` = dated prose/JSON; `runtime-probed` = none; `historical` = prior traceability only.
 
 ## Severity counts
 
 | Critical | High | Medium | Low | Verdict-level |
 |---:|---:|---:|---:|---:|
-| 0 | 0 | 2 | 2 | 1 |
+| 0 | 0 | 1 | 2 | 1 |
 
 ## Top issues
 
 | ID | Sev | One-line finding |
 |---|---|---|
-| WF-D-01 | Medium | resistance projection is settled, not advisory-only |
-| WF-D-02 | Medium | carryover residue has no hard plant-back refusal |
-| WF-D-04 | Low | weed-ladder costs lack catalog provenance |
+| WD-02 | Medium | `projectResistanceTrajectory` (shared chain) is a live settlement authority, not advisory-only as documented |
+| WD-03 | Low | `projectWeedSeedbank` has a live advisory reader but still never settles; prompt 'no caller' premise stale |
+| WD-04 | Low | Weed-ladder costs are engine constants with no catalog row |
 
 ## Stage documents
 
-| Stage | Focus | Gate bottom line |
-|---|---|---|
-| [stage-01-identity-state.md](stage-01-identity-state.md) | Identity and state | PASS |
-| [stage-02-dynamics-live-callers.md](stage-02-dynamics-live-callers.md) | Dynamics and live callers | PASS (previous wiring gaps resolved) |
-| [stage-03-advisory-separation.md](stage-03-advisory-separation.md) | Advisory separation | FAIL on stale 'no production caller' premises |
-| [stage-04-control-decision-economics.md](stage-04-control-decision-economics.md) | Control decision and economics | PASS with provenance caveat |
-| [stage-05-cross-season-persistence.md](stage-05-cross-season-persistence.md) | Cross-season persistence | PASS |
-| [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | Observation and alerts | PASS |
-| [stage-07-failure-modes-recovery.md](stage-07-failure-modes-recovery.md) | Failure modes and recovery | PASS |
-| [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) | Profit, invariants and repeatability | NOT VERIFIABLE (technical support partly proven) |
+stages 1–8: [identity-state](stage-01-identity-state.md), [dynamics-live-callers](stage-02-dynamics-live-callers.md), [advisory-separation](stage-03-advisory-separation.md), [control-decision-economics](stage-04-control-decision-economics.md), [cross-season-persistence](stage-05-cross-season-persistence.md), [observation-alerts](stage-06-observation-alerts.md), [failure-modes-recovery](stage-07-failure-modes-recovery.md), [profit-invariants-repeatability](stage-08-profit-invariants-repeatability.md).
 
 ## Supporting documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes, positive/negative regressions and a now-fixed list.
-- [verification.md](verification.md) — documents read, trace chain, caller sweeps, evidence classes and what was not probed.
-
-Pack: `entity-readiness/weeds/weed-seedbank`. Re-audited 2026-11-28.
+[findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md). Re-audited 2026-11-28 at HEAD `b170effb`.

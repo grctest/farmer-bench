@@ -1,16 +1,20 @@
 # Stage 5 — Mycotoxin and spoilage
 
-**Verdict: works.** Damp grain really spoils nightly and crosses a shared sample-grade gate at sale. **[source-verified]**
+Question: does damp grain spoil and dock?
 
-**Design intent.** `lat.md/crops.md` and `lat.md/compliance-trade.md` expect damp storage to dock value rather than produce advisory scores.
+## Design intent
 
-**Current source trace.**
-- `drying.ts#wetBinSpoilageBu` (202+) with `WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001` and a 1.25 storage-sensitive multiplier; applied in nightly shrink (`grainNightShrinkLoss`) consumed by `market-system.ts`, and as an advisory readout (`grainStorageRiskReadout`); `aerateGrainLot:1312-1319` reports `spoilageAvoidedBu` when crossing ≤14%.
-- `drying.ts#mycotoxinRiskIndex` (751) feeds `effectiveGradeForLot` (803-818), which returns `sample` at the 50 threshold. Live sale callers: `engine/markets.ts:742,853`, `tools/registry/markets-tool-sell-spot.ts:501`, `tools/registry/logistics.ts:1591`, `tools/registry/market-channels.ts:120`.
-- `grade-discounts.ts#GRADE_DISCOUNTS` prices `sample` at 0.15 and `smoke_damaged` at 0.35.
+`lat.md/crops.md` and `lat.md/compliance-trade.md` define wet-bin spoilage and sample-grade dockage.
 
-**Runtime probe.** `wetBinSpoilageBu(1000,24,0.001) = 24` bu; `mycotoxinRiskIndex(20,20,24) = 28.8` and `(20,20,42) = 50.4`. **[runtime-probed]**
+## What works (source-verified + runtime-probed)
 
-**What works / gaps.** Spoilage and sample grading are real and settled. The 24 h claim in the module comment remains inaccurate (see stage 2); a short hot spell can spoil bushels without tripping the grade gate.
+- `wetBinSpoilageBu` (`drying.ts:202`) and `mycotoxinRiskIndex` (`:751`) quantify bushel loss and sample-grade risk; `effectiveGradeForLot` (`:803`) reads the lot grade at sale and `grade-discounts.ts` prices it.
+- **Runtime-probed (this pass):** `(20% moisture, 20 °C)` gives 28.8 at 24 h, 43.2 at 36 h, 50.4 at 42 h, 57.6 at 48 h — the ≥50 sample threshold is reached near 42 h, not inside a generic 24–48 h onset.
 
-**Fix (Medium).** Align the documented onset with the runtime curve; no wiring change is needed.
+## What is broken / missing for an AI agent
+
+- **Medium finding:** `drying.ts:683` documents a 24–48 h onset while the calibration crosses 50 only at ~42 h with coefficient 0.02 (`:687`). An agent trusting the doc will expect a dock at 24–36 h that does not occur.
+
+## How to fix
+
+Correct the comment to the measured ~42 h crossing, or retune `MYCOTOXIN_RISK_COEFFICIENT` with matching golden/reference review.

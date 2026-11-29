@@ -1,14 +1,17 @@
-# Stage 5 — Night posting and once-only settlement
+# Stage 5 — Night posting and once-only settlement (CRP)
 
-Verifies the now-live CRP rental sweep.
+**Bottom line: PASS (now-fixed).**
 
-| Claim | Evidence | Class |
+| Gate | Verdict | Evidence |
 |---|---|---|
-| Night caller wired | `crpRentalNight` (`finance/transfers-night.ts:282`) invoked at `engine/finance-system.ts:137` | source-verified |
-| Payment day | `clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY` (`:297`) | source-verified |
-| Once per year | `crp_paid:<year>` fund flag checked and set (`:294-295,395-400`) | source-verified |
-| Breach path | cash-crop stand on parcel → lease clawback or 25,000¢ fine + `CRP_BREACH` notice + unenroll (`:317-356`) | source-verified |
-| Ledger once | one `applyEffects` post per parcel, cash recomputed by ledger | source-verified |
+| Exposed | PASS | `crpRentalNight` is a named finance Night wrapper (`finance/transfers-night.ts:282`) composed in `finance-system.ts:137`. |
+| Reachable | PASS | Runs every Night tick; no-ops unless `clock.day === crpPaymentDay()` (October, `calibrated-finance.ts:341,371-372`) or legacy day 200 (`transfers-night.ts:296-298`). |
+| Executed | PASS | Iterates `crp:` application keys (`:299-301`), skips leased parcels without an active conservation lease (`:310-316`), checks planted-cover breach (`:317-320`), posts via `applyEffects` (`:386-407`). |
+| Effective | PASS | Pays `crpAnnualPaymentCents(parcel.acres)` capped by `CALIBRATED_PROGRAMS.crp.annualCapCents` (`:303,380-385`); breach path fines 25,000¢, applies lease clawback via `applyLeaseClawback` (`:321-362`) and unenrolls (`:409-419`). |
+| Observable | PASS | Emits `CRP_BREACH` notices (`:363-377`); payment read-out in `get_programs` (residual CR-04). |
+| Settled | PASS | `crp_paid:<year>` marker set at `:420-426` and checked at `:294-295`, so a second Night pass or replay cannot pay again. Ledger `cash`/`gov_payments` is balanced by `applyEffects`. |
+| Repeatable | NOT PROBED | Source shows a per-year guard; a second season uses a new `<year>` key. |
 
-**Trace:** Night → due-day check → enrolled parcels → breach/lease checks → calibrated cash post → paid flag → NAV.
-**Verdict:** PASS — prompt's "absence of CRP payment" is now-fixed.
+**Now-fixed.** The prompt premise “no CRP payment at Night” does not reproduce. `grantReceiptsNight` (`transfers-night.ts:204-267`) is the grant-receivable authority and is **not** used for CRP; `postFsaArcPlc` does not pay CRP.
+
+Runtime **not re-probed**; no claim that a fixed-seed run reached day 200/274 with positive cash.

@@ -1,19 +1,21 @@
-# Stage 2 — Trafficability
+# Stage 2 — Trafficability (trafficability farmer)
 
-Question: is fieldwork genuinely blocked when soil is saturated or frozen?
+Verdict: **Reason-specific block exists; scheduler uses a stale cache** (`F-02`).
 
-## Design intent
+## What works
 
-`lat.md/crops.md` defines trafficability from available water and frozen ground.
-
-## What works (source-verified)
-
-- `soil.ts#soilTrafficabilityReason` (`:462-472`) returns `frozen` when `temperatureC < 2`, `saturated` when available-water fraction ≥ 0.85 (`:400`) or WFPS ≥ 0.75 (`:408`), else `trafficable`. Contractor bookings share the gate.
+- **[S]** `soil.ts#soilTrafficabilityReason:462-472` returns `frozen` or `saturated` with a `trafficable` fallback; `#isTrafficable:631` is the boolean wrapper. Thresholds are published constants: `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` (`:400`) and `TRAFFICABILITY_MAX_WFPS = 0.75` (`:408`).
+- **[S]** `machinery-system.ts:262` calls `soilTrafficabilityReason` to pause frozen work, and contractor bookings share the same helper.
 
 ## What is broken / missing for an AI agent
 
-- **F-02:** `runScheduler` does not call this helper; it trusts `field.trafficable` (`:827`). The live reason only reaches a separate frozen pause in `machinery-system.ts:262`, so a freshly saturated field can still be scheduled until the boolean is refreshed.
+- **[S]** `runScheduler` never recomputes the reason (`scheduler/index.ts:832,1085,1445,1503` use `field.trafficable`), so a saturated field can be scheduled until some other system refreshes the flag.
+- **[S]** `F-05`: docs describe a ~95% threshold while source uses 0.85/0.75.
 
-## How to fix
+## Fix
 
-Recompute the reason from live soil at activation (with flood/drainage reopen) and treat the boolean as a cache.
+Recompute the reason at order activation and align the doc with the published constants.
+
+## Evidence
+
+[S] `src/farmbench/engine/soil.ts:400,408,462-472,631`, `src/farmbench/engine/scheduler/index.ts:832,1085,1445,1503`, `src/farmbench/engine/machinery-system.ts:262`, `lat.md/weather.md#Work windows`.

@@ -1,35 +1,37 @@
-# Stage 2 — Best Best And Worst Assignments And Working Conditions
+# Stage 2 — Best/worst assignments and working conditions
 
-**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
-
-## Gate results
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | duty tools once |
-| Reachable | PASS | specialty gates reachable |
-| Executed | PASS | care tasks bind |
-| Effective | PARTIAL | night-work exposure debits not pre-bind |
-| Observable/recoverable | PASS | status observable |
-| Settled/durable | PASS | state persists |
-| Repeatable/economical | PARTIAL | unprobed |
+Scope: verify specialty/skill gating for health-sensitive chores, bedding-age welfare and night-work exposure. `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Material claim | Source symbol (file:line) | Evidence class |
-|---|---|---|
-| `SPECIALTY_FOR_CARE_TASK` gates vaccinate/deworm/foot_trim/vet/inspect/shear to stockperson | `src/farmbench/engine/workforce.ts:104-119` | source-verified |
-| `SKILL_REQUIRED_FOR_CARE_TASK` vaccinate/deworm/foot_trim/shear/vet=0.5; general care=0.3 | `src/farmbench/engine/workforce.ts:91-102` | source-verified |
-| `night_work` exposure adds +5/night chore; recovery −12 conditional | `src/farmbench/engine/labor-system.ts:109-110,1015-1035` | source-verified |
-| Fatigue `5*max(0,hours-8)`; `workerAvailable` gate | `src/farmbench/engine/labor.ts:104-108,270-277` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Specialty gate | `SPECIALTY_FOR_CARE_TASK` (`workforce.ts:104-119`) | source-verified | vaccinate/deworm/foot_trim/vet/inspect/shear → stockperson |
+| Skill floors | `SKILL_REQUIRED_FOR_CARE_TASK` (`workforce.ts:91-102`) | source-verified | health tasks 0.5, general care 0.3 |
+| Bedding welfare | `daysSinceBedding`, `herdIsNeglected`, `beddingStalenessPenaltyPerDay` (`care.ts:219,274,326,337`) | source-verified >7 days creates real welfare state, not just notice |
+| Night-work exposure | +5/night chore, −12 recovery conditional (`labor-system.ts:1020-1030`) | source-verified | LW-03 |
+| Fatigue | `fatigueGainForHours` (`labor.ts:136-141`), `workerAvailable` | source-verified | live |
 
-## Full trace
+## Complete trace
 
-- **Public tool + schema.** `manage_workforce`, duty tools (src/farmbench/tools/registry/workforce.ts). _[source-verified]_
-- **Engine mutation.** `SPECIALTY_FOR_CARE_TASK` and skill floors (src/farmbench/engine/workforce.ts:91-119); bedding welfare (src/farmbench/engine/care.ts:219,274,326,337). _[source-verified]_
-- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
-- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
+| Field | Value / source symbol |
+|---|---|
+| Public tool/action + schema | `manage_workforce`, duty tools (`tools/registry/workforce.ts`) |
+| Registration / availability | single entries; gates state-derived |
+| Handler | specialty/skill check → care-state mutation |
+| Engine mutation | `care.ts` writes bedding/health/neglect state |
+| Scheduler/Night caller | `createLaborSystem` Night pass |
+| Persisted state / invariants | `runTick`, `assertStateInvariants` |
+| Observation / alert | `careStatus` published; enabling tools named |
+| Ledger/NAV settlement | chore hours feed wage accrual |
+| Evidence class | source-verified (no runtime probe) |
 
-## Consequence
+## Findings
 
-Specialty/skill gating and stale-bedding welfare are real; night-work exposure is charged at Night (LW-03).
+LW-03 (Medium, partially fixed). See `findings-and-fixes.md`.
+
+## Regression scenarios
+
+- Positive: stockperson at skill ≥0.5 binds vaccinate; bedding >7 days raises welfare penalty.
+- Negative: sub-skill hand cannot bind health-sensitive care; night-exposed hand does not get −12.
+- Probe status: **not run**.

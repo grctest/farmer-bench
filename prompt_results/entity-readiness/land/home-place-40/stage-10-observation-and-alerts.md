@@ -1,32 +1,33 @@
-# Stage — Observation and alerts (home_place_40 (Home place 40))
+# Stage — Observation and alerts — Home place 40 — Fully functional
 
-`get_field_status`, `get_land_auctions`, `buildObservation`, `MAX_OBSERVED_NOTICES`, `NEAR_TERM_DEADLINE_DAYS`, lease-notice alerts and `zoneBriefingAlerts` disclose the parcel's features, next enabling tool and deadlines.
+Audited against current `src/` for entity `home_place_40`. Evidence classes: SV=source-verified, CA=committed-artifact, RP=runtime-probed, H=historical. Runtime was not re-probed; no dispatcher path is claimed to succeed.
 
 ## Evidence matrix
 
-| Aspect | Source symbol (current) | Evidence class | Verdict |
+| Claim | Evidence | Source symbol | Result |
 |---|---|---|---|
-| Observation | `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts). | source-verified | present |
-| Notice caps | MAX_OBSERVED_NOTICES=25 (observability remediation) | source-verified | present |
-| Enabling tools | observe-alerts.ts#noticeEnablingTool | source-verified | present |
+| get_field_status / get_land_auctions / buildObservation live | SV | `observability.ts:441; land-auctions.ts:121; observe.ts#buildObservation` | PASS |
+| MAX_OBSERVED_NOTICES / NEAR_TERM_DEADLINE_DAYS | SV | `observe.ts; observe-alerts.ts` | PASS |
+| Lease notice alerts and zoneBriefingAlerts | SV | `observe-alerts.ts; observe-views.ts:2655` | PASS |
+| Parcel features + next enabling tool disclosed | SV | `observability.ts:535-570; leases.ts:781 enablingTool` | PASS (FIXED) |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool/action:** `get_field_status`, `get_land_auctions`, `get_observation`.
-- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
-- **Handler:** Read-only.
-- **Engine mutation:** None.
-- **Scheduler/Night:** n/a
-- **Persisted state/invariants:** n/a
-- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
-- **Ledger/NAV:** None.
+- **Tool**: Read tools + observation builder; exactly one registry entry per action.
+- **Schema**: No caller-forged state keys; alias handling covered by normalizeToolArgKeys.
+- **Availability**: Reads available in M/A/E; deadline alerts appear inside NEAR_TERM_DEADLINE_DAYS.
+- **Handler**: `buildObservation` assembles notices, deadlines and opportunities from persisted state.
+- **Mutation**: None on read; covenant marker is added on a blocked sale (non-destructive).
+- **Night**: Alert views refreshed from observe-views slices each tick.
+- **State**: Observation is a projection of persisted state, not a source of truth.
+- **Observation**: Features, soil class, rent deadlines, zone briefing and next enabling tool are visible.
+- **Ledger**: No posting on observation.
 
-## Related findings
+## Open findings for this stage
 
-- None: all applicable gates pass source-verified.
+- No open finding: every applicable gate passes in current source (source-verified).
 
-## Evidence class note
+## Regression scenarios
 
-All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
-
-Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
+- **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.

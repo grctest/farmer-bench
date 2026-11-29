@@ -1,25 +1,16 @@
-# Stage 4 — Crew development — flower seasonal-labor farmer
+# Stage 4 — Crew development (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Training and morale have live effects on worker skill and cut value/cost.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `train_worker`, `coach_worker`, `promote_worker`, `get_worker_performance` | `tools/registry/labor-training.ts#laborTrainingToolEntries`, `tools/registry/labor-performance.ts#laborPerformanceToolEntries` | single registrations | source-verified |
-| Effective | performance | `engine/worker-performance.ts#performanceScore`, `advanceWorkerPerformanceNight` | skill gains persist and change lot value via `workerSkillFactor` | source-verified |
-| Effective | morale | `engine/crew-morale.ts#moraleBand`, `#resignationRisk` | morale/resignation risk live | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| train / coach / promote | `train_worker` (`labour-management.ts`), `laborTrainingToolEntries`, `laborPerformanceToolEntries` | source-verified | supported |
+| performance score / night | `worker-performance.ts#performanceScore`, `advanceWorkerPerformanceNight` | source-verified | supported |
+| morale / resignation risk | `crew-morale.ts#moraleBand`, `resignationRisk` | source-verified | supported |
+| skill reaches cut economics | `workerSkillFactor` at `crop-completion.ts:1298,1370` scales lot value and labour cost | source-verified | supported |
 
-## Trace
+**Trace:** training → persisted skill/performance → Night development → `workerSkillFactor` at cut settlement → different grade value and per-cut labour charge. Skill gains are economically visible at the cut boundary.
 
-- **Exposed / reachable:** training/coaching/promotion tools are available.
-- **Executed / effective:** performance Night pass updates skill; flower lot value reflects it.
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- No flower-specific quality/speed curve for a ramped cutter; effect is through generic skill factor.
-
-## Verdict rationale
-
-Crew development is source-complete and economically visible at flower settlement; qualified as source-only.
+**Verdict: supported (no open finding).** Economics not verifiable from source.

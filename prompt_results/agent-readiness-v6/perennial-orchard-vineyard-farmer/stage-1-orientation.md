@@ -1,48 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days (one scored year). Evidence **source-verified** unless labelled; runtime not re-probed.
+
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_perennial_profiles`, `get_perennial_status`, `get_field_status`, `get_observation`; bearing ages, care windows, establishment cost, training factors, `paybackBeyondHorizon` and overdue-care alerts before capital is committed.
+`get_perennial_profiles`, `get_perennial_status`, `get_field_status`, `get_observation`; verify bearing ages, care windows, establishment cost, training factors, `paybackBeyondHorizon` and overdue-care alerts before capital is committed.
 
 ## Evidence matrix
 
-| Gate | Evidence in current source | Class |
-|---|---|---|
-| Exposed | eight public block tools registered once. | source-verified |
-| Reachable | reads provider-visible; field/block state prerequisites. | source-verified |
-| Executed | `PERENNIAL_PROFILES` and alerts project persisted block state. | source-verified |
-| Effective | `noMonetizationPath`/`paybackBeyondHorizon` disclose long-payback profiles. | source-verified |
-| Observable/recoverable | Overdue care and years-to-bearing observable. | source-verified |
-| Settled/durable | read-only; NAV via separate read. | source-verified |
-| Repeatable/economical | read-only and repeatable; bearing-age arithmetic disclosed (F17-01). | source-verified |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | All block tools registered once; eight public tools present. | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` (profiles at 461, status at 518) | source-verified | Pass |
+| Reachable | Reads available across phases; profiles expose bearing ages before establishment. | `registry.ts#availableToolsForState`; `perennial-blocks.ts#perennialBlockStatus` | source-verified | Pass |
+| Executed | Profile/status handlers project persisted block state. | `src/farmbench/runner/dispatcher.ts#invokeTool`; `tool-validation.ts#validateToolArgs` | source-verified | Pass |
+| Effective | `yearsToBearing = max(0, bearingAgeYears - ageYears)` and `paybackBeyondHorizon` derived from real profile data. | `perennial-blocks.ts:771-779`; `observe-alerts.ts#perennialPaybackAlerts:898-906` | source-verified | Pass (F17-01 disclosed) |
+| Observable / recoverable | Overdue care and years-to-bearing alerts consistent before/after year boundary. | `observe-alerts.ts:898-906` | source-verified | Pass |
+| Settled / durable | Read-only. | README.md | committed-artifact | Pass |
+| Repeatable / economical | Read-only; boundary economics assessed in stage 7. | README.md | committed-artifact | Not verifiable |
 
 ## Complete trace
 
 - **Public tool / action and schema:** `get_perennial_profiles`, `get_perennial_status`, `get_field_status`, `get_observation`.
-- **Registration and availability predicate:** `perennialBlockToolEntries`; reads phase `'*'`.
-- **Handler:** Profiles/status project catalog and block state.
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** Read-only; care windows Night-derived.
-- **Persisted state and invariants:** `assertExpansionState` validates block seams.
-- **Observation / alert:** `perennialPaybackAlerts` and status carry years-to-bearing/payback warnings.
-- **Ledger / NAV / settlement:** Read-only; `perennialStandValueCents` is advisory to NAV.
-
-Exact source symbols: src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries; src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES:36-113; src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts; src/farmbench/engine/crop-valuation.ts#perennialStandValueCents.
+- **Registration / availability predicate:** one registration each; reads across phases.
+- **Handler:** profile/status projections from `field-state.ts#PerennialBlockState`.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** none.
+- **Persisted state / invariants:** block records validated by `assertExpansionState`.
+- **Observation / alert:** payback warnings and care deadlines.
+- **Ledger / NAV / settlement:** none.
 
 ## Positive path
 
-Read profiles and status; confirm strawberry bears at age 1 while apple/grape/peach/cherry disclose payback beyond horizon.
+Read profiles before establishing; see bearing ages, cost, training factor and `paybackBeyondHorizon=true` for the four named crops.
 
 ## Negative / guard path
 
-Attempt to read a status for an unoccupied field; assert specific rejection with no capital effect.
+Unknown crop profile returns a typed rejection; no block state fabricated.
 
 ## Findings raised in this stage
 
-F17-01 is disclosed here (bearing-age impossibility). See `findings-and-fixes.md`.
+None (F17-01 disclosure verified here). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence caveat
 
-Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).
+Source-only at `b170effb`; runtime **not re-probed**.

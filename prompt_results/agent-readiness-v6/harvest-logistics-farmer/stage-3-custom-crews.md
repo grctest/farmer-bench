@@ -1,28 +1,19 @@
-# Stage 3 — Custom crews (harvest-logistics farmer)
+# Stage 3 — Custom crews
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
-
-`manage_harvest action=crew` posts a fixed cost and a non-overlapping window; the recorded crew now gates hand-harvest work-order activation (V33-02 fixed). `hire_contractor` uses the regional contractor market with `startDay`/`bookOnly`.
+**Verdict:** Fully functional by source. **Evidence:** source-verified. **Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days.
 
 ## Evidence matrix
 
-| Item | Current source | Evidence class |
-|---|---|---|
-| `manage_harvest action=crew` (M/A/E) | `harvest-logistics.ts#bookCustomCrew:117` | source-verified |
-| `hire_contractor` / `cancel_contractor_booking` (M/A/E) | `machinery.ts#machineryToolEntries` | source-verified |
-| Crew production consumer | `registry-work-order-harvest.ts#handHarvestCrewCovers:48-60,485-509` | source-verified |
-| Contractor market / Night | `contractor-capacity.ts#bookContractor:352`; `coop-system.ts#settleDueContractorBookings:886` | source-verified |
+| Gate | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Exposed | `registry/harvest-logistics.ts#manage_harvest(crew):53-90`; `machinery.ts#hire_contractor` | one entry each, M/A/E | source-verified |
+| Reachable | `cropId`/`acres`/`startDay`/`days` admitted; cash gate | crewId empty but harmless | source-verified |
+| Executed | `engine/harvest-logistics.ts#bookCustomCrew:117-204`; `contractor-capacity.ts#bookContractor` | live postings | source-verified |
+| Effective | `registry-work-order-harvest.ts#handHarvestCrewCovers:48-60,491` gates hand harvest | executable field work | source-verified |
+| Observable | `SLOT_FULL`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED` | non-destructive | source-verified |
+| Settled | contractor_expense/cash once; `coop-system.ts#settleDueContractorBookings` | source-verified |
+| Repeatable | non-overlapping windows enforced | source-verified |
 
 ## Complete trace
 
-- **Public tool/action & schema:** crew action M/A/E; hire/cancel M/A/E with `startDay`/`bookOnly`.
-- **Registration & availability:** `harvest-logistics.ts`/`machinery.ts`; gated by cash/capacity.
-- **Handler:** `bookCustomCrew` checks window overlap, charges `contractor_expense` and writes `CustomCrewBooking`.
-- **Engine mutation:** booking record and ledger charge persist.
-- **Scheduler/Night caller:** `handHarvestCrewCovers` gates hand-harvest work orders (`:485-509`); `settleDueContractorBookings` settles the separate hire path at Night.
-- **Persisted state/invariants:** unique booking IDs; bounded date/year windows.
-- **Observation/alert:** uncovered hand-harvest returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED` and enabling tools.
-- **Ledger/NAV settlement:** cost posts once; cancellation penalty once.
-- **Exact source symbols:** `harvest-logistics.ts#bookCustomCrew`, `registry-work-order-harvest.ts#handHarvestCrewCovers`, `contractor-capacity.ts#bookContractor`.
-
-**No new finding.** Prior dead-path gap is fixed for hand-harvest; machine-harvest crew bookings remain advisory-only (residual, not counted).
+`bookCustomCrew` writes a priced non-overlapping window and posts cash; the gate at `registry-work-order-harvest.ts:491` returns `QUEUED/HAND_HARVEST_CREW_REQUIRED` when no crew covers the hand-harvest day. Machine-harvest bookings stay advisory-only (residual). **V33-02 FIXED** re-verified.

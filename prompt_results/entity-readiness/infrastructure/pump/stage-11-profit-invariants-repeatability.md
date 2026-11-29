@@ -1,14 +1,26 @@
-# Stage 11 — Profit, invariants and repeatability (pump)
+# Stage 11 — Profit, invariants and repeatability
 
-**Intent.** Reconcile a fixed-seed year and a second year: costs vs stock-water/field-access/NAV benefit.
+**Stage verdict:** Not verifiable
+**Findings:** F-07
+**Evidence class:** source-verified (direct reads of current `src/`); no runtime probe.
 
-| Item | Current source | Evidence |
+## Evidence matrix
+
+| Claim | Source symbol | Evidence |
 |---|---|---|
-| Costs | registration 100,000c, repair 15%, inspection free | source-verified |
-| Benefits | stock-water supply restoration (`water-operations.ts` 222), field access, NAV restoration | source-verified |
-| Multi-year | `infrastructureOverdueDays` carries due/failure stamps across year boundary | source-verified |
-| Tick survival | immutable updates, unique notices, coherent derates, invariant validation | source-verified |
+| Invariants | `infrastructure-assets.ts#assertInfrastructureState / invariants.ts#assertStateInvariants` | source-verified |
+| Persistence | `extendedSystems.infrastructure.assets` | source-verified |
 
-**Economic result: Not verifiable.** Source identifies channels and F-07, but no fixed-seed dispatcher run was executed; one seed/reference margin cannot establish entity profitability. Technical support: **Partially functional** (F-01..F-05). **Evidence matrix:** channels [source-verified Pass]; year boundary [source-verified Pass]; invariants [source-verified Pass]; profitability [not probed — Not verifiable].
+## Complete trace
 
-**Findings:** F-07 (Medium). **Regression:** + two-year path keeps stamps/invariants; - corrupted due/failure/field rejected.
+- **Exposed:** n/a
+- **Reachable:** n/a
+- **Executed:** n/a
+- **Effective:** condition/due/failure history persist across ticks and year boundary
+- **Observable:** status discloses state
+- **Settled:** one ledger posting per repair
+- **Repeatable:** source proves persistence across a tick; a full season run was not probed
+
+## Fix / next step
+
+Run an authorized fixed-seed 365-day probe before claiming profitability or terminal-state reachability.

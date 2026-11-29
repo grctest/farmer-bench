@@ -1,39 +1,44 @@
-# Stage 6: Survival accounting — colostrum-and-neonatal farmer
+# Stage 6: Survival accounting — colostrum-neonatal-farmer
 
 ## Stage verdict
 
-Fully functional (source-verified); prior CN-F closed.
+Fully functional
 
-## Scope
+## Scope and gates
 
-Births, colostrum coverage, neonatal mortality, head/value changes, movement records and sale eligibility through weaning.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Herd status and observation publish head/value/withdrawal | source-verified |
-| Reachable | Livestock domain | source-verified |
-| Executed | `advanceHerdForTick`/`herdSufficiency` run at Night | source-verified |
-| Effective | `recordHerdBirth`/`colostrumMortalityInputs` and weaned-head accounting feed survival and NAV | source-verified |
-| Observable | Sale eligibility and withdrawal published | source-verified |
-| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
-| Repeatable | Unique treatment/birth records; second birth cycle bounded | source-verified |
+| Exposed | Sale/NAV/movement reads | source-verified |
+| Reachable | Weaned-head prerequisites | source-verified |
+| Executed | `advanceHerdForTick`/`herdSufficiency` | source-verified |
+| Effective | Births/colostrum/mortality update head + value once | source-verified |
+| Observable | Weaned-head in status | source-verified |
+| Settled | Ledger/NAV + sale gates | source-verified |
+| Repeatable | Records bounded and unique | source-verified |
+
+## Trace (source-verified)
+
+Births, colostrum coverage and neonatal mortality change head/value, write movement records and gate sale eligibility; weaned-head accounting feeds sale and NAV (CN-F closed).
 
 ## Positive path
 
-Timely colostrum coverage reduces neonatal mortality, leaving more weaned heads valued in NAV and eligible for sale.
+A timely-fed cohort reaches weaning with more saleable head.
 
 ## Negative / guard path
 
-Missed windows increase mortality; treated/copper-outcome products stay blocked at the sale gate.
+A missed-window cohort loses head with a movement record.
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth#colostrumMortalityInputs
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick; src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency
-- src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock
+- `engine/livestock-tick.ts#advanceHerdForTick`
+- `engine/livestock-tick-helpers.ts#herdSufficiency`
+- `engine/livestock-sale-gate.ts#livestockSaleGate`
+- `engine/scoring.ts#scoreFarmRun`
+
+## Stage finding
+
+- None.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

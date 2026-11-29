@@ -1,33 +1,33 @@
 # Stage 12 — Profit, invariants and repeatability — Utility tractor (75 hp)
 
-Gate classification: **Technical pass / economics not established**.
+Gate classification: **Technical PASS in source / economics Not established**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
-|---|---|
-| source-verified: hours, condition, service clock, calibration stamps persist | `engine/machinery.ts`; `engine/machinery-system.ts:516-529` |
-| source-verified: ledger and scoring include machine costs and asset | `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants` |
-| source-verified: tick survives boundary | `engine/tick.ts#runTick` |
-| source-derived: costs from purchase/lease, fuel, maintenance, repair, lay-up, sale | `catalog/data/equipment.json`; `engine/machinery.ts:1152,223,855`; `machinery-system.ts:1496` |
-| not re-probed: fixed-seed 365-day run | none |
+| --- | --- |
+| source-verified: purchase/lease, fuel quote rates, maintenance/repair/lay-up/sale settle | `equipment-acquisition.ts:53,107`; `machinery.ts:1152,223,855,1496`; `machinery-auction.ts:24` |
+| source-verified: receivables and NAV include the asset/costs | `scoring.ts#scoreFarmRun:968`, `#computeNav:757`; `ledger.ts:141` |
+| source-verified: hours/condition/service clock persist into year 2 | persisted machine state; `tick.ts:80` |
+| source-verified: guard paths fail safely (mud/frost/tank/breakdown/cold) | `machinery.ts:152,232,509,266,1307`; `entity-readiness-implementation.md:49-51` |
+| runtime-probed: none | source-only; no fixed-seed 365-day run |
 
 ## Full implementation trace
 
-**Public tool/action.** Acquisition → configure/calibrate → work/refuel → service/repair → lay-up → sale, repeated per season.
+**Public tool/action.** Full tractor tool set across two seasons.
 
-**Registration/availability.** Same gates and persistence each year; a second season sees carried hours, condition and service/calibration clocks.
+**Registration/availability.** All exposed once with complete schemas.
 
-**Handler → engine mutation.** All machine mutations are state-derived and integer; guard paths fail safely at each stage (Stages 3, 6, 8, 11).
+**Handler → engine mutation.** Acquisition, fuel, wear, service, repair, lay-up and sale mutate persisted state with single-writer guards.
 
-**Scheduler/Night.** Night passes run maintenance, lay-up, odometer and cold exposure every season.
+**Scheduler/Night.** `runTick` (`tick.ts:80`) and Night fleet pass (`machinery-system.ts:218`) carry state across tick/year.
 
-**Persisted state/invariants.** `assertStateInvariants` bounds machine fields; `scoreFarmRun` includes the asset and its costs.
+**Persisted state/invariants.** `assertStateInvariants` (`invariants.ts:115`) and `scoreFarmRun` (`scoring.ts:968`) include the asset and costs.
 
-**Observation/alert.** Status and alerts disclose condition, hours and next tools; F-EQ-01/F-EQ-03 are Low residual caveats.
+**Observation/alert.** Status/observation disclose condition, hours, service/calibration due and costs.
 
-**Ledger/NAV/settlement.** Cash and NAV post once per event; resale basis is stable.
+**Ledger/NAV/settlement.** Balanced postings; stable NAV basis.
 
 ## Conclusion
 
-Technical repeatability is supported; economic viability is not established by source-derived costs alone and no fixed-seed season was probed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.
+Technical support passes across all gates; economic viability is source-derived only and not claimed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.

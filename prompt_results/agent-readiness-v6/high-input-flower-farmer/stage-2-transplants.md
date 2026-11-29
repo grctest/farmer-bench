@@ -1,27 +1,18 @@
-# Stage 2 — Transplants — high-input flower farmer
+# Stage 2 — Transplants (source-verified)
 
-Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Flower transplants are a compatible, one-time, work-order-driven establishment route.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | `raise_transplants`, `plant_transplants` | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | single registrations | source-verified |
-| Reachable | flower plug profiles | `engine/transplants.ts#TRANSPLANT_CROPS` | both flower ids present with days-to-ready/cost/bonus — **now fixed (HI-04)** | source-verified |
-| Executed | batch consumption | `engine/transplants.ts#useTransplantBatch`, `engine/crop-completion.ts#applyCropWorkOrderCompletion` | one-time batch use; work-order activation | source-verified |
-| Effective | establishment bonus | `engine/transplants.ts#transplantAlerts` | bonus folds into stand establishment | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| flower transplant compatibility | `engine/transplants.ts#TRANSPLANT_CROPS` includes flower profiles | source-verified | **HI-04 fixed** |
+| raise/plant + batch dating/expiry | `raiseTransplants`, `plant_transplants`, batch cell/days-to-ready | source-verified | supported |
+| one-time batch consumption | `engine/transplants.ts#useTransplantBatch` | source-verified | supported |
+| establishment bonus | transplant profile establishment bonus | source-verified | supported |
+| work-order activation (not silent helper) | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`, `applyCropWorkOrderCompletion` | source-verified | supported |
+| alerts | `engine/transplants.ts#transplantAlerts` | source-verified | supported |
 
-## Trace
+**Trace:** `raise_transplants` → dated batch → `plant_transplants` work order → activation → one-time `useTransplantBatch` consumption → field stand → observation. Cell/capacity limits reject over-planting non-destructively; planted stand persists through the tick.
 
-- **Exposed / reachable:** a premium plug batch can establish a flower stand.
-- **Executed / effective:** batch dating/expiry, cell/capacity limits and one-time consumption are live; no helper silently plants.
-- **Settled / repeatable:** source-verified; no runtime replay.
-
-## Gaps / now-fixed
-
-- **Now-fixed HI-04:** do not report flowers as absent from `TRANSPLANT_CROPS`.
-- No runtime probe; cap on cell capacity is generic, not flower-specific.
-
-## Verdict rationale
-
-The premium transplant route is present and complete in source; "functional" is qualified as source-only.
+**Verdict: supported (HI-04 resolved; no open finding).** Economics not verifiable from source.

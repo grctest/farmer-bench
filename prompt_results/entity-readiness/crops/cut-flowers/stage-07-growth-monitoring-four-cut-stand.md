@@ -1,49 +1,25 @@
-# Stage 7 — Growth, monitoring and the four-cut stand
+# Stage 7 — Growth, monitoring and four-cut stand — Partially functional
 
-## Claim under audit
-
-Verify cut counter, per-cut GDD and next-enabling-tool observation.
-
-## End-to-end trace (direct source read; runtime not re-probed)
-
-| Trace field | Current-source finding |
-| --- | --- |
-| Public tool / action + schema | `get_field_status` |
-| Registration + availability predicate | observability registry, phase * |
-| Handler | phenology.ts#flowerCutCycleForYear:292; crop-completion.ts:1386-1419; flower-contract.ts#createFlowerCuttingState:162 |
-| Engine mutation | Stand flowerCutting.cutsThisYear mutates per cut |
-| Scheduler / Night caller | Night tick advances stand; completion resets stage to planted |
-| Persisted state + invariants | Stand state with flowerCutting |
-| Observation / alert | get_field_status publishes stage/cut/GDD outlook |
-| Ledger / NAV settlement | No direct ledger |
-| Exact source symbols | phenology.ts:292-320; crop-completion.ts:1386-1419; observability.ts:441 |
-| Evidence class | source-verified |
+**Verdict: Partially functional.** Claims are **source-verified** from direct reads of current source; dispatcher-path claims are `runtime-probed: NOT RUN`. Prior folder text is `committed-artifact` only.
 
 ## Evidence matrix
 
-| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Cut counter persists and increments | crop-completion.ts:1386,1416 | source-verified | PASS |
-| 2 | Stand regrows after a non-final cut | crop-completion.ts:1401-1418 | source-verified | PASS |
-| 3 | Final cut clears stand and writes history | crop-completion.ts:1389-1400 | source-verified | PASS |
-| 4 | get_field_status publishes cut counter | observability.ts:441 + stand.flowerCutting | source-verified | PARTIAL — field-level status read, not runtime-probed |
+| Claim | Source symbol | Evidence class | Gate | Notes |
+|---|---|---|---|---|
+| Stand advances to flowering repeatedly | phenology.ts#createCropStand,#gddForDay,#stageForGdd; crop-completion.ts:1340-1357 | source-verified | Executed | Non-final cut resets stand. |
+| Flowering day published | observability.ts:635; phenology.ts#predictedFloweringDayFor | source-verified | Observable | General stand field. |
+| Cut counter not published | flower-contract.ts:162-185; crop-completion.ts:1325; observability.ts:877 (alfalfa cutIndex only) | source-verified | Observable | Prompt requires cut number 1–4. |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Assessment | Note |
-| --- | --- | --- |
-| Exposed | PASS | pass |
-| Reachable | PASS | pass |
-| Executed | PASS | pass |
-| Effective | PASS | pass |
-| Observable and recoverable | PARTIAL | partial |
-| Settled and durable | PASS | pass |
-| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
+- **exposed** — `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:579), `providerVisibleTools` (:741), `exportToolSchemas` (:807), `availableToolsForState` (:715), `normalizeToolArgKeys` (registry-types.ts:357), `validateToolArgs` (runner/tool-validation.ts:43), `invokeTool` (runner/dispatcher.ts:901) — source-verified.
+- **reachable** — `availableToolsForState` (registry.ts:715) filters by phase/domain/state; args normalized and validated before handlers — source-verified.
+- **executed** — `invokeToolCore` (dispatcher.ts:985) → handler → engine mutation → scheduler (engine/scheduler/index.ts) → Night (`runTick`, engine/tick.ts:80) — source-verified; runtime-probed NOT RUN.
+- **effective** — Engine mutations consume persisted field, stand, lot and ledger truth rather than caller labels — source-verified; runtime-probed NOT RUN.
+- **observable** — Population, stage and predicted flowering day are visible; the flower cut counter is not — source-verified.
+- **settled** — `postLedgerEntry` (engine/ledger.ts:141), `scoreFarmRun` (engine/scoring.ts:968), `assertStateInvariants` (engine/state/invariants.ts:115) — source-verified.
+- **repeatable** — No fixed-seed dispatcher probe was run (no operator authorization); second-cycle and terminal-state claims are `runtime-probed: NOT RUN`.
 
-## Findings pinned to this stage
+## Stage findings
 
-No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
-
-## Stage verdict
-
-Stage 7 verdict: four-cut bookkeeping is live in source.
+- CF-04 (Medium): cut-number/GDD-to-next-cut observation gap.

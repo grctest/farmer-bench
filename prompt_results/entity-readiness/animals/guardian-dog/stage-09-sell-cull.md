@@ -1,29 +1,21 @@
-# Stage 9 — When to sell, cull and price by grade (N/A)
+# Stage 9 — When to sell/cull/price: not applicable (guardian dog, rerun3)
 
-**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No money-mint path.
+Verified current: no sale price exists; a sale attempt is refused non-destructively; removal is disposal/transfer, and aging/injury leads to replacement at 40000¢/head. Verdict: mostly functional.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| Sale attempt rejected with specific, non-destructive code | `registry-livestock-sales.ts:1403`, `livestock-sale-gate.ts:274` | source-verified |
-| Removal is disposal/transfer, not a graded sale | `engine/care.ts` disposal, `livestock-sale-gate.ts:274` | source-verified |
-| Replacement priced at 40000¢/head acquisition cost | `registry-livestock-sales.ts` ledger path | source-verified |
-| `transportWelfare` applies only if a live transfer occurs | `livestock-welfare.ts` | source-verified |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Sale refused | `livestock-sale-gate.ts#livestockSaleGate` | source-verified | pass |
+| Disposal/transfer path | `predation.ts#DISPOSAL_METHODS`, movement tools | source-verified | pass |
+| Replacement at acquisition cost | `animals.json#guardian_dog.purchase_price_cents_per_head=40000` | source-verified | pass |
 
 ## Full trace
 
-- **Public tool/schema:** no `sell_product` grade for dog; buy/dispose/transfer actions only.
-- **Registration/availability:** no graded sale path; sale attempt refused.
-- **Handler:** sale gate refuses dog; disposal carries a cost, no cash.
-- **Engine mutation:** removal reduces working count; no receivable.
-- **Scheduler/Night:** Night disposal cost post (`tick.ts:80`, `ledger.ts`).
-- **Persisted state/invariants:** no dog lot/receivable; `state/invariants.ts:104`.
-- **Observation/alert:** none specific.
-- **Ledger/NAV:** no cash from dog removal; replacement debits capital.
-- **Exact symbols:** `livestockSaleGate` `livestock-sale-gate.ts:274`; `buyLivestock` `registry-livestock-sales.ts:1403`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Tool/action:** attempted `sell_product` on a dog → specific rejection, no posting.
+- **Handler:** disposal charges a real cost; no grade/price override path.
+- **Transport welfare:** applies only to a live transfer.
 
-## §3 checks
+## Findings / now-fixed
 
-No legitimate sale price (pass). Sale attempt specific/non-destructive (pass at source). No path pays cash for a dog (pass — a Critical money-mint defect would be required otherwise).
+- No money-mint finding at this stage.

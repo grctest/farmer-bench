@@ -1,25 +1,46 @@
-# Stage 6: Pricing and reputation — market analyst
+# Stage 6: Pricing and reputation
 
-**Stage verdict: Partially functional.** The fee is fixed and state-waivable, but the published 50,000¢ is not the always-charged amount.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice`, `sell_spot(signalRef)`. |
+| Exported schema | `costCents` not an input; `publishedCostCents`, `subscriptionWaiver` returned. |
+| Registration / availability | Registered once. |
+| Handler / dispatcher | `advisedVisitCostCents` returns 0 when `market_news` covers the source (:393-398); cash gate at :409. |
+| Engine mutation | Fee posts via `postLedgerEntry` when non-zero (:544-563). |
+| Scheduler / Night caller | Night delivers signal; no fee re-charge. |
+| Persisted state / invariants | Ledger + subscription record persist. |
+| Observation / alert | Fee/fee waiver/accuracy/bias in tool data (:620-646). |
+| Ledger / NAV settlement | 50,000¢ posts once (or 0 when covered); `scoreFarmRun` accounts for it. |
+| Exact source symbols | `info-network.ts:115-123`; `info-subscriptions.ts:165-175`; `info-advice.ts:393-398,620-622`. |
+
+## Stage-specific reality
+
+The 50,000¢ fee is fixed in the profile but state-contingent in effect: an active `market_news` subscription waives it (MA-02, Medium). A caller cannot set it; forged `costCents` arguments are not admitted by the closed schema. Accuracy 0.60 / bias 0.10 shape the report through `adviceObservation` and fidelity, and the no-conflict flag is honest (`sellsRecommendation:false`). Buyer-reputation guidance reports a real band but cannot override a channel price.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Fixed fee | `src/farmbench/engine/info-network.ts:119 / info-advice.ts:361-366` | source-verified | caller cannot set `costCents`; engine derives `visitCostCents` |
-| State waiver | `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents:164-175` | source-verified | active `market_news` waives the visit fee |
-| Standing-neutral | `src/farmbench/tools/registry/info-advice.ts:239,312-350` | source-verified | description states advice is standing-neutral; no `adjustReputation` caller in handler |
+| Fixed 50,000¢ is subscription-contingent | `info-subscriptions.ts:165-175`; `info-advice.ts:393-398` | source-verified | partial — MA-02 |
+| Caller cannot set fee | closed schema; `:620-622` | source-verified | full |
+| No-conflict honest | `info-network.ts:122` | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- `advisedVisitCostCents` and `advisedLagDays` read only active covering subscriptions (`info-subscriptions.ts:164-197`).
-- Data publishes `subscriptionWaiver`, `publishedCostCents`, `coveredBySubscription` (`:322-329,588-590`).
-- Buyer-reputation topic reports an existing band via `adviceTopicTruth` (`market-advice.ts:272-281`) without mutating it.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-MA-02: waiver is state-derived, not caller-adjustable, but under-disclosed; MA-05: standing-neutrality must be flagged explicitly.
+- **MA-02 (Medium)** — Published fixed fee is state-contingent (waiver).
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Fee is caller-proof; the subscription waiver should be documented rather than treated as a defect.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

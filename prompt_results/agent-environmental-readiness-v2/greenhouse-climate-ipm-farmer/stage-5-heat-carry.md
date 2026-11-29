@@ -1,16 +1,33 @@
 # Stage 5 — Heat carry
 
-**Verdict: works.** Warm degree-hours reach crop quality on heat nights; forged mode/humidity arguments are ignored. **[source-verified]**
+Purpose: check the seam is not observation-only at harvest. **Verdict: working**
 
-**Design intent.** `lat.md/crops.md#Crop development` expects warm degree-hours and crop quality; `lat.md/tool-catalog.md` expects the exposed actions.
+## Design intent
 
-**Current source trace.**
-- `advanceGreenhouseNight:386` accumulates `degreeHours += max(0, inside − 10)` each night, with `inside` higher than outside in `heat` mode (351-357).
-- `agronomy.ts:1174` calls `greenhouseSettlementDiseaseFactor(seed, day, field.greenhouseClimate)` when a seam exists and multiplies it into crop quality alongside infection pressure. `greenhouse-climate.ts#greenhouseSettlementDiseaseFactor:246+` adds a heat-load × degree-hours term on top of the weather-blended humidity factor, so a cold heating night is not observation-only. **[source-verified]**
-- Forgery: `setGreenhouseClimate` reads only validated mode/setpoint/target RH; inside humidity and degree-hours are engine-written in `advanceGreenhouseNight`. `manage_greenhouse` is registered in `tools/registry.ts` and Night advance runs via `labor-system.ts:698`.
+`lat.md/crops.md#Crop development` (warm degree-hours and crop quality). [committed-artifact]
 
-**Runtime probe.** Disease constants probed in stage 3; `DEGREE_HOUR_PRESSURE_SCALE = 600` read from source. **[runtime-probed]**
+## Source verification
 
-**What works / gaps.** Heat carry and anti-forgery verified. Gap: no published greenhouse counterfactual lens exists in `runner/lifecycle-drivers-environmental.ts`, so season-level reward for a vent/heat strategy is unproven. **[source-verified]**
+- `greenhouse-climate.ts:246-270` `greenhouseSettlementDiseaseFactor` composes outside mean temperature, heat-mode load and `degreeHours / DEGREE_HOUR_PRESSURE_SCALE`.
+- `agronomy.ts:1154-1160` multiplies the factor into crop quality at settlement.
+- `greenhouse-climate.ts:313-387` credits `Math.max(0, inside - 10)` degree-hours per night.
 
-**Fix (Medium).** Add a `cropLens` on crop quality/NAV with paired careful (vent + beneficials) vs humid/overheated arms.
+## Runtime probe
+
+- Day 10 heat seam (setpoint 24, degreeHours 600): settlement factor 1.539 vs humidity-only 1.289. [runtime-probed]
+
+## What works
+
+A cold heating night has a bounded, real quality consequence; only engine-owned persisted climate state feeds settlement, so forged mode/humidity arguments are ignored.
+
+## What is broken or missing for an AI agent
+
+Status does not publish the settlement factor that deterministically sets quality (L4).
+
+## How to fix
+
+Expose both factors in status (L4).
+
+## Evidence
+
+[source-verified] + [runtime-probed].

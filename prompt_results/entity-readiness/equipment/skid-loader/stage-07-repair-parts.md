@@ -1,35 +1,22 @@
-# Stage 7 — Repair and parts (skid loader)
+# Stage 07 — Repair and parts — Skid loader
 
-At least one applicable gate is incomplete; see the findings below.
+**Stage verdict: Fully functional (source-verified).** Structure-repair gating (prior finding) now fixed.
 
 ## Evidence matrix
-
-| Claim | Evidence class | Evidence |
+| Claim | Source symbol | Label |
 |---|---|---|
-| Repair | source-verified | `repairDowntimeDays` (`:824-852`), `repairQuoteCents` (`:855-867`), `repairNetNavCents` (`:912-920`), `repair_machine` (`machinery-repair.ts:45`). |
-| Structure vs machine | source-verified | `repair_structure` (`machinery-repair.ts:421`) restores building condition/resale; storm state lives in `infrastructure-assets.ts:801,828,857`. |
-| Defect | source-verified | `struct-spread`: no serviceable-loader gate and no advertised 40% storm cap at the repair site. |
+| 2/4 d + parts 0/5/2; −1 express, −1 yard, floor 1 | `machinery.ts:824,810` | source-verified |
+| Express 1.5×; yard half-cash, skill ≥0.5 / 4 crew-h | `machinery.ts:855`; `machinery-repair.ts` | source-verified |
+| `repair_structure` requires delivered, serviceable loader (was a finding, now fixed) | `machinery-repair.ts:458-472` | source-verified |
+| Storm damage capped 40% in damage path | `infrastructure-assets.ts#MAX_STORM_STRUCTURE_DAMAGE_PCT:104` | source-verified |
 
 ## Complete trace
-
-- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
-- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
-- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
-- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
-- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
-- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
-- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
-
-## Stage-specific symbols
-
-Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
-
-## Findings carried by this stage
-
-- **struct-spread** (Medium) — Structure repair requires a completed construct order but not a serviceable loader. Full fix and regressions in `findings-and-fixes.md`.
-
-## Stage verdict
-
-**Partially functional**.
-
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**
+- **Public tool/action:** `repair_machine`, `repair_structure`.
+- **Registration/availability:** single entries; delivered serviceable machine required.
+- **Handler:** `repairStructureToolEntry` checks delivered/grounded/out-of-service/laid-up + `construct` capability (`:458-472`); proportional storm damage (`:517-525`) never raises it above the cap.
+- **Engine mutation:** condition restored via `applyStructureConditionWrite`; one ledger post.
+- **Scheduler/Night:** downtime advances at Night.
+- **Persisted state/invariants:** one charge per repair; structure resale recomputed from stable basis.
+- **Observation/alert:** specific codes + enabling tools.
+- **Ledger/NAV:** cash↔repairs; `repairNetNavCents`.
+- **Evidence class:** source-verified; `struct-spread` resolved.

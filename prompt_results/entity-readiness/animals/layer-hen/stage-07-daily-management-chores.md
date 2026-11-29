@@ -1,7 +1,12 @@
 # Stage 7 — Daily management chores
 
-Verdict: works. Evidence: source-verified.
+**Verdict: fully functional (source-verified).** Layer chores run through the species-chore seam with a claim-once guard, bound to worker capacity.
 
-`CARE_TASK_SPECS` (`care.ts:54-135`) includes feed, water, bedding, clean, inspect, vet, dispose with hours/costs/health deltas and duty ids; `ROUTINE_PROCEDURES` (`routine-husbandry.ts:35-89`) includes `tag_id` for layers. Specialized poultry chores are `species-husbandry.ts#SPECIES_CHORES:100-145`: `check_brooder` (900¢/7 d), `manage_litter` (1400¢/14 d), `collect_eggs` (700¢/1 d), each claimable once per phase via the day stamp guard (`species-husbandry.ts:56-65`) and exposed through `perform_species_chore` (`tools/registry/species-husbandry.ts:44`).
+| Claim | Evidence | Source |
+|---|---|---|
+| Layer-relevant chores | source-verified | `species-husbandry.ts#SPECIES_CHORES.collect_eggs:115`, `care.ts#feed/water/bedding/deworm` |
+| Scheduler/Night caller | source-verified | `perform_species_chore`, Night labour drivers (`labor-system.ts`) |
+| Claim-once guard | source-verified | `species-husbandry.ts:65,233` (lastEggCollectDay) |
+| Capacity binding / contractor fallback | source-verified | `labor-system.ts`, `machinery-labor.md` |
 
-Night drivers: `advanceSpeciesChoresNight:534` decays litter 2 points/night and docks health below 40%; `labor-system` runs hatchery/layer-program passes. A skipped or blocked chore leaves an observable due-work alert (`speciesChoreAlerts`) rather than silently applying a benefit; a duplicate claim in the same phase is rejected. The stale "no egg-collection routine" finding is fixed.
+A blocked chore leaves an observable due state rather than silently applying the benefit. No runtime probe.

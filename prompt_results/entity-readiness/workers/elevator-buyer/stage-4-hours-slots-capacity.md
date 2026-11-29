@@ -1,29 +1,29 @@
-# Stage 4 — Operating hours, slots and capacity
+# Stage 4: Operating hours, slots and capacity — the buyer's schedule — Elevator buyer
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `ELEVATOR_OPERATING_HOURS_PER_DAY = 10` | `src/farmbench/engine/elevator.ts:43` | source-verified |
-| Hours feed queue/throughput | `src/farmbench/engine/elevator.ts:149-174,529-585` | source-verified |
-| Live admission uses catalog `deliverySlots` | `src/farmbench/tools/registry/logistics.ts:625-636,1195-1206`; `markets.json:25` | source-verified |
-| `get_elevator_slots` finite slots | `src/farmbench/engine/competitor-arena.ts:104-137` | source-verified |
-| `buyerDispositionForMoisture` gates wet grain | `src/farmbench/engine/elevator.ts:362-487` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Hours constant & queue | `elevator.ts:43` `ELEVATOR_OPERATING_HOURS_PER_DAY=10` feeds `elevatorQueueCost` (`:149-174`). | source-verified | pass / gap EL-03 |
+| Admission gate | `tools/registry/logistics.ts:625-636,1195-1206` `OUT_OF_HOURS` uses catalog `deliverySlots` via `deliverySlotsForDest` (`:241`), not the 10-hour constant. | source-verified | open gap |
+| Slot integrity | `competitor-arena.ts:104-137` shared slots persist farm bookings; double booking refused with `SLOT_FULL` and next day. | source-verified | pass |
+| Moisture gate | `elevator.ts:487` `buyerDispositionForMoisture` gates wet grain acceptance. | source-verified | pass |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Slot report publishes capacity/booked/available; `farmBookedUnits` preserved across refresh (`competitor-arena.ts:130-133`).
-- `OUT_OF_HOURS` rejection uses `deliverySlotsForDest`, not the 10-hour constant — EL-03.
-- Moisture gate and grading produce real rejections/haircuts downstream.
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Finite slots — yes. Double-book/caller-forged slot — guarded. Out-of-hours rejection specific and recoverable — yes (via `deliverySlots`).
-- "Operating hours" as the gate — drift (EL-03).
-
-## Findings raised here
-
-- EL-02 (Medium), EL-03 (Low).
+Hours bound queue demurrage while catalog slots bound admission; document rather than call the constant the receiving gate.

@@ -2,43 +2,42 @@
 
 ## Stage verdict
 
-Partially functional (source-verified), with Medium M-62-1.
+Partially functional (Medium M-62-1)
 
-## Scope
+## Scope and gates
 
-`scout_wildlife`: field aliases, standard scouting fee, noise bounds, bounded observations, creation of the optional wildlife seam.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Single `scout_wildlife` entry, phase `M/A/E` | source-verified |
-| Schema | `fieldId`/`field_id` alias | source-verified |
-| Reachable | Cash for standard fee; `field_work` domain | source-verified |
-| Executed | Handler `recordWildlifeObservation` draws from isolated `wildlife` RNG stream | source-verified |
-| Effective | Bounded noisy values; `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` cap; unique dated ids | source-verified |
-| Observable | Observations and staleness published | source-verified |
-| Settled | Scouting fee posts cash | source-verified |
-| Repeatable | Second scouting cycle bounded by cap | source-verified |
+| Exposed | `scout_wildlife` with `fieldId`/`field_id` aliases | source-verified |
+| Reachable | Cash fee, field prerequisite | source-verified |
+| Executed | `recordWildlifeObservation` appends bounded record + creates seam | source-verified |
+| Effective | Standard fee charged; isolated `wildlife` RNG; bounded noise | source-verified |
+| Observable | Observation returned with bounds | source-verified |
+| Settled | Fee posted via ledger | source-verified |
+| Repeatable | Record cap + unique ids | source-verified |
+
+## Trace (source-verified)
+
+`recordWildlifeObservation` charges the standard fee, draws bounded noise from the isolated `wildlife` stream and appends a capped, uniquely-idenfitied observation. It creates `field.wildlife` unless all values are zero — the opt-in that activates hidden damage.
 
 ## Positive path
 
-A paid scout produces a bounded noisy pressure observation for the field.
+A scouted field yields a bounded observation and a freshness stamp.
 
 ## Negative / guard path
 
-Unknown species key returns `UNKNOWN_PRODUCT`; cap exhaustion returns `RECORD_CAP_EXCEEDED`. **M-62-1:** scouting itself creates `field.wildlife`, activating seeded damage; a paid information action changes production.
+An all-zero observation leaves the seam absent; a nonzero one activates latent damage (M-62-1).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries (scout_wildlife)
-- src/farmbench/engine/wildlife.ts#recordWildlifeObservation#wildlifeObservation#WILDLIFE_PROFILES
-- src/farmbench/core/rng.ts#RNG_STREAMS
+- `engine/wildlife.ts#recordWildlifeObservation#wildlifeObservation`
+- `core/rng.ts#RNG_STREAMS`
+- `tools/registry/wildlife.ts#scout_wildlife`
+
+## Stage finding
+
+**M-62-1 (Medium):** paid scouting creates the damage seam.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-62-1 (Medium):** scouting creates the damage seam.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

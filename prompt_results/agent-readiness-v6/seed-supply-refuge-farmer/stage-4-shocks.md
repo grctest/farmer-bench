@@ -1,42 +1,42 @@
-# Stage 4: Shocks — seed-supply and refuge farmer
+# Stage 4: Shocks — seed-supply-refuge-farmer
 
 ## Stage verdict
 
-Not functional in standard ruleset — source-verified M-64-1.
+Not functional in standard ruleset
 
-## Scope
+## Scope and gates
 
-Supplier price shocks, strikes, rationing, alternate-supplier/substitute behaviour, revised ETAs and retry without duplicate orders.
-
-## Evidence matrix
-
-| Gate | Current source | Evidence |
+| Gate | Current status | Evidence class |
 |---|---|---|
-| Exposed | Shock reads exist but seam is regime-gated | source-verified |
-| Reachable | `catalogSystemOptions` creates `supplyShocks` only for `realism_v1` | source-verified |
-| Executed | `supplyShockPriceMultiplier`/`rationedSupplyQuantity` live when the system exists | source-verified |
-| Effective | Standard runs never apply them to seed quotes/fills | source-verified |
-| Observable | No seed shock/strike/rationing notice in standard | source-verified |
-| Settled | No shock settlement in standard | source-verified |
-| Repeatable | N/A in standard | source-verified |
+| Exposed | Shock registrations/reads only when seam present | source-verified |
+| Reachable | Seam created only for `realism_v1` (M-64-1) | source-verified |
+| Executed | Shock TickSystem runs only when created | source-verified |
+| Effective | Multiplier/rationing helpers exist but no standard caller | source-verified |
+| Observable | No shock warning in standard | source-verified |
+| Settled | No shock-driven settlement in standard | source-verified |
+| Repeatable | Shock seam absent in standard | source-verified |
 
-## Positive path (realism_v1 only)
+## Trace (source-verified)
 
-A seeded supply shock raises the seed quote and rations fill through the same quoter.
+Shock helpers (`supplyShockPriceMultiplier`, `rationedSupplyQuantity`, `activeRationingShock`) exist and are consumed by quotes/orders when a seam exists, but `catalogSystemOptions` creates the seam only for `realism_v1`; standard supply-security play is unaffected by shocks.
+
+## Positive path
+
+A `realism_v1` standard-equivalent run shows shocked quotes and rationed fills.
 
 ## Negative / guard path
 
-**M-64-1:** in the recorded `standard` ruleset the persona's reroute-around-shocks edge has nothing to react to.
+A neutral standard run shows unchanged quotes and no rationing (M-64-1).
 
-## Exact source citations
+## Exact source symbols
 
-- src/farmbench/engine/systems.ts#catalogSystemOptions (line 87)#createStandardSystems
-- src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity#activeRationingShock
+- `engine/systems.ts#catalogSystemOptions#createStandardSystems`
+- `engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity`
+
+## Stage finding
+
+**M-64-1 (Medium):** standard runs have no shocks.
 
 ## Evidence labels
 
-**source-verified** throughout; no **runtime-probed** claim.
-
-## Stage-specific finding
-
-- **M-64-1 (Medium):** standard ruleset has no shock seam.
+All claims above are **source-verified** from a direct current-source read. No **runtime-probed** claim is made; no fixed-seed dispatcher probe was authorized.

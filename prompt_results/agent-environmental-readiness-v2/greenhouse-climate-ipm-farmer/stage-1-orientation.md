@@ -1,16 +1,29 @@
 # Stage 1 — Orientation
 
-**Verdict: works.** Status exposes mode, inside/target humidity, controller fault, degree-hours, sticky count, beneficial releases, disease factor and the next suggested tool. **[source-verified]**
+Purpose: check the agent can see the climate state before committing. **Verdict: mostly working, observability gaps L4/L5**
 
-**Design intent.** `lat.md/crops.md#Greenhouse climate and IPM` expects the seam to be readable; `lat.md/tool-catalog.md` expects the exposed `manage_greenhouse` action.
+## Design intent
 
-**Current source trace.**
-- `tools/registry/greenhouse.ts#manage_greenhouse` `status` (~186-234) returns per-field `coveredAcres`, `mode`, `setpointC`, `humidityPct`, `targetHumidityPct`, `degreeHours`, `stickyCount`, `beneficialReleases`, `fault`, `diseaseFactor` (`greenhouseDiseaseFactorForDay`) and a `nextTool` hint (`service` on fault, `beneficials` at sticky ≥ 20, else `climate`), plus `greenhouseAlerts` and `transplantAlerts`.
-- `greenhouse.ts#greenhouseAlerts:535+` emits humidity (>78%), fault, pest (sticky ≥ 20) and overdue-scout alerts with enabling tools.
-- `manage_greenhouse` is registered in `tools/registry.ts` and has a fallback schema key. **[committed-artifact]**
+`lat.md/crops.md#Greenhouse climate and IPM` and `lat.md/tool-catalog.md#Crop and animal expansion` promise a readable climate seam. [committed-artifact]
 
-**Runtime probe.** `CLIMATE_ENERGY_CENTS = {vent:400, heat:2400, closed:800}`; mould threshold 78; sticky alert threshold 20. **[runtime-probed]**
+## Source verification
 
-**What works / gaps.** Full orientation with explicit next actions. Gap: `diseaseFactor` uses today's weather blend but omits the settlement-time heat term (`greenhouseSettlementDiseaseFactor`), understating heat-night risk. **[source-verified]**
+- `tools/registry/greenhouse.ts:186-233` status returns mode, setpointC, humidityPct, targetHumidityPct, degreeHours, stickyCount, beneficialReleases, fault and nextTool.
+- `greenhouse.ts:206-213` publishes only `greenhouseDiseaseFactorForDay`.
+- `greenhouse-climate.ts:34` `GREENHOUSE_FAULT_CHANCE_PER_NIGHT` is not in the status payload.
 
-**Fix (Low).** Publish `greenhouseSettlementDiseaseFactor` alongside the day factor in status (`tools/registry/greenhouse.ts:206-213`).
+## What works
+
+All core fields and `nextTool` are present; full fault/pest/humidity alerts are available in observation via `observe-views.ts:2684`.
+
+## What is broken or missing for an AI agent
+
+Status omits `greenhouseSettlementDiseaseFactor`, fault odds and the `build_structure` prerequisite; alert objects lose their message/severity. Findings L4/L5.
+
+## How to fix
+
+Add settlement factor, fault risk and prerequisite fields; return full alert objects (L4/L5).
+
+## Evidence
+
+[source-verified] + [committed-artifact].

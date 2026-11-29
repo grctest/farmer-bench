@@ -1,33 +1,29 @@
-# Stage 1 — Identity, role and reachability
+# Stage 1: Identity, role and reachability — flag the missing named ID — Landlord
 
-**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional.**
+
+All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
-|---|---|---|
-| `COUNTERPARTY.landlord` reputation key exists | `src/farmbench/engine/reputation.ts:29` | source-verified |
-| `get_reputation` exposes it | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
-| Named lessor `landlord-hansen` exists (40 acres) | `src/farmbench/catalog/data/community/landlords.json:4-8` | source-verified |
-| Catalog uniqueness/dedup validation | `src/farmbench/catalog/community.ts:39-71` | source-verified |
-| Opening lease stamps `landlordId=landlord-hansen` | `src/farmbench/engine/scenario.ts:375` | source-verified |
-| `counterpartyKind` classifies both keys as `landlord` | `src/farmbench/engine/negotiation.ts:51-56` | source-verified |
-| Negotiation + rent tools registered/provider-visible | `src/farmbench/tools/registry.ts:194,199,578-644,736-738` | source-verified |
+| Gate / claim | Current source evidence (file:symbol) | Class | Status |
+|---|---|---|---|
+| Reputation key | `reputation.ts:18-42` `COUNTERPARTY.landlord='landlord'`; `tools/registry/community.ts:289` `get_reputation` exposes it. | source-verified | pass |
+| Named lessor now exists | `catalog/data/community/landlords.json` `landlord-hansen` (40 acres); `lease-shared.ts:11` `NAMED_LANDLORD_ID`; `scenario.ts:375` stamps `landlordId`; `reputation.ts:167-180` `landlordReputationKey`. The prompt premise 'no named landlord ID' is stale. | source-verified | now fixed |
+| Negotiation reachability | `tools/registry/advanced-systems.ts#open_negotiation` provider-visible with profile `neg-landlord-standard`; no forged ID needed. | source-verified | pass |
+| Key divergence gap | `advanced-systems.ts:381-388` `open_negotiation` reads generic `COUNTERPARTY.landlord`, while leases/NAV use `landlordReputationKey` — see LD-01. | source-verified | open gap |
+| Fixed-seed 365-day dispatcher success | No operator authorization; not re-probed. Committed reference artifacts are dated evidence only. | source-only | not verifiable |
 
 ## Complete trace
 
-- Registration: `negotiationToolEntries` from `advanced-systems.ts:1943` enters `TOOL_REGISTRY`; unique-name index at `registry.ts:635-644`; provider visibility at `:736-738`; availability at `:714-728`.
-- Handler/open: `open_negotiation` (`advanced-systems.ts:302-439`) resolves profile and standing; `negotiate_lease` (`community.ts:1431-1512`) validates lease and authority.
-- Engine mutation: `createNegotiationSession` (`negotiation.ts:280-336`) persists session; `landlordReputationKey` (`reputation.ts:167-180`) resolves named lessor for lease paths.
-- Observation/NAV: `get_negotiation_status`, `get_reputation`, `get_community`; `scoreFarmRun` prices named-lessor standing (`scoring.ts:426`).
-- Evidence: source-verified; no dispatcher probe.
+- **Exposed** — Tool/action and exported schema are registered once in the correct phase/domain and provider-visible.
+- **Reachable** — The correct agent reaches the action from the opening state with no forged values or hidden prerequisite.
+- **Executed** — Dispatcher validation/normalization routes to the real handler and the engine/scheduler/Night pass runs.
+- **Effective** — The persisted production, quality, risk or economic variable changes from engine-derived truth.
+- **Observable / recoverable** — Observations, notices and specific rejection codes disclose state, prerequisites and the next enabling tool.
+- **Settled / durable** — Ledger/NAV post once and invariants/snapshots survive the next tick, phase and year boundary.
+- **Repeatable / economical** — A second cycle works and guard paths fail safely; entity profitability is not inferred from the reference run.
 
-## §3 specific checks
+## Gap / agent consequence
 
-- Named lessor exists in catalog — yes; the prompt's "no named landlord ID" is stale (LD-02).
-- Negotiation opens against `neg-landlord-standard` profile — supported by catalog/profile lookup (`advanced-systems.ts:319-325`), but standing source is the generic key (LD-01).
-- No caller-forged counterparty id needed for buyer path; landlord path keeps caller override except buyer profile (`:372-377`).
-
-## Findings raised here
-
-- LD-01 (High), LD-02 (Medium).
+The named lessor is reachable; the negotiation session starts from the wrong standing key.

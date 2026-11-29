@@ -1,35 +1,29 @@
-# Stage 11: Storage - ideal conditions, rot by condition, spoilage-to-price
+# Stage 11: Storage: ideal conditions, rot by condition, spoilage-to-price — Pumpkins
 
-**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-pumpkin`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+**Stage verdict: Fully functional**
+
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / artifact | Evidence class | Result |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Produce/cool-holding clock with 7-14 day holding and <10 C chilling injury | `grain-handling.json (pumpkin produce 80-85%, 10-13 C, 70-75% RH); crop-quality.ts#advanceStoredCropQuality` | source-verified | confirmed |
-| Warm/wet holding and chilling degrade grade | `grade-discounts.ts#GRADE_DISCOUNTS (chilled/rotted); crop-quality.ts#grainGradeAfterStorageDays; market-system.ts` | source-verified | confirmed |
-| Spoilage flows into settledLotPriceCents | `market-system.ts; market-sale-paths.ts#settledLotPriceCents` | source-verified | confirmed |
-| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
-| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
-| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Produce holding | grain-handling.json produce; grade-discounts.ts chilled/rotted | source-verified | no probe of chilling curve |
 
-## Complete trace
+## Complete end-to-end trace
 
-| Gate | Status | Notes |
-|---|---|---|
-| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
-| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
-| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
-| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
-| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
-| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
-| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
+- Registration: one entry per public tool in `src/farmbench/tools/registry.ts`; `exportToolSchemas` publishes args/aliases and `availableToolsForState` applies phase/domain gates.
+- Execution: `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the handler; work orders bind machine/operator or queue through `maybeActivateCropWorkOrder`.
+- Mutation: handler -> engine settlement in `crop-completion.ts` / `crop-completion-harvest.ts` -> persisted field/inventory/ledger state.
+- Night: `market-system.ts#runNight` (storage shrink, grade aging, wet-holding clocks) and `tick.ts#runTick` advance the same persisted state.
+- Observation: `observe.ts#buildObservation` and `tools/registry/observability.ts#observabilityToolEntries` publish status, alerts, deadlines and enabling tools.
+- Settlement: `market-sale-paths.ts#settledLotPriceCents` reads persisted grade/moisture/quantity; `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` and `state/invariants.ts#assertStateInvariants` close the seam.
+- Night passes shrink and regrade the lot; a badly held lot settles lower through the canonical price path.
 
-### Tool / action and availability
+## Findings at this stage
 
-- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
+- **F-PUMP-04 (Low, Current)** — hand-harvest crew binding live; chilling regrade not probed. Evidence: Crew-bound hand harvest is live: `tools/registry-work-order-harvest.ts:485-550` requires a qualified crew via `handHarvestLabourRequirementForCrop` (`engine/scheduler/capacity.ts:90`), returning `HAND_HARVEST_CREW_REQUIRED`; produce grades immature/chilled/rotted exist in `grade-discounts.ts` and holding handling in `grain-handling.json`. No dispatcher probe confirmed the 10 C chilling injury or holding-life regrade.
+  - Fix: Run an authorised fixed-seed playthrough and assert the stated unit/binding/regrade outcome.
+  - Positive: A chilled lot grades 'chilled' and earns less. Negative: A held-past-14-day lot grades 'rotted'.
 
-## Stage conclusion
-
-Produce holding, chilling injury and rot-to-price are fully live.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

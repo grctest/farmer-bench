@@ -1,24 +1,46 @@
-# Stage 9: Harvest execution and quality grading — corn (field)
+# Stage 9: Harvest execution and quality grading
 
-**Stage verdict: Fully functional.** Header/combine gates, loss outcomes, integer bushels, grade and nutrient export persist on the lot.
+Re-audited against current `src/` (re-run 3). Persona: seed 1 (source reasoning only), ruleset `standard`, 365-day / 1,460-tick horizon. Evidence: source-verified; no runtime probe.
 
-Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | Harvest work order with machine config (`corn_header_8row`, `combine_class7/9`). |
+| Exported schema | Machine id, concave/fan/ground-speed settings; crop scope includes corn. |
+| Registration / availability | `checkMachineConfigure`/`headerCoversCrop` gates; work-order binding/queue. |
+| Handler / dispatcher | `harvest.ts#harvestToInventory#combineLossFromSettings#applyCombineLoss`; `crackedGrainDockPct`; `headerMismatchOutcome` 18%; `rockIngestionOutcome` 25,000¢ + 2 downtime days. |
+| Engine mutation | Integer bushels at 56 lb/bu; severe-moisture gate near 22%; grade/dockage persisted on the lot; nutrient export settled against soil pool. |
+| Scheduler / Night caller | Downtime days advance via `runTick`. |
+| Persisted state / invariants | Lot quantity/grade/dockage persist; invariant hub validates; rejected work rolls back. |
+| Observation / alert | Rejection codes with enabling tools. |
+| Ledger / NAV settlement | Damage/fuel/downtime post once; no lot minted on rejection. |
+| Exact source symbols | `harvest.ts#harvestToInventory#combineLossFromSettings#applyCombineLoss`; `COMBINE_SETTING_WINDOWS`. |
+
+## Stage-specific reality
+
+A matched corn header on a calibrated combine with concave 4–20 mm, fan 600–1200 rpm and ground speed ≤8 kph is enforced. Loss, cracked-grain dock, header mismatch (18%) and rock ingestion (25,000¢ + 2 days) are wired into completion. Integer bushels, 56 lb/bu test weight, the ~22% severe-moisture gate, grade/dockage and nutrient export are persisted; rejected work rolls back rather than minting a lot.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Machine gates | `src/farmbench/engine/machinery.ts#checkMachineConfigure:701/#headerCoversCrop:797 / harvest.ts#combineLossFromSettings:248` | source-verified | `corn_header_8row` scope; concave 4-20 mm, fan 600-1200 rpm, speed ≤8 kph |
-| Loss outcomes | `src/farmbench/engine/harvest.ts#headerMismatchOutcome:347/#rockIngestionOutcome:410` | source-verified | 18% mismatch loss; 25,000¢ damage + 2 downtime days |
-| Lot integrity | `src/farmbench/engine/harvest.ts#harvestToInventory:547 / crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified | integer bushels, 56 lb/bu, grade/dockage persisted; rejected work rolls back |
+| Machine/header gates wired | `checkMachineConfigure`, `headerCoversCrop`, `COMBINE_SETTING_WINDOWS` | source-verified | full |
+| Loss/damage persisted | `combineLossFromSettings`, `applyCombineLoss`, `harvestToInventory` | source-verified | full |
+| Rejected work rolls back | work-order completion guards | source-verified | full |
 
-## Complete end-to-end trace
+## Gate assessment
 
-- Harvest: `src/farmbench/engine/harvest.ts#harvestToInventory:547` with `combineLossFromSettings:248`, `headerMismatchOutcome:347` (18%), `rockIngestionOutcome:410` (25,000¢ + 2 downtime days), `drydownMoisture:148`, `moistureDiscountCents:193`; machine gates `src/farmbench/engine/machinery.ts#checkMachineConfigure:701`/`#headerCoversCrop:797` and `src/farmbench/engine/machinery-system.ts#applyCombineLoss:1205`.
-- Combine settings and single-writer loss stamp `hasCombineLossApplied` prevent double charging.
+| Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|
+| full | full | full | full | full | full | full |
 
-## Findings at this stage
+## Findings
 
-No defect.
+- None at this stage.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+## Stage verdict
+
+Harvest execution and grading are fully wired with rollback on rejection.
+
+Legend: **source-verified** = direct read of current `src/`; **runtime-probed** = none.

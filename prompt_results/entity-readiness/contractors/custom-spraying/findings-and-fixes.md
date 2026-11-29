@@ -1,105 +1,106 @@
-# Findings and fixes — `spraying` custom hire
+# Findings and fixes — `spraying` (Custom spray)
 
-Verdict: **Partially functional**. Service `spraying` is exposed, capacity-gated, priced from state and settles once; the finding set below records the current gaps. Source-only; no runtime probe.
+Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench` at audit time; `committed-artifact` = prior dated report, not proof of current behavior; `runtime-probed` = executed fixed-seed probe (none in this audit); `historical` = superseded claim. A helper, constant, notice or state field without a live caller is not treated as an implemented loop.
+**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
 
----
+## SP-01 — High: Immediate hire applies an ungated chemical application
 
-## SP-01 — High: immediate hire performs an ungated chemical application
+**Where.** `hire-contractor.ts:979-1041` builds `WO-CONTRACTOR-SPRAY` and calls `applySprayWorkOrder` directly when `productId` + positive `rateLPerAcre` are supplied; `ENABLING_TOOL_REQUIRED` (`:990-1005`) covers only missing product/rate. `checkStandardSprayBlocks`/`applySprayLabelChecks` and `EXPIRED_STOCK` live in the `spray_field` handler (`registry-work-orders.ts:1596,1645,1667`); `pollinatorAllowed` is enforced in `application-constraints.ts:270,440`. Engine `applySprayWorkOrder` (`crop-operations.ts:970-1003`) calls none of them.
 
-**Where.** `tools/registry/machinery.ts:2847-2909` builds `WO-CONTRACTOR-SPRAY` and calls `applySprayWorkOrder` (`engine/crop-operations.ts:970-1003`) directly. The legal mirror (`checkStandardSprayBlocks`/`applySprayLabelChecks`) and `EXPIRED_STOCK` gate exist only in the `spray_field` handler (`tools/registry-work-orders.ts:1590-1664`), and `pollinatorAllowed` is enforced in `application-constraints.ts:270,440` through that path. `ENABLING_TOOL_REQUIRED` at `machinery.ts:2858-2874` covers only missing product/rate.
+**Impact.** A caller paying 900–2250¢/acre can apply a chemical that the public `spray_field` tool would refuse for label/PHI/REI, expired stock, certification or pollinator hazard. The prompt's "immediate use is always rejected" contract no longer matches source: the rejection happens only for a productless call.
 
-**Impact.** A caller paying 900–2250¢/acre can apply a chemical the public `spray_field` tool would refuse for PHI/REI, water setback, expired stock, missing certification or pollinator hazard. Apiary protection collapses to a 0.9 efficacy factor in `crop-operations.ts:723-728` rather than the `pollinatorAllowed` gate — the defining enabling-tool capability of this prompt is dead on the immediate path.
+**Fix.** Reject every non-`bookOnly` spraying hire with `ENABLING_TOOL_REQUIRED` naming `spray_field`, or route the immediate path through the same `checkStandardSprayBlocks`/`applySprayLabelChecks`/expired-stock/pollinator authority.
 
-**Fix.** Reject every non-`bookOnly` spraying hire without a booked window using `ENABLING_TOOL_REQUIRED` naming `spray_field`, or route the immediate path through the same `checkStandardSprayBlocks`/`applySprayLabelChecks`/expired-stock authority so no caller-supplied label can waive them.
-
-- **Positive regression:** A booked spray settles only after a completed `spray_field` order bound by `bookingId` (`coop-system.ts:690-701,1109-1120`) with all label gates applied.
-- **Negative regression:** An immediate spraying hire with product and rate returns `ENABLING_TOOL_REQUIRED` (or `LABEL_VIOLATION`) with cash, inventory and crop state unchanged.
+- **Positive regression:** A booked spray settles only after a completed `spray_field` order bound by `bookingId` (`coop-system.ts:690-701,1109-1120`).
+- **Negative regression:** An immediate hiring attempt with product/rate is refused or passes all gates with unchanged cash on refusal.
 
 **Evidence class:** source-verified.
 
 ---
 
-## SP-Q9 — Low: published quote surface is nine weeks, not the documented eight
+## SP-Q9 — Low: Published quote surface is nine weeks, not eight
 
-**Where.** `machinery.ts:727` (`contractorMarketView(state, seed, 9)`), `:1985-1992` (`weekCount = 9`); descriptions at `:711,1986`. The compact observation publishes eight weeks (`observe-views.ts:3255,3278,3311,3339`).
+**Where.** `machinery.ts:630,1899-1900` uses `weekCount = 9`; observation uses eight (`observe-views.ts:2996`); booking horizon is `currentWeek + 8` (`hire-contractor.ts:454`).
 
-**Impact.** A provider reading `get_machinery_status`/`get_contractor_market` sees nine weeks while the prompt and observation specify eight; booking horizon is `currentWeek+8` (`machinery.ts:2319`), so the extra week is real but undocumented.
+**Impact.** Provider reads advertise one more week than the documented/observation surface.
 
-**Fix.** Make `weekCount` and the booking horizon consistent with the published eight-week contract, or correct docs to nine weeks.
+**Fix.** Unify `weekCount`, horizon and published contract.
 
-- **Positive regression:** Both read tools publish the same documented count and a booking at the last published week is accepted.
-- **Negative regression:** A start day beyond the published horizon still returns `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek`.
-
-**Evidence class:** source-verified.
-
----
-
-## SP-BELOW — Medium: below-quote offered rate is rejected only on future bookings
-
-**Where.** `machinery.ts:2388-2405` enforces integer offered rate ≥ quote in the `bookOnly` branch; the immediate branch at `:2549-2554` merely echoes a discarded lower offer and prices from the state quote.
-
-**Impact.** The economics are safe (no cash mint, quote is authoritative), but the validation asymmetry is material agent friction and contradicts stage 7/6 guard expectations for both paths.
-
-**Fix.** Apply the same integer/≥quote validation to `offeredImmediateRate` before the immediate booking is priced, while still ignoring above-quote offers for pricing.
-
-- **Positive regression:** A hire at or above the quote succeeds on both the booked and immediate paths.
-- **Negative regression:** A below-quote offer on either path returns `VALIDATION_ERROR` with unchanged state, cash and crew-days.
+- **Positive regression:** Both reads show the documented count.
+- **Negative regression:** Beyond-horizon bookings return `CONTRACTOR_UNAVAILABLE`.
 
 **Evidence class:** source-verified.
 
 ---
 
-## SP-ROUND — Low: per-acre quote rounds to whole cents, not the documented `ceil(rateCents/10)`
+## SP-BELOW — Medium: Below-quote offered rate rejected only on future bookings
 
-**Where.** `engine/commercial-helpers.ts#contractorRate:16-29` uses `Math.round`; `machinery.ts:569-581` republishes it unchanged; the floor check compares the offered integer to that value.
+**Where.** Future branch `hire-contractor.ts:526-543`; immediate branch `:682-687` echoes and ignores a lower offer.
 
-**Impact.** Quote and floor check share one authority but differ from the published dime-rounding contract by up to 5¢/acre.
+**Impact.** No cash mint, but validation asymmetry is material agent friction.
 
-**Fix.** Implement the advertised dime rounding once in `contractorRate` (or correct the documentation); keep quote and floor on that single helper.
+**Fix.** Apply integer/≥quote validation on both branches while ignoring above-quote offers for pricing.
 
-- **Positive regression:** Quote and floor check agree on a single published rounding rule.
-- **Negative regression:** An offer one cent below the published quote is rejected.
-
-**Evidence class:** source-verified.
-
----
-
-## SP-PENALTY — Low: `ContractorBooking.cancellationPenaltyCents` is per crew-day and has no live reader
-
-**Where.** `engine/contractor-capacity.ts:277,393` computes `cancellationPenaltyCents(rateCents, crewDays)`; handlers use `cancellationPenaltyFromCostCents(lockedCost)` (`machinery.ts:2513-2514,3121`; `coop-system.ts:487-491`).
-
-**Impact.** The field can disagree with the authoritative 25%-of-locked-cost forfeiture if a future caller starts reading it; today it is inert.
-
-**Fix.** Drop the field from `ContractorBooking` or recompute it from `rateCents * acres` to match `cancellationPenaltyFromCostCents`.
-
-- **Positive regression:** Every penalty path reads one value derived from locked cost.
-- **Negative regression:** A high caller offer cannot change the forfeiture on any path.
+- **Positive regression:** At-or-above quote succeeds and below-quote fails on both paths.
+- **Negative regression:** At-or-above quote succeeds and below-quote fails on both paths.
 
 **Evidence class:** source-verified.
 
 ---
 
-## SP-OBSSEED — Medium: compact-observation booking capacity uses hardcoded seed `farmbench`
+## SP-ROUND — Low: Quote rounds to whole cents, not `ceil(rateCents/10)`
 
-**Where.** `observe-views.ts:3204-3211` calls `contractorWeekQuote('farmbench', ...)` and `:3228-3232` uses `options.seed`; the tool surfaces use the run seed (`machinery.ts:719,1989-1992`).
+**Where.** `commercial-helpers.ts#contractorRate:16-29` uses `Math.round`; republished by `machinery.ts:425-437`.
 
-**Impact.** For any non-`farmbench` seed the observation's `remainingCapacityPct`/`bookingsRemainingCapacityPct` can disagree with `get_contractor_market` and the quote the agent actually booked against, so a recovery decision is made on wrong numbers.
+**Impact.** Up to 5¢/acre drift from the published dime rounding rule; quote and floor still share one authority.
 
-**Fix.** Pass `options.seed` (falling back to `farmbench`) into the `contractorWeekQuote` call at `observe-views.ts:3206`, identical to the neighbouring quote at `:3229`.
+**Fix.** Centralise the advertised rounding in `contractorRate`.
 
-- **Positive regression:** Observation and `get_contractor_market` report identical remaining capacity for the same service/week/seed.
-- **Negative regression:** With a non-default seed the old hardcoded value is absent from every observation field.
+- **Positive regression:** Quote and floor agree.
+- **Negative regression:** One-cent-below offers are rejected.
 
 **Evidence class:** source-verified.
 
 ---
 
-## Now-fixed items (recently resolved — not current findings)
+## SP-PENALTY — Low: `ContractorBooking.cancellationPenaltyCents` has no live reader
 
-Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).
+**Where.** `contractor-capacity.ts:277,393` computes it per crew-day; live charges use `cancellationPenaltyFromCostCents` (`hire-contractor.ts:646`, `machinery.ts:1947`, `coop-system.ts:487-491`, `observe-views.ts:2981`).
 
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+**Impact.** Inert field that can diverge from the authoritative forfeiture.
+
+**Fix.** Drop or recompute from locked cost.
+
+- **Positive regression:** All forfeiture paths read one locked-cost-derived value.
+- **Negative regression:** All forfeiture paths read one locked-cost-derived value.
+
+**Evidence class:** source-verified.
+
+---
+
+## SP-OBSSEED — Medium: Observation booking capacity uses hardcoded seed `farmbench`
+
+**Where.** `observe-views.ts:2946-2952` hardcodes the seed for `remainingCapacityPct`; `:2969-2973` uses `options.seed`.
+
+**Impact.** Non-default seeds can make observation disagree with the quote actually booked.
+
+**Fix.** Use `options.seed ?? "farmbench"` at `observe-views.ts:2947`.
+
+- **Positive regression:** Observation and market read agree for the same seed.
+- **Negative regression:** Hardcoded value is absent.
+
+**Evidence class:** source-verified.
+
+---
+
+## Now-fixed items (verified resolved — removed from the active finding set)
+
+- **Booked spray bound to gated application** — `coop-system.ts#boundSprayApplication:690-701` requires a completed `spray_field` order with matching field and `bookingId`; Night charges only after binding (`:1109-1120`) and never re-applies the chemical (`:770-775`). Evidence: `source-verified`.
+- **Immediate productless hire refuses with enabling tool** — `hire-contractor.ts:990-1005` returns `ENABLING_TOOL_REQUIRED` naming `spray_field` when product/rate are missing. Evidence: `source-verified`.
+- **Availability gate** — `hireContractorToolEntry.available = externalLaborAllowed` (`hire-contractor.ts:158`, `labour-management.ts:154-156`) plus `availableToolsForState:727-729`. Evidence: `source-verified`.
+- **Night +2/−3 and forfeiture** — `coop-system.ts:501-559,1171-1198`. Evidence: `source-verified`.
+
+No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.

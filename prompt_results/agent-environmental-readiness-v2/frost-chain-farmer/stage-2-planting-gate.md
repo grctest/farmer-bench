@@ -1,23 +1,18 @@
 # Stage 2 — Planting gate
 
-**Verdict: Functional.**
+## What the agent needs
 
-## Design intent
+The frost-tender planting gate must block or condition sowing, with the crop list reachable.
 
-`lat.md/crops.md#Planting timing and weather losses` expects a frost-tender gate to block/condition sowing.
+## What works
 
-## Traced caller chain
+- `frostPlantingGate` (`water-rights.ts:902-...`) gates tender crops on forecast minimum, requires an explicit override, exposes `failedStandRisk` and warnings, and applies the structural buffer (`registry-work-order-planting.ts:1181-1182`). [source-verified]
+- Docs: `lat.md/land-water.md#Land, leases, and water#Irrigation hazards and frost`, `lat.md/tool-domains.md#Work-order tools`. [source-verified]
 
-`frostPlantingGate` (`water-rights.ts:902`) → `plant_field` work-order path (`registry-work-order-planting.ts:1174-1178`).
+## What is broken or missing
 
-## What works (evidence)
-
-- [source-verified] The gate conditions tender sowing and applies `frostBufferC`.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [source-verified] Tender lists differ across modules, so gating depends on which authority is consulted.
+- The gate is real, but the tender-crop list it consumes disagrees with the harvest/kill list (C-05). [source-verified]
 
 ## How to fix
 
-- Single-sourced tender table.
+Unify the tender list; publish the gate result in `get_planting_advice` before the order is committed.

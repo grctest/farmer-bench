@@ -1,52 +1,51 @@
-# Audit: Canola/rapeseed (spring type) (`canola`) entity readiness
+# canola — Canola/rapeseed (spring type)
 
-**Overall verdict: Partially functional.** Technical support: Partially functional — identity, low stand and the explicitly absent legume credit are live, but a legacy slope optimum, absent Ky and oilseed grade-ceiling fallback remain.  Economic result: Not verifiable — no fixed-seed probe; 1,050¢/bu, 60 bu/ac and paid-hive ROI were not measured.
+Individual-entity agentic-readiness audit, fully re-run against current `src/` and `lat.md/`.
 
-## Auditor persona and evidence boundary
+| Field | Value |
+|---|---|
+| Overall verdict | **Partially functional** |
+| Technical support | **Partially functional** |
+| Economic viability | **Not verifiable** |
+| Evidence | source-verified (direct reads); runtime not re-probed |
+| Current finding count | 4 |
+| Prompt | `prompts/plan-prompt/` (persona record below) |
 
-- Fixed seed `farmbench-crop-audit-canola`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
-- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
-- Labels used: **source-verified**, **committed-artifact**, **historical**; **runtime-probed** appears only as `NOT RUN` rows.
+## Stage documents
 
-## Entity facts verified at source
+- [Stage 1 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 2 — Site and soil: best and worst ground](stage-02-site-and-soil.md)
+- [Stage 3 — Nutrition: good and bad](stage-03-nutrition.md)
+- [Stage 4 — Weather and climate: good and bad](stage-04-weather-and-climate.md)
+- [Stage 5 — Management practices: best and worst](stage-05-management-practices.md)
+- [Stage 6 — Planting calendar: right, too early, too late](stage-06-planting-calendar.md)
+- [Stage 7 — Growth and monitoring](stage-07-growth-and-monitoring.md)
+- [Stage 8 — Harvest timing: right, too early, too late](stage-08-harvest-timing.md)
+- [Stage 9 — Harvest execution and quality grading](stage-09-harvest-execution-grading.md)
+- [Stage 10 — Sale economics by quality grade](stage-10-sale-economics.md)
+- [Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price](stage-11-storage-spoilage-price.md)
+- [Stage 12 — Unsellable and failed output](stage-12-unsellable-failed-output.md)
+- [Stage 13 — Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md)
 
-- Catalog `canola`/`Canola/rapeseed (spring type)`; `CROP_IDS` includes `canola`; `catalog/data/crops/canola.json`.
-- Seed 5.5 lb/ac; stand 0.65; GDD 5/30 C, 1,100 C-days, no vernalization (spring type).
-- Planting Mar 15-Apr 15 (opt Apr 1-15); `FINAL_PLANTING_DAYS.canola`=140; harvest Jul 25-Aug 15.
-- Oilseed profile: 50 lb/bu; ideal 8-9%; safe 8-10%; severe/gate 10%; ceiling 60 bu/ac at 1,050¢/bu.
-- N 80 lb/ac with NO legume credit; flags pollination_dependent/storage_sensitive; `pollination_effect`=fs25_boosted; programme `canola_oil`.
-- Legume N and +2% quality credit explicitly excluded for canola; rotation interval 2.
+## Consolidated results
 
-## Stage index
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
+- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
 
-| Stage | Subject | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | Fully functional | stage-01-identity-catalog-discovery.md |
-| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
-| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
-| 4 | Weather and climate - good and bad | Partially functional | stage-04-weather-and-climate.md |
-| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
-| 6 | Planting calendar - right, too early, too late | Partially functional | stage-06-planting-calendar.md |
-| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
-| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
-| 9 | Harvest execution and quality grading | Fully functional | stage-09-harvest-execution-grading.md |
-| 10 | Sale economics by quality grade | Partially functional | stage-10-sale-economics.md |
-| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
-| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
-| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
+## Top findings (current, source-verified)
 
-## Current findings (4)
+- F-CAN-01 (High): optimalDay 67 (Mar 8) vs catalog Apr 1-15 midpoint
+- F-CAN-02 (Medium): legume exclusion live; no canola Ky overlay
+- F-CAN-03 (Medium): oilseed grade ceiling uses 15.5% grain default
 
-- **F-CAN-01 (High)**: Legacy optimal planting day is about a month before the catalog optimum
-- **F-CAN-02 (Medium)**: Legume-credit exclusion correct but Ky drought response absent
-- **F-CAN-03 (Medium)**: Oilseed harvest moisture ceiling uses grain default 15.5%
-- **F-CAN-04 (Low)**: Pollination and pounds/bushel settlement not runtime-probed
+## Now-fixed items (previously reported, still resolved)
 
-## Now-fixed items (not counted as current findings)
+- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
+- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
+- The negative legume-credit claim is explicitly enforced (`crop-quality.ts:571-578`, `crop-nutrients.ts:104`), not a broad oilseed match.
+- The 0.65 stand fraction and 50 lb/bu oilseed profile are live (`crops/canola.json`, `grain-handling.json`).
+- `fs25_boosted` pollination has live callers (`bees.ts:500,516`, `crop-completion-harvest.ts:1004`).
+- `canola_oil` identity-preserved programme resolves to an approved SKU (`specialty-contracts.ts:851`).
+- `storage_sensitive` mirror now includes canola (`catalog/crops.ts:250-261`).
 
-- The negative legume-credit claim is now explicitly enforced (crop-quality.ts#LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS and crop-nutrients.ts gating), not a broad oilseed match.
-- 0.65 stand fraction and 50 lb/bu oilseed profile are live (crops/canola.json, grain-handling.json).
-- fs25_boosted pollination has live callers (bees.ts#canonicalPollinationFactor, crop-completion.ts#harvestCompletion).
-- `canola_oil` identity-preserved programme resolves to an approved SKU with its own quality gates.
-
-See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

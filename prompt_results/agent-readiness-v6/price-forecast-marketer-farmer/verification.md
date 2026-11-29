@@ -1,87 +1,31 @@
-# Verification — price-forecast marketer farmer
+# Verification — price-forecast marketer farmer (re-run 2026-11-29)
 
-**Re-run metadata:** 2026-11-28; current source commit `b22a8a34`. The previous v6 deliverables were committed at `265dcc16`. All 10 deliverable files in this folder were replaced in this re-run. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`; `marketing-plan.ts` +50, `info-value.ts` +46, `info-network.ts` +56, `markets.ts` +52, new `validity/persona-lanes.ts` (+214). No source, test, config, catalog, `lat.md/`, prompt or reference artifact modified.
 
 ## Documents read (committed-artifact)
+`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `marketing-channels.md`, `events-markets.md`, `information-programs.md`, `finance.md`, `finance-night.md`, `weather.md`, root `README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`.
 
-- `lat.md/marketing-channels.md`
-- `lat.md/events-markets.md`
-- `lat.md/information-programs.md`
-- `lat.md/finance.md`
-- `lat.md/finance-night.md`
-- `lat.md/weather.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tools.md`
-- `lat.md/tool-domains.md`
-- `lat.md/navigation.md`
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- `lat.md/state-model.md`
-- `lat.md/architecture.md`
-- `lat.md/scoring.md`
-- `README.md`
-- `CHANGELOG.md`
-- `docs/reference/scripted-year-baseline.json` (lens-id check)
-
-## Source modules read or symbol-inspected (source-verified)
-
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
-- `#providerVisibleTools`
-- `#availableToolsForState`
-- `#exportToolSchemas`
-- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`
-- `src/farmbench/runner/tool-validation.ts#validateToolArgs`
-- `src/farmbench/runner/dispatcher.ts#invokeTool`
-- `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries`
-- `src/farmbench/engine/market-rhythm.ts#cashBidCents`
-- `#weightClassAdvice`
-- `#supplyShockReadContext`
-- `#advanceMarketRhythmNight`
-- `#seasonalMarketFactor`
-- `src/farmbench/engine/markets.ts#stepMarketPrices`
-- `#spotQuoteForLot`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`
-- `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`
-- `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`
-- `#forecastCalibrationReport`
-- `#createMarketingPlanRecord`
-- `#evaluateMarketingPlan`
-- `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
-- `src/farmbench/tools/registry/info-value.ts`
-- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`
-- `src/farmbench/engine/observe.ts#buildObservation`
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts:1069,1589`
+## Source modules inspected (source-verified)
+- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts#invokeTool:901` (seed pass-through `:1495`).
+- `tools/registry/market-rhythm.ts#marketRhythmToolEntries:20` (`manage_markets:24`, cash bid `:60`, weight class `:93`); `tools/registry/observe.ts#observeToolEntries`; `engine/market-rhythm.ts#advanceMarketRhythmNight:83`, `#cashBidCents:137`, `#weightClassAdvice:155`, `#supplyShockReadContext:195`.
+- `tools/registry/info-advice.ts#infoAdviceToolEntries:232`, `adviceObservation` dispatch `:514`; `engine/info-network.ts#adviceObservation:337`; `engine/info-sensors.ts#sensorNoiseMultiplier:161,216`; `engine/info-subscriptions.ts#subscriptionNoiseMultiplier:151`.
+- `tools/registry/info-economy.ts#scout_field_visit:548`, `record_marketing_plan:948`, forecast preview/calibration `:622,884,923,1158,1204`, `evaluateMarketingPlan:162,1000,1022`; `tools/registry/info-value.ts#infoValueToolEntries:41`, `set_marketing_plan:66`, `forecastCalibration:115-116`.
+- `engine/marketing-plan.ts#createMarketingPlanRecord:169`, `#evaluateMarketingPlan:228`, `#createForecastSubmission:303`, `#forecastCalibrationReport:402`.
+- `engine/finance-system.ts#createFinanceSystem`; `engine/markets.ts#seasonalMarketFactor:433`, `#stepMarketPrices:460`, `#spotQuoteForLot:721`, `#sellSpotLot:794`; `engine/market-sale-paths.ts#settledLotPriceCents:205`; `engine/market-system.ts#applyDeliveryWindowMisses:325,743`; `engine/marketing-contracts.ts#settleDueForwardContracts:754`.
+- `engine/competitor-arena.ts#createCompetitorSystem:159`; `engine/supply-shocks.ts#supplyShockPriceMultiplier:109`; `engine/observe.ts#buildObservation:2702` (forecast projections `:168,598,3006`); `engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68`, `#adviceSalePriceMultiplier:438`, consumed `tools/registry/markets-tool-sell-spot.ts:570`.
+- `runner/lifecycle-drivers-environmental.ts#marketLens:633`, `price-forecast-farmer` lens `:1072`, `#V6_PERSONA_LENSES:1592`, spread `:1746`; `validity/persona-lanes.ts#REAL_TOOL_PERSONA_LENSES:41`, `v6-price-forecast-timing-farmer:85`, `personaLotLane:118`; `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#scoreFarmRun:968`.
 
 ## Method
+Direct reads and whole-tree symbol searches along registration → dispatcher → handler → engine → Night → observation → ledger/scoring → invariants. Prior line cites were re-resolved where symbols moved (notably `buildObservation`); new proxy lane was read directly rather than assumed.
 
-`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) → `providerVisibleTools` (:736) / `exportToolSchemas` (:802) → `availableToolsForState` (:714) → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Direct source reads only.
-Each prior finding's exact symbol was re-opened; helper callers were searched directly to distinguish live seams from advisory-only helpers. The 2026-11-28 commits `d65e9624` and `b22a8a34` were diffed to attribute recent fixes; none of the open findings below was resolved by those two commits.
-
-## Evidence classes used
-
-Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+## Evidence classes
+**source-verified** for traces/statuses; **committed-artifact** for docs/baseline/lens registry; **historical** for prior leads; **runtime-probed** none.
 
 ## Re-status of prior findings
-
-- PFM-08 — STILL OPEN (source-verified + committed-artifact). `lifecycle-drivers-environmental.ts:1069` and `:1589` re-read; no persona lane added by the 2026-11-28 commits.
-- PFM-02 — STILL OPEN (source-verified). Consumer list re-confirmed by direct symbol search; `scoreFarmRun` (`engine/scoring.ts:968`) reads no calibration field.
-- PFM-04 — STILL OPEN (source-verified). Five `'farmbench'` seed fallbacks remain; dispatcher always supplies the run seed, so impact is bounded.
-- PFM-09 — STILL OPEN (source-verified). `salePriceEffect:'none'` retained in `supplyShockReadContext`.
-- PFM-01/03/05/06/07 — CLOSED (re-verified current). Subject validation, alias parity, once-per-year report steps and advice quality helpers are live; none is an active finding.
+PFM-08/02/04/09 still open; PFM-01/03/05/06/07 closed; PFM-07 re-fixed with current line numbers; historical blanket claim corrected.
 
 ## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and persona profitability are not runtime-probed.
-- No `bun test`, check chain, script, CLI or live provider was run.
-- Generic `marketLens`/`herdLens` counterfactuals price a field, not this persona's decision; they cannot establish persona viability.
+No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
 
 ## Caveat
-
-Source snapshot only. Other agents may edit source in parallel. A source-only audit can establish a defect or an impossibility but cannot assert that a dispatcher path succeeds or that the persona is profitable on a fixed seed.
+Source snapshot at `b170effb`. Persona params: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.

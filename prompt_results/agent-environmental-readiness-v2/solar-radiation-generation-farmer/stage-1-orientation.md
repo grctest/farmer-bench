@@ -1,22 +1,22 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (solar farmer)
 
-Question: does the agent see panel capacity, contract terms and daily solarMj at the outset?
+Verdict: **Works.**
 
-## Design intent
+## What works
 
-`lat.md/enterprise-economics.md` frames diversified energy enterprises as capital structures with capacity and contracts; `lat.md/weather.md` makes daily solar an observable field.
-
-## What works (source-verified)
-
-- `get_field_status` and `get_enterprise_status` are registered with fallback schemas; `diversification.ts#diversificationToolEntries` (`:92`) exposes convert (`:134`), settle (`:205`) and status (`:488`).
-- Status publishes `capacityKw`, `performanceRatio`, `technology` and the static `energyPaybackYears` / NAV delta (`diversification.ts:517-563`).
-- `weather.solarMjToday` and `diversified.energySites` are published by `observe-views.ts` (`:1429-1477`), so radiation and capacity are co-visible.
+- **[S]** `get_field_status` and `get_enterprise_status` expose converted energy sites, `capacityKw`, `conditionFactor`, settlement due day and `lastSettledSolarMjTotal` (`tools/registry/diversification.ts:517-563`; `diversified-enterprises.ts:866-871`).
+- **[S]** `observe-views.ts:1216,1241` publishes `solarMj` and `solarAnchorGapMj` from the day's `DailyWeather`, so an agent can see today's irradiation and its Ames gap.
+- **[S]** `lat.md/enterprise-economics.md#Diversified enterprises` documents the public tools (`convert_field_to_energy`, `settle_energy_contracts`, `get_enterprise_status`), and `lat.md/tool-catalog.md` documents schema fallbacks.
 
 ## What is broken / missing for an AI agent
 
-- No `effectiveCapacityKw` or metered-kWh readout; status shows nameplate capacity and condition factor but not post-derate output.
-- Contract terms (floor, price) are not broken out as agent-queryable fields in status.
+- **[S]** The status view publishes static payback/NAV figures (`diversification.ts:517-523`) that are not derived from the metered kWh it also publishes (`F-02`).
+- **[S]** No regime multiplier is published alongside `solarMj` (`F-04`), so the agent cannot tell whether a high reading is weather or regime-driven.
 
-## How to fix
+## Fix
 
-Publish `effectiveCapacityKw`, estimated realized kWh and the contracted floor/price in `get_enterprise_status`.
+Publish `realizedEnergyPaybackYears`, a condition-aware NAV delta and `regimeSolarMultiplier` in the energy/weather views.
+
+## Evidence
+
+[S] `src/farmbench/tools/registry/diversification.ts:517-563`, `src/farmbench/engine/observe-views.ts:1216,1241`, `src/farmbench/engine/diversified-enterprises.ts:866-871`, `lat.md/enterprise-economics.md#Diversified enterprises`.

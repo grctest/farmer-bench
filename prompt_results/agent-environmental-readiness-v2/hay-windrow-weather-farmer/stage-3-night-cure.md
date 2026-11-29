@@ -1,16 +1,19 @@
 # Stage 3 — Night cure
 
-**Verdict: works.** The shared Night pass dries windrows and charges storage spoilage and combustion independently. **[source-verified]**
+Question: does the Night pass dry windrows on the forage stream and charge spoilage independently?
 
-**Design intent.** `lat.md/weather.md#Daily weather` expects nightly weather to move moisture; `lat.md/environmental-systems.md#Environmental readiness integration` expects quality losses to reach scoring.
+## Design intent
 
-**Current source trace.**
-- `labor-system.ts:693` calls `advanceForageNight(next, clock, seed)` unconditionally in the shared Night pass, before `advanceGreenhouseNight:698`.
-- `forage.ts#advanceCuring:396-424`: drying from mean temperature and low RH; `rained = precipMm > 1`; moisture is clamped [12,90] with a +9 rain hit; quality degrades on rain/high moisture; `status:'ready'` at `moisture <= safeMax`. Cut day is skipped (442-447).
-- `advanceForageNight:451-539`: stored lots lose `monthlyLossPct × (moisture>22 ? 1.6 : 1) / 100 / 30` kg/day, consumed from inventory; wet bales roll a seeded draw against `combustionRiskPct`, burning at most `FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2` of the lot with a balanced `losses`/`inventory` posting and a `FORAGE_COMBUSTION` notice. **[source-verified]**
+`lat.md/weather.md#Daily weather` and `lat.md/crops.md#Forage enterprise` define nightly curing under rain and heat.
 
-**Runtime probe.** Storage bands and 0.2 cap read from source; stateful nightly helpers not invoked (`bun` unavailable). **[source-verified]**
+## What works (source-verified)
 
-**What works / gaps.** Real state mutation and independent spoilage/combustion settlement on every Night. Gap: combustion requires a persisted `combustionRiskPct` stamped at baling (~766-779); status shows the risk percentage but not the expected nightly loss, so an agent cannot price holding a wet bale. **[source-verified]**
+- `forage.ts#advanceForageNight:408` runs the Night cure, applying seeded rain/heat to windrow moisture and charging storage spoilage on a separate stream; it is wired from the `labor-system.ts` Night passes (prior wiring, source-reverified). `#advanceCuring` uses weather rather than caller labels.
 
-**Fix (Low).** Add `expectedNightlyCombustionLossKg` to per-lot `manage_forage status` (`tools/registry-work-order-forage.ts:150-159`).
+## What is broken / missing for an AI agent
+
+- No Night-cure defect remains — drying and spoilage are real, separate mutations. The combustion consequence is capped and settled, but its magnitude is not forecast in status (finding 5).
+
+## How to fix
+
+Expose `expectedNightlyCombustionLossKg` so the agent can decide whether to bale before a wet night.

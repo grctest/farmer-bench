@@ -1,26 +1,32 @@
 # Stage 1 — Identity and catalog
 
-**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
+## Claim under audit
+
+Is `neighbour-creek` a real catalog entity (water body, 0.4 km south, `water_body:true`) with a persisted neighbour/reputation record?
 
 ## Evidence matrix
 
-| Claim | Exact source | Class |
+| Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Water body, 0.4 km south, `water_body: true` | `src/farmbench/catalog/data/community/neighbours.json:40-49` | source-verified |
-| Unique-id validation | `src/farmbench/catalog/community.ts:39-71` | source-verified |
-| `createNeighbourState` persists standing/flags | `src/farmbench/engine/community.ts:189-219` | source-verified |
-| `neighbour:<id>` reputation seeded | `src/farmbench/engine/scenario.ts:589-593` | source-verified |
+| `catalog/data/community/neighbours.json` | source-verified | `neighbour-creek`: `kind:'water_body'`, `distance_km:0.4`, `bearing:'south'`, `water_body:true`, `standing:50` |
+| `community.ts#findNeighbour:222-227`, `#communityReport:382-428` | source-verified | resolves id, publishes waterBody flag and distance |
+| `reputation.ts#COUNTERPARTY:18-42`, `#recordCommunityReputation:382-389` | source-verified | `neighbour:<id>` persisted keys |
 
-## Complete trace
+## End-to-end trace
 
-- Catalog loads once with unique ids; neighbour persisted with `waterBody: true`; scenario seeds `neighbour:neighbour-creek` at 50.
-- State persisted, not a hard-coded display name.
-- Evidence: source-verified; no dispatcher probe.
+| Gate | Public tool/action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_community` | single entry | read-only | n/a | `neighbours[]` | waterBody + 0.4 km south | standing priced in NAV | `community.ts#communityToolEntries` | source-verified |
+| Reachable | `trade_with_neighbour {neighbourId}` | no kind gate | priced trade | n/a | reputation | — | sale ledger | `community.ts:730-760` | source-verified |
 
-## §3 specific checks
+## Verdict
 
-- Catalog record/key exists with documented attributes — yes. State persisted — yes.
+**Fully functional** for identity and persistence. Runtime not re-probed.
 
-## Findings raised here
+## Regression scenarios
 
-- None beyond `findings-and-fixes.md`.
+Positive: `get_community` lists Cedar Creek as a water body 0.4 km south. Negative: unknown id returns `UNKNOWN_NEIGHBOUR`.
+
+## Audit frame
+
+Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.

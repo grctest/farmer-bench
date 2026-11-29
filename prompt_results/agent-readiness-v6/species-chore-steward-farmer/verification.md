@@ -1,42 +1,46 @@
 # Verification — species-chore steward farmer
 
-Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
-- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
-- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
+Evidence-class policy (re-run 2026-11-29, current `src/` at `b170effb`):
+- **source-verified** — traced directly in current `src/`; basis of every material claim.
+- **committed-artifact** — prior dated reports read as leads only.
+- **runtime-probed** — none authorized or run; runtime **not re-probed**.
+- **historical** — prior claims not relied on.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+Design context: 365-day horizon, four-phase day clock. No `bun test`, full check chain or live provider was run. A source-only audit establishes defects/impossibilities, not dispatcher success or one-seed profitability.
 
-## Dispatcher and shared-infrastructure chain
-Dispatcher chain (source-verified): `TOOL_REGISTRY` (`tools/registry.ts:578`) → `providerVisibleTools` (`:736`) / `exportToolSchemas` (`:802`) → `availableToolsForState` (`:714`) → `validateToolArgs` (`runner/tool-validation.ts:39`) / `normalizeToolArgKeys` (`tools/registry-types.ts:325`) → `invokeTool` (`runner/dispatcher.ts:835`). `buildObservation` is at `engine/observe.ts:2377`; `postLedgerEntry` at `engine/ledger.ts:141`; `scoreFarmRun` / `computeDetailedNav` at `engine/scoring.ts:968` / `:1484`; `assertStateInvariants` at `engine/state/invariants.ts:106`.
+## Dispatcher and shared-infrastructure chain (source-verified)
+
+`TOOL_REGISTRY:579` → `providerVisibleTools:741` / `exportToolSchemas:807` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` / `invokeToolCore:985` → handler → engine → `buildObservation:2702` → `postLedgerEntry:141` → `scoreFarmRun:968` / `computeDetailedNav` → `assertStateInvariants:115`.
 
 ## Symbol-location audit (current owners)
+
 | Symbol | Current location |
 |---|---|
-| `SPECIES_CHORES / registerSpeciesDetail / performSpeciesChore / speciesChoreAlerts / advanceSpeciesChoresNight / guardianWalkReduction / withoutGuardianWalkStamp` | `src/farmbench/engine/species-husbandry.ts (:100, :513, :177, :450, :535, :387, :436)` |
-| `CARE_TASK_SPECS / careStatus / herdIsNeglected / recordCareTask` | `src/farmbench/engine/care.ts` |
-| `registerPredation / predationRisk / assignedGuardianReduction / assignGuardian / installPredatorControl / advancePredationNight / predationAlerts / predationRiskView` | `src/farmbench/engine/predation.ts (:268, :399-401, :300, :440)` |
-| `runNightDomainPasses / createLaborSystem` | `src/farmbench/engine/labor-system.ts (:701 calls advanceSpeciesChoresNight)` |
-| `speciesHusbandryToolEntries / predationToolEntries` | `src/farmbench/tools/registry/species-husbandry.ts:17 / predation.ts:23` |
-| `livestockToolEntries` | `src/farmbench/tools/livestock/livestock.ts` |
-| `livestockNavValueCents` | `src/farmbench/engine/zone-observability.ts:305 (imported scoring.ts:63, used :446)` |
+| `SPECIES_CHORES:100`, `registerSpeciesDetail:513`, `performSpeciesChore:177`, `speciesChoreAlerts:450`, `advanceSpeciesChoresNight:535`, `guardianWalkReduction:387` | `src/farmbench/engine/species-husbandry.ts` |
+| `CARE_TASK_SPECS:54`, `careStatus:274`, `herdIsNeglected:326`, `recordCareTask:368` | `src/farmbench/engine/care.ts` |
+| `registerPredation:229`, `predationRisk:364` (filter `:396-400`), `assignedGuardianReduction:268`, `assignGuardian:300`, `installPredatorControl:468`, `advancePredationNight:595`, `predationAlerts:740`, `predationRiskView:440` | `src/farmbench/engine/predation.ts` |
+| `runNightDomainPasses` / `createLaborSystem` (`advanceSpeciesChoresNight` caller `:701`) | `src/farmbench/engine/labor-system.ts` |
+| `speciesHusbandryToolEntries:17`, `predationToolEntries:23` | `src/farmbench/tools/registry/` |
+| `livestockToolEntries:81` | `src/farmbench/tools/livestock/livestock.ts` |
+| `livestockNavValueCents` (`zone-observability.ts`, imported `scoring.ts`) | `src/farmbench/engine/zone-observability.ts` |
 
 ## Evidence-class ledger
+
 | Material claim class | Count | Basis |
 |---|---|---|
-| source-verified | all findings + matrix rows | direct `src/` reads on the re-run date |
-| committed-artifact | 0 used as evidence | prior 2026-11-27 reports read as leads only |
+| source-verified | all findings + matrix rows | direct `src/` reads on re-run date |
+| committed-artifact | 0 used as evidence | prior reports read as leads only |
 | runtime-probed | 0 | no fixed-seed dispatcher probe authorized/run |
 | historical | 0 used as evidence | prior claims not relied on |
 
+## Repo-wide caller searches performed
+
+`predationRisk` → `guardian_dog` controls filtered at `predation.ts:396-400` (grounds F1). `get_species_status` → count-only at `species-husbandry.ts:95` (grounds F2). `collect_eggs` → `eggsCollectedDozens` from `productUnits` with no inventory path (grounds F3). `SPECIES_CHORE_MISSED` → sole occurrence `species-husbandry.ts:595`; `observe-alerts.ts` diff only added `MACHINE_GROUNDED` (grounds F4). `herdIsNeglected` → zero callers; `livestockNavValueCents` → live NAV consumer (grounds F5). `intervalDays` → same-tick guard `:197-203`, interval only in alerts/Night (grounds F6).
+
 ## Gate coverage
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
 
-Exposed: get_species_status / register_species_detail / perform_species_chore are single provider-visible entries in speciesHusbandryToolEntries (tools/registry/species-husbandry.ts:17); manage_predation in predationToolEntries:23. Reachable: phase `*` or `M/A/E` plus `availableToolsForState`. Executed: handlers call engine mutations; advanceSpeciesChoresNight has a live Night caller (labor-system.ts:701); advancePredationNight runs in runNightDomainPasses. Effective: litter/brooder/care stamps persist; the walked-dog control refresh has no risk consumer (F1). Observable: full alerts via get_observation; status truncates to a count (F2). Settled: health/labour/cash post synchronously; NAV values herds as ordinary livestock. Repeatable: same-tick guard fails safely; interval advisory (F6).
+**Exposed:** one provider-visible entry per chore/predation tool with handler aliases. **Reachable:** phase `*` (read/register) or `M/A/E` (chores) plus `availableToolsForState`. **Executed:** handlers call engine mutations; `advanceSpeciesChoresNight` live at `labor-system.ts:701`; `advancePredationNight` runs in `runNightDomainPasses`. **Effective:** litter/brooder/care stamps persist; walked-dog control refresh has no risk consumer (F1). **Observable:** full alerts via `get_observation`; status count-only (F2). **Settled:** labour/cash/health post synchronously; NAV values herds as ordinary livestock. **Repeatable:** same-tick guard fails safely; interval advisory (F6).
 
-## Probe limitations
-Runtime behavior, one-seed profitability, and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
+## Probe limitations and scope guardrails
 
-## Scope guardrails
-Species chores and their live consumers only (poultry, small-ruminant, guardian-dog chores). Home life, succession, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.
+Runtime, one-seed profitability and the 365-day terminal path were **not re-probed**; conclusions are source-only. Scope: species chores and their live consumers only; home life, succession, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.

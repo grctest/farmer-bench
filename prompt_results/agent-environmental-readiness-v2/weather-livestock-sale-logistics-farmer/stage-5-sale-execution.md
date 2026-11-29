@@ -1,15 +1,28 @@
-# Stage 5 — Sale execution (weather–livestock sale logistics)
+# Stage 5 — Sale execution
 
-## Intent
+Purpose: verify real inventory mutation and cash settlement. **Verdict: mostly works**
 
-`lat.md/tool-catalog.md` intends `sellLivestockProduct` to mutate inventory and settle revenue, with all sale arguments expressible by a native tool caller.
+## Design intent
 
-## Verified implementation
+`lat.md/tool-catalog.md#Markets and logistics`:33.
 
-- `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:356`) is the single sale mutation, reached by `sell_product`/`sell_direct` and the `markets.ts:773` / `market-channels.ts:758` redirects. `source-verified`.
-- Component/SCC pricing is applied once at settlement (`registry-livestock.ts:1369`); caller-supplied price aliases are filtered by `input-schema-fallbacks.ts#fallbackArgKeysFor` (`:881-896`, `REJECTED_PRICE_ARG_KEYS:257`). `source-verified`.
-- Species, weight, channel and quantity args are exposed through generated schema keys merged with handler aliases (`input-schema-fallbacks.ts:655-697,881-896`). `source-verified`.
+## Source verification
 
-## Verdict
+- `registry-livestock-sales.ts` settles via catalog prices and ledger `[source-verified]`.
+- Generated schema keys expose species/weight/channel/quantity args `[source-verified]`.
 
-**Works.** Sales are real state mutations with settled cash and a single price authority.
+## What works
+
+Sales are executable by native tool callers and settled.
+
+## What is broken or missing for an AI agent
+
+Opaque validation on rejection paths.
+
+## How to fix
+
+See F3.
+
+## Evidence
+
+All `[source-verified]`.

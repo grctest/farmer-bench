@@ -1,23 +1,20 @@
 # Stage 5 — Transport — welfare-premium farmer
 
-**Stage verdict: Partially functional.**
-
-Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
-
-Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
+**Stage verdict: Partially functional.** Evidence: **source-verified**; runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
-|---|---|---|---|---|---|---|
-| `manage_livestock action=sell` with transport/transportCondition/hours | caller transport labels | manageLivestock | `transportWelfare` computed from persisted state; some outlets deliberately ignore caller values | mortality/shrink and price at settlement | ignored args disclosed | source-verified |
-| auction, processor delivery, `cull_livestock`, `send_to_processing` | outlet args | markets/animal-care registries | state-derived condition/hours per outlet | receivable/cash once | welfare violation codes specific | source-verified |
-| processor pickup | engine | livestock.ts:627-635 → `processorPickupOutcome` | uses average `healthPct` as welfare proxy | none | pickup risk not welfare-derived | source-verified |
+| Public tool / action | Registration | Handler → engine mutation | Caller-trust boundary | Evidence class |
+|---|---|---|---|---|
+| `manage_livestock action=sell` (`transport`/`transportCondition`/`transportHours`), `auction`, `processor_delivery`, `cull_livestock`, `send_to_processing` | `tools/livestock/registry-livestock.ts`, `tools/registry/markets.ts` | `engine/livestock-processing.ts#processorTransportSettlement/#processorDeliveryAcceptance/#auctionSale`, `engine/livestock-welfare.ts#transportWelfare` | some outlets deliberately ignore caller transport values; echoed in `ignoredArgs` | source-verified |
+| pickup risk | engine | `engine/livestock-health.ts#processorPickupOutcome:292` | receives average `healthPct` as `welfareScore` from `engine/livestock.ts:622-637` | source-verified |
 
 ## Complete trace
 
-Caller transport values cannot improve settlement at any outlet; actual condition/hours, mortality/shrink and welfare violations are state-derived. The processor pickup proxy (WP-04) is a narrow misattribution, not a caller exploit.
+Condition/hours used, mortality/shrink, welfare violation and price effect are wired per outlet. The gap is WP-04: pickup risk is a health proxy rather than the welfare band.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- **WP-04 (Low) — pickup uses health proxy.**
+- **WP-04 (Low) — pickup risk uses average health instead of `herdWelfare(...).score`.**
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

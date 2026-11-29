@@ -1,27 +1,17 @@
-# Stage 4 — Per-zone cut counts — flower-zone specialist
+# Stage 4 — Per-zone cut counts (source-verified, `realism_v1`)
 
-Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard` (zones require `realism_v1`), `standard` scenario, 365 days / 1460 ticks.
+Control: seed **1** recorded (not executed), ruleset **`standard`** (zone claims qualified as `realism_v1`-gated), scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
 
-## Evidence matrix
+Each zone cut yields a positive count, a unique lot id, and a persisted cut number; per-zone alerts report them.
 
-| Gate | Public action | Exact source symbol | Current behavior | Evidence |
-|---|---|---|---|---|
-| Exposed | zone-scoped cut | `engine/crop-zones.ts#harvestZone`, `engine/zone-fanout.ts#planHarvestFanout` | zone harvest/fanout live | source-verified |
-| Effective | counter | `engine/flower-contract.ts#FlowerCuttingState`, `flowerStandHarvestReady` | shared whole-field/zoned cut counter | source-verified |
-| Effective | distinct lots | `engine/crop-completion.ts` lot minting per zone work order | distinct lot ids per zone/cut | source-verified |
-| Effective | rollup | `engine/crop-zones.ts#fieldRollupCropId` | rollup keeps crop id; per-zone counts reconstructed from lots | source-verified |
+| Claim | Public tool / source symbol | Evidence class | Status |
+|---|---|---|---|
+| harvest fanout | `engine/zone-fanout.ts#planHarvestFanout`, `crop-zones.ts#harvestZone` | source-verified | supported (realism_v1) |
+| per-zone cut counter | `engine/crop-zones.ts:1071` `cutsThisYear` | source-verified | supported |
+| unique lot / cut number | `crop-completion.ts:1306` `FL-${order.id}` | source-verified | supported |
+| no field-rollup collapse | `fieldRollupCropId` (`engine/crop-zones.ts`) | source-verified | supported |
+| zone cut alert | `zone-observability.ts:488-490,619-641` | source-verified | **ZO-05 fixed** |
 
-## Trace
+**Trace:** `harvestZone` → fanout → bound cut work orders → completion → per-zone `FL-` lots + `cutsThisYear` → zone alerts. `fieldRollupCropId` preserves distinct zone stands rather than merging them.
 
-- **Exposed / reachable:** each zone cut re-checks the flower cut window/count gate.
-- **Executed / effective:** counters increment per zone stand; no `bu` conversion.
-- **Observable:** no dedicated cut-count readout per zone (ZO-05).
-- **Settled / repeatable:** no runtime replay.
-
-## Gaps
-
-- ZO-05 (Medium): add flower cut-count/grade/vase-life fields to `buildZoneAlerts` and zone detail.
-
-## Verdict rationale
-
-Zone cuts are structurally supported with persisted counters; the missing per-zone readout and opt-in gate keep this partial.
+**Verdict: supported (ZO-05 resolved; ZO-04 qualifier).** Economics not verifiable from source.

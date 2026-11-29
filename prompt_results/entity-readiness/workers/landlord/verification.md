@@ -1,32 +1,33 @@
-# Verification — The landlord stakeholder (source-first re-audit)
+# Verification — Landlord
+
+## Method
+
+Source-first re-run: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → `buildObservation` → ledger/scoring → `assertStateInvariants`. Every named helper was checked for a live caller. Design intent came from direct reads of non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`; `plans/` and `deferred/` were not used for current status.
 
 ## Evidence classes
 
-- **source-verified**: re-derived by direct reads of current `src/farmbench` files and exact symbols (line numbers below). All findings and stage claims use this class.
-- **committed-artifact / historical**: the prior 2026-11-27 reports in this folder; used only to locate candidate probes, never to establish current status.
-- **runtime-probed**: NOT USED. No dispatcher call, seed run, `bun test`, or live model provider. Economic viability is not inferred from seed 1 or the scripted reference.
+- **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
+- **committed-artifact** — dated published artifact; not proof of today's runtime behavior.
+- **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
+- **source-only** — gap established from source; no runtime success claimed.
+- **historical** — prior claim retained only to mark it stale/resolved.
 
-## Symbols read and resolved
+## Probe configuration
 
-- `catalog/data/community/landlords.json`, `catalog/community.ts#loadCommunityCatalog`, `engine/lease-shared.ts#NAMED_LANDLORD_ID`, `engine/scenario.ts:375,589-593`
-- `engine/reputation.ts#COUNTERPARTY`, `#DEFAULT_REPUTATION_SCORE`, `#landlordReputationKey`, `#adjustReputation`, `#recordCommunityReputation`, `#reputationBand`, header line 7
-- `engine/negotiation.ts#counterpartyKind`, `#createNegotiationSession`, `#submitNegotiationOffer`, `#expireNegotiationSession`, `#negotiationRelationshipFactor`
-- `tools/registry/advanced-systems.ts#negotiationToolEntries`, `#open_negotiation` (`:378-385`), `#make_negotiation_offer`, `#settle_negotiated_sale`; `advanced-systems-negotiation.ts#publicNegotiationSessions`
-- `tools/registry/community.ts#negotiate_lease` (`:1468`), `#get_reputation`, `#get_community`
-- `engine/lease-engine.ts#applyLeaseClawback` (`:1311-1315`), `#renegoti...` (`:900-975`), `#renewLeasesOnNoticeDay`; `engine/finance/transfers-night.ts:310-323`
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/financial-lifecycle.ts:211`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` (`:259,400-428`), `engine/state/invariants.ts#assertStateInvariants`
-- `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`; `catalog/data/negotiation/profiles.json` (`neg-landlord-standard` 5 rounds, 1%/1%, 35%, 8%, 14 days)
+Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain or live model provider was run.
 
-## Stale, absent or contradicted claims
+## Now-fixed / resolved items verified against current source
 
-- LD-01/02/03/04/05 re-verified as present in current source; none fixed.
-- Confirmed correct: named lessor `landlord-hansen` exists (LD-02 is prompt staleness); `counterpartyKind` classifies both landlord keys; `neg-landlord-standard` profile values match the prompt; negotiation/lease tools are registered and provider-visible.
-- No runtime probe was run; no economic result claimed.
+- LD-02 ('no named landlord ID') — RESOLVED: `landlord-hansen` is catalogued (`landlords.json`) and stamped as `lease.landlordId` (`scenario.ts:375`). The prompt premise is stale. _[source-verified]_
+- Prior 'landlord not in NAV' claim — resolved: `scoring.ts:426-428` prices `landlordReputationKey` standing. _[source-verified]_
+- Prior 'no negotiation tools' claim — resolved: `open_negotiation`/`get_negotiation_status`/`negotiate_lease`/`decide_rent_renegotiation` are exposed. _[source-verified]_
 
-## Findings register
+## Stale or absent citations checked
 
-- LD-01 (High), LD-02 (Medium), LD-03 (Medium), LD-04 (Medium), LD-05 (Low). **Now-fixed items: none.**
+- `src/farmbench/engine/labor-management.ts` (American spelling) is absent; `src/farmbench/engine/labour-management.ts:22,514,717,776,792` is the single live hiring authority — kept as documentation drift, not deleted.
+- Prompt's 'no named landlord ID' premise — stale; kept as resolved LD-02, not a defect.
+- Committed reference artifacts are dated evidence only.
 
-## Commands deliberately not run
+## Verdict basis
 
-`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization). Source arithmetic can establish a defect, not a dispatcher success.
+Technical support partially functional; economic result not established without an authorized seeded run. The named-lessor gap is resolved but the negotiation read path still diverges.

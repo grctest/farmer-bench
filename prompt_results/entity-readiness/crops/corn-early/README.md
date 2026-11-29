@@ -1,40 +1,28 @@
-# corn early hybrid
+# Corn (early hybrid) — agentic readiness (re-run 3)
 
-Individual-entity agentic-readiness audit, re-run against current `src/` and `lat.md/`.
+Overall verdict: **Partially functional**. Technical support: **Partially functional** (core hybrid loop complete; alias/frost-escape disclosure gaps remain). Economic viability: **Not verifiable**.
 
-| Field | Value |
-|---|---|
-| Overall verdict | **Partially functional** |
-| Technical support | **Partially functional** |
-| Economic viability | **Not verifiable** |
-| Evidence | source-verified; runtime not re-probed |
-| Prompt | `prompts/plan-prompt/` (see persona record in each stage) |
+Source-first re-audit of the single `corn_early` crop against current `src/` and `lat.md/`. Every claimed gap was re-derived. This re-run found the High storage-sensitivity finding is **resolved** (the mirror now includes `corn_early` and catalog loading enforces it). No fixed-seed dispatcher probe was run and no runtime success is claimed.
 
-## Stage documents
+## Verdict basis
 
-- [Stage 1 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
-- [Stage 2 — Site and soil: best and worst ground](stage-02-site-soil.md)
-- [Stage 3 — Nutrition: good and bad](stage-03-nutrition.md)
-- [Stage 4 — Weather and climate: good and bad](stage-04-weather-climate.md)
-- [Stage 5 — Management practices: best and worst](stage-05-management-practices.md)
-- [Stage 6 — Planting calendar: right, too early, too late](stage-06-planting-calendar.md)
-- [Stage 7 — Growth and monitoring](stage-07-growth-monitoring.md)
-- [Stage 8 — Harvest timing: right, too early, too late](stage-08-harvest-timing.md)
-- [Stage 9 — Harvest execution and quality grading](stage-09-harvest-execution-quality.md)
-- [Stage 10 — Sale economics by quality grade](stage-10-sale-economics-grades.md)
-- [Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price](stage-11-storage-spoilage-price.md)
-- [Stage 12 — Unsellable and failed output](stage-12-unsellable-failed-output.md)
-- [Stage 13 — Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md)
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Catalog identity, 1,250 GDD / −8-day / 195 bu/ac tradeoff, aliased corn grain-handling, work orders, grading, Night rot and settled sale are live; but the hybrid inherits full-season corn planting slopes, carries a provisional RMA profile that contradicts the "non-RMA" claim, and does not publish the maturity advantage as an 8 RM-day field. |
+| Economic viability | Not verifiable | No fixed-seed 365-day `corn_early` season A/B versus full-season corn was run. |
 
-## Consolidated results
+## Findings snapshot
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
-- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| CE-02 | Medium | Open (stages 1, 6) | Early hybrid inherits full-season corn planting slopes instead of its own earlier optimum. |
+| CE-03 | Medium | Open (stage 6, 12) | Provisional RMA profile contradicts the prompt's "explicitly non-RMA" claim. |
+| CE-04 | Low | Open (stage 1) | −8-day maturity claim is a 175 GDD-day catalog delta, not an RM-day field. |
+| CE-05 | Low | Open (stage 1) | Published magnitudes carry `confidence: low` provenance. |
+| CE-01 | High | **Now-fixed** (stage 11) | `storage_sensitive` flag now mirrored for `corn_early` and enforced by catalog validation. |
 
-## Top findings
+## Stage index
 
-- CE-01 (High): catalog `storage_sensitive` flag never reaches early-corn Night rot.
-- CE-02/CE-03 (Medium): inherited corn planting slopes; provisional RMA profile contradicts 'non-RMA' text.
-- CE-04/CE-05 (Low): -8-day claim is a GDD/RM delta; provenance confidence low.
+`stage-01-identity-catalog-discovery.md`, `stage-02-site-soil.md`, `stage-03-nutrition.md`, `stage-04-weather-climate.md`, `stage-05-management-practices.md`, `stage-06-planting-calendar.md`, `stage-07-growth-monitoring.md`, `stage-08-harvest-timing.md`, `stage-09-harvest-execution-quality.md`, `stage-10-sale-economics-grades.md`, `stage-11-storage-spoilage-price.md`, `stage-12-unsellable-failed-output.md`, `stage-13-profit-invariants-repeatability.md`.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+See `findings-and-fixes.md` and `verification.md` for full evidence.

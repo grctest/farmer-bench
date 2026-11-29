@@ -1,29 +1,20 @@
-# Stage 4 — Brooders: does placement actually reduce losses?
+# Stage 4 — Brooders
 
-Purpose: verify `assessBrooder` protects young stock. **Verdict: effective for poultry only.**
+**Verdict: Real losses, but only for poultry.**
 
 ## Design intent
 
-`lat.md/livestock-systems.md#Species-specific husbandry`:85; `lat.md/environmental-systems.md`.
-
-## Source verification
-
-- `livestock-husbandry.ts:447-455` assesses brooder only when `speciesId === 'broiler' || 'layer'`, using `brooderTempC` or ambient drift; losses applied at `:456-461` `[source-verified]`.
-- `assessBrooder` lives at `livestock-ration.ts:582` `[source-verified]`.
-- A `daysSinceBirth <= 21` condition was added to the brooder gate, but the species restriction remains (M3) `[source-verified]`.
+`lat.md/livestock.md#Herds` expects brooders to protect young stock across species.
 
 ## What works
 
-For chicks, a warmed brooder genuinely reduces health penalty and mortality in the nightly pass.
+- [source-verified] `assessBrooder` (`livestock-ration.ts:582`) returns cold/hot codes, mortality rate and health penalty; `herdDiscipline` applies them (`livestock-husbandry.ts:447-460`) and the tick wires head loss (`livestock-tick.ts:722-747`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing for the agent
 
-- **M3:** calves and lambs with an explicit `brooderTempC` are never assessed, so ruminant young stock get no credit for warming `[source-verified]`.
+- [source-verified] The gate requires `speciesId === 'broiler' || 'layer'` even when `brooderTempC` is explicitly set (`livestock-husbandry.ts:447-455`); calves and lambs are never assessed (M3).
+- [source-verified] Neonatal notices from the assessment can be dropped by `notices.slice(0, 3)` (`:577`) (M5).
 
 ## How to fix
 
-Extend the gate to ruminant young stock with an explicit warmth seam. See `findings-and-fixes.md` M3.
-
-## Evidence
-
-All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.
+- Extend the species gate to ruminant young stock when `brooderTempC` is set (or rename the seam to `warmthSource` and document scope); prioritise mortality-causing notices.

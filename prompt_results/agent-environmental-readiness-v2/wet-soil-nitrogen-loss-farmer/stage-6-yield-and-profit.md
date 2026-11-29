@@ -2,12 +2,14 @@
 
 A fixed-seed 365-day year must reward keeping N out of loss pathways.
 
-**Design intent:** `lat.md/design-decisions.md#Comparability contracts` requires paired careful/control evidence; `lat.md/enterprise-economics.md` covers returns.
+## What works
+N sufficiency gates growth, harvest export is capped by the available soil pool, and settled yield uses cumulative quality (`src/farmbench/engine/yield.ts`, `lat.md/crops.md#Yield and harvest`). A lens counterfactual is published (`docs/reference/scripted-year-baseline.json:440-447`, seed 3, delta 142,479 cents, pass true).
 
-**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `wet-soil-nitrogen-loss-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`) with distinct careful/control hashes from a nitrate/ammonium-enriched starting state (`lifecycle-drivers-environmental.ts:709-715`).
+## What is broken or missing for an agent
+The counterfactual changes starting nitrate/ammonium (`lifecycle-drivers-environmental.ts:712-718`) rather than contrasting retained versus lost applications on a saturated spring; all three reference seeds are unprofitable (`scripted-year-baseline.json:21,31,41`). Because retention and leaching are not exposed at settlement, the agent cannot prove the loss pathway paid.
 
-**What is broken (source-verified + committed-artifact, Medium):** that spec still changes only the *starting* N pools (`{...FERTILE, nitrateNitrogenKgHa:80, ammoniumNitrogenKgHa:15}` vs `{...DEPLETED, nitrateNitrogenKgHa:5, ...}`); it does not exercise wet-spring retention timing or denitrification/leaching difference. All reference seeds are unprofitable. F-6.
+## Fix
+Add a retained-vs-unretained driver at fixed weather, publish a profitable seed, and surface the process ledger (`findings-and-fixes.md#F6`).
 
-**Fix:** publish a driver that applies the same N with and without `wetSpringRetentionFromHistory` on a saturated spring; report retained kg/ha and NAV delta on a profitable seed.
-
-**Verdict:** proof shows pool sensitivity, not loss-pathway management.
+## Evidence
+[A] committed-artifact, [S] source-verified. No provider invoked; no artifact modified.

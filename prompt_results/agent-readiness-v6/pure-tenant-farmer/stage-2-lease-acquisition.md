@@ -1,23 +1,48 @@
 # Stage 2 — Lease acquisition
 
-Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
+Audit frame: `--seed 1` (recorded, not executed) · `standard` · default opening · 365 days. Evidence **source-verified** unless labelled; runtime not re-probed.
 
-## Trace and evidence matrix
+Stage verdict: **Fully functional by source**.
+
+## Scope
+
+`create_lease`, `lease_pasture`, `bid_on_land_auction`; catalog parcel/auction windows, fixed/flex/crop-share/grazing structures, rent pricing, field materialization, tenure and lease IDs. `settleLeaseAuction` is an engine helper, not a public tool.
+
+## Evidence matrix
 
 | Gate | Current-source evidence | Exact source symbol | Class | Verdict |
 |---|---|---|---|---|
-| Exposed | `create_lease`, `lease_pasture`, `bid_on_land_auction` resolve in the leases and land-auctions groups with one entry each; `settleLeaseAuction` is engine-only. | src/farmbench/tools/registry/leases.ts#leasesToolEntries; src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries | source-verified | Pass |
-| Reachable | Catalog parcel/auction windows and phase gating apply; a zero-owned-acre state is constructible by selling owned parcels, then leasing. | src/farmbench/tools/registry.ts#availableToolsForState; src/farmbench/engine/state/opening-scenarios.ts#buildOpeningState | source-verified | Pass |
-| Executed | Handlers call `createLeaseAgreement`; rent per acre is clamped to the published band; auction bids use engine-computed reserve/bids. | src/farmbench/engine/lease-engine.ts#createLeaseAgreement / #settleLeaseAuction | source-verified | Pass |
-| Effective | Agreement carries `structure`, `parcelId`, `leaseId`, two installments and day-185 notice; leased parcels materialize plantable fields. | src/farmbench/engine/lease-engine.ts#leaseTermWindow; src/farmbench/engine/state/land-state.ts#LandParcelState | source-verified | Pass |
-| Observable / recoverable | `get_lease_status` discloses agreement terms; rejection codes identify unknown lease, bad structure and below-reserve bids. | src/farmbench/tools/registry/leases.ts#leasesToolEntries | source-verified | Pass |
-| Settled / durable | Cash for auction win is posted once through the ledger; invariants validate lease and parcel seams at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
-| Repeatable / economical | A second lease can be signed through the same tool; persona profitability not verifiable. | README.md | committed-artifact | Not verifiable |
+| Exposed | Lease/auction tools registered once with exact names and required alternatives. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`; `land-auctions.ts#landAuctionsToolEntries` | source-verified | Pass |
+| Reachable | Catalog parcel/auction window and cash gates; `leaseId`/`lease_id` alternatives validated. | `registry/leases.ts` handler; `engine/lease-engine.ts#createLeaseAgreement` | source-verified | Pass |
+| Executed | Handler creates agreement and materializes plantable fields with unique ids. | `lease-engine.ts#createLeaseAgreement`; `state/land-state.ts#LandParcelState` | source-verified | Pass |
+| Effective | Structure (fixed/flex/crop_share/grazing) and term arithmetic persisted; rent obligations scheduled. | `lease-engine.ts#LEASE_TERM_LENGTH_DAYS` / `#LEASE_TERM_START_DAY` / `#LEASE_TERM_END_DAY`; `lease-shared.ts#leaseInstallments` | source-verified | Pass |
+| Observable / recoverable | Invalid parcel/structure/window returns typed rejection. | `leases.ts` handler | source-verified | Pass |
+| Settled / durable | Agreement and field ids unique; invariants validated after mutation. | `state/invariants.ts#assertStateInvariants`; `state/land-state.ts` | source-verified | Pass |
+| Repeatable / economical | Second lease structurally available; rent economics not probed. | README.md | committed-artifact | Not verifiable |
 
-## Stage verdict
+## Complete trace
 
-Fully functional in current source; no finding touches lease creation or field materialization.
+- **Public tool / action and schema:** `create_lease`, `lease_pasture`, `bid_on_land_auction`.
+- **Registration / availability predicate:** catalog window, cash, lease-id alternative.
+- **Handler:** agreement creation, field materialization, rent scheduling.
+- **Engine mutation:** leases state and fields persisted.
+- **Scheduler / Night caller:** `leaseRentNight`/`settleDueCropShare` post later.
+- **Persisted state / invariants:** unique ids; term bounds checked.
+- **Observation / alert:** lease status with next enabling tool.
+- **Ledger / NAV / settlement:** capital/rent posting; leased land not valued as owned.
 
-## Findings touching this stage
+## Positive path
 
-None in current source.
+Lease a catalog parcel; assert plantable fields with unique ids, correct tenure and scheduled rent.
+
+## Negative / guard path
+
+Lease an unavailable parcel or malformed structure; assert typed rejection with no field created.
+
+## Findings raised in this stage
+
+None. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Evidence caveat
+
+Source-only at `b170effb`; runtime **not re-probed**.

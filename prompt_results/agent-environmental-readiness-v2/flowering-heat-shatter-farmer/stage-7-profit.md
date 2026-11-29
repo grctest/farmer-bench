@@ -1,24 +1,22 @@
 # Stage 7 — Profit
 
-**Verdict: Not demonstrated: heat/shatter cosmetic to published economics.**
+## What the agent needs
 
-## Design intent
+A fixed-seed 365-day year must reward dodging anthesis heat and shatter losses.
 
-`lat.md/validity.md` expects dodging anthesis heat and shatter to be rewarded.
+## What works
 
-## Traced caller chain
+- A paired counterfactual is published: `flowering-heat-shatter-farmer` seed 3, metric `nav`, delta **1,600,000**, `pass:true` (`docs/reference/scripted-year-baseline.json`). [committed-artifact]
 
-`cropLens("flowering-heat-shatter-farmer", …, 160, 60, …)` → NAV delta.
+## What is broken or missing
 
-## What works (evidence)
-
-- [committed-artifact] Lens counterfactual passes (deltaCents 1,600,000) on an injected yield.
-
-## What is broken or missing for an AI agent (evidence)
-
-- [committed-artifact] Seeds 1/2/3 all `profitable:false`.
-- [source-verified] `cropLens` injects a fixed corn stand (`runner/lifecycle-drivers-environmental.ts:755-758`).
+- **F-03 (High):** `cropLens('flowering-heat-shatter-farmer','growing crops yield',160,60,['protected-bloom','heat-shattered'])` (`lifecycle-drivers-environmental.ts:758-761`) injects a yield number; the delta prices an injected 160 vs 60 bu/ac, not a steering decision. Seeds 1/2/3 all `profitable:false`. [committed-artifact][source-verified]
+- **F-01 (Critical):** no hot window on the audited seeds, so no real reward exists. [runtime-probed]
 
 ## How to fix
 
-- Real steer-vs-control driver and NAV band; fixed-seed profitability floor.
+Make thresholds reachable, add the steering tool, then run a real steer-vs-control driver with an NAV band and a profitable seed.
+
+## Previously reported — now resolved / partial
+
+`floweringHeatYieldFactor` applied at flowering with heat-kill (`agronomy.ts:1281-1307,1386-1397`) [S]; `shatterLossFactor` at settlement and calibrated soybean curve [S]; predicted flowering day published [S]; NEW crop→rule-stage mapping resolves the stale F-04 stage mismatch [S]; NEW `get_field_harvest_outlook` partially addresses F-05 perception [S].

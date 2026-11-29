@@ -1,20 +1,28 @@
-# Stage 1 — Orientation (weather–fly–lameness)
+# Stage 1 — Orientation
 
-## Intent
+Purpose: check the agent sees seasonal hot/wet pressure before penalties land. **Verdict: partial**
 
-`lat.md/livestock-systems.md`, `lat.md/weather.md` and the tool-domain docs promise that an agent sees hot/wet forecasts, fly and lameness pressure, footbath and shear status before penalties land.
+## Design intent
 
-## Verified implementation
+`lat.md/livestock-systems.md#Welfare and husbandry`:37; `lat.md/weather.md#Daily weather`:7.
 
-- `buildObservation` (`engine/observe.ts:907-944`) declares thermal fields (`thi`, `windChillC`, `heatDanger`, `coldDanger`, `thermalThreshold`) and a `flyRiskBand` (`:932`). `source-verified`.
-- `projectHerdBlocks` computes `flyRiskBand` from `isFlySeason(tMaxC)` plus the freshness of `parasiteProgramme.flyControlDay` (`observe-views.ts:2263-2275`): `off` / `managed` / `high`. `source-verified`.
-- Shear status is reachable through `manage_livestock` results and `SHEAR_HEAT_RELIEF_MONTHS` labelling (`animal-care.ts:731-738`). `source-verified`.
-- BCS trend is now projected (`foundation.ts:342`, `animal-care.ts:776`). `source-verified`.
+## Source verification
 
-## Verdict
+- `observe-views.ts:2004` publishes `flyRiskBand` `[source-verified]`.
+- No `lamenessRiskBand`/`footbathDue` field `[source-verified]`.
 
-**Partial.** There is **no `lamenessRiskBand` and no `footbathDue` hint** anywhere in observation or tools (verified by grep: zero matches). The wet-month penalty at `livestock-husbandry.ts:822-836` fires without an early signal, so an agent cannot see lameness pressure coming. This is finding **F4** (MEDIUM).
+## What works
 
-## Fix
+Hot-month fly risk is observable.
 
-Add `lamenessRiskBand` and `footbathDue` to the herd view using `weather.precipMm > 3` and `footbathOrdinalFor(herd)` (`livestock-husbandry.ts:118`), mirroring the existing `flyRiskBand` derivation.
+## What is broken or missing for an AI agent
+
+Wet-month lameness pressure is invisible until health penalties apply.
+
+## How to fix
+
+See F4.
+
+## Evidence
+
+All `[source-verified]`.

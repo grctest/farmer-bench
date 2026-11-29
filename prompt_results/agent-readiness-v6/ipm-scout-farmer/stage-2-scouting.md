@@ -1,40 +1,41 @@
-# Stage 2 — Scouting
+# Stage 2 — Scouting (IPM scout farmer)
 
-Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source.** Evidence: **source-verified**.
 
 ## Scope
-`scout_field` versus paid `scout_field_visit focus=pest|weed`; fees, owner hours, noise, record identity, freshness, zone scope, treatment advice written for the spray gate.
+`scout_field` versus paid `scout_field_visit focus=pest|weed`: fees, owner hours, noise, record identity, freshness, zone scope, and which path writes advice consumed by the spray gate.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | both scouting actions registered once. | source-verified |
-| Reachable | paid visit requires cash/hours. | source-verified |
-| Executed | `createScoutingRecord`/`appendScoutingRecord` write records. | source-verified |
-| Effective | advice persisted for threshold gate. | source-verified |
-| Observable/recoverable | history readback; unique ids. | source-verified |
-| Settled/durable | bounded history; fee posted once. | source-verified |
-| Repeatable/economical | fresh records supersede stale. | source-verified |
+| Exposed | `scout_field` in field-work entries; `scout_field_visit:548` in info-economy entries. | source-verified |
+| Reachable | Paid visit enforces cash/hour gates before creating a record. | source-verified |
+| Executed | `createScoutingRecord:237` → `appendScoutingRecord:262` persists bounded history (`:617-628`). | source-verified |
+| Effective | Records carry `treatment.treat`, `pressure`, focus and day; consumed by `sprayThresholdBlock:102`. | source-verified |
+| Observable/recoverable | `get_scouting_history` reads persisted records; enabling tools on rejection. | source-verified |
+| Settled/durable | Bounded history with unique ids; `assertStateInvariants:115`. | source-verified |
+| Repeatable/economical | Repeat visits append dated records; no runtime probe. | source-verified (not runtime-probed) |
 
 ## Complete trace
-- **Tool/action and schema:** `scout_field`, `scout_field_visit focus=pest|weed`.
-- **Handler:** `tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/info-economy.ts#infoEconomyToolEntries`.
-- **Engine mutation:** `scouting.ts#createScoutingRecord` / `#appendScoutingRecord`.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** unique scouting ids; bounded history.
-- **Observation/alert:** `get_scouting_history`.
-- **Ledger/NAV:** paid visit fee posted once.
-- Exact symbols: src/farmbench/engine/scouting.ts#createScoutingRecord / #appendScoutingRecord; src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107.
+- **Tool/action/schema:** `scout_field(fieldId, focus?)`, `scout_field_visit(fieldId, focus=pest|weed, ...)`.
+- **Registration/availability:** `tools/registry/field-work.ts`; `tools/registry/info-economy.ts:548`; `TOOL_REGISTRY:579`.
+- **Handler:** field-work/info-economy handlers.
+- **Engine mutation:** `scouting.ts#createScoutingRecord:237`, `#appendScoutingRecord:262`; fee/hours charged once in the paid handler.
+- **Scheduler/Night caller:** none for manual scouting.
+- **Persisted state/invariants:** `field.scoutingHistory`; `assertStateInvariants:115`.
+- **Observation/alert:** `get_scouting_history`, `buildObservation:2702`.
+- **Ledger/NAV:** visit fee posts through `postLedgerEntry:141`.
+- **Exact symbols:** `src/farmbench/engine/scouting.ts:237,262`; `src/farmbench/tools/registry/info-economy.ts:548,617,628`; `src/farmbench/tools/registry/field-work-resistance.ts:102`.
 
 ## Positive path
-Run a paid pest visit; assert a fresh record with treatment advice.
+Run a paid pest visit; assert a persisted, dated record with advice consumed by the spray gate.
 
 ## Negative / guard path
-Visit with insufficient cash; assert rejection with no record or fee.
+Visit without cash/hours; assert rejection and no record. Guard gap M-40-3: focus is not used by the spray threshold gate.
 
 ## Findings raised in this stage
-None.
+None (focus-scoping gap raised in stage 4 as M-40-3).
 
 ## Evidence caveat
-Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).
+Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.

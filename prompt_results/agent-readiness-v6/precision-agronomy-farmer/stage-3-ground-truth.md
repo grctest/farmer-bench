@@ -6,20 +6,19 @@
 
 | Claim | Current symbol / source | Evidence class | Status |
 |---|---|---|---|
-| Scouting public tools | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`scout_field` :395) | source-verified | pass |
-| Soil test record / turnaround | `src/farmbench/engine/soil-test.ts#createSoilTestRecord:343`, `#soilTestResultAvailable:430`, `#addSoilTestBusinessDays:316` | source-verified | pass |
-| Precision-grid interpolation | `soil-test.ts#interpolateSoilTestIdw:512` | source-verified | pass |
-| Zone + prescription builders | `src/farmbench/engine/soil-variable-rate.ts#buildManagementZones:74`, `#variableRatePrescription:216` | source-verified | pass |
-| Public apply tool | `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply:18` (registered through `observability.ts:2603`) | source-verified | pass |
-| Normal field work consumes plan | `field-work.ts#fieldWorkToolEntries` (`fertilise_field`) | source-verified | pass |
+| Scouting tools | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`scout_field`, `scout_field_visit`) | source-verified | pass |
+| Soil-test record/turnaround | `src/farmbench/engine/soil-test.ts#createSoilTestRecord`, `#soilTestResultAvailable`, `#addSoilTestBusinessDays` | source-verified | pass |
+| Precision-grid interpolation | `soil-test.ts#interpolateSoilTestIdw` | source-verified | pass |
+| Zone + prescription builders | `src/farmbench/engine/soil-variable-rate.ts#buildManagementZones`, `#variableRatePrescription` | source-verified | pass |
+| Public apply tool | `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply` (registered once via `observability.ts`) | source-verified | pass |
 
 ## Complete trace
 
-- **Exposed:** `soil_test` (field-work.ts:653) and `variable_rate_apply` (one definition, exported via `observability.ts`) — no placeholder/shadow found.
-- **Reachable:** `soil_test` requires a field and cash; `NO_MANAGEMENT_ZONES` names `soil_test` with `samplingMode: precision_grid`; VRA apply requires an existing audited plan. Engine helpers (`buildManagementZones`, `variableRatePrescription`) are **not** presented as public tools.
-- **Executed:** dispatcher routes soil test → `createSoilTestRecord`; result availability is gated by `addSoilTestBusinessDays` and `soilTestResultAvailable`; VRA apply stores the plan through the handler.
-- **Effective:** interpolated nitrate/grid values feed zone prescriptions with correct nutrient units and inventory draw; `fertilise_field` reads the persisted plan rather than a caller label.
+- **Exposed:** `soil_test` and `variable_rate_apply` each have one exported definition; no placeholder/shadow found.
+- **Reachable:** `soil_test` requires field/cash; `NO_MANAGEMENT_ZONES` names `soil_test` with `samplingMode:precision_grid`; engine helpers are **not** public tools.
+- **Executed:** dispatcher routes soil test → `createSoilTestRecord`; result availability gated by business-day addition; VRA apply stores the audited plan.
+- **Effective:** interpolated nitrate/grid values feed zone prescriptions with correct nutrient units and inventory draw; `fertilise_field` consumes the persisted plan rather than a caller label.
 - **Observable/recoverable:** status tools expose pending tests/zones; missing-zone and pending-result codes are specific and non-destructive.
-- **Settled/durable:** sampling/test costs post once; persisted plan survives ticks; invariants cover bounded zone/rate counts.
+- **Settled/durable:** sampling/test costs post once; plan survives ticks; invariants bound zone/rate counts.
 - **Repeatable/economical:** a second sampling cycle is supported; guard paths fail safely.
 - No open finding in this stage.
