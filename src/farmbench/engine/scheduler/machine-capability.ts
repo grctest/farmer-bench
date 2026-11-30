@@ -17,6 +17,7 @@ import {
 } from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
+import { truckDoubleBookingRefusal } from './capacity.ts';
 import type { WorkOrderState } from './work-orders.ts';
 
 /** Catalog view required by the shared capability/header binding gate. */
@@ -114,6 +115,28 @@ export function machineCapabilityVerdict(
       code: 'MACHINE_OUT_OF_SERVICE',
       data: { operation: order.operation, machineId: machine.machineId },
     };
+  }
+  // Second-truck double-booking is binding refusal, not single binding: an
+  // explicit bind of a truck that already hauls another live order fails
+  // closed here so two orders can never share one trailer on the road.
+  if (order.operation === 'haul' || order.operation === 'transport_machine') {
+    const refusal = truckDoubleBookingRefusal(
+      state.workOrders,
+      order.id,
+      machine.machineId,
+    );
+    if (refusal !== null) {
+      return {
+        ok: false,
+        code: refusal.code,
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          reason: `truck already bound to haul order ${refusal.boundOrderId}`,
+          enablingTool: refusal.enablingTool,
+        },
+      };
+    }
   }
   // A lease that has run its term is no longer a farm asset: the Night pass
   // removes it, and any direct/delayed binding still fails closed rather than

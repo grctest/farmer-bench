@@ -43,6 +43,7 @@ import {
 } from './supply-shocks.ts';
 import { appraisalResaleCents } from './transaction-friction.ts';
 import { neglectUpliftPct } from './upkeep.ts';
+import { SPILL_REPORT_THRESHOLD_QUANTITY } from './waste-system.ts';
 
 declare module './state/land-state.ts' {
   interface MachineState {
@@ -97,6 +98,39 @@ declare module './state/land-state.ts' {
      */
     readonly acquisitionYearIndex?: number;
     readonly acquisitionDay?: number;
+    /**
+     * Persisted fuel contamination stamp (0..100 share) for the machine's
+     * on-board tank. Purpose: bad fuel moves burn, wear and fuel quotes, so
+     * the tank's quality must be state rather than a caller argument. Owner:
+     * the machinery domain; stamped by refuel/fuel-quality handlers. Sync: the
+     * 0..100 scale matches lot `qualityPct` conventions so the lot-side stamp
+     * stays compatible; `fuelGrade` itself is stamped by scenario/acquisition.
+     */
+    readonly fuelContaminationPct?: number;
+    /**
+     * Idempotency marker for a completed paid repair. Purpose: scheduler, shop,
+     * reflection and replay paths must not re-post cash or re-heal condition
+     * for the same repair. Owner: machinery; stamped by `applyIdempotentRepair`.
+     * Sync: the key binds machine, tick and gain; the check runs before any
+     * ledger post or condition write.
+     */
+    readonly lastRepairKey?: string;
+    readonly lastRepairTick?: number;
+    /**
+     * Bounded spill-release state for this machine (fuel, hydraulic or
+     * implement-break). Purpose: a leak is contained then cleaned as two
+     * priced steps, not silently erased. Owner: machinery; writers are
+     * `recordMachineSpill`, `containMachineSpill` and `cleanMachineSpill`.
+     * Sync: at most one active spill per machine; cleanup settles through the
+     * ledger separately from `repairMachine`.
+     */
+    readonly spill?: MachineSpillState;
+    /**
+     * Catalog fire event that last damaged this machine. Purpose: the fire
+     * ledger loss posts once per event even across replay/reflection.
+     * Owner: the events/machinery ignition callers. Sync: keyed by event id.
+     */
+    readonly lastFireEventId?: string;
     /**
      * Sprayer winterising seam. Purpose: "lay-up drains and protects the
      * spray system" is represented as state, not just a protective boolean.
@@ -274,6 +308,43 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
   const conditionFactor = (100 - machine.condition) / 100;
   const hoursFactor = Math.min(1, hours / 10);
   return Math.min(0.25, 0.01 + 0.15 * conditionFactor * hoursFactor);
+}
+
+/** Equipment-id fragment identifying separately inventoried harvest headers. */
+export const HEADER_EQUIPMENT_ID_FRAGMENT = 'header';
+
+/** True when a fleet record is a separately inventoried harvest header. */
+export function isHeaderMachine(machine: { readonly equipmentId?: string }): boolean {
+  return (machine.equipmentId ?? '').includes(HEADER_EQUIPMENT_ID_FRAGMENT);
+}
+
+/**
+ * Header-only breakage probability for the supplied cutting hours.
+ * Purpose: headers fail from cutterbar fatigue and foreign-object strikes
+ * proportional to hours spent cutting at full load, not to the power
+ * unit's engine hours — so a header kept past service carries its own
+ * hazard even behind a fresh combine. The steeper ramp (full load by 6 h
+ * vs 10 h) and the higher base rate are provisional (estimate/low) until
+ * rock-strike logs calibrate them. Standalone cap 0.25 like breakdownHazard.
+ */
+export function headerBreakageHazard(
+  header: { readonly condition: number },
+  headerHours: number,
+): number {
+  if (!Number.isFinite(headerHours) || headerHours < 0) {
+    throw new RangeError('header hours must be a non-negative finite number');
+  }
+  if (headerHours === 0) return 0;
+  if (
+    !Number.isFinite(header.condition) ||
+    header.condition < 0 ||
+    header.condition > 100
+  ) {
+    throw new RangeError('header condition must be between 0 and 100');
+  }
+  const conditionFactor = (100 - header.condition) / 100;
+  const hoursFactor = Math.min(1, headerHours / 6);
+  return Math.min(0.25, 0.015 + 0.18 * conditionFactor * hoursFactor);
 }
 
 /**
@@ -1107,11 +1178,13 @@ export function machineWeightFuelUpliftPct(input: {
 /**
  * Work-order fuel posting: one expense account (`fuel`) debited at the
  * marginal delivered price, with the matching credit to the diesel inventory
- * asset instead of a second cash/expense track.
+ * asset instead of a second cash/expense track. Contaminated on-board fuel
+ * burns extra litres through the optional quality uplift.
  */
 export function fuelConsumptionPosting(
   burnLitres: number,
   dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
+  qualityUplift = 0,
 ): {
   readonly fuelCents: number;
   readonly entries: readonly {
@@ -1120,10 +1193,15 @@ export function fuelConsumptionPosting(
     readonly amountCents: number;
   }[];
 } {
+  if (!Number.isFinite(qualityUplift) || qualityUplift < 0) {
+    throw new RangeError('fuel-quality uplift must be finite and non-negative');
+  }
   const fuelCents = Math.max(
     1,
     Math.round(
-      burnLitres * deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
+      burnLitres *
+        (1 + qualityUplift) *
+        deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
     ),
   );
   return {
@@ -1317,12 +1395,13 @@ export function defaultFuelCapacityL(kind?: string): number {
   }
 }
 
-/** Fuel burned for operating hours at the published rate plus calibration and terrain uplift. */
+/** Fuel burned for operating hours at the published rate plus calibration, terrain and fuel-quality uplift. */
 export function machineFuelBurnL(
   hours: number,
   rateLPerHour: number,
   calibrationUplift = 0,
   terrainUplift = 0,
+  qualityUplift = 0,
 ): number {
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError('operating hours must be finite and non-negative');
@@ -1336,10 +1415,16 @@ export function machineFuelBurnL(
   if (!Number.isFinite(terrainUplift) || terrainUplift < 0) {
     throw new RangeError('terrain uplift must be finite and non-negative');
   }
+  if (!Number.isFinite(qualityUplift) || qualityUplift < 0) {
+    throw new RangeError('fuel-quality uplift must be finite and non-negative');
+  }
   return Math.max(
     0,
     Math.round(
-      hours * rateLPerHour * (1 + calibrationUplift + terrainUplift) * 100,
+      hours *
+        rateLPerHour *
+        (1 + calibrationUplift + terrainUplift + qualityUplift) *
+        100,
     ) / 100,
   );
 }
@@ -1370,6 +1455,13 @@ export function sprayerWaterFreezeRisk(freezing: boolean): number {
  * Overnight cold-soak condition loss for an unstored machine. The loss scales
  * with how far the night is below freezing and the fuel-driven start risk; a
  * machine laid up for the year takes none of it.
+ *
+ * Laid-up cold-exposure comparator: compare an exposed machine
+ * (`machineColdExposureLossPct(tMinC, coldStartFailureRisk(...))` > 0) against
+ * the same machine with `laidUp`/`layUpYearIndex` set (loss 0 by the Night
+ * lay-up gate). `coldStartFailureRisk` supplies the fuel half of the
+ * comparator (summer fuel below freezing = 0.25, winter fuel = 0); the
+ * temperature severity supplies the weather half.
  */
 export function machineColdExposureLossPct(
   temperatureC: number,
@@ -1858,4 +1950,465 @@ export function recordMachineDistanceKm(
   }
   if (rulesetId !== 'realism_v1') return machine;
   return accumulateMachineOdometerKm(machine, hours);
+}
+
+/* ---------------- fuel grade / contamination stamp + tank leak ------- */
+
+/** Maximum burn/wear uplift share from fully contaminated on-board fuel. */
+export const FUEL_QUALITY_UPLIFT_MAX = 0.1;
+
+/** Yard `fuel_tank` leak ceiling in litres per tick at zero condition. */
+export const FUEL_TANK_LEAK_MAX_L_PER_TICK = 2;
+
+/**
+ * Burn/wear/quote uplift share (0..0.10) from the machine's persisted fuel
+ * contamination stamp. Purpose: bad fuel pulls harder, wears faster and
+ * quotes higher through one state-derived reader, never a caller argument.
+ * Owner: the machinery domain. Sync: reads only `fuelContaminationPct`;
+ * absent means clean fuel and a zero uplift.
+ */
+export function fuelQualityUpliftPct(
+  machine: Pick<MachineState, 'fuelContaminationPct'>,
+): number {
+  const contamination = machine.fuelContaminationPct ?? 0;
+  if (!Number.isFinite(contamination) || contamination <= 0) return 0;
+  const bounded = Math.max(0, Math.min(100, contamination));
+  return Math.round(((bounded / 100) * FUEL_QUALITY_UPLIFT_MAX) * 10_000) / 10_000;
+}
+
+/**
+ * Stamps the machine-consumed fuel grade and contamination share. Purpose: the
+ * burn/wear/quote path reads persisted quality, so refuel must write it.
+ * Owner: the machinery domain. Sync: the 0..100 scale matches lot quality
+ * conventions; `fuelGrade` spelling matches the scenario seam.
+ */
+export function stampMachineFuelQuality(
+  machine: MachineState,
+  grade: 'summer' | 'winter',
+  contaminationPct: number,
+): MachineState {
+  if (grade !== 'summer' && grade !== 'winter') {
+    throw new RangeError('fuel grade must be summer or winter');
+  }
+  if (!Number.isFinite(contaminationPct) || contaminationPct < 0) {
+    throw new RangeError('fuel contamination must be finite and non-negative');
+  }
+  return {
+    ...machine,
+    fuelGrade: grade,
+    fuelContaminationPct: Math.max(0, Math.min(100, contaminationPct)),
+  };
+}
+
+/**
+ * Yard-tank leak litres for one tick from the persisted `fuel_tank`
+ * structure condition. Purpose: a rusting tank weeps diesel, so the reserve
+ * draw must read the structure seam. Owner: the machinery/fuel domain; the
+ * Night pass applies the mutation to the yard lot. Sync: condition 100 leaks
+ * nothing; condition 0 leaks the bounded ceiling per tick.
+ */
+export function fuelTankLeakLitres(structureCondition: number): number {
+  if (!Number.isFinite(structureCondition)) return 0;
+  const bounded = Math.max(0, Math.min(100, structureCondition));
+  return (
+    Math.round(
+      ((100 - bounded) / 100) * FUEL_TANK_LEAK_MAX_L_PER_TICK * 100,
+    ) / 100
+  );
+}
+
+/**
+ * Mutation hook: applies one tick of `fuel_tank` weep to yard reserve litres.
+ * Purpose: exposes the structure-to-litres write so the fuel/scenario wave
+ * keeps the lot-side shape while this seam owns the maths. Owner: machinery.
+ * Sync: never drives the reserve below zero; rounds to whole litres.
+ */
+export function applyFuelTankLeakReserve(
+  reserveLitres: number,
+  structureCondition: number,
+): number {
+  if (!Number.isFinite(reserveLitres) || reserveLitres < 0) {
+    throw new RangeError('reserve litres must be finite and non-negative');
+  }
+  return Math.max(
+    0,
+    Math.round(reserveLitres - fuelTankLeakLitres(structureCondition)),
+  );
+}
+
+/* ---------------- bounded machine spill-release state ----------------- */
+
+/** Spill kinds a machine can release: fuel, hydraulic fluid, implement break. */
+export const MACHINE_SPILL_KINDS = [
+  'fuel',
+  'hydraulic',
+  'implement_break',
+] as const;
+
+/** One spill kind releasable from a machine. */
+export type MachineSpillKind = (typeof MACHINE_SPILL_KINDS)[number];
+
+/** Bounded spill-release record carried on the machine. */
+export interface MachineSpillState {
+  readonly kind: MachineSpillKind;
+  readonly litres: number;
+  readonly contained: boolean;
+  readonly cleaned: boolean;
+  readonly onsetTick: number;
+  /** Field the spread hook attributes soil/water exposure to, once resolved. */
+  readonly spreadFieldId?: string;
+  /** Whether an operator exposure was recorded for this release. */
+  readonly workerExposed?: boolean;
+}
+
+/** Upper bound on one machine spill release in litres. */
+export const MACHINE_SPILL_MAX_L = 50;
+
+/** Paid containment charge (crew + absorbent), settled via the ledger. */
+export const MACHINE_SPILL_CONTAIN_COST_CENTS = 2_800;
+
+/** Paid cleanup base charge (disposal + reporting), settled via the ledger. */
+export const MACHINE_SPILL_CLEANUP_BASE_CENTS = 3_600;
+
+/** Paid cleanup rate per released litre. */
+export const MACHINE_SPILL_CLEANUP_CENTS_PER_L = 15;
+
+/** Observation code for an active machine spill release. */
+export const MACHINE_SPILL_ALERT_CODE = 'MACHINE_SPILL';
+
+/** Violation code for a reportable, uncontained machine spill. */
+export const MACHINE_SPILL_VIOLATION_CODE = 'MACHINE_SPILL_UNREPORTED';
+
+/** True when a string names a machine spill kind. */
+export function isMachineSpillKind(value: string): value is MachineSpillKind {
+  return (MACHINE_SPILL_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * Records a bounded spill release on a machine. Purpose: a leak becomes
+ * priced contain/clean work instead of vanishing. Owner: machinery. Sync: one
+ * active spill per machine; a second release while one is open is refused by
+ * returning the machine unchanged.
+ */
+export function recordMachineSpill(
+  machine: MachineState,
+  kind: MachineSpillKind,
+  litres: number,
+  onsetTick: number,
+): MachineState {
+  if (!isMachineSpillKind(kind)) {
+    throw new RangeError('unknown machine spill kind');
+  }
+  if (!Number.isFinite(litres) || litres <= 0) {
+    throw new RangeError('spill litres must be finite and positive');
+  }
+  if (!Number.isSafeInteger(onsetTick) || onsetTick < 0) {
+    throw new RangeError('spill onset tick must be a non-negative safe integer');
+  }
+  if (machine.spill !== undefined && !machine.spill.cleaned) return machine;
+  return {
+    ...machine,
+    spill: {
+      kind,
+      litres: Math.round(Math.min(MACHINE_SPILL_MAX_L, litres) * 100) / 100,
+      contained: false,
+      cleaned: false,
+      onsetTick,
+    },
+  };
+}
+
+/** Marks a machine spill contained (spread stops; cleanup still owed). */
+export function containMachineSpill(machine: MachineState): MachineState {
+  if (machine.spill === undefined || machine.spill.cleaned) return machine;
+  return { ...machine, spill: { ...machine.spill, contained: true } };
+}
+
+/** Marks a machine spill cleaned after its cleanup charge has settled. */
+export function cleanMachineSpill(machine: MachineState): MachineState {
+  if (machine.spill === undefined) return machine;
+  return { ...machine, spill: { ...machine.spill, contained: true, cleaned: true } };
+}
+
+/**
+ * Paid cleanup quote for a machine spill, settled separately from repair.
+ * Purpose: containment/cleanup cash never rides the `repairMachine` condition
+ * quote. Owner: machinery. Sync: base plus per-litre rate, integer cents.
+ */
+export function machineSpillCleanupQuoteCents(
+  spill: Pick<MachineSpillState, 'litres'>,
+): number {
+  if (!Number.isFinite(spill.litres) || spill.litres < 0) {
+    throw new RangeError('spill litres must be finite and non-negative');
+  }
+  return (
+    MACHINE_SPILL_CLEANUP_BASE_CENTS +
+    Math.max(0, Math.round(spill.litres * MACHINE_SPILL_CLEANUP_CENTS_PER_L))
+  );
+}
+
+/**
+ * Persisted soil/water spread hook: share of the release reaching soil or
+ * water. Purpose: the Night pass persists the attributed field and the
+ * exposure notice from this share. Owner: machinery. Sync: uncontained
+ * releases spread fully, contained ones leave a residual quarter, cleaned
+ * ones spread nothing.
+ */
+export function machineSpillSpreadShare(
+  spill: Pick<MachineSpillState, 'contained' | 'cleaned'>,
+): number {
+  if (spill.cleaned) return 0;
+  return spill.contained ? 0.25 : 1;
+}
+
+/**
+ * Reporting-threshold hook: a machine spill at or above the published waste
+ * reporting quantity is reportable and an uncontained one is a violation.
+ * Purpose: shares the waste-system threshold authority, not a second number.
+ */
+export function machineSpillReportable(
+  spill: Pick<MachineSpillState, 'litres'>,
+): boolean {
+  if (!Number.isFinite(spill.litres) || spill.litres < 0) return false;
+  return spill.litres >= SPILL_REPORT_THRESHOLD_QUANTITY;
+}
+
+/** Bounded observation readout for a machine spill release. */
+export interface MachineSpillObservation {
+  readonly hasSpill: boolean;
+  readonly kind: MachineSpillKind | null;
+  readonly litres: number;
+  readonly contained: boolean;
+  readonly cleaned: boolean;
+  readonly reportable: boolean;
+  readonly alertCode: typeof MACHINE_SPILL_ALERT_CODE | null;
+  readonly violationCode: typeof MACHINE_SPILL_VIOLATION_CODE | null;
+}
+
+/** Named observation helper: one bounded readout per machine. */
+export function machineSpillObservation(
+  machine: Pick<MachineState, 'spill'>,
+): MachineSpillObservation {
+  const spill = machine.spill;
+  if (spill === undefined) {
+    return {
+      hasSpill: false,
+      kind: null,
+      litres: 0,
+      contained: false,
+      cleaned: false,
+      reportable: false,
+      alertCode: null,
+      violationCode: null,
+    };
+  }
+  const reportable = machineSpillReportable(spill);
+  return {
+    hasSpill: !spill.cleaned,
+    kind: spill.kind,
+    litres: spill.litres,
+    contained: spill.contained,
+    cleaned: spill.cleaned,
+    reportable,
+    alertCode: spill.cleaned ? null : MACHINE_SPILL_ALERT_CODE,
+    violationCode:
+      reportable && !spill.contained ? MACHINE_SPILL_VIOLATION_CODE : null,
+  };
+}
+
+/* ---------------- bounded machine fire path --------------------------- */
+
+/** Bounded condition loss points by catalog fire severity band. */
+export const MACHINE_FIRE_LOSS_BY_SEVERITY: Readonly<
+  Record<'low' | 'medium' | 'high', number>
+> = { low: 15, medium: 25, high: 35 };
+
+/** Bounded downtime in days for a fire-damaged machine. */
+export const MACHINE_FIRE_DOWNTIME_DAYS = 5;
+
+/** Observation code for a machine fire write-down. */
+export const MACHINE_FIRE_OBSERVATION_CODE = 'MACHINE_FIRE';
+
+/**
+ * Bounded machine condition loss for a fire severity. Purpose: one authority
+ * for the ignition callers in events, scheduler and Night paths. Owner:
+ * machinery. Sync: values are condition points, clamped to 0..100.
+ */
+export function machineFireLossPct(severity: 'low' | 'medium' | 'high'): number {
+  return MACHINE_FIRE_LOSS_BY_SEVERITY[severity] ?? 25;
+}
+
+/**
+ * Applies bounded fire damage: condition loss via the canonical resale write,
+ * plus the same out-of-service/ready-tick downtime a repair owns. Purpose:
+ * gives every ignition caller one NAV-coupled write. Owner: machinery. Sync:
+ * resale recomputes from the stable basis, so scoring and sale quotes agree.
+ */
+export function applyMachineFireDamage(
+  machine: MachineState,
+  lossPct: number,
+  currentTick: number,
+  fireEventId?: string,
+): MachineState {
+  if (!Number.isFinite(lossPct) || lossPct < 0) {
+    throw new RangeError('fire loss must be finite and non-negative');
+  }
+  if (!Number.isSafeInteger(currentTick) || currentTick < 0) {
+    throw new RangeError('current tick must be a non-negative safe integer');
+  }
+  const loss = Math.max(0, Math.min(100, lossPct));
+  return {
+    ...withRecomputedResale(machine, machine.condition - loss),
+    outOfService: true,
+    readyTick: readyTickAfterDays(currentTick, MACHINE_FIRE_DOWNTIME_DAYS),
+    workshopJobId: `WS-FIRE-${machine.machineId}-${currentTick}`,
+    ...(fireEventId === undefined ? {} : { lastFireEventId: fireEventId }),
+  };
+}
+
+/** Bounded observation readout for a fire-damaged machine. */
+export function machineFireObservation(
+  machine: Pick<MachineState, 'outOfService' | 'readyTick' | 'lastFireEventId'>,
+): {
+  readonly fireDamaged: boolean;
+  readonly readyTick: number | null;
+  readonly alertCode: typeof MACHINE_FIRE_OBSERVATION_CODE | null;
+} {
+  const fireDamaged =
+    machine.outOfService === true && machine.lastFireEventId !== undefined;
+  return {
+    fireDamaged,
+    readyTick: machine.readyTick ?? null,
+    alertCode: fireDamaged ? MACHINE_FIRE_OBSERVATION_CODE : null,
+  };
+}
+
+/* ---------------- repair idempotency + surfaced quote lines ------------ */
+
+/**
+ * Idempotency key binding one paid repair to machine, tick and gain.
+ * Purpose: scheduler, shop, reflection and replay paths share one marker so
+ * a retried repair cannot re-post cash or re-heal condition. Owner: machinery.
+ */
+export function repairCompletionKey(
+  machineId: string,
+  tick: number,
+  conditionGain: number,
+): string {
+  if (machineId.length === 0) {
+    throw new RangeError('repair machine id must not be empty');
+  }
+  if (!Number.isSafeInteger(tick) || tick < 0) {
+    throw new RangeError('repair tick must be a non-negative safe integer');
+  }
+  if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
+    throw new RangeError('repair gain must be finite and positive');
+  }
+  return `RCMP-${machineId}-${tick}-${Math.round(conditionGain * 100)}`;
+}
+
+/**
+ * Whether this repair key is already stamped on the machine. Purpose: the
+ * check that runs before any ledger post or condition heal. Owner: machinery.
+ */
+export function isRepairDuplicate(
+  machine: Pick<MachineState, 'lastRepairKey'>,
+  key: string,
+): boolean {
+  return machine.lastRepairKey === key;
+}
+
+/**
+ * Applies one paid repair exactly once: a duplicate key returns the machine
+ * unchanged so the caller skips both the ledger post and the condition heal.
+ * Purpose: the single seam for scheduler/shop/reflection/replay repairs.
+ * Owner: machinery. Sync: stamps `lastRepairKey`/`lastRepairTick` alongside
+ * the `repairMachine` condition write.
+ */
+export function applyIdempotentRepair(
+  machine: MachineState,
+  key: string,
+  tick: number,
+  conditionGain: number,
+  costCents: number,
+): { readonly machine: MachineState; readonly duplicate: boolean } {
+  if (isRepairDuplicate(machine, key)) return { machine, duplicate: true };
+  if (!Number.isSafeInteger(tick) || tick < 0) {
+    throw new RangeError('repair tick must be a non-negative safe integer');
+  }
+  const { machine: healed } = repairMachine(machine, conditionGain, costCents);
+  return {
+    machine: { ...healed, lastRepairKey: key, lastRepairTick: tick },
+    duplicate: false,
+  };
+}
+
+/** Repair quote with surfaced option and weight lines. */
+export interface RepairQuoteBreakdown {
+  readonly baseCents: number;
+  /** Fitted factory-option price already capitalized in the repair basis. */
+  readonly optionsPriceCents: number;
+  /** Configured weight uplift share moving pre-work fuel burn. */
+  readonly weightUpliftPct: number;
+  readonly express: boolean;
+  readonly totalCents: number;
+}
+
+/**
+ * Pre-work/repair quote with weight, option and factory lines surfaced.
+ * Purpose: pre-work fuel quotes and repair quotes must show the configured
+ * weight uplift and the fitted factory-option price instead of burying them.
+ * Owner: machinery. Sync: the total prices from the stable full-condition
+ * basis (options already capitalized there), so the option line is
+ * informational and never double-counted.
+ */
+export function repairQuoteBreakdown(
+  machine: MachineState,
+  conditionGainApplied: number,
+  express: boolean,
+): RepairQuoteBreakdown {
+  if (!Number.isFinite(conditionGainApplied) || conditionGainApplied <= 0) {
+    throw new RangeError('repair gain must be finite and positive');
+  }
+  const baseCents = repairQuoteCents(
+    fullConditionValueCents(machine),
+    conditionGainApplied,
+    express,
+  );
+  const optionsPriceCents = factoryOptionsAdjustments(
+    machine.configure?.installedOptions ?? [],
+  ).priceCents;
+  const weightUpliftPct = machineWeightFuelUpliftPct({
+    ...(machine.configure?.implementWeightKg !== undefined
+      ? { implementWeightKg: machine.configure.implementWeightKg }
+      : {}),
+    ...(machine.configure?.ballastKg !== undefined
+      ? { ballastKg: machine.configure.ballastKg }
+      : {}),
+  });
+  return { baseCents, optionsPriceCents, weightUpliftPct, express, totalCents: baseCents };
+}
+
+/**
+ * Pre-work fuel quote in litres with the configured weight uplift applied.
+ * Purpose: gives scheduler/quote callers the same weight-adjusted burn the
+ * Night tank draw settles, instead of the unadjusted catalog rate. Owner:
+ * machinery. Sync: uplift source is `machineWeightFuelUpliftPct`.
+ */
+export function quotedBurnWithWeightL(
+  baseBurnL: number,
+  machine: Pick<MachineState, 'configure'>,
+): number {
+  if (!Number.isFinite(baseBurnL) || baseBurnL < 0) {
+    throw new RangeError('base burn must be finite and non-negative');
+  }
+  const uplift = machineWeightFuelUpliftPct({
+    ...(machine.configure?.implementWeightKg !== undefined
+      ? { implementWeightKg: machine.configure.implementWeightKg }
+      : {}),
+    ...(machine.configure?.ballastKg !== undefined
+      ? { ballastKg: machine.configure.ballastKg }
+      : {}),
+  });
+  return Math.round(baseBurnL * (1 + uplift) * 100) / 100;
 }

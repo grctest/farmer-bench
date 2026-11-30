@@ -427,6 +427,31 @@ export function wildlifeDamageRemainingForSpecies(
 export const wildlifeControlSuppressionForSpecies =
   wildlifeDamageRemainingForSpecies;
 
+/** Maximum bird-exposure loss on a mature sunflower stand, percent. */
+export const BIRD_DAMAGE_MAX_PCT = 30;
+
+/** Per-day bird-exposure accrual on an unprotected mature stand, percent. */
+export const BIRD_DAMAGE_PCT_PER_DAY = 0.8;
+
+/**
+ * Bounded exposure-driven bird damage for a sunflower stand left standing past
+ * maturity. Purpose: an unnetted field past the harvest window loses quantity
+ * and grade that no caller label can restore. Owner: wildlife; Sync: percent
+ * 0..BIRD_DAMAGE_MAX_PCT, netting keeps the profile efficacy share of control.
+ */
+export function birdDamagePctForExposure(input: {
+  readonly cropId: string;
+  readonly daysPastMaturity: number;
+  readonly nettingRemaining?: number;
+}): number {
+  if (input.cropId !== 'sunflower') return 0;
+  const days = Math.max(0, input.daysPastMaturity);
+  if (days <= 0) return 0;
+  const netted = Math.max(0, Math.min(1, input.nettingRemaining ?? 0));
+  const raw = days * BIRD_DAMAGE_PCT_PER_DAY * (1 - netted);
+  return Math.round(Math.max(0, Math.min(BIRD_DAMAGE_MAX_PCT, raw)) * 100) / 100;
+}
+
 /** Cheapest published control that actually targets one species. */
 function cheapestControlForSpecies(
   speciesId: string,

@@ -18,6 +18,8 @@ Settlement clamps any caller discount through [[src/farmbench/engine/specialty-c
 
 Acceptance is an AND gate: cleanout evidence, isolation distance and sampled off-type share are independent, so a premium quote alone never pays a nonconforming lot. [[src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade]] appends `_downgraded` to the grade; that label is not a published table entry, so pricing falls through to [[src/farmbench/engine/market-sale-paths.ts#DEFAULT_GRADE_DISCOUNT]] (5%) instead of the conforming grade's rate, and a failed lot's 40-cent discount applies only inside the published specialty band. Settlement rounds `quantity × price` before subtracting the clamped discount, keeping cents integral.
 
+Lots carry stamped variety and programme identity; early-corn varieties fail the corn identity gate via [[src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates]].
+
 ## Direct channels
 
 Direct, CSA, and food-hub sales trade price premiums for labor and standing constraints.

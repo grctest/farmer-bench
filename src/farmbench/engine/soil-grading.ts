@@ -119,6 +119,94 @@ export function compactionUplift(input: {
 }
 
 /**
+ * Advisory vs persisted compaction basis. `compactionUplift` is an advisory
+ * per-tick projection for the current pass (estimate/low, never a settlement
+ * input); the persisted `deepCompaction` field on the parcel is the only
+ * compaction value that reaches settlement through `soilGradingQualityFactor`
+ * and scoring. ProjectionsCompound here: `soilMemoryYieldFactor` (yield.ts) is
+ * likewise advisory. Distinct ids: advisory `soil:compaction_projection`,
+ * persisted `soil:deep_compaction_carryover`.
+ */
+export const COMPACTION_PROJECTION_ID = 'soil:compaction_projection';
+export const DEEP_COMPACTION_CARRYOVER_ID = 'soil:deep_compaction_carryover';
+/** Enabling read tool that discloses the carried deep-compaction factor. */
+export const DEEP_COMPACTION_ENABLING_TOOL = 'get_soil_report';
+
+/**
+ * Provisional annual persistence of deep compaction across the 365-day
+ * boundary (estimate/low, pending calibration). A deep-ripped-free subsoil
+ * keeps 90% of its compaction per crop year; the carry is clamped to [0,1]
+ * and disclosed with absolute ordinals so a Day 365 → Day 1 crossing never
+ * invents or drops compaction.
+ */
+export const DEEP_COMPACTION_ANNUAL_PERSISTENCE = 0.9;
+
+/**
+ * Clamped deep-compaction carryover across the 365-day boundary. Purpose:
+ * documents and bounds how much subsoil compaction survives from one crop
+ * year into the next, using absolute ordinals
+ * (`toYearIndex * 365 + toDay - (fromYearIndex * 365 + fromDay)`) so the
+ * year wrap is exact. Whole safe-integer cents are not involved; the factor
+ * stays in [0,1] with explicit clamps at every step. Owner: soil grading
+ * (compaction-carryover part); Sync: the carried factor feeds the persisted
+ * `deepCompaction` input of `soilGradingQualityFactor`, never the advisory
+ * `compactionUplift` projection.
+ */
+export function deepCompactionCarryover(input: {
+  readonly deepCompaction: number;
+  readonly fromYearIndex: number;
+  readonly fromDay: number;
+  readonly toYearIndex: number;
+  readonly toDay: number;
+}): {
+  readonly carried: number;
+  readonly daysElapsed: number;
+  readonly yearsElapsed: number;
+  readonly id: string;
+  readonly enablingTool: string;
+  readonly disclosure: string;
+} {
+  const current = Number.isFinite(input.deepCompaction)
+    ? Math.max(0, Math.min(1, input.deepCompaction))
+    : 0;
+  for (const [name, value] of [
+    ['fromYearIndex', input.fromYearIndex],
+    ['fromDay', input.fromDay],
+    ['toYearIndex', input.toYearIndex],
+    ['toDay', input.toDay],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${name} must be a non-negative safe integer`);
+    }
+  }
+  if (input.fromDay < 1 || input.fromDay > 365 || input.toDay < 1 || input.toDay > 365) {
+    throw new RangeError('carryover days must be within 1..365');
+  }
+  const fromOrdinal = input.fromYearIndex * 365 + input.fromDay;
+  const toOrdinal = input.toYearIndex * 365 + input.toDay;
+  const daysElapsed = Math.max(0, toOrdinal - fromOrdinal);
+  const yearsElapsed = Math.min(10, Math.floor(daysElapsed / 365));
+  const carried =
+    Math.round(
+      Math.max(
+        0,
+        Math.min(
+          1,
+          current * Math.pow(DEEP_COMPACTION_ANNUAL_PERSISTENCE, yearsElapsed),
+        ),
+      ) * 10_000,
+    ) / 10_000;
+  return {
+    carried,
+    daysElapsed,
+    yearsElapsed,
+    id: DEEP_COMPACTION_CARRYOVER_ID,
+    enablingTool: DEEP_COMPACTION_ENABLING_TOOL,
+    disclosure: `persisted deep compaction ${current} carried ${yearsElapsed} crop-year boundary(ies) (${daysElapsed}d by absolute ordinals) to ${carried}; advisory compactionUplift projections are excluded from settlement`,
+  };
+}
+
+/**
  * Yield drag from field compaction. Compaction is written by tillage/planting
  * work and now reaches the quality fold: a badly smeared field loses up to 25%.
  */

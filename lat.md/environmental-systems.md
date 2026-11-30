@@ -28,6 +28,14 @@ Waste collection, spills, and dead-stock deadlines are scheduled obligations wit
 
 Compost windrows carry their feedstock species, finished/lost mass and owner hours; [[src/farmbench/engine/manure-storage.ts#turnCompost]] books turn labour and the Night cure transition books [[src/farmbench/engine/manure-storage.ts#COMPOST_CURE_LABOUR_HOURS]], both surfaced through [[src/farmbench/engine/manure-storage.ts#manureAlerts]].
 
+Uncontained reportable spills accrue Night soil and water liability capped at 50,000c per tick via [[src/farmbench/engine/waste-system.ts#wasteNightLiabilityAccrualCents]] and [[src/farmbench/engine/waste-system.ts#WASTE_NIGHT_LIABILITY_CAP_CENTS]]. Manure handling prices capture economics for paid removal via [[src/farmbench/engine/grazing.ts#manureHandlingEconomics]]. Herd and dairy incidents consume one tick with bounded residual history; paid removal and incident cleaning clear the record via [[src/farmbench/engine/grazing.ts#consumeHerdIncidentTick]] and [[src/farmbench/engine/dairy-operations.ts#consumeDairyIncidentTick]]. Fish spills quote containment per event via [[src/farmbench/engine/species-husbandry.ts#fishSpillContainmentQuote]].
+
+### Night-bound inspection and advisory separation
+
+Waste inspection settles only on the Night tick through one outcome reader and one duty charger, with fines accruing once per due day; compaction projections stay advisory while only persisted carryover settles.
+
+[[src/farmbench/engine/waste-system.ts#wasteInspectionOutcome]] is read by the Night pass and [[src/farmbench/engine/waste-system.ts#chargeWasteDuty]] posts the duty inside the collect and contain tools, while [[src/farmbench/engine/waste-system.ts#advanceWasteNightTick]] binds spill spread to the same tick with once-per-due-day fine stamps. [[src/farmbench/engine/animal-enterprises.ts#fishGrade]] is enforced at outlets through the shared consumption block alongside unsafe-feed blocks with priced disposal, and refusals surface as registered domain codes via [[src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES]]. [[src/farmbench/engine/soil-grading.ts#COMPACTION_PROJECTION_ID]] labels the advisory projection excluded from settlement while [[src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_CARRYOVER_ID]] labels persisted carryover surfaced by [[src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts]] with [[src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_ENABLING_TOOL]] as the enabling tool; [[src/farmbench/engine/soil-grading.ts#deepCompactionCarryover]] clamps the carried factor across day 365. Apiary smoke taint is graded by [[src/farmbench/engine/apiary-quality.ts#smokeHoneyTaintRisk]] into [[src/farmbench/engine/apiary-quality.ts#honeyGrade]] rather than a hold.
+
 ## Worker safety
 
 Safety certifications, hazard rates, and incident records gate dangerous work.

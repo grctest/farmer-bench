@@ -22,6 +22,10 @@ import {
   guardianWalkReduction,
   withoutGuardianWalkStamp,
 } from './species-husbandry.ts';
+import {
+  deadStockConditionSeverity,
+  deadStockDeadlineHours,
+} from './waste-system.ts';
 import type {
   FarmState,
   HerdPredationState,
@@ -597,6 +601,65 @@ export function checkBarnHygiene(
 }
 
 /**
+ * Dead-stock disposal gate: absolute-ordinal age of the oldest undisposed
+ * death against the severity-scaled deadStockDeadlineHours window. Purpose:
+ * the Night pass refuses to let carcasses linger past the published 24–72 h
+ * disposal deadline; the idempotent overdue notice names the manage_predation
+ * disposal tool. Owner: predation (dead-stock part); Sync: severity and
+ * deadline math stay in waste-system (`deadStockConditionSeverity`,
+ * `deadStockDeadlineHours`); this file only reads herd state and posts the
+ * gate readout. Projections never settle here.
+ */
+export function deadStockDisposalGate(herd: HerdState, clock: SimClock): {
+  readonly overdueHead: number;
+  readonly deadlineHours: number;
+  readonly oldestAgeHours: number;
+  readonly overdue: boolean;
+} {
+  const rawSeverity = deadStockConditionSeverity({
+    healthPct: herd.healthPct,
+  });
+  const severity = Number.isFinite(rawSeverity) ? rawSeverity : 0.5;
+  const deadlineHours = deadStockDeadlineHours(severity);
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  const deaths = (herd.movements ?? []).filter(
+    (movement) => movement.kind === 'death',
+  );
+  const { remainingDeaths } = pairedDisposalClear(
+    deaths.map(
+      (movement) =>
+        (movement.yearIndex ?? clock.yearIndex) * 365 + movement.day,
+    ),
+    (herd.care?.recentTasks ?? [])
+      .filter((task) => task.task === 'dispose')
+      .map((task) => task.yearIndex * 365 + task.day),
+  );
+  if (remainingDeaths.length === 0) {
+    return { overdueHead: 0, deadlineHours, oldestAgeHours: 0, overdue: false };
+  }
+  const oldest = remainingDeaths.reduce(
+    (min, ordinal) => Math.min(min, ordinal),
+    nowOrdinal,
+  );
+  const oldestAgeHours = Math.max(0, (nowOrdinal - oldest) * 24);
+  return {
+    overdueHead: remainingDeaths.length,
+    deadlineHours,
+    oldestAgeHours,
+    overdue: oldestAgeHours > deadlineHours,
+  };
+}
+
+/** Idempotent Night-gate notice id for one herd's dead-stock deadline. */
+export function deadStockOverdueNoticeId(
+  herdId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  return `dead_stock_overdue:${herdId}:${yearIndex}:${day}`;
+}
+
+/**
  * Night pass: a bounded predation draw with real head loss and injury.
  * Deaths use the existing movement ledger so disposal clocks still see them.
  */
@@ -719,6 +782,44 @@ export function advancePredationNight(
       ],
     };
   }
+  // Dead-stock disposal gate (dead-stock part only): carcasses past their
+  // deadStockDeadlineHours window are refused one idempotent notice per herd
+  // per day. The waste-system inspection prices the disposal duty; this gate
+  // only surfaces the deadline breach with its enabling tool.
+  for (const herd of next.livestock) {
+    if (herd.predation === undefined) continue;
+    const gate = deadStockDisposalGate(herd, next.clock);
+    if (!gate.overdue) continue;
+    const stamp = deadStockOverdueNoticeId(
+      herd.id,
+      next.clock.yearIndex,
+      next.clock.day,
+    );
+    if (
+      next.notices.some(
+        (notice) =>
+          notice.code === 'DEAD_STOCK_OVERDUE' &&
+          notice.message.includes(stamp),
+      )
+    ) {
+      continue;
+    }
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(`NOTICE-DEAD-STOCK-${herd.id}-${next.clock.day}`, next.notices),
+          day: next.clock.day,
+          yearIndex: next.clock.yearIndex,
+          phase: next.clock.phase,
+          code: 'DEAD_STOCK_OVERDUE',
+          message: `${stamp}: ${gate.overdueHead} undisposed carcass(es) on ${herd.id} exceed the ${gate.deadlineHours}h dead-stock disposal deadline (oldest ${gate.oldestAgeHours}h); call manage_predation action=dispose`,
+          enablingTool: 'manage_predation',
+        },
+      ],
+    };
+  }
   return next;
 }
 
@@ -751,6 +852,16 @@ export function predationAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly requires?: string;
+  /**
+   * Remaining dead-stock disposal deadline hours for undisposed carcasses.
+   * Purpose: surfaces the `deadStockDisposalGate` countdown in the alerts
+   * payload so the agent sees urgency before the Night overdue gate fires.
+   * Owner: predation (dead-stock part); Sync: derived from the same gate and
+   * enabling `manage_predation action=dispose` disposal path.
+   */
+  readonly deadlineHoursRemaining?: number;
+  /** Enabling disposal tool that clears the dead-stock countdown. */
+  readonly enablingTool?: string;
 }[] {
   const alerts: {
     id: string;
@@ -758,6 +869,8 @@ export function predationAlerts(state: FarmState): readonly {
     message: string;
     severity: 'low' | 'medium' | 'high';
     requires?: string;
+    deadlineHoursRemaining?: number;
+    enablingTool?: string;
   }[] = [];
   for (const herd of state.livestock) {
     const current = herd.predation;
@@ -794,6 +907,23 @@ export function predationAlerts(state: FarmState): readonly {
           requires: 'manage_predation action=hygiene',
         });
       }
+    }
+    const uncollected = uncollectedCarcassCount(herd);
+    if (uncollected > 0) {
+      const gate = deadStockDisposalGate(herd, state.clock);
+      const remaining = Math.max(
+        0,
+        Math.round((gate.deadlineHours - gate.oldestAgeHours) * 10) / 10,
+      );
+      alerts.push({
+        id: `predation:dead-stock:${herd.id}`,
+        kind: 'event',
+        message: `${uncollected} undisposed carcass(es) on ${herd.id}; ${remaining}h remaining of ${gate.deadlineHours}h dead-stock deadline`,
+        severity: gate.overdue ? 'high' : 'medium',
+        requires: 'manage_predation action=dispose',
+        deadlineHoursRemaining: remaining,
+        enablingTool: 'manage_predation',
+      });
     }
     for (const event of current.events.slice(-3)) {
       if (event.kind === 'kill') {

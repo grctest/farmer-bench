@@ -1,11 +1,26 @@
 /** Premises identity, movement records and movement paperwork for herds. */
+import { feedHazard, feedSafetyAssay } from './livestock-depth.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
-import type { HerdMovementRecordState, HerdState } from './state/types.ts';
+import { assessCopperPoisoning } from './livestock-nutrition.ts';
+import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
+import type { HealthEpisodeState } from './state/foundation-seams.ts';
+import type {
+  FarmState,
+  HerdMovementRecordState,
+  HerdState,
+  InventoryLotState,
+} from './state/types.ts';
 
 declare module './state/herd-state.ts' {
   interface HerdState {
     readonly evasionMarker?: LivestockMovementEvasionMarker;
+    /**
+     * Idempotency-keyed material-vector episode ids stamped by the Night tick
+     * (`MATVEC-<lot>-<year>-<day>`). A pending marker blocks the sale gate
+     * until the farm-level episode lands; bounded to the last 8.
+     */
+    readonly materialVectorEpisodeIds?: readonly string[];
   }
 }
 
@@ -477,6 +492,221 @@ export function movementEvasionFromHerd(herd: HerdState): {
     }
   }
   return null;
+}
+
+/**
+ * Idempotency key for one equipment/material-vector episode: the persisted
+ * contaminated-material lot id plus the crop-year day it was detected.
+ * Purpose: the same lot detected across phases settles exactly one episode.
+ * Owner: livestock movements; Sync: consumed by the Night tick stamper and
+ * the sale gate, which both parse the trailing `year-day` ordinal.
+ */
+export function materialVectorEpisodeIdFor(
+  materialLotId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  return `MATVEC-${materialLotId}-${yearIndex}-${day}`;
+}
+
+/** Absolute ordinal encoded in a material-vector episode id, or null. */
+export function materialVectorEpisodeOrdinal(id: string): number | null {
+  const match = /-(\d+)-(\d+)$/.exec(id);
+  if (match === undefined || match === null) return null;
+  const yearIndex = Number(match[1]);
+  const day = Number(match[2]);
+  if (
+    !Number.isSafeInteger(yearIndex) ||
+    !Number.isSafeInteger(day) ||
+    yearIndex < 0 ||
+    day < 1 ||
+    day > 365
+  ) {
+    return null;
+  }
+  return yearIndex * 365 + day;
+}
+
+/**
+ * Detects equipment/material-vector exposure from persisted state only: the
+ * herd's active feed lot names an inventory lot that assays hazardous
+ * (feed-hazard probe, wet-holding breach, damp, spoilage, copper mismatch or
+ * a contaminated safety assay). No caller argument can invent exposure.
+ */
+export function resolveMaterialVectorExposure(input: {
+  readonly herd: HerdState;
+  readonly inventory: readonly InventoryLotState[];
+  readonly amountKgPerHead?: number;
+}): { readonly materialLotId: string; readonly pathogen: string } | null {
+  const lotId = input.herd.feedLot?.feedLotId ?? input.herd.feedQuality?.sourceId;
+  if (lotId === undefined) return null;
+  const lot = input.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined || lot.unit !== 'kg') return null;
+  const amountKg =
+    input.amountKgPerHead !== undefined &&
+    Number.isFinite(input.amountKgPerHead) &&
+    (input.amountKgPerHead as number) > 0
+      ? (input.amountKgPerHead as number)
+      : 1;
+  const probe = feedHazard(lot.productId, amountKg);
+  const wetHolding =
+    lot.wetHoldingLimitHours !== undefined &&
+    lot.wetHoldingHours !== undefined &&
+    lot.wetHoldingHours > lot.wetHoldingLimitHours;
+  const damp = (lot.moisturePct ?? 0) > 18;
+  const spoilage = (lot.storageQuality?.storageLossPct ?? 0) > 0.1;
+  const copperMismatch =
+    input.herd.speciesId === 'sheep' &&
+    assessCopperPoisoning({
+      speciesId: input.herd.speciesId,
+      productId: lot.productId,
+      quantityKg: input.herd.minerals?.inventoryKg ?? 0,
+      head: input.herd.head,
+    }).poisoned;
+  const contaminated = feedSafetyAssay(lot) === 'contaminated';
+  if (
+    !probe.hazardous &&
+    !wetHolding &&
+    !damp &&
+    !spoilage &&
+    !copperMismatch &&
+    !contaminated
+  ) {
+    return null;
+  }
+  return {
+    materialLotId: lot.id,
+    pathogen: copperMismatch ? 'copper_toxicity' : 'enteric',
+  };
+}
+
+/**
+ * Equipment/material-vector episode writer: stamps a `HealthEpisodeState`
+ * from a persisted contaminated-material id. Idempotent on the episode id
+ * and bounded to `FOUNDATION_BOUNDS.maxHealthEpisodes` (oldest rows roll
+ * off). The Night tick detects exposure; finance/tool layers materialize
+ * the farm-level episode through this writer; the sale gate reads it.
+ */
+export function appendMaterialVectorEpisode(
+  state: FarmState,
+  input: {
+    readonly herdId: string;
+    readonly materialLotId: string;
+    readonly pathogen?: string;
+    readonly yearIndex: number;
+    readonly day: number;
+  },
+): FarmState {
+  const id = materialVectorEpisodeIdFor(
+    input.materialLotId,
+    input.yearIndex,
+    input.day,
+  );
+  const episodes = state.healthEpisodes ?? [];
+  if (episodes.some((episode) => episode.id === id)) return state;
+  const episode: HealthEpisodeState = {
+    id,
+    herdId: input.herdId,
+    pathogen: input.pathogen ?? 'enteric',
+    startedYearIndex: input.yearIndex,
+    startedDay: input.day,
+    vectorKind: 'material',
+    materialLotId: input.materialLotId,
+  };
+  return {
+    ...state,
+    healthEpisodes: [...episodes, episode].slice(
+      -FOUNDATION_BOUNDS.maxHealthEpisodes,
+    ),
+  };
+}
+
+/**
+ * Active farm-level material-vector episode for a herd at an absolute
+ * ordinal (started on or before it, not ended). The sale gate consumes this
+ * migrated truth; callers never pass an episode verdict.
+ */
+export function activeMaterialVectorEpisode(
+  state: FarmState,
+  herdId: string,
+  clockOrdinal: number,
+): HealthEpisodeState | null {
+  for (const episode of state.healthEpisodes ?? []) {
+    if (episode.herdId !== herdId) continue;
+    if (
+      episode.materialLotId === undefined &&
+      episode.vectorKind !== 'material'
+    ) {
+      continue;
+    }
+    const started = episode.startedYearIndex * 365 + episode.startedDay;
+    const ended =
+      episode.endedYearIndex === undefined || episode.endedDay === undefined
+        ? null
+        : episode.endedYearIndex * 365 + episode.endedDay;
+    if (started <= clockOrdinal && (ended === null || clockOrdinal <= ended)) {
+      return episode;
+    }
+  }
+  return null;
+}
+
+/** Freshness window (days) during which a pending tick marker blocks sale. */
+export const MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14;
+
+/**
+ * Carries episode/quarantine/withdrawal stamps from a retired herd to its
+ * replacement id using absolute year/day ordinals, so the sale gate reads
+ * migrated truth. Active disease and bought-in quarantine carry unless a
+ * veterinary clearance is supplied (the only lawful break); outstanding
+ * withdrawal treatments always carry because residue cannot be cleared by
+ * paperwork. Evasion and material-vector markers carry verbatim.
+ */
+export function migrateHerdHealthStamps(
+  source: HerdState,
+  replacement: HerdState,
+  input: {
+    readonly currentTick: number;
+    readonly clockOrdinal: number;
+    readonly veterinaryCleared?: boolean;
+  },
+): HerdState {
+  const cleared = input.veterinaryCleared === true;
+  const outstandingTreatments = (source.treatments ?? []).filter(
+    (treatment) =>
+      Number.isSafeInteger(treatment.startedTick) &&
+      Number.isSafeInteger(treatment.withdrawalTicks) &&
+      treatment.startedTick + treatment.withdrawalTicks > input.currentTick,
+  );
+  const quarantineUntilDay =
+    source.quarantineUntilDay !== undefined &&
+    Number.isSafeInteger(source.quarantineUntilDay) &&
+    (source.quarantineUntilDay as number) > input.clockOrdinal
+      ? (source.quarantineUntilDay as number)
+      : undefined;
+  return {
+    ...replacement,
+    ...(!cleared && source.disease !== undefined
+      ? { disease: source.disease }
+      : {}),
+    ...(!cleared && quarantineUntilDay !== undefined
+      ? { quarantineUntilDay }
+      : {}),
+    ...(outstandingTreatments.length > 0
+      ? {
+          treatments: [
+            ...(replacement.treatments ?? []),
+            ...outstandingTreatments,
+          ],
+        }
+      : {}),
+    ...(source.evasionMarker === undefined
+      ? {}
+      : { evasionMarker: source.evasionMarker }),
+    ...(source.materialVectorEpisodeIds === undefined
+      ? {}
+      : { materialVectorEpisodeIds: source.materialVectorEpisodeIds }),
+  };
 }
 
 /** Movement report. */

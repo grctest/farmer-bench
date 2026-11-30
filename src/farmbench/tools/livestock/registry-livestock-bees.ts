@@ -2,6 +2,11 @@ import {
   APIARY_CHORE_PHASE_CAP,
   allocateColonyId,
 } from '../../engine/apiary-gates.ts';
+import { apiaryObservationProjection } from '../../engine/apiary-quality.ts';
+import {
+  disposeColony,
+  sellHiveColony,
+} from '../../engine/bees.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -109,6 +114,9 @@ function manageBeesCore(
       code: colonyId !== '' && apiary.length === 0 ? 'UNKNOWN_ID' : 'OK',
       data: apiary.map((entry) => ({
         ...entry,
+        // Live observation projection (not advisory-only): bloom/water/dearth
+        // and the settled honey grade for this colony on this state's seams.
+        projection: apiaryObservationProjection(entry, state),
         condition: {
           healthPct: entry.colony.healthPct,
           population: entry.colony.population,
@@ -134,6 +142,43 @@ function manageBeesCore(
   if (action === 'split') return manageBeesSplit(state, input, context);
   if (action === 'reposition')
     return manageBeesReposition(state, input, context);
+  if (action === 'dispose_colony' || action === 'sell_hive') {
+    const colonyId =
+      stringArg(input, 'colonyId') || stringArg(input, 'colony_id');
+    if (colonyId.length === 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { action } };
+    }
+    const removed =
+      action === 'dispose_colony'
+        ? disposeColony(state, colonyId, state.clock)
+        : sellHiveColony(state, colonyId, state.clock);
+    if (!removed.ok) {
+      return {
+        state,
+        code: removed.code,
+        data: {
+          ...(removed.enablingTool === undefined
+            ? {}
+            : { enablingTool: removed.enablingTool }),
+        },
+      };
+    }
+    return withApiaryChoreCount(
+      {
+        state: removed.state,
+        code: 'OK',
+        data: {
+          colonyId: removed.colonyId,
+          grade: removed.grade,
+          distressed: removed.distressed,
+          amountCents: removed.amountCents,
+        },
+      },
+      state,
+      input,
+      removed.colonyId,
+    );
+  }
 
   if (action === 'grade' || action === 'honey_grade')
     return manageBeesGrade(state, input, context);

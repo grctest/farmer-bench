@@ -46,6 +46,8 @@ import {
 import { withPostingFieldId } from './crop-plan.ts';
 import {
   beeHazardYieldFactor,
+  canolaShatterPct,
+  dryBeanPodShatterLb,
   forageMaturityFeedFactor,
   fusariumTimingAdjustment,
   grainMoistureBandsForCrop,
@@ -55,6 +57,9 @@ import {
   maltingBarleyQuality,
   oilseedLbPerBushel,
   potatoBlightTimingAdjustment,
+  pumpkinFrostInjuryPct,
+  sclerotiniaTimingGrade,
+  solanaceousSuccessorPressure,
 } from './crop-quality.ts';
 import {} from './crop-valuation.ts';
 import {
@@ -70,6 +75,7 @@ import { isFlowerCropId } from './flower-contract.ts';
 import {} from './flower-quality.ts';
 import {
   applyHarvestDowntime,
+  clampHarvestLossPct,
   combineLossFromSettings,
   effectHeaderMismatch,
   harvestToInventory,
@@ -94,6 +100,10 @@ import {
   profileForCropState,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
+import {
+  birdDamagePctForExposure,
+  wildlifeDamageRemainingForSpecies,
+} from './wildlife.ts';
 import {} from './scheduler/capacity.ts';
 import type {
   WorkOrderEffectData,
@@ -541,6 +551,16 @@ export function applyHarvestCompletion(
         )
       : 0;
   const isProduceHarvest = handlingProfile?.handling_class === 'produce';
+  // Pumpkin frost fruit-injury: count sub -1 C nights in the fortnight before
+  // the cut from the seeded weather path, never from a caller claim.
+  const frostNightsBelowMinusOne =
+    crop.id === 'pumpkin'
+      ? Array.from({ length: 14 }, (_, index) => {
+          const day =
+            ((((completedClock.day - index - 1) % 365) + 365) % 365) + 1;
+          return dailyWeather(seed ?? 'farmbench', day).tMinC;
+        }).filter((tMinC) => tMinC < -1).length
+      : 0;
   // Wet/delay handling loss stays generic; dry shatter is disabled here and
   // priced through the single calibrated curve below to avoid double-counting.
   // Produce fruit water is not grain moisture: a high fruit-water reading is
@@ -642,7 +662,17 @@ export function applyHarvestCompletion(
     rainDamagePct,
     daysBeforeMaturity:
       crop.id === 'potato' ? daysBeforeMaturityForStand(stand) : 0,
+    ...(crop.id === 'pumpkin' && frostNightsBelowMinusOne > 0
+      ? { frostNightsBelowMinusOne }
+      : {}),
   });
+  const pumpkinFrostInjury =
+    crop.id === 'pumpkin'
+      ? pumpkinFrostInjuryPct({
+          cropId: crop.id,
+          frostNightsBelowMinusOne,
+        })
+      : 0;
   // stones are priced. Root crops lifted from stony ground suffer bruise
   // dockage; small-grain headers take a gentler curve. The picker pass
   // (not the roller) prevents it.
@@ -733,6 +763,9 @@ export function applyHarvestCompletion(
         germinationPct: harvestGerminationPct,
         cumulativeQuality: stand.cumulativeQuality,
       });
+      // DON/fusarium refusal reaches the lot below: the head-blight disease
+      // block stamps donRiskPct on the lot (sample at every outlet through
+      // effectiveGradeForLot) and forces this malting grade to feed.
       maltingFactor = malting.valueFactor;
       maltingGrade = malting.grade;
     } else {
@@ -853,9 +886,21 @@ export function applyHarvestCompletion(
         ? past.effectData.productId.includes('insecticide')
         : false,
     );
-    const blightPressure =
-      field.cropQuality?.blightPressure ??
-      Math.max(0, 1 - stand.cumulativeQuality);
+    const blightPressure = Math.max(
+      0,
+      Math.min(
+        1,
+        Math.max(
+          field.cropQuality?.blightPressure ??
+            Math.max(0, 1 - stand.cumulativeQuality),
+          // Solanaceous host schedule: a recent solanaceous predecessor lifts
+          // field blight pressure for the next potato even before symptoms.
+          crop.id === 'potato'
+            ? solanaceousSuccessorPressure(field.fieldHistory) * 0.5
+            : 0,
+        ),
+      ),
+    );
     if (crop.id === 'winter_wheat' || crop.id === 'barley') {
       // Only a fungicide booked at the head stage inside the heading window
       // earns the Feekes 10.5.1 protection factor.
@@ -981,11 +1026,12 @@ export function applyHarvestCompletion(
         profile?.maxYieldLossPct,
       );
       diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
-    } else if (crop.id === 'dry_bean') {
+    } else if (crop.id === 'dry_bean' || crop.id === 'sunflower') {
       sprayedProtectant = hasFungicide;
       // Sclerotinia is settled, not merely alerted: an unsprayed wet stand
       // loses the profile band and drops a grade; a completed label-compliant
-      // fungicide removes the profile's efficacy share of that loss.
+      // fungicide removes the profile's efficacy share of that loss. Sunflower
+      // shares the dry-bean sclerotinia profile as a host-group member.
       diseasePressure = sclerotiniaDiseasePressure({
         infectionPressure: stand.infectionPressure ?? null,
         leafWetnessHours: stand.leafWetnessHours ?? null,
@@ -999,6 +1045,18 @@ export function applyHarvestCompletion(
         ? 1 - (1 - untreatedFactor) * (1 - (profile?.treatmentEfficacy ?? 0))
         : untreatedFactor;
       diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
+      // Fungicide-timing gate: a missed window caps the bean/sunflower grade
+      // even when the severity factor alone would pass it.
+      const sclerotiniaTiming = sclerotiniaTimingGrade({
+        sprayedProtectant,
+        diseasePressure,
+      });
+      if (
+        sclerotiniaTiming.grade !== null &&
+        (diseaseGrade === null || sclerotiniaTiming.grade === 'sample')
+      ) {
+        diseaseGrade = sclerotiniaTiming.grade;
+      }
     }
     if (fusariumRejected) {
       maltingGrade = 'feed';
@@ -1022,6 +1080,82 @@ export function applyHarvestCompletion(
       coloniesForaging,
     });
   }
+  // Exposure-driven harvest losses, all state-derived and bounded. Bird damage
+  // (sunflower) accrues past maturity unless netting holds crow pressure;
+  // canola shatter accrues with delay and wet nights; dry-bean shatter settles
+  // integer pounds past Oct 20; bruise accrues on rough handling; a generic
+  // lifter on sugar beet prices ~6% tare/breakage. No caller label clears them.
+  const nettingRemaining =
+    crop.id === 'sunflower'
+      ? 1 -
+        wildlifeDamageRemainingForSpecies(field, 'crow', completedClock)
+      : 0;
+  const birdDamagePct = clampHarvestLossPct(
+    crop.id === 'sunflower'
+      ? Math.max(
+          stand.birdDamagePct ?? 0,
+          birdDamagePctForExposure({
+            cropId: crop.id,
+            daysPastMaturity: daysDelayed,
+            nettingRemaining,
+          }),
+        )
+      : 0,
+  );
+  const canolaShatter = canolaShatterPct({
+    cropId: crop.id,
+    daysDelayed,
+    wetNights: Math.round((stand.leafWetnessHours ?? 0) / 12),
+  });
+  const dryBeanShatterLbTotal = dryBeanPodShatterLb({
+    cropId: crop.id,
+    harvestDay: completedClock.day,
+    acres: field.acres,
+  });
+  const bruisePct = clampHarvestLossPct(
+    crop.id === 'potato' || crop.id === 'pumpkin'
+      ? 2 +
+          (rockOutcome.damageCostCents > 0 &&
+          !(harvestMachine?.rockTrap?.engaged === true)
+            ? 6
+            : 0) +
+          (daysDelayed > 7 ? 2 : 0)
+      : 0,
+  );
+  // Defoliation has no work-order kind in the order schema, so the priced
+  // scope-reject variant applies: a sugar-beet lift without a beet lifter
+  // prices the published ~6% tare/breakage base on the persisted lot.
+  const lifterScoped =
+    harvestMachine?.equipmentId?.includes('beet') === true ||
+    harvestMachine?.equipmentId?.includes('lifter') === true;
+  const lifterBreakagePct =
+    crop.id === 'sugar_beet' && !lifterScoped ? 6 : 0;
+  // Pumpkin frost quantity is already folded by the harvest overlay's produce
+  // branch; the exposure factor carries only bird/shatter/breakage here.
+  const exposureQuantityFactor =
+    (1 - birdDamagePct / 100) *
+    (1 - canolaShatter / 100) *
+    (1 - lifterBreakagePct / 100);
+  // Grade ceilings from the same exposure truth (worse-wins with disease).
+  const birdGrade =
+    crop.id === 'sunflower' && birdDamagePct >= 20 ? 'US No. 2' : null;
+  const shatterGrade =
+    crop.id === 'canola' && canolaShatter >= 20 ? 'US No. 2' : null;
+  const bruiseGrade =
+    crop.id === 'potato'
+      ? bruisePct >= 25
+        ? 'sample'
+        : bruisePct >= 10
+          ? 'US No. 2'
+          : null
+      : null;
+  const exposureGrade =
+    birdGrade ?? shatterGrade ?? bruiseGrade ?? null;
+  const combinedGrade =
+    exposureGrade !== null &&
+    (diseaseGrade === null || exposureGrade === 'sample')
+      ? exposureGrade
+      : (diseaseGrade ?? exposureGrade);
   // forage maturity to feed value. Late alfalfa cuts trade
   // tonnage for stemmy low-value hay through the reserve quality path.
   let forageFactor = 1;
@@ -1135,6 +1269,20 @@ export function applyHarvestCompletion(
             pestCropValueCentsPerAcre(crop) ??
             PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
         });
+  // Planted variety and field programme stamped on the lot at harvest: the
+  // settle path derives passedSpec solely from persisted gates plus this
+  // lot-carried truth, ignoring caller grade/programme/passedSpec.
+  const plantOrderForHarvest = state.workOrders.find(
+    (past) =>
+      past.fieldId === field.id &&
+      past.operation === 'plant' &&
+      past.status === 'complete' &&
+      past.effectData?.kind === 'plant_crop',
+  );
+  const plantedVarietyId =
+    plantOrderForHarvest?.effectData?.kind === 'plant_crop'
+      ? (plantOrderForHarvest.effectData.varietyId ?? null)
+      : null;
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
@@ -1142,12 +1290,24 @@ export function applyHarvestCompletion(
       ? {}
       : { handlingClass: handlingProfile.handling_class }),
     basePriceCentsPerUnit: crop.base_price?.amount_cents ?? null,
-    harvestedQuantity:
-      harvestedYieldPerAcre *
-      field.acres *
-      quality.quantityFactor *
-      (1 - stoneDockage) *
-      combineQuantityFactor,
+    ...(plantedVarietyId === null ? {} : { varietyId: plantedVarietyId }),
+    ...(field.specialtyIdentity?.programmeId === undefined
+      ? {}
+      : { programmeId: field.specialtyIdentity.programmeId }),
+    ...(bruisePct <= 0 ? {} : { bruisePct }),
+    ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
+    ...(crop.id === 'barley' ? { germinationPct: harvestGerminationPct } : {}),
+    harvestedQuantity: Math.max(
+      0,
+      Math.round(
+        harvestedYieldPerAcre *
+          field.acres *
+          quality.quantityFactor *
+          (1 - stoneDockage) *
+          combineQuantityFactor *
+          exposureQuantityFactor,
+      ) - dryBeanShatterLbTotal,
+    ),
     headerMismatch: effectHeaderMismatch(effectData),
     combineLossApplied: true,
     forageUse: effectData.use === 'forage',
@@ -1166,7 +1326,7 @@ export function applyHarvestCompletion(
       ? 'sample'
       : (crackedDowngrade ??
         maltingGrade ??
-        diseaseGrade ??
+        combinedGrade ??
         sproutGrade ??
         quality.grade ??
         (harvestMoisturePct === null
@@ -1218,7 +1378,27 @@ export function applyHarvestCompletion(
         ? { sprayedAtHead, diseasePressure }
         : {}),
       ...(crop.id === 'potato' ? { sprayedProtectant, diseasePressure } : {}),
-      ...(crop.id === 'dry_bean' ? { diseasePressure, sprayedProtectant } : {}),
+      ...(crop.id === 'dry_bean' || crop.id === 'sunflower'
+        ? { diseasePressure, sprayedProtectant }
+        : {}),
+      ...(plantedVarietyId === null ? {} : { varietyId: plantedVarietyId }),
+      ...(field.specialtyIdentity?.programmeId === undefined
+        ? {}
+        : { programmeId: field.specialtyIdentity.programmeId }),
+      ...(bruisePct <= 0 ? {} : { bruisePct }),
+      ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
+      ...(pumpkinFrostInjury <= 0 ? {} : { frostInjuryPct: pumpkinFrostInjury }),
+      ...(dryBeanShatterLbTotal <= 0
+        ? {}
+        : { dryBeanShatterLb: dryBeanShatterLbTotal }),
+      ...(lifterBreakagePct <= 0 ? {} : { lifterBreakagePct }),
+      ...(crop.id === 'potato'
+        ? {
+            solanaceousPressure: Math.round(
+              solanaceousSuccessorPressure(field.fieldHistory) * 100,
+            ) / 100,
+          }
+        : {}),
       ...(overNOverlay.moistureUpliftPct > 0
         ? {
             excessNitrogenMoistureUpliftPct: overNOverlay.moistureUpliftPct,

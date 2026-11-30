@@ -47,6 +47,7 @@ import { bcsTrend } from '../../engine/livestock-depth.ts';
 import { vaccinateHerd } from '../../engine/livestock-disease.ts';
 import {
   ageFromWeightDays,
+  feedConversionAtWeight,
   weanEligibility,
   weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
@@ -64,9 +65,12 @@ import {
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { mineralBalanceReport } from '../../engine/livestock-nutrition.ts';
 import {
+  applyLateSaleDiscountCents,
   beefCarcassGradeForHerd,
   calfCullGrade,
   meatChickenGrade,
+  sheepCarcassGradeForHerd,
+  swineCarcassGradeForHerd,
 } from '../../engine/livestock-processing.ts';
 import { isRationProduct } from '../../engine/livestock-ration.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
@@ -1085,9 +1089,14 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { productId, speciesId: herd.speciesId },
           };
         }
-        const ignoredProcessArgs = ['daysSinceBirth', 'weightKg'].filter(
-          (key) => input[key] !== undefined,
-        );
+        // Caller-supplied grade and weight never move the settlement: the
+        // grade is derived from persisted herd state below.
+        const ignoredProcessArgs = [
+          'daysSinceBirth',
+          'weightKg',
+          'grade',
+          'avgWeightKg',
+        ].filter((key) => input[key] !== undefined);
         if (herd.speciesId === 'beef_cow_calf' && productId === 'beef-calf') {
           const ageDays =
             herd.daysSinceBirth ??
@@ -1220,8 +1229,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         });
         // A graded beef carcass uses the published beef ladder from persisted
         // pen weight, ration, health and disease; broiler meat uses the shared
-        // state-derived meat grade; other cull products keep the generic
-        // A/B/C cull grade. Caller grade labels are never read.
+        // state-derived meat grade (with the feed-conversion leg); pork uses
+        // the swine ladder and lamb the sheep ladder; other cull products keep
+        // the generic A/B/C cull ladder. Caller grade labels are never read.
+        const feedConversionRatio = feedConversionAtWeight(
+          herd.speciesId,
+          avgWeightKg,
+        );
         const grade =
           productId === 'graded-carcass'
             ? beefCarcassGradeForHerd(herd)
@@ -1232,8 +1246,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                   welfareScore,
                   diseaseActive: herd.disease !== undefined,
                   quarantined: herd.disease?.quarantined === true,
+                  feedConversionRatio,
                 })
-              : cullGrade;
+              : productId === 'pork'
+                ? swineCarcassGradeForHerd(herd)
+                : productId === 'lamb'
+                  ? sheepCarcassGradeForHerd(herd)
+                  : cullGrade;
         // Carry the processing-time quality on the lot: the sale outlet must
         // not recover a premium by forgetting the herd it came from.
         const processingQuality = {
@@ -1242,7 +1261,18 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           avgWeightKg,
           healthPct: herd.healthPct ?? 100,
           diseaseActive: herd.disease !== undefined,
+          ...(productId === 'meat-chicken'
+            ? { feedConversionRatio }
+            : {}),
         };
+        // Bounded late-sale haircut shared with the send_to_processing outlet:
+        // a batch held past its market window wasted feed, priced once here.
+        const lateSaleFeedWaste = gate.lateSaleFeedWaste === true;
+        const lateSaleSettlement = applyLateSaleDiscountCents(
+          amounts.valueCents,
+          lateSaleFeedWaste,
+        );
+        const settledValueCents = lateSaleSettlement.netCents;
         const removed = removeHead(state, herdId, headCount);
         const moved = recordHerdMovementInState(removed.state, herdId, {
           kind: 'transfer',
@@ -1261,12 +1291,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'inventory',
               direction: 'debit',
-              amountCents: amounts.valueCents,
+              amountCents: settledValueCents,
             },
             {
               accountId: 'livestock',
               direction: 'credit',
-              amountCents: amounts.valueCents,
+              amountCents: settledValueCents,
             },
           ],
         );
@@ -1281,7 +1311,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 productId,
                 quantity: amounts.quantity,
                 unit: amounts.unit,
-                valueCents: amounts.valueCents,
+                valueCents: settledValueCents,
                 grade,
                 processingQuality,
                 // Lineage is read from the persisted herd record and clock,
@@ -1304,9 +1334,14 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             lotId,
             quantity: amounts.quantity,
             unit: amounts.unit,
-            valueCents: amounts.valueCents,
+            valueCents: settledValueCents,
             priceSource: 'catalog',
             grade,
+            lateSaleFeedWaste,
+            lateSaleDiscountCents: lateSaleSettlement.discountCents,
+            ...(productId === 'meat-chicken'
+              ? { feedConversionRatio }
+              : {}),
             ...(ignoredProcessArgs.length === 0
               ? {}
               : { ignoredArgs: [...ignoredProcessArgs] }),

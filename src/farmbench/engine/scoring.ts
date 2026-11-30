@@ -298,6 +298,30 @@ function structureWriteDownCents(structure: StructureWithBasis): number {
   return -Math.round((resale * (100 - condition)) / 100);
 }
 
+/** True when a structures[] entry is a fish-pond capital structure. */
+function isFishPondStructure(structure: { readonly id: string }): boolean {
+  return structure.id.startsWith('POND-');
+}
+
+/**
+ * Pond-structure condition write-down priced into NAV.
+ *
+ * Stocked Nights wear the pond's structures[] entry (age plus health and
+ * water stress) and `repairFishPond` restores it for cash; this helper
+ * reports the pond share of the structure-condition bucket so paid repair
+ * can be reconciled against exactly the book quality it restores. Pond-free
+ * farms have no `POND-` structures and stay neutral.
+ */
+export function pondStructureConditionCents(state: FarmState): number {
+  let totalCents = 0;
+  for (const structure of (state.structures ??
+    []) as readonly StructureWithBasis[]) {
+    if (!isFishPondStructure(structure)) continue;
+    totalCents += structureWriteDownCents(structure);
+  }
+  return totalCents;
+}
+
 /** Structured, signed environmental-quality adjustment to book NAV. */
 export interface EnvironmentalQualityBreakdown {
   /** Non-positive write-down for structures below full condition. */
@@ -874,14 +898,24 @@ export interface FarmScoreBreakdown {
 
 /** Sums soil-service postings from the ledger; caller labels are never used. */
 export function soilServiceCreditCents(ledger: LedgerState): number {
-  return ledger.postings.reduce((total, posting) => {
-    if (!posting.memo.startsWith(`${SOIL_SERVICE_CREDIT_MEMO}:`)) return total;
+  // Idempotent per field-year: a replayed or double-posted termination keeps
+  // the first credit for its `${memo}: ${fieldId} year ${year}` key instead
+  // of minting a second 5,000c/ac credit. The per-field-year watermark is
+  // written by the termination completion; this reader stays consistent even
+  // if the writer is ever replayed.
+  const seen = new Set<string>();
+  let total = 0;
+  for (const posting of ledger.postings) {
+    if (!posting.memo.startsWith(`${SOIL_SERVICE_CREDIT_MEMO}:`)) continue;
+    if (seen.has(posting.memo)) continue;
+    seen.add(posting.memo);
     const credit = posting.entries.find(
       (entry) =>
         entry.accountId === 'other_income' && entry.direction === 'credit',
     );
-    return total + (credit?.amountCents ?? 0);
-  }, 0);
+    total += credit?.amountCents ?? 0;
+  }
+  return total;
 }
 
 /** Both NAV bases for one state: holding mark and forced-liquidation mark. */

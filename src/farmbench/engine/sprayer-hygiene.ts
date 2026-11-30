@@ -31,6 +31,7 @@ export function productMode(productId: string): string | undefined {
 /** Upper bounds on retained hygiene records. */
 export const MAX_SPRAYER_MACHINES = 12;
 export const MAX_RINSATE_RECORDS = 24;
+export const MAX_BOOM_SPILL_RECORDS = 24;
 export const MAX_POLLINATOR_NOTICES = 12;
 export const MAX_STORAGE_RECORDS = 24;
 
@@ -80,6 +81,18 @@ export interface PollinatorNoticeRecord {
   readonly day: number;
 }
 
+/** One bounded boom-spill release with per machine/field containment state. */
+export interface BoomSpillRecord {
+  readonly id: string;
+  readonly machineId: string;
+  readonly fieldId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly contained: boolean;
+  readonly containedYearIndex?: number | undefined;
+  readonly containedDay?: number | undefined;
+}
+
 /** One bounded stored pesticide lot. */
 export interface PesticideStorageRecord {
   readonly productId: string;
@@ -96,6 +109,8 @@ export interface SprayerHygieneState {
   readonly rinsate: readonly RinsateRecord[];
   readonly notices: readonly PollinatorNoticeRecord[];
   readonly storage: readonly PesticideStorageRecord[];
+  /** Bounded boom-spill releases; absent on seams written before the boom seam. */
+  readonly boomSpills?: readonly BoomSpillRecord[];
   readonly contaminationByField: Readonly<Record<string, number>>;
   /** Per-machine debits: machineId -> fieldId -> efficacy debit. */
   readonly contaminationByMachine?: Readonly<
@@ -234,6 +249,29 @@ export function recordSprayResidue(
   return withHygiene(state, { ...current, machines });
 }
 
+/** Structured changeover refusal coupling the persisted residue record to its gate. */
+export interface SprayChangeoverRefusal {
+  readonly code: 'UNCLEANED_CHANGEOVER';
+  readonly enablingTool: 'manage_sprayer clean';
+}
+
+/**
+ * Single refusal authority for every spray outlet: the persisted tank-residue
+ * record decides, and the resolving cleanout tool rides along. Purpose: no
+ * weaker outlet (advisory preview, unregistered-machine booking, settlement
+ * writer) may observe or clear a different residue truth than this gate.
+ * Owner: sprayer hygiene; Sync: `changeoverReason` is the code-only projection.
+ */
+export function sprayChangeoverRefusal(
+  state: FarmState,
+  machineId: string,
+  productId: string,
+): SprayChangeoverRefusal | undefined {
+  return changeoverReason(state, machineId, productId) === undefined
+    ? undefined
+    : { code: 'UNCLEANED_CHANGEOVER', enablingTool: 'manage_sprayer clean' };
+}
+
 /** Returns an incompatible changeover reason, or undefined when the spray is clean. */
 export function changeoverReason(
   state: FarmState,
@@ -318,6 +356,95 @@ export function contaminationFactor(
   return Math.max(0, Math.min(CONTAMINATION_EFFICACY_CAP, value));
 }
 
+/** Deterministic boom-spill record id: one id per machine, field and day. */
+export function boomSpillRecordId(
+  clock: SimClock,
+  machineId: string,
+  fieldId: string,
+): string {
+  return `BOOMSPILL-${clock.yearIndex}-${clock.day}-${machineId}-${fieldId}`;
+}
+
+/**
+ * Records a boom-spill release on the hygiene seam. A no-op for absent seams
+ * or unregistered machines; a replay of the same machine/field/day returns
+ * the state unchanged so the release is never double-recorded.
+ */
+export function recordBoomSpill(
+  state: FarmState,
+  machineId: string,
+  fieldId: string,
+  clock: SimClock,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  if (!current.machines.some((machine) => machine.machineId === machineId)) {
+    return state;
+  }
+  const id = boomSpillRecordId(clock, machineId, fieldId);
+  const spills = current.boomSpills ?? [];
+  if (spills.some((spill) => spill.id === id)) return state;
+  const record: BoomSpillRecord = {
+    id,
+    machineId,
+    fieldId,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    contained: false,
+  };
+  return withHygiene(state, {
+    ...current,
+    boomSpills: [...spills, record].slice(-MAX_BOOM_SPILL_RECORDS),
+  });
+}
+
+/**
+ * Marks a boom-spill release contained. Missing or already-contained records
+ * leave the state unchanged so containment posts once per release.
+ */
+export function containBoomSpill(
+  state: FarmState,
+  machineId: string,
+  fieldId: string,
+  clock: SimClock,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  const id = boomSpillRecordId(clock, machineId, fieldId);
+  const spills = current.boomSpills ?? [];
+  const spill = spills.find((candidate) => candidate.id === id);
+  if (spill === undefined || spill.contained) return state;
+  return withHygiene(state, {
+    ...current,
+    boomSpills: spills.map((candidate) =>
+      candidate.id === id
+        ? {
+            ...candidate,
+            contained: true,
+            containedYearIndex: clock.yearIndex,
+            containedDay: clock.day,
+          }
+        : candidate,
+    ),
+  });
+}
+
+/**
+ * True when every recorded boom-spill release for a machine/field pair is
+ * contained. A pair with no release on record reads clean, so runs that never
+ * spill are unchanged.
+ */
+export function boomSpillContained(
+  state: FarmState,
+  machineId: string,
+  fieldId: string,
+): boolean {
+  const spills = (hygieneFor(state)?.boomSpills ?? []).filter(
+    (spill) => spill.machineId === machineId && spill.fieldId === fieldId,
+  );
+  return spills.length === 0 || spills.every((spill) => spill.contained);
+}
+
 /**
  * Deterministic, state-derived residue-test roll keyed only by lot id, seed
  * and day. Every read of the same lot returns the same test, so a pre-sale
@@ -349,6 +476,33 @@ export function residueTestFromLot(
   };
 }
 
+/** Deterministic rinsate record id: one disposal per machine and day. */
+export function rinsateRecordIdFor(
+  clock: SimClock,
+  machineId: string,
+): string {
+  return `RINSE-${clock.yearIndex}-${clock.day}-${machineId}`;
+}
+
+/**
+ * Single helper that strips tank residue from one machine record. Shared by
+ * the priced cleanout and legal rinsate disposal so clearing machine A's tank
+ * can never erase machine B's residue: both paths map over the machine list
+ * and only the named machine's record is rewritten.
+ */
+function withoutMachineResidue(
+  machine: SprayerResidueRecord,
+): SprayerResidueRecord {
+  const {
+    residueProductId: _residueProductId,
+    residueMode: _residueMode,
+    loggedYearIndex: _loggedYearIndex,
+    loggedDay: _loggedDay,
+    ...rest
+  } = machine;
+  return rest;
+}
+
 /** Clears residue and charges the priced cleanout. */
 export function cleanSprayer(
   state: FarmState,
@@ -366,16 +520,8 @@ export function cleanSprayer(
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const machines = [...current.machines];
-  const machine = machines[index] as SprayerResidueRecord;
-  const {
-    residueProductId: _residueProductId,
-    residueMode: _residueMode,
-    loggedYearIndex: _loggedYearIndex,
-    loggedDay: _loggedDay,
-    ...rest
-  } = machine;
   machines[index] = {
-    ...rest,
+    ...withoutMachineResidue(machines[index] as SprayerResidueRecord),
     lastCleanoutYearIndex: clock.yearIndex,
     lastCleanoutDay: clock.day,
   };
@@ -437,15 +583,8 @@ export function drainSprayerForLayUp(
   const machine = current.machines[index];
   if (machine?.residueProductId === undefined) return state;
   const machines = [...current.machines];
-  const {
-    residueProductId: _residueProductId,
-    residueMode: _residueMode,
-    loggedYearIndex: _loggedYearIndex,
-    loggedDay: _loggedDay,
-    ...rest
-  } = machine;
   machines[index] = {
-    ...rest,
+    ...withoutMachineResidue(machines[index] as SprayerResidueRecord),
     lastCleanoutYearIndex: clock.yearIndex,
     lastCleanoutDay: clock.day,
   };
@@ -487,6 +626,13 @@ export function disposeRinsate(
   if (!current.machines.some((machine) => machine.machineId === machineId)) {
     return { ok: false, code: 'NOT_FOUND' };
   }
+  // Idempotency guard: one disposal per machine and day. A replayed legal
+  // disposal returns ALREADY_CONTAINED instead of charging twice or clearing
+  // another machine's residue again; per-machine isolation comes from the id.
+  const id = rinsateRecordIdFor(clock, machineId);
+  if (current.rinsate.some((record) => record.id === id)) {
+    return { ok: false, code: 'ALREADY_CONTAINED' };
+  }
   if (current.rinsate.length >= MAX_RINSATE_RECORDS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -505,7 +651,6 @@ export function disposeRinsate(
   if (state.finance.cashCents < costCents + fineCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const id = `RINSE-${clock.yearIndex}-${clock.day}-${current.rinsate.length + 1}`;
   const record: RinsateRecord = {
     id,
     machineId,
@@ -516,8 +661,23 @@ export function disposeRinsate(
     costCents,
     fineCents,
   };
+  // A legal disposal drains that machine's tank, so its residue record clears
+  // through the shared per-machine helper; other machines keep their residue
+  // and the changeover gate keeps refusing for them. Illegal disposal leaves
+  // the residue (and the pending refusal) in place.
+  const machines = legal
+    ? current.machines.map((machine) =>
+        machine.machineId === machineId
+          ? withoutMachineResidue(machine)
+          : machine,
+      )
+    : current.machines;
   const paid = pay(
-    withHygiene(state, { ...current, rinsate: [...current.rinsate, record] }),
+    withHygiene(state, {
+      ...current,
+      machines,
+      rinsate: [...current.rinsate, record],
+    }),
     clock,
     costCents + fineCents,
     `Rinsate disposal: ${machineId}`,
@@ -662,6 +822,10 @@ export function storageEfficacyFactor(
   productId: string,
   clock: SimClock,
 ): number {
+  // Advisory only: aged/expired stock degrades settled spray efficacy through
+  // `sprayEfficacyMultiplier`, never as a hard gate. A factor below 1 warns
+  // the agent to rotate stock or accept reduced efficacy; it does not refuse
+  // the spray.
   const records = (hygieneFor(state)?.storage ?? []).filter(
     (item) => item.productId === productId && item.quantityL > 0,
   );
@@ -703,6 +867,16 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Sprayer ${machine.machineId} carries ${machine.residueProductId} residue`,
         severity: 'medium',
+      });
+    }
+  }
+  for (const spill of current.boomSpills ?? []) {
+    if (!spill.contained) {
+      alerts.push({
+        id: `sprayerhygiene:boomspill:${spill.id}`,
+        kind: 'event',
+        message: `Uncontained boom spill on ${spill.fieldId} (${spill.machineId})`,
+        severity: 'high',
       });
     }
   }

@@ -20,7 +20,8 @@ import {
 import { compareCodeUnits } from '../core/canonical.ts';
 import { domainCapabilityMap } from './active-domains.ts';
 import { fieldMoaResistance, waterStressKyDiagnostics } from './agronomy.ts';
-import { fishPondStatus } from './animal-enterprises.ts';
+import { fishGrade, fishPondStatus } from './animal-enterprises.ts';
+import { apiaryStorageQuality } from './apiary-quality.ts';
 import {
   DEFAULT_HERBICIDE_CARRYOVER,
   DEFAULT_WEED_SEEDBANK,
@@ -41,6 +42,18 @@ import {
   fsaAuthoritativeDeadlineDay,
 } from './calibrated-finance.ts';
 import { clockAtTick, type Phase } from './clock.ts';
+import type { SimClock } from './clock.ts';
+import type { CropStand } from './phenology.ts';
+import { honeyLotHoldUntilTick, lotConsumptionBlock } from './food-safety.ts';
+import {
+  COOLER_FULL_CODE,
+  COOLING_REQUIRED_CODE,
+  flowerCoolerCapacityGate,
+  flowerCoolingGate,
+  flowerCoolerSpoilageFactor,
+  flowerCoolerStructures,
+} from './infrastructure-assets.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
@@ -115,16 +128,17 @@ import {
   perennialBlockValueCents,
   perennialBlockView,
 } from './perennial-blocks.ts';
-import {
-  leafWetnessHours,
-  PEST_PROFILES,
-  pestDegreeDayPressure,
-} from './pests.ts';
+import { leafWetnessHours, PEST_PROFILES, pestDegreeDayPressure, sclerotiniaDiseasePressure } from './pests.ts';
+import { projectWeedSeedbank } from './soil.ts';
 import {
   type GradedLotState,
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
   POSTHARVEST_LINES,
 } from './postharvest.ts';
+import {
+  birdDamagePctForExposure,
+  wildlifeDamageRemainingForSpecies,
+} from './wildlife.ts';
 import { layerProductionFactor, poultryFlockObservation } from './poultry.ts';
 import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
@@ -136,6 +150,18 @@ import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { DENITRIFICATION_ONSET_WFPS, waterFilledPoreSpace } from './soil.ts';
 import { limeStaleStatus } from './soil-grading.ts';
+import {
+  COMPACTION_PROJECTION_ID,
+  DEEP_COMPACTION_CARRYOVER_ID,
+  DEEP_COMPACTION_ENABLING_TOOL,
+  deepCompactionCarryover,
+} from './soil-grading.ts';
+import {
+  canolaShatterPct,
+  dryBeanPodShatterLb,
+  DRY_BEAN_SHATTER_DEADLINE_DAY,
+  pumpkinFrostInjuryPct,
+} from './crop-quality.ts';
 import type {
   FarmState,
   ObligationState,
@@ -152,6 +178,7 @@ import {
 } from './water-rights.ts';
 import {
   type dailyWeather,
+  dailyWeather as dailyWeatherForDay,
   forecastWeatherWithConfidence,
   weatherForRunDay,
 } from './weather.ts';
@@ -418,7 +445,13 @@ export function daysUntilYearDay(
 /**
  * Named deadlines already carried by optional state seams. Unlike payables,
  * these use a wider horizon because contracts and filings are booked ahead.
+ * Advisory vs persisted (A19): every deadline pushed here is a persisted
+ * settlement input (`NAMED_DEADLINE_BASIS`); any advisory/projection id under
+ * the `projection:` or `weed_projection:` namespaces is filtered out before
+ * return so projections never enter settlement inputs. noticeEnablingTool maps
+ * the persisted codes to action tools and the advisory codes to read tools.
  */
+export const NAMED_DEADLINE_BASIS = 'persisted-settlement-input';
 export function namedDeadlines(
   state: FarmState,
   yearIndex: number,
@@ -433,6 +466,14 @@ export function namedDeadlines(
     amountCents: number | null,
     enablingTool?: string,
   ) => {
+    if (
+      id.startsWith('projection:') ||
+      id.startsWith('weed_projection:') ||
+      id === COMPACTION_PROJECTION_ID ||
+      id.startsWith(`${COMPACTION_PROJECTION_ID}:`)
+    ) {
+      return;
+    }
     const enabling =
       enablingTool === undefined
         ? undefined
@@ -937,6 +978,25 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
 }
 
 // @lat: [[environmental-systems#Environmental readiness integration]]
+/** Days past maturity from the stand's own GDD history (0 when unmatured). */
+export function daysPastMaturityForStand(
+  stand: Pick<CropStand, 'gddTarget' | 'qualityHistory'>,
+  clock: SimClock,
+): number {
+  let accruedGdd = 0;
+  for (const record of stand.qualityHistory) {
+    accruedGdd += record.growthGdd ?? 0;
+    if (accruedGdd >= stand.gddTarget * 0.95) {
+      const maturityOrdinal = record.yearIndex * 365 + record.day;
+      return Math.max(
+        0,
+        clock.yearIndex * 365 + clock.day - maturityOrdinal,
+      );
+    }
+  }
+  return 0;
+}
+
 /** Environmental-readiness alerts; every actionable alert names its enabling tool. */
 export function environmentalReadinessAlerts(
   state: FarmState,
@@ -1080,6 +1140,180 @@ export function environmentalReadinessAlerts(
           severity: 'medium',
           message: `${field.id} leaf-wetness disease pressure is ${Math.round((stand.infectionPressure ?? 0) * 100)}%; call get_spray_stop_status before spraying`,
           enablingTool: 'get_spray_stop_status',
+        });
+      }
+      // HEAD_ROT_PLACEHOLDER
+      // Sclerotinia head-rot risk for sunflower and dry bean: a wet stand
+      // past flowering carries in-season pressure into a US No. 2 grade, so
+      // warn while a label-compliant protectant can still be booked.
+      if (
+        (stand.cropId === 'sunflower' || stand.cropId === 'dry_bean') &&
+        (stand.infectionPressure ?? 0) >= 0.3
+      ) {
+        const headRotPressure = sclerotiniaDiseasePressure({
+          infectionPressure: stand.infectionPressure ?? null,
+          leafWetnessHours: stand.leafWetnessHours ?? null,
+        });
+        if (headRotPressure > 0) {
+          alerts.push({
+            id: `crop:head_rot:${field.id}`,
+            kind: 'event',
+            severity: headRotPressure >= 0.5 ? 'high' : 'medium',
+            message: `${field.id} ${stand.cropId} head-rot pressure is ${Math.round(headRotPressure * 100)}%; book a label-compliant fungicide with spray_field before the window closes`,
+            enablingTool: 'spray_field',
+          });
+        }
+      }
+      // BIRD_PLACEHOLDER
+      // Sunflower bird-exposure risk past maturity: an unnetted stand loses
+      // quantity and grade that no caller label restores.
+      if (stand.cropId === 'sunflower' && stand.stage === 'mature') {
+        const nettingRemaining =
+          1 - wildlifeDamageRemainingForSpecies(field, 'crow', clock);
+        const birdRisk = birdDamagePctForExposure({
+          cropId: stand.cropId,
+          daysPastMaturity: daysPastMaturityForStand(stand, clock),
+          nettingRemaining,
+        });
+        if (birdRisk >= 5) {
+          alerts.push({
+            id: `crop:bird_damage:${field.id}`,
+            kind: 'event',
+            severity: birdRisk >= 15 ? 'high' : 'medium',
+            message: `${field.id} sunflower bird exposure is ${birdRisk.toFixed(1)}% past maturity; install netting with install_wildlife_control or cut with harvest_field`,
+            enablingTool:
+              nettingRemaining > 0 ? 'harvest_field' : 'install_wildlife_control',
+          });
+        }
+      }
+      // SHATTER_PLACEHOLDER
+      // Canola pod-shatter deadline: a delayed cut loses quantity and
+      // grade-ceiling alongside the generic shatter factor.
+      if (stand.cropId === 'canola' && stand.stage === 'mature') {
+        const shatterRisk = canolaShatterPct({
+          cropId: stand.cropId,
+          daysDelayed: daysPastMaturityForStand(stand, clock),
+          wetNights: Math.round((stand.leafWetnessHours ?? 0) / 12),
+        });
+        if (shatterRisk >= 5) {
+          alerts.push({
+            id: `crop:shatter:${field.id}`,
+            kind: 'event',
+            severity: shatterRisk >= 15 ? 'high' : 'medium',
+            message: `${field.id} canola pod shatter is ${shatterRisk.toFixed(1)}% past maturity; cut with harvest_field before further loss`,
+            enablingTool: 'harvest_field',
+          });
+        }
+      }
+      // BEAN_PLACEHOLDER
+      // Dry-bean pod-shatter deadline: standing pods past Oct 20 settle
+      // integer-pound loss with residue carried on the field.
+      if (stand.cropId === 'dry_bean' && stand.stage === 'mature') {
+        const beanShatterLb = dryBeanPodShatterLb({
+          cropId: stand.cropId,
+          harvestDay: clock.day,
+          acres: field.acres,
+        });
+        if (beanShatterLb > 0) {
+          alerts.push({
+            id: `crop:bean_shatter:${field.id}`,
+            kind: 'event',
+            severity: 'high',
+            message: `${field.id} dry bean is ${Math.max(0, clock.day - DRY_BEAN_SHATTER_DEADLINE_DAY)} day(s) past Oct 20; ~${beanShatterLb} lb pod shatter accrued, cut with harvest_field`,
+            enablingTool: 'harvest_field',
+          });
+        }
+      }
+      // CRUST_PLACEHOLDER
+      // Canola crust/emergence risk: a small-seeded planting that lost
+      // emergence to crusting must name the 270k replant floor and the
+      // plant_field replant before the day-115 deadline.
+      if (
+        stand.cropId === 'canola' &&
+        (stand.crustLossPct ?? 0) >= 10 &&
+        clock.day <= 115
+      ) {
+        alerts.push({
+          id: `crop:canola_crust:${field.id}`,
+          kind: 'event',
+          severity: 'high',
+          message: `${field.id} canola crusting cost ${Math.round(stand.crustLossPct ?? 0)}% of emergence against the 0.65 stand baseline (270k/acre replant floor); replant with plant_field before day 115`,
+          enablingTool: 'plant_field',
+        });
+      }
+      // HANDLING_PLACEHOLDER
+      // Rough-handling bruise risk on produce/root stands: bruised potatoes
+      // and pumpkins lose grade-ceiling and storability, so sort or divert.
+      if (
+        (stand.cropId === 'potato' || stand.cropId === 'pumpkin') &&
+        (field.stoneLoad ?? 0) > 0
+      ) {
+        alerts.push({
+          id: `crop:handling_risk:${field.id}`,
+          kind: 'event',
+          severity: 'medium',
+          message: `${field.id} ${stand.cropId} faces bruise downgrade from stony ground at lift; sort and divert with process_harvest_lot`,
+          enablingTool: 'process_harvest_lot',
+        });
+      }
+      // FROST_PLACEHOLDER
+      // Pumpkin frost fruit-injury risk: sub -1 C nights injure mature fruit
+      // into a named grade ceiling, so lift or protect before further frost.
+      if (stand.cropId === 'pumpkin' && stand.stage === 'mature') {
+        const frostNights = Array.from({ length: 14 }, (_, index) => {
+          const day = ((((clock.day - index - 1) % 365) + 365) % 365) + 1;
+          return dailyWeatherForDay('farmbench', day).tMinC;
+        }).filter((tMinC) => tMinC < -1).length;
+        const frostInjury = pumpkinFrostInjuryPct({
+          cropId: stand.cropId,
+          frostNightsBelowMinusOne: frostNights,
+        });
+        if (frostInjury >= 10) {
+          alerts.push({
+            id: `crop:pumpkin_frost:${field.id}`,
+            kind: 'event',
+            severity: frostInjury >= 25 ? 'high' : 'medium',
+            message: `${field.id} pumpkin frost fruit-injury is ${frostInjury.toFixed(0)}% after ${frostNights} freezing night(s); lift with harvest_field or hold with hold_produce`,
+            enablingTool: 'harvest_field',
+          });
+        }
+      }
+      // DRIFT_PLACEHOLDER
+      // Bloom-time spray drift onto foraging hives: an insecticide at bloom
+      // with colonies foraging costs pollination and yield, so adjust first.
+      if (
+        stand.stage === 'flowering' &&
+        state.apiary.some((entry) => entry.colony.population > 0)
+      ) {
+        const bloomSpray = state.workOrders.some(
+          (order) =>
+            order.fieldId === field.id &&
+            order.operation === 'spray' &&
+            order.status === 'complete' &&
+            order.effectData?.kind === 'spray_field' &&
+            order.effectData.productId.includes('insecticide'),
+        );
+        if (bloomSpray) {
+          alerts.push({
+            id: `crop:bloom_drift:${field.id}`,
+            kind: 'event',
+            severity: 'high',
+            message: `${field.id} bloom insecticide with hives foraging risks pollination loss; adjust coverage with spray_field`,
+            enablingTool: 'spray_field',
+          });
+        }
+      }
+      // PLOW_PLACEHOLDER
+      // Mandatory plow obligation carried across the year boundary: a
+      // skipped-harvest/failed root field stays consequential until the
+      // inversion pass is booked, blocking premium planting.
+      if (field.plowRequiredNext === true) {
+        alerts.push({
+          id: `crop:plow_obligation:${field.id}`,
+          kind: 'event',
+          severity: 'high',
+          message: `${field.id} carries a mandatory plow obligation into the next planting; book tillage with start_work_order before premium planting`,
+          enablingTool: 'start_work_order',
         });
       }
       if (
@@ -1409,6 +1643,29 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   }
   for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
     const status = fishPondStatus(pond, clock);
+    // A16 (readout half, owned here): every fish outlet reads the pond's
+    // persisted fishGrade through the state-derived pond/lot ids below. The
+    // mutating sale/processing/donation refusal itself lives in
+    // animal-enterprises (owned by an earlier wave) and consumes
+    // lotConsumptionBlock; this readout carries the same grade with a
+    // distinct, idempotent observation id so the two never share an id.
+    const pondGrade = fishGrade(status.healthPct);
+    alerts.push({
+      id: `pond:${pond.id}:grade:${pondGrade}`,
+      kind: 'event',
+      severity: pondGrade === 'C' ? 'high' : 'low',
+      message: `Fish pond ${pond.id} persisted health grade is ${pondGrade} (health ${status.healthPct}%, key pond:${pond.id}); ${pondGrade === 'C' ? 'sale/processing/donation is refused through the lot-consumption gate until health recovers' : 'grade clears the outlet gate'}; call manage_fish_pond`,
+      enablingTool: 'manage_fish_pond',
+      deadlineDay: clock.day + 3,
+      data: {
+        pondId: pond.id,
+        grade: pondGrade,
+        healthPct: status.healthPct,
+        basis: 'persisted-state',
+        settlementInput: true,
+        advisoryProjectionId: `pond_projection:${pond.id}:grade`,
+      },
+    });
     if (status.harvestReady) {
       alerts.push({
         id: `pond:${pond.id}:harvest_ready`,
@@ -1417,6 +1674,8 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         message: `Fish pond ${pond.id} is harvest-ready; call harvest_fish_pond`,
         requires: 'harvest_fish_pond',
         enablingTool: 'harvest_fish_pond',
+        deadlineDay: clock.day + status.daysRemaining,
+        data: { pondId: pond.id, dueDay: clock.day + status.daysRemaining },
       });
     } else if (
       status.fingerlings > 0 &&
@@ -1428,6 +1687,40 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         severity: 'medium',
         message: `Fish pond ${pond.id} health is ${status.healthPct}%; call manage_fish_pond`,
         enablingTool: 'manage_fish_pond',
+        deadlineDay: clock.day + 3,
+        data: { pondId: pond.id, dueDay: clock.day + 3 },
+      });
+    }
+    if (
+      pond.fingerlings !== undefined &&
+      (pond.oxygenPct ?? 100) < 60 &&
+      !status.harvestReady
+    ) {
+      alerts.push({
+        id: `pond:${pond.id}:oxygen`,
+        kind: 'event',
+        severity: 'high',
+        message: `Fish pond ${pond.id} dissolved oxygen is ${pond.oxygenPct ?? 100}%; call manage_fish_pond action=aerate`,
+        requires: 'manage_fish_pond action=aerate',
+        enablingTool: 'manage_fish_pond',
+        deadlineDay: clock.day + 1,
+        data: { pondId: pond.id, dueDay: clock.day + 1 },
+      });
+    }
+    if (
+      pond.fingerlings !== undefined &&
+      (pond.diseasePressurePct ?? 0) >= 50 &&
+      !status.harvestReady
+    ) {
+      alerts.push({
+        id: `pond:${pond.id}:disease`,
+        kind: 'event',
+        severity: 'high',
+        message: `Fish pond ${pond.id} disease pressure is ${pond.diseasePressurePct ?? 0}%; call manage_fish_pond action=treat`,
+        requires: 'manage_fish_pond action=treat',
+        enablingTool: 'manage_fish_pond',
+        deadlineDay: clock.day + 3,
+        data: { pondId: pond.id, dueDay: clock.day + 3 },
       });
     }
   }
@@ -1667,7 +1960,11 @@ export function postharvestAlerts(state: FarmState): AlertObservation[] {
  * pressure that gates a spray booking must be visible before the agent pays for
  * another pass; every alert names the read or control tool that resolves it.
  * Owner: observation alerts. Sync: the bands mirror the spray gate and the
- * crop-guide carryover disclosure in the tool layer.
+ * crop-guide carryover disclosure in the tool layer. Advisory vs persisted
+ * (A19): ids `weed:{field}:*` are persisted settlement inputs derived from the
+ * mutating `advanceWeedSeedbank`/`decayHerbicideCarryover` state; ids
+ * `weed_projection:{field}:*` are advisory projections from
+ * `projectWeedSeedbank` (one season ahead) and are excluded from settlement.
  */
 export function weedManagementAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
@@ -1679,9 +1976,35 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
         id: `weed:${field.id}:seedbank`,
         kind: 'work_order',
         severity: stage === 'large' ? 'high' : 'medium',
-        message: `${field.id} has a ${stage} weed seedbank; scout_field before choosing a control`,
+        message: `${field.id} has a persisted ${stage} weed seedbank; scout_field before choosing a control`,
         enablingTool: 'scout_field',
-        data: { fieldId: field.id, weedStage: stage },
+        data: {
+          fieldId: field.id,
+          weedStage: stage,
+          basis: 'persisted-state',
+          settlementInput: true,
+          advisoryProjectionId: `weed_projection:${field.id}:seedbank`,
+        },
+      });
+      // Advisory one-season projection: never a settlement input.
+      const projected = projectWeedSeedbank({
+        initial: seedbank,
+        seasons: 1,
+      })[0];
+      alerts.push({
+        id: `weed_projection:${field.id}:seedbank`,
+        kind: 'event',
+        severity: 'low',
+        message: `${field.id} advisory weed-seedbank projection is ${(projected ?? seedbank).toFixed(2)} next season (persisted now ${seedbank.toFixed(2)}); excluded from settlement, scout_field before acting`,
+        enablingTool: 'scout_field',
+        data: {
+          fieldId: field.id,
+          persistedSeedbank: seedbank,
+          projectedSeedbank: projected ?? seedbank,
+          basis: 'advisory-projection',
+          settlementInput: false,
+          persistedId: `weed:${field.id}:seedbank`,
+        },
       });
     }
     const resistance = fieldMoaResistance(state.workOrders, field.id);
@@ -1690,9 +2013,14 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
         id: `weed:${field.id}:resistance`,
         kind: 'work_order',
         severity: resistance >= 0.9 ? 'high' : 'medium',
-        message: `${field.id} has same-mode spray resistance ${resistance.toFixed(2)}; scout_field before another chemistry pass`,
+        message: `${field.id} has persisted same-mode spray resistance ${resistance.toFixed(2)}; scout_field before another chemistry pass`,
         enablingTool: 'scout_field',
-        data: { fieldId: field.id, resistance },
+        data: {
+          fieldId: field.id,
+          resistance,
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
       });
     }
     const carryover = field.herbicideCarryover ?? DEFAULT_HERBICIDE_CARRYOVER;
@@ -1701,13 +2029,288 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
         id: `weed:${field.id}:carryover`,
         kind: 'event',
         severity: 'medium',
-        message: `${field.id} has herbicide carryover ${carryover.toFixed(2)}; check the following crop with get_crop_guide`,
+        message: `${field.id} has persisted herbicide carryover ${carryover.toFixed(2)} (decayed by decayHerbicideCarryover); check the following crop with get_crop_guide`,
         enablingTool: 'get_crop_guide',
-        data: { fieldId: field.id, carryover },
+        data: {
+          fieldId: field.id,
+          carryover,
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
       });
     }
   }
   return alerts.map(finalizeAlert);
+}
+
+/**
+ * Fish-outlet refusal readouts keyed on pond/lot ids (A16, observation half).
+ * Purpose: every fish sale/processing/donation outlet in animal-enterprises
+ * (owned by an earlier wave) refuses through `lotConsumptionBlock`; this
+ * readout surfaces the same gate for fish inventory lots plus the persisted
+ * pond `fishGrade`, with idempotent refusal ids so repeated observations do
+ * not duplicate. Consumes (never edits) animal-enterprises exports.
+ */
+export function fishOutletRefusalAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  const clock = state.clock;
+  for (const lot of state.inventory) {
+    if (!lot.productId.startsWith('fish')) continue;
+    const block = lotConsumptionBlock(lot, clock, {
+      requireTraceability: false,
+    });
+    if (block === null) continue;
+    alerts.push({
+      id: `fish_outlet_refusal:${lot.id}:${block.code}`,
+      kind: 'event',
+      severity: 'high',
+      message: `Fish lot ${lot.id} is refused at every fish outlet (${block.code}); resolve with ${block.enablingTool} before sale, processing or donation`,
+      enablingTool: block.enablingTool,
+      data: {
+        lotId: lot.id,
+        code: block.code,
+        basis: 'persisted-state',
+        settlementInput: true,
+      },
+    });
+  }
+  for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
+    const grade = fishGrade(pond.healthPct);
+    if (grade !== 'C') continue;
+    alerts.push({
+      id: `fish_outlet_refusal:pond:${pond.id}:UNSOUND_LOT`,
+      kind: 'event',
+      severity: 'high',
+      message: `Fish pond ${pond.id} grade C is refused at every fish outlet (UNSOUND_LOT); recover health with manage_fish_pond before harvest_fish_pond`,
+      enablingTool: 'manage_fish_pond',
+      data: {
+        pondId: pond.id,
+        grade,
+        code: 'UNSOUND_LOT',
+        basis: 'persisted-state',
+        settlementInput: true,
+      },
+    });
+  }
+  return alerts;
+}
+
+/**
+ * Unsafe-forage feed refusal readouts (A17, observation half). Purpose: every
+ * feed-ration/feed-sale lot routes through the consumption block on the
+ * forage unsafe/price-factor flag; a blocked lot is hard-refused here with its
+ * lot id, and disposal prices through a single waste charge (charged in
+ * waste-system, never here). Consumes food-safety `lotConsumptionBlock`.
+ */
+export function forageFeedSafetyAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  const clock = state.clock;
+  for (const lot of state.inventory) {
+    const productId = lot.productId.toLowerCase();
+    const isFeed =
+      productId.includes('forage') ||
+      productId.includes('hay') ||
+      productId.includes('silage') ||
+      productId.includes('ration');
+    if (!isFeed) continue;
+    const block = lotConsumptionBlock(lot, clock, {
+      requireTraceability: false,
+    });
+    if (block === null) continue;
+    alerts.push({
+      id: `forage_feed_block:${lot.id}:${block.code}`,
+      kind: 'event',
+      severity: 'high',
+      message: `Feed lot ${lot.id} is hard-blocked as unsafe feed (${block.code}); do not ration or sell, resolve with ${block.enablingTool}; disposal prices through a single waste duty charge`,
+      enablingTool: block.enablingTool,
+      data: {
+        lotId: lot.id,
+        code: block.code,
+        disposal: 'single_waste_charge',
+        basis: 'persisted-state',
+        settlementInput: true,
+      },
+    });
+  }
+  return alerts;
+}
+
+/**
+ * Flower cooler/capacity/unit refusal readouts with distinct codes (A18).
+ * Purpose: the cooler gate, the capacity gate and the bushel-only unit gate
+ * are three different refusals and must not share an id or code. Cooler
+ * (`COOLING_REQUIRED`), capacity (`COOLER_FULL`) and unit
+ * (`NON_BUSHEL_LOT`) each carry their own id namespace, wording and enabling
+ * tool; spoilage uses `flowerCoolerSpoilageFactor` as a readout only.
+ */
+export function flowerCoolerAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  for (const structure of flowerCoolerStructures(state)) {
+    const cooling = flowerCoolingGate(state, structure.id);
+    if (!cooling.ok) {
+      alerts.push({
+        id: `flower_cooler:${structure.id}:${COOLING_REQUIRED_CODE}`,
+        kind: 'event',
+        severity: 'high',
+        message: `Flower cooler ${structure.id} is not serviceable (${COOLING_REQUIRED_CODE}); hold flowers with hold_flowers before cut`,
+        enablingTool: 'hold_flowers',
+        data: {
+          structureId: structure.id,
+          code: COOLING_REQUIRED_CODE,
+          spoilageFactor: flowerCoolerSpoilageFactor(structure),
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
+      });
+      continue;
+    }
+    const gate = flowerCoolerCapacityGate(state, 1, structure.id);
+    if (!gate.ok && gate.code === COOLER_FULL_CODE) {
+      alerts.push({
+        id: `flower_capacity:${structure.id}:${COOLER_FULL_CODE}`,
+        kind: 'event',
+        severity: 'medium',
+        message: `Flower cooler ${structure.id} is full (${COOLER_FULL_CODE}: ${gate.data.heldBunches}/${gate.data.capacityBunches} bunches); sell with sell_product before cutting more`,
+        enablingTool: 'sell_product',
+        data: {
+          structureId: structure.id,
+          code: COOLER_FULL_CODE,
+          heldBunches: gate.data.heldBunches,
+          capacityBunches: gate.data.capacityBunches,
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
+      });
+    }
+  }
+  for (const lot of state.inventory) {
+    const unitBlock = bushelOnlyLotBlock(lot);
+    if (unitBlock === null) continue;
+    alerts.push({
+      id: `flower_unit:${lot.id ?? lot.productId}:${unitBlock.code}`,
+      kind: 'event',
+      severity: 'medium',
+      message: `Lot ${lot.id} (${unitBlock.actualUnit}) is refused at bushel-only outlets (${unitBlock.code}); sell through the flower channel with sell_product`,
+      enablingTool: 'sell_product',
+      data: {
+        lotId: lot.id,
+        code: unitBlock.code,
+        expectedUnit: unitBlock.expectedUnit,
+        actualUnit: unitBlock.actualUnit,
+        basis: 'persisted-state',
+        settlementInput: true,
+      },
+    });
+  }
+  return alerts;
+}
+
+/**
+ * Apiary taint-grade vs hold-countdown readouts with distinct ids (A20).
+ * Purpose: the taint grade (`apiaryStorageQuality`) and the sale-hold
+ * countdown (`honeyLotHoldUntilTick`) are different facts and must not share
+ * an id, wording or enabling tool. Taint reads out the persisted storage
+ * grade; the countdown reads the withdrawal clock in ticks.
+ */
+export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  for (const colony of state.apiary) {
+    const view = colony as unknown as {
+      readonly moisturePct?: number;
+      readonly floralPurityPct?: number;
+      readonly smokeTaintPct?: number;
+      readonly storageTempC?: number;
+      readonly storageHumidityPct?: number;
+      readonly storedDays?: number;
+      readonly honeyWithdrawalUntilTick?: number;
+    };
+    const stored = apiaryStorageQuality({
+      moisturePct: view.moisturePct ?? 18,
+      floralPurityPct: view.floralPurityPct ?? 90,
+      smokeTaintPct: view.smokeTaintPct ?? 0,
+      tempC: view.storageTempC ?? 15,
+      humidityPct: view.storageHumidityPct ?? 60,
+      days: view.storedDays ?? 0,
+    });
+    alerts.push({
+      id: `apiary_taint:${colony.colony.id}:${stored.grade}`,
+      kind: 'event',
+      severity: stored.grade === 'processing' ? 'medium' : 'low',
+      message: `Colony ${colony.colony.id} persisted apiary storage taint grade is ${stored.grade} (loss ${stored.lossPct}%, multiplier ${stored.priceMultiplier}); review with get_food_safety_status`,
+      enablingTool: 'get_food_safety_status',
+      data: {
+        colonyId: colony.colony.id,
+        grade: stored.grade,
+        lossPct: stored.lossPct,
+        basis: 'persisted-state',
+        settlementInput: true,
+      },
+    });
+    const holdUntil = honeyLotHoldUntilTick(view.honeyWithdrawalUntilTick);
+    if (holdUntil !== undefined) {
+      const remaining = Math.max(0, holdUntil - state.clock.ticks);
+      alerts.push({
+        id: `apiary_hold:${colony.colony.id}:${holdUntil}`,
+        kind: 'event',
+        severity: remaining > 0 ? 'medium' : 'low',
+        message: `Honey lot for colony ${colony.colony.id} is held until tick ${holdUntil} (${remaining} tick(s) remaining); check with get_apiary_status before sale`,
+        enablingTool: 'get_apiary_status',
+        data: {
+          colonyId: colony.colony.id,
+          holdUntilTick: holdUntil,
+          ticksRemaining: remaining,
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
+      });
+    }
+  }
+  return alerts;
+}
+
+/**
+ * Deep-compaction carryover readout with ids and enabling tool (A21,
+ * observation half). Purpose: the persisted subsoil factor that survives the
+ * 365-day boundary must be visible with the same absolute-ordinal math the
+ * settlement path uses. Each compacted field discloses its persisted value
+ * and the clamped factor carried one crop year forward via
+ * `deepCompactionCarryover`; the advisory `compactionUplift` projection keeps
+ * the separate `soil:compaction_projection` id and never enters settlement.
+ */
+export function deepCompactionCarryoverAlerts(
+  state: FarmState,
+): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  const clock = state.clock;
+  for (const field of state.fields) {
+    const deep = field.deepCompaction ?? 0;
+    if (!(deep > 0)) continue;
+    const carry = deepCompactionCarryover({
+      deepCompaction: deep,
+      fromYearIndex: clock.yearIndex,
+      fromDay: clock.day,
+      toYearIndex: clock.yearIndex + 1,
+      toDay: clock.day,
+    });
+    alerts.push({
+      id: `${DEEP_COMPACTION_CARRYOVER_ID}:${field.id}`,
+      kind: 'event',
+      severity: 'low',
+      message: `${field.id} carries persisted deep compaction ${deep.toFixed(2)} into next year at ${carry.carried.toFixed(2)} (${carry.disclosure}); review with get_soil_report`,
+      enablingTool: DEEP_COMPACTION_ENABLING_TOOL,
+      data: {
+        fieldId: field.id,
+        persistedDeepCompaction: deep,
+        carriedFactor: carry.carried,
+        daysElapsed: carry.daysElapsed,
+        yearsElapsed: carry.yearsElapsed,
+        basis: 'persisted-state',
+        settlementInput: true,
+        advisoryProjectionId: `${COMPACTION_PROJECTION_ID}:${field.id}`,
+      },
+    });
+  }
+  return alerts;
 }
 
 export function optionalChanges<
@@ -1898,6 +2501,11 @@ export function domainObservationAlerts(
     ...contractorBookingAlerts(state),
     ...tillBookingAlerts(state),
     ...stripTrialAlerts(state),
+    ...fishOutletRefusalAlerts(state),
+    ...forageFeedSafetyAlerts(state),
+    ...flowerCoolerAlerts(state),
+    ...apiaryStorageAlerts(state),
+    ...deepCompactionCarryoverAlerts(state),
   ];
   const verification = state.extendedSystems?.verification;
   if (verification !== undefined && verification.outcomes.length > 0) {
@@ -2315,6 +2923,11 @@ export function herdDecisionProjection(
   herd: FarmState['livestock'][number],
   state: FarmState,
 ) {
+  // Advisory vs persisted (A19): ids below keep the two apart. Persisted
+  // welfare/nutrition/withdrawal/standstill/mineral read mutated state and
+  // may feed settlement; advisory dailyOutput/growth project the next cycle
+  // and are excluded from settlement inputs. buildObservation surfaces the
+  // same split via settlementBasis.
   const clock = state.clock;
   const welfare = herdWelfare(state, herd);
   const genetics = geneticsStatusForHerd(state.genetics, herd.id);
@@ -2363,6 +2976,10 @@ export function herdDecisionProjection(
     /** Daily enterprise flow from the one published reference helper. */
     dailyOutput: enterpriseDailyOutput(herd.speciesId, herd.head),
     dailyOutputBasis: 'catalogue-reference',
+    dailyOutputId: `herd_projection:${herd.id}:daily_output`,
+    dailyOutputSettlementInput: false,
+    persistedId: `herd:${herd.id}:persisted`,
+    persistedBasis: 'persisted-state',
     ...(herd.speciesId === 'layer' || herd.speciesId === 'broiler'
       ? (() => {
           const lay = layerProductionFactor(herd, clock);
@@ -2414,6 +3031,9 @@ export function herdDecisionProjection(
               daysToMarket: projection.daysToMarket,
               valueCents: projection.valueCents,
             },
+            growthId: `herd_projection:${herd.id}:growth`,
+            growthBasis: 'advisory-projection',
+            growthSettlementInput: false,
           }
         : {};
     })(),
@@ -2562,6 +3182,15 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   LAND_ENTERPRISE_BREACH: 'enroll_land_enterprise',
   CHAIN_WINDOW_OPEN: 'get_lifecycle_duties',
   CHAIN_WINDOW_CLOSING: 'get_lifecycle_duties',
+  POND_SEASON: 'get_lifecycle_duties',
+  POND_WATER_SHORTAGE: 'manage_fish_pond',
+  POND_MORTALITY: 'manage_fish_pond',
+  POND_HARVEST_READY: 'harvest_fish_pond',
+  POND_HEALTH_ALERT: 'manage_fish_pond',
+  POND_CARE_DUE: 'manage_fish_pond',
+  POND_CARE: 'manage_fish_pond',
+  POND_OXYGEN_ALERT: 'manage_fish_pond',
+  POND_DISEASE_ALERT: 'manage_fish_pond',
   COMPOUND_EVENT_FACTOR: 'get_events',
   EVENT_BREAKDOWN: 'get_events',
   EVENT_COLD_SNAP: 'get_events',
@@ -2589,6 +3218,16 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   SPILL_PENALTY: 'contain_spill',
   NOTICE_FINE: 'get_waste_status',
   WASTE_INSPECTION: 'get_waste_status',
+  DEAD_STOCK_OVERDUE: 'manage_predation',
+  WEED_PROJECTION: 'scout_field',
+  APIARY_TAINT_READOUT: 'get_food_safety_status',
+  APIARY_HOLD_COUNTDOWN: 'get_apiary_status',
+  POND_GRADE_READOUT: 'manage_fish_pond',
+  FLOWER_COOLER_READOUT: 'hold_flowers',
+  FLOWER_CAPACITY_READOUT: 'sell_product',
+  FLOWER_UNIT_REFUSAL: 'sell_product',
+  FORAGE_FEED_BLOCK: 'manage_livestock',
+  FORAGE_FEED_REFUSAL: 'manage_livestock',
   FORAGE_COMBUSTION: 'manage_forage',
   FORAGE_BALE_BLOCKED: 'manage_forage',
 };
@@ -2645,6 +3284,19 @@ export function salesAlertEnablingTool(alert: {
     return id.endsWith(':harvest_ready')
       ? 'harvest_fish_pond'
       : 'manage_fish_pond';
+  }
+  // Advisory/projection namespaces always resolve to read tools, never to
+  // settlement-posting actions: projections are excluded from settlement.
+  if (id.startsWith('weed_projection:')) return 'scout_field';
+  if (id.startsWith(DEEP_COMPACTION_CARRYOVER_ID)) return 'get_soil_report';
+  if (id.startsWith(COMPACTION_PROJECTION_ID)) return 'get_soil_report';
+  if (id.startsWith('apiary_taint:')) return 'get_food_safety_status';
+  if (id.startsWith('apiary_hold:')) return 'get_apiary_status';
+  if (id.startsWith('fish_outlet_refusal:')) return 'manage_fish_pond';
+  if (id.startsWith('forage_feed_block:')) return 'manage_livestock';
+  if (id.startsWith('flower_cooler:')) return 'hold_flowers';
+  if (id.startsWith('flower_capacity:') || id.startsWith('flower_unit:')) {
+    return 'sell_product';
   }
   if (id.startsWith('dairy:')) return 'manage_livestock';
   if (id.startsWith('calving:') || id.startsWith('herd:')) {

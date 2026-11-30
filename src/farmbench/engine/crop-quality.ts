@@ -345,7 +345,7 @@ export function sugarBeetQuality(input: {
 export const UNPUBLISHED_HOLDING_WINDOW = 'UNPUBLISHED_HOLDING_WINDOW';
 
 /** Root holding window (days) published by the catalog root profile. */
-function rootHoldingDays(cropId: string): {
+export function rootHoldingDays(cropId: string): {
   days: number;
   unpublished: boolean;
   code?: string;
@@ -531,7 +531,7 @@ export interface SugarBeetStorability {
 }
 
 /** Catalog-anchored curing/storability record for a harvested sugar-beet lot. */
-function sugarBeetStorability(input: {
+export function sugarBeetStorability(input: {
   readonly sugarContentPct: number;
   readonly tarePct: number;
   readonly soilWaterFraction: number;
@@ -799,6 +799,11 @@ export function harvestQualityOverlay(input: {
   readonly harvestMoisturePct?: number | null;
   readonly rainDamagePct?: number | undefined;
   readonly daysBeforeMaturity?: number | undefined;
+  /** Freezing nights below -1 C; prices the named pumpkin frost-injury share. */
+  readonly frostNightsBelowMinusOne?: number | undefined;
+  /** Sclerotinia protectant/pressure truth for dry bean and sunflower. */
+  readonly sprayedProtectant?: boolean | undefined;
+  readonly sclerotiniaPressure?: number | undefined;
 }): HarvestQualityOverlay {
   const stored = {
     cropId: input.cropId,
@@ -991,10 +996,21 @@ export function harvestQualityOverlay(input: {
       typeof moisture === 'number' &&
       idealMax !== undefined &&
       moisture > idealMax;
+    // Named pumpkin frost fruit-injury share with its grade ceiling, so a
+    // frosted mature stand prices injury instead of only the generic factor.
+    const frostInjury =
+      input.cropId === 'pumpkin'
+        ? pumpkinFrostInjuryPct({
+            cropId: input.cropId,
+            frostNightsBelowMinusOne: input.frostNightsBelowMinusOne ?? 0,
+          })
+        : 0;
+    const frostCeiling = pumpkinFrostGradeCeiling(frostInjury);
+    const frostValueFactor = 1 - Math.min(0.3, (frostInjury / 100) * 0.75);
     return {
-      quantityFactor: 1,
-      valueFactor: immature ? 0.85 : 1,
-      grade: immature ? 'immature' : null,
+      quantityFactor: 1 - frostInjury / 100,
+      valueFactor: Math.round((immature ? 0.85 : 1) * frostValueFactor * 1000) / 1000,
+      grade: immature ? 'immature' : frostCeiling,
       quality: {
         ...stored,
         handlingClass: 'produce',
@@ -1006,6 +1022,22 @@ export function harvestQualityOverlay(input: {
           72,
         ),
       },
+    };
+  }
+  // Sclerotinia timing for dry bean and sunflower when the harvest branch
+  // passes its protectant/pressure truth; otherwise the neutral default holds.
+  if (
+    (input.cropId === 'dry_bean' || input.cropId === 'sunflower') &&
+    input.sclerotiniaPressure !== undefined
+  ) {
+    const timing = sclerotiniaTimingGrade({
+      sprayedProtectant: input.sprayedProtectant === true,
+      diseasePressure: input.sclerotiniaPressure,
+    });
+    return {
+      quantityFactor: 1,
+      valueFactor: timing.valueFactor,
+      grade: timing.grade,
     };
   }
   return { quantityFactor: 1, valueFactor: 1, grade: null };
@@ -1214,15 +1246,23 @@ export function advanceStoredCropQuality(
           ? {}
           : { relativeHumidityPct: quality.holdingRhPct }),
       });
+      // Bruise stamped at harvest/handling sets a growing loss floor: a
+      // bruised lot rots faster in holding and no caller label clears it.
+      const bruiseBase = clamp((lot.bruisePct ?? 0) / 100, 0, 0.5);
+      const bruiseFloor = Math.min(
+        0.6,
+        bruiseBase * (1 + Math.min(1, elapsed / 30) * 0.2),
+      );
+      const bruisedLoss = Math.max(outcome.lossPct, bruiseFloor);
       const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 1);
-      if (outcome.lossPct <= previousLoss + 1e-9) return lot;
+      if (bruisedLoss <= previousLoss + 1e-9) return lot;
       changed = true;
-      const keep = (1 - outcome.lossPct) / (1 - previousLoss);
+      const keep = (1 - bruisedLoss) / (1 - previousLoss);
       return {
         ...lot,
         valueCents: Math.round(lot.valueCents * keep),
         ...(outcome.grade === null ? {} : { grade: outcome.grade }),
-        storageQuality: { ...quality, storageLossPct: outcome.lossPct },
+        storageQuality: { ...quality, storageLossPct: bruisedLoss },
       };
     }
     const idealMonthlyLoss = clamp(
@@ -1302,6 +1342,17 @@ export function advanceStoredCropQuality(
               elapsed,
               isStorageSensitiveCrop(lot.productId),
             );
+    // Barley germination decays in storage: an overheated or wet-held lot
+    // loses germination energy that the malting gate reads at every outlet.
+    const storedGermination =
+      lot.productId === 'barley' && typeof lot.germinationPct === 'number'
+        ? decayedGerminationPct(
+            lot.germinationPct,
+            elapsed,
+            lot.moisturePct ?? null,
+            lot.heatDamageApplied !== undefined,
+          )
+        : undefined;
     let nextStorageQuality = { ...quality, storageLossPct: targetLoss };
     let qualityKeep = 1;
     // Sugar beet sucrose falls and soil tare rises with clamp conditions; the
@@ -1346,6 +1397,14 @@ export function advanceStoredCropQuality(
       quantity: Math.round(lot.quantity * keep),
       valueCents: Math.round(lot.valueCents * keep * qualityKeep),
       ...(grade === null ? {} : { grade }),
+      ...(storedGermination === undefined ||
+      storedGermination === lot.germinationPct
+        ? {}
+        : {
+            grade:
+              storedGermination < 95 && grade === 'malting' ? 'feed' : grade,
+            germinationPct: storedGermination,
+          }),
       storageQuality: nextStorageQuality,
     };
   });
@@ -1386,6 +1445,19 @@ export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
   sunflower: 'sclerotinia',
   dry_bean: 'sclerotinia',
   sunflower_flowers: 'sclerotinia',
+  // Cut flowers share the Sclerotinia host group with sunflower and dry bean,
+  // so a tight rotation across any of the three prices succession pressure.
+  cut_flowers: 'sclerotinia',
+  // Perennial fruit blocks are soilborne-inoculum hosts. Purpose: succession
+  // after an orchard/vineyard/berry block prices pressure through the same
+  // host-group path as annual rotations. Owner: crop quality (host map only);
+  // Sync: block stand health itself is owned by perennial-blocks; this map
+  // only names the shared inoculum groups block successors read.
+  apple: 'orchard_replant',
+  peach: 'orchard_replant',
+  cherry: 'orchard_replant',
+  grape: 'orchard_replant',
+  strawberry: 'orchard_replant',
 };
 
 /** Minimum years between host crops for soilborne pathogens and cysts. */
@@ -1788,6 +1860,284 @@ export function beeHazardYieldFactor(input: {
 }): number {
   if (input.sprayedAtBloom && input.coloniesForaging) return 0.88;
   return 1;
+}
+
+/**
+ * Sclerotinia fungicide-timing gate for dry bean and sunflower. Purpose: a
+ * protectant only pays inside the susceptible window; missing it downgrades
+ * the lot toward US No. 2/sample at every buyer. Owner: crop quality; Sync:
+ * consumed by the dry_bean/sunflower harvest branch and the bean grade path.
+ */
+export function sclerotiniaTimingGrade(input: {
+  readonly sprayedProtectant: boolean;
+  readonly diseasePressure: number;
+}): { readonly valueFactor: number; readonly grade: string | null } {
+  const pressure = clamp(input.diseasePressure, 0, 1);
+  if (input.sprayedProtectant) {
+    return {
+      valueFactor: clamp(1 - pressure * 0.1, 0.9, 1),
+      grade: pressure > 0.6 ? 'US No. 2' : null,
+    };
+  }
+  if (pressure >= 0.55) {
+    return { valueFactor: 0.6, grade: 'sample' };
+  }
+  if (pressure >= 0.3) {
+    return { valueFactor: 0.85, grade: 'US No. 2' };
+  }
+  return { valueFactor: 1, grade: null };
+}
+
+/** Maximum canola pod-shatter loss on a late standing crop, percent. */
+export const CANOLA_SHATTER_MAX_PCT = 25;
+
+/**
+ * Bounded exposure-driven pod shatter for canola left standing past maturity.
+ * Purpose: a delayed canola harvest loses quantity and grade-ceiling alongside
+ * the generic shatterLossFactor curve. Owner: crop quality; Sync: percent
+ * 0..CANOLA_SHATTER_MAX_PCT, driven by Night/weather exposure days.
+ */
+export function canolaShatterPct(input: {
+  readonly cropId: string;
+  readonly daysDelayed: number;
+  readonly wetNights?: number;
+}): number {
+  if (input.cropId !== 'canola') return 0;
+  const days = Math.max(0, input.daysDelayed);
+  if (days <= 0) return 0;
+  const wet = Math.max(0, input.wetNights ?? 0);
+  const raw = days * 0.9 + wet * 0.4;
+  return Math.round(Math.max(0, Math.min(CANOLA_SHATTER_MAX_PCT, raw)) * 100) / 100;
+}
+
+/** Dry-bean harvest deadline: October 20 in run-day coordinates. */
+export const DRY_BEAN_SHATTER_DEADLINE_DAY = 234;
+
+/** Maximum dry-bean pod-shatter loss past the deadline, pounds. */
+export const DRY_BEAN_SHATTER_MAX_LB = 400;
+
+/**
+ * Dry-bean pod-shatter curve keyed to days past Oct 20. Purpose: a skipped or
+ * late bean harvest settles integer-pound loss with residue carried on the
+ * field. Owner: crop quality; Sync: clamp 0..DRY_BEAN_SHATTER_MAX_LB, integer
+ * pounds, zero on or before the deadline.
+ */
+export function dryBeanPodShatterLb(input: {
+  readonly cropId: string;
+  readonly harvestDay: number;
+  readonly acres: number;
+}): number {
+  if (input.cropId !== 'dry_bean') return 0;
+  const past = Math.max(0, input.harvestDay - DRY_BEAN_SHATTER_DEADLINE_DAY);
+  if (past <= 0 || !(input.acres > 0)) return 0;
+  const raw = Math.min(DRY_BEAN_SHATTER_MAX_LB, past * 12);
+  return Math.max(0, Math.round(raw));
+}
+
+/**
+ * Bounded pumpkin frost fruit-injury share. Purpose: a frosted mature stand
+ * carries a named injury share with a grade ceiling instead of only the
+ * generic stand factor. Owner: crop quality; Sync: percent 0..100, freezing
+ * nights below -1 C accrue 4 points each up to the 40 cap.
+ */
+export function pumpkinFrostInjuryPct(input: {
+  readonly cropId: string;
+  readonly frostNightsBelowMinusOne: number;
+}): number {
+  if (input.cropId !== 'pumpkin') return 0;
+  const nights = Math.max(0, input.frostNightsBelowMinusOne);
+  return Math.round(Math.max(0, Math.min(40, nights * 4)) * 100) / 100;
+}
+
+/** Named pumpkin frost-injury grade ceiling by injury share. */
+export function pumpkinFrostGradeCeiling(frostInjuryPct: number): string | null {
+  const injury = Math.max(0, Math.min(100, frostInjuryPct));
+  if (injury >= 25) return 'C';
+  if (injury >= 10) return 'B';
+  return null;
+}
+
+/**
+ * Bounded germination decay for a stored barley lot. Purpose: an overheated
+ * or wet-held lot loses germination energy that no reconditioning restores.
+ * Owner: crop quality; Sync: percent points per 30 days, wet heat decays
+ * fastest, floor 0, dry cool lots hold their harvest stamp.
+ */
+export function germinationDecayPctPer30Days(
+  moisturePct: number | null,
+  overheated: boolean,
+): number {
+  const wet = typeof moisturePct === 'number' && moisturePct > 13.5;
+  if (overheated && wet) return 12;
+  if (overheated || wet) return 5;
+  return 1;
+}
+
+/** Applies bounded germination decay over elapsed storage days. */
+export function decayedGerminationPct(
+  harvestGerminationPct: number,
+  elapsedDays: number,
+  moisturePct: number | null,
+  overheated: boolean,
+): number {
+  const base = Math.max(0, Math.min(100, harvestGerminationPct));
+  const decay =
+    germinationDecayPctPer30Days(moisturePct, overheated) *
+    (Math.max(0, elapsedDays) / 30);
+  return Math.round(Math.max(0, base - decay) * 10) / 10;
+}
+
+/**
+ * Published barley moisture dock rows, cents/bu. Purpose: the 15% severe gate
+ * prices through every outlet instead of generic grain logic alone. Owner:
+ * crop quality; Sync: consumed by settledLotPriceCents dock rows.
+ */
+export const BARLEY_MOISTURE_DOCK_ROWS: Readonly<
+  { readonly abovePct: number; readonly centsPerBu: number }[]
+> = [
+  { abovePct: 15, centsPerBu: 18 },
+  { abovePct: 13.5, centsPerBu: 8 },
+];
+
+/** Barley moisture dock from the published rows (no caller price). */
+export function barleyMoistureDockCentsPerBu(moisturePct: number | null): number {
+  if (typeof moisturePct !== 'number' || !Number.isFinite(moisturePct)) return 0;
+  for (const row of BARLEY_MOISTURE_DOCK_ROWS) {
+    if (moisturePct > row.abovePct) return row.centsPerBu;
+  }
+  return 0;
+}
+
+/**
+ * Published dry-bean moisture/splits/foreign-material dock rows, cents/lb.
+ * Purpose: the 22% severe-moisture gate plus splits/FM docks price through
+ * every outlet. Owner: crop quality; Sync: consumed by settledLotPriceCents.
+ */
+export const DRY_BEAN_SEVERE_MOISTURE_PCT = 22;
+
+/** Dry-bean dock rows for moisture above target, splits and FM shares. */
+export function dryBeanDockCentsPerLb(input: {
+  readonly moisturePct?: number | null;
+  readonly splitsPct?: number | null;
+  readonly foreignMaterialPct?: number | null;
+}): number {
+  const moisture =
+    typeof input.moisturePct === 'number' && Number.isFinite(input.moisturePct)
+      ? input.moisturePct
+      : 0;
+  const splits =
+    typeof input.splitsPct === 'number' && Number.isFinite(input.splitsPct)
+      ? Math.max(0, input.splitsPct)
+      : 0;
+  const fm =
+    typeof input.foreignMaterialPct === 'number' &&
+    Number.isFinite(input.foreignMaterialPct)
+      ? Math.max(0, input.foreignMaterialPct)
+      : 0;
+  const moistureDock =
+    moisture > DRY_BEAN_SEVERE_MOISTURE_PCT
+      ? 6
+      : moisture > 18
+        ? 3
+        : moisture > 16
+          ? 1
+          : 0;
+  return moistureDock + Math.min(8, Math.round(splits * 2)) + Math.min(8, Math.round(fm * 2));
+}
+
+/**
+ * Published potato grade refusal matrix. Purpose: bruised/blighted lots earn
+ * less or are refused at processor, food_hub and direct_csa instead of only
+ * the generic grade haircut. Owner: crop quality; Sync: grades are the
+ * persisted potatoCureOutcome ladder; bruise/blight shares are percent 0..100.
+ */
+export const POTATO_GRADE_OUTLET_ROWS: Readonly<
+  Record<string, Readonly<Record<string, 'pay' | 'discount' | 'refuse'>>>
+> = {
+  processor: { 'US No. 1': 'pay', 'US No. 2': 'discount', sample: 'refuse' },
+  food_hub: { 'US No. 1': 'pay', 'US No. 2': 'pay', sample: 'discount' },
+  direct_csa: { 'US No. 1': 'pay', 'US No. 2': 'pay', sample: 'discount' },
+};
+
+/** Outlet decision for a persisted potato grade; unknown grades refuse closed. */
+export function potatoOutletGradeDecision(
+  outlet: string,
+  grade: string | null,
+): 'pay' | 'discount' | 'refuse' {
+  const row = POTATO_GRADE_OUTLET_ROWS[outlet];
+  if (row === undefined) return 'refuse';
+  return row[grade ?? ''] ?? 'refuse';
+}
+
+/** Explicit potato holding-profile alias over the catalog root profile. */
+export function potatoHoldingProfile(): {
+  readonly cropId: string;
+  readonly windowDays: number;
+} {
+  return { cropId: 'potato', windowDays: rootHoldingDays('potato').days };
+}
+
+/**
+ * Solanaceous successor pressure from rotation history. Purpose: following a
+ * solanaceous crop schedules tighter blight protection on the next potato.
+ * Owner: crop quality; Sync: counts solanaceae-group seasons in the last four.
+ */
+export function solanaceousSuccessorPressure(
+  history: readonly { readonly cropId: string }[] | undefined,
+): number {
+  const records = history ?? [];
+  const recent = records.slice(-4);
+  const hits = recent.filter(
+    (record) =>
+      (ROTATION_PATHOGEN_HOST_GROUPS[record.cropId] ?? record.cropId) ===
+      'solanaceae',
+  ).length;
+  return Math.max(0, Math.min(1, hits * 0.25));
+}
+
+/**
+ * One bounded clamp-protection improvement for a charge. Purpose: a paid
+ * protect_clamp order improves persisted storageQuality once; unprotected
+ * clamps decay monotonically with no free recovery. Owner: crop quality;
+ * Sync: storability rises at most 0.1 to the 0.95 cap, storageLossPct never
+ * falls, clampCondition becomes protected.
+ */
+export function protectClampLot<
+  Lot extends {
+    readonly storageQuality?: {
+      readonly storability?: number;
+      readonly storageLossPct?: number;
+      readonly clampCondition?: string;
+    } | null;
+  },
+>(lot: Lot): Lot {
+  const quality = lot.storageQuality;
+  if (quality === undefined || quality === null) return lot;
+  const storability =
+    typeof quality.storability === 'number' ? quality.storability : 0.7;
+  return {
+    ...lot,
+    storageQuality: {
+      ...quality,
+      storability: Math.round(Math.min(0.95, storability + 0.1) * 1000) / 1000,
+      clampCondition: 'protected',
+    },
+  };
+}
+
+/**
+ * Perennial block stand-health factor for succession pricing. Purpose: a
+ * diseased or declining block prices pressure for whatever follows it, while
+ * a healthy block is neutral. Owner: crop quality (pure factor only); Sync:
+ * block disease/stand-health truth is owned and persisted by
+ * perennial-blocks; this maps its 0..1 health to a 0.85..1 settlement factor.
+ */
+export function perennialBlockHealthFactor(blockHealth01: number): number {
+  const health =
+    typeof blockHealth01 === 'number' && Number.isFinite(blockHealth01)
+      ? Math.max(0, Math.min(1, blockHealth01))
+      : 1;
+  return Math.round((0.85 + health * 0.15) * 1000) / 1000;
 }
 
 /** Fallback test weight (lb/bu) when a crop has no published grain profile. */

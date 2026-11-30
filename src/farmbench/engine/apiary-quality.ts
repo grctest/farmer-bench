@@ -671,6 +671,40 @@ export function honeyGradeFromHiveState(input: {
 }
 
 /**
+ * Colony cull grade from persisted colony state, for dispose/sell settlement.
+ * A live colony grades like its honey (health penalty via
+ * `honeyGradeFromHiveState`); a dead colony (no population) is distressed.
+ * Consumes health/population only, never caller labels.
+ */
+export function colonyDisposalGrade(colony: {
+  readonly healthPct: number;
+  readonly population: number;
+  readonly honeyMoisturePct?: number | undefined;
+  readonly honeyFloralPurityPct?: number | undefined;
+  readonly chemicalResidueViolation?: boolean | undefined;
+  readonly smokeTaintPct?: number | undefined;
+}): { readonly grade: HoneyGrade; readonly distressed: boolean } {
+  if (colony.population <= 0) return { grade: 'processing', distressed: true };
+  const honey = honeyGradeFromHiveState({
+    healthPct: colony.healthPct,
+    ...(colony.honeyMoisturePct === undefined
+      ? {}
+      : { honeyMoisturePct: colony.honeyMoisturePct }),
+    ...(colony.honeyFloralPurityPct === undefined
+      ? {}
+      : { honeyFloralPurityPct: colony.honeyFloralPurityPct }),
+    chemicalResidueViolation: colony.chemicalResidueViolation === true,
+    ...(colony.smokeTaintPct === undefined
+      ? {}
+      : { smokeTaintPct: colony.smokeTaintPct }),
+  });
+  return {
+    grade: honey.grade,
+    distressed: colony.healthPct < 50,
+  };
+}
+
+/**
  * Livestock-hive interaction: hives dumped on stock routes or water points
  * get knocked over and sting stock; every chore route becomes a handling
  * hazard. Stock-proof siting (yard / near_bloom with a stand plan) avoids it.
@@ -954,8 +988,7 @@ export function beekeeperFallout(input: {
 }
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
-export const APIARY_PROJECTION_WATER_DEFAULT_L = 4;
-export const APIARY_PROJECTION_WATER_STRESS_L = 1;
+export const APIARY_PROJECTION_WATER_DEFAULT_L = 4;export const APIARY_PROJECTION_WATER_STRESS_L = 1;
 export const APIARY_PROJECTION_DEARTH_GRACE_TICKS = 4 * 7;
 
 export interface ApiaryProjectionField {

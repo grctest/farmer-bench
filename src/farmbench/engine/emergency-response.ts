@@ -8,9 +8,14 @@
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  dealerRepairQuoteCents,
+  MACHINE_FIRE_OBSERVATION_CODE,
+  machineFireLossPct,
+} from './machinery.ts';
 import type { CropStand } from './phenology.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, MachineState } from './state/types.ts';
 
 /** Assets carry flood exposure so a playbook action can protect something real. */
 declare module './state/land-state.ts' {
@@ -656,4 +661,129 @@ export function incidentContainmentRate(state: FarmState): number {
     (incident) => incident.status === 'contained',
   ).length;
   return Math.round((contained / incidents.length) * 100);
+}
+
+/* ---------------- machine-fire paid recovery ------------------------- */
+
+/**
+ * Paid fire-site cleanup and disposal charge per machine fire. Purpose: the
+ * recovery cash that is separate from both the once-only fire loss and the
+ * `repair_machine` condition quote. Owner: emergency response. Sync: integer
+ * cents, settled once per fire through `settleMachineFireCleanup`.
+ */
+export const MACHINE_FIRE_CLEANUP_COST_CENTS = 4_500;
+
+/** Priced machine-fire recovery: cleanup plus the condition repair quote. */
+export interface MachineFireRecoveryQuote {
+  readonly cleanupCents: number;
+  readonly repairCents: number;
+  readonly conditionGain: number;
+  readonly totalCents: number;
+}
+
+/**
+ * Quotes paid recovery for a fire-damaged machine: the flat cleanup charge
+ * plus the dealer repair quote for healing the severity-band loss. Purpose:
+ * gives agents and the repair tool one priced recovery figure instead of a
+ * caller-supplied economics value. Owner: emergency response. Sync: the
+ * repair leg prices from the machine's current resale basis, matching the
+ * `repair_machine` cash charge.
+ */
+export function machineFireRecoveryQuoteCents(
+  machine: MachineState,
+  severity: 'low' | 'medium' | 'high',
+): MachineFireRecoveryQuote {
+  const conditionGain = Math.max(
+    0,
+    Math.min(machineFireLossPct(severity), 100 - machine.condition),
+  );
+  const repairCents =
+    conditionGain > 0
+      ? dealerRepairQuoteCents(machine, conditionGain, false)
+      : 0;
+  return {
+    cleanupCents: MACHINE_FIRE_CLEANUP_COST_CENTS,
+    repairCents,
+    conditionGain,
+    totalCents: MACHINE_FIRE_CLEANUP_COST_CENTS + repairCents,
+  };
+}
+
+/**
+ * Settles the paid fire-site cleanup for one machine fire, separately from
+ * the condition repair. Purpose: the cleanup leg of paid recovery — a
+ * `losses`/cash posting gated by a per-fire `onceKey`, so replay and
+ * reflection re-runs never double-charge. Owner: emergency response. Sync:
+ * condition healing stays with `repair_machine`; this settles only cleanup.
+ */
+export function settleMachineFireCleanup(
+  state: FarmState,
+  machineId: string,
+  fireEventId: string,
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly ok: boolean;
+  readonly code?: string;
+} {
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (machine === undefined) return { state, ok: false, code: 'UNKNOWN_MACHINE' };
+  if (
+    machine.lastFireEventId !== undefined &&
+    machine.lastFireEventId !== fireEventId
+  ) {
+    return { state, ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const onceKey = `machine-fire-cleanup:${fireEventId}`;
+  if (state.ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+    return { state, ok: true };
+  }
+  if (state.finance.cashCents < MACHINE_FIRE_CLEANUP_COST_CENTS) {
+    return { state, ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Machine fire cleanup: ${machineId}`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: MACHINE_FIRE_CLEANUP_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: MACHINE_FIRE_CLEANUP_COST_CENTS,
+      },
+    ],
+    onceKey,
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-${MACHINE_FIRE_OBSERVATION_CODE}-CLEANUP-${fireEventId}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: MACHINE_FIRE_OBSERVATION_CODE,
+          enablingTool: 'repair_machine',
+          message:
+            `Fire-site cleanup settled for ${machineId} ` +
+            `(${MACHINE_FIRE_CLEANUP_COST_CENTS}c); condition repair still needs repair_machine`,
+        },
+      ],
+    },
+    ok: true,
+  };
 }

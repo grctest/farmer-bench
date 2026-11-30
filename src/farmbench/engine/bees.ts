@@ -20,6 +20,7 @@ import {
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
+  colonyDisposalGrade,
   FORAGE_DEARTH_FLOOR,
   forageIndex,
   MITE_GROWTH_HEALTH_FLOOR,
@@ -49,6 +50,7 @@ import {
   withDerivedApiaryStanding,
 } from './specialty-contracts.ts';
 import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
+import type { SimClock } from './clock.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import {
@@ -603,7 +605,11 @@ export const POLLINATION_EFFECT_SENSITIVITY: Readonly<
   fs25_boosted: 0.5,
 };
 
-/** Sensitivity published by a catalog pollination effect, if it has one. */
+/** Sensitivity published by a catalog pollination effect, if it has one.
+ *
+ * ADVISORY observability mapping only: the live pollination yield effect is
+ * `pollinationFactor`. Do not apply this sensitivity as a second multiplier.
+ */
 export function pollinationSensitivityForEffect(
   effect: string | null | undefined,
 ): number | undefined {
@@ -1861,5 +1867,142 @@ export function createApiarySystem(
         ...(state.apiaryContracts === undefined ? {} : { apiaryContracts }),
       };
     },
+  };
+}
+
+/** Result of removing one colony from the apiary. */
+export type ColonyRemovalResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly colonyId: string;
+      readonly grade: 'A' | 'B' | 'C' | 'processing';
+      readonly distressed: boolean;
+      readonly amountCents: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'UNKNOWN_ID' | 'NO_LIVE_COLONY' | 'COLONY_DISTRESSED';
+      readonly enablingTool?: string;
+    };
+
+/**
+ * Writes off one colony: a single distressed posting, colony removed, the
+ * persisted `apiaryColonyHighWater` mark retained so the id is never reused.
+ * Consumes the colony's grade/health via `colonyDisposalGrade`.
+ */
+export function disposeColony(
+  state: FarmState,
+  colonyId: string,
+  clock: SimClock,
+): ColonyRemovalResult {
+  const entry = state.apiary.find((candidate) => candidate.colony.id === colonyId);
+  if (entry === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  const { grade, distressed } = colonyDisposalGrade(entry.colony);
+  const writeOffCents = Math.max(
+    0,
+    Math.min(Number.MAX_SAFE_INTEGER, Math.round(entry.valueCents)),
+  );
+  const ledger =
+    writeOffCents > 0
+      ? postLedgerEntry(state.ledger, clock, `Dispose colony ${colonyId}`, [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: writeOffCents,
+          },
+          {
+            accountId: 'apiary',
+            direction: 'credit',
+            amountCents: writeOffCents,
+          },
+        ])
+      : state.ledger;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      apiary: state.apiary.filter(
+        (candidate) => candidate.colony.id !== colonyId,
+      ),
+      apiarySeams: (state.apiarySeams ?? []).filter(
+        (seam) => seam.colonyId !== colonyId,
+      ),
+    },
+    colonyId,
+    grade,
+    distressed,
+    amountCents: writeOffCents,
+  };
+}
+
+/**
+ * Sells one live colony at its health-scaled book value: one sale posting,
+ * colony removed, high-water mark retained so the id is never reused.
+ * Distressed colonies are refused to `dispose_colony`.
+ */
+export function sellHiveColony(
+  state: FarmState,
+  colonyId: string,
+  clock: SimClock,
+): ColonyRemovalResult {
+  const entry = state.apiary.find((candidate) => candidate.colony.id === colonyId);
+  if (entry === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (entry.colony.population <= 0) {
+    return {
+      ok: false,
+      code: 'NO_LIVE_COLONY',
+      enablingTool: 'manage_bees',
+    };
+  }
+  const { grade, distressed } = colonyDisposalGrade(entry.colony);
+  if (distressed) {
+    return {
+      ok: false,
+      code: 'COLONY_DISTRESSED',
+      enablingTool: 'manage_bees',
+    };
+  }
+  const saleCents = Math.max(
+    0,
+    Math.min(Number.MAX_SAFE_INTEGER, Math.round(entry.valueCents)),
+  );
+  const ledger = postLedgerEntry(state.ledger, clock, `Sell hive ${colonyId}`, [
+    {
+      accountId: 'cash',
+      direction: 'debit',
+      amountCents: saleCents,
+    },
+    {
+      accountId: 'apiary',
+      direction: 'credit',
+      amountCents: saleCents,
+    },
+  ]);
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      apiary: state.apiary.filter(
+        (candidate) => candidate.colony.id !== colonyId,
+      ),
+      apiarySeams: (state.apiarySeams ?? []).filter(
+        (seam) => seam.colonyId !== colonyId,
+      ),
+    },
+    colonyId,
+    grade,
+    distressed,
+    amountCents: saleCents,
   };
 }

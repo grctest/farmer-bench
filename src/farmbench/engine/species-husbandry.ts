@@ -9,6 +9,7 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { EGG_CENTS_PER_DOZEN } from './automation-effects.ts';
 import { herdIsNeglected, penCleaningDueDays, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
+import { herdHousingSeams } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { layerProductionFactor } from './poultry.ts';
@@ -42,7 +43,59 @@ const BROODER_HEALTH_PENALTY = 1;
 /** Days a guardian walk keeps full freshness; efficacy decays to zero after this. */
 const GUARDIAN_WALK_FRESH_DAYS = 30;
 /** Health floor for any deterrence; full efficacy is reached at +30 points. */
-const GUARDIAN_MIN_HEALTH_PCT = 40;
+export const GUARDIAN_MIN_HEALTH_PCT = 40;
+/** Egg storage stays safe at or below this holding temperature (C). */
+export const EGG_SAFE_STORAGE_TEMP_C = 7;
+/** Warm-stored egg age (days) that steps the settled grade down one notch. */
+export const EGG_WARM_HAIRCUT_DAYS = 7;
+/** Warm-stored egg age (days) that steps the settled grade to C. */
+export const EGG_WARM_SPOIL_DAYS = 14;
+/** Cold-stored egg age (days) that marks the lot stale (one notch down). */
+export const EGG_STALE_DAYS = 21;
+/** Water topped up by one paid yard-watering chore, in litres. */
+export const GUARDIAN_YARD_WATER_L = 40;
+/** Days a recorded yard watering keeps the siting water flag live. */
+export const GUARDIAN_WATER_FRESH_DAYS = 2;
+
+/** Grade rank for stored-egg decay; unknown labels never upgrade or decay. */
+function eggStoredGradeRank(grade: unknown): number | null {
+  if (grade === 'A' || grade === 'free-range A') return 0;
+  if (grade === 'B') return 1;
+  if (grade === 'C') return 2;
+  return null;
+}
+
+/**
+ * Settled shell grade for one egg collection, mirroring the `collect` seam:
+ * shell quality below 80 prices as B, otherwise the housing range label wins.
+ * Purpose: chore and collect lots carry the same settled basis so the sale
+ * path can price `min(flock, lot)` without re-deriving from a gone flock.
+ */
+function eggChoreGrade(
+  herd: HerdState,
+  state: FarmState,
+): string {
+  const laying = (herd.poultryCycle?.batches ?? []).filter(
+    (batch) => batch.phase === 'laying' && batch.birdCount > 0,
+  );
+  const birds = laying.reduce((total, batch) => total + batch.birdCount, 0);
+  const shellPct =
+    birds > 0
+      ? laying.reduce(
+          (total, batch) =>
+            total + (batch.shellQualityPct ?? 96) * batch.birdCount,
+          0,
+        ) / birds
+      : 96;
+  if (shellPct < 80) return 'B';
+  const facility =
+    herd.housingId === undefined
+      ? undefined
+      : state.housings?.find((housing) => housing.id === herd.housingId);
+  const kind =
+    facility?.kind ?? (herd.housing === 'range' ? 'freerange' : 'confinement');
+  return herdHousingSeams(kind).housing === 'range' ? 'free-range A' : 'A';
+}
 
 /** Absolute day used for chore interval comparisons. */
 function choreOrdinal(yearIndex: number, day: number): number {
@@ -121,7 +174,7 @@ export const SPECIES_CHORES = {
     healthDelta: 2,
   },
   collect_eggs: {
-    label: 'Count collected eggs (no saleable lot minted)',
+    label: 'Collect and book a graded, origin-stamped egg lot',
     species: 'poultry',
     costCents: 700,
     intervalDays: 1,
@@ -147,6 +200,20 @@ export const SPECIES_CHORES = {
     costCents: 800,
     intervalDays: 7,
     healthDelta: 1,
+  },
+  repair_yard: {
+    label: 'Repair and re-site the guardian yard (secured + sheltered)',
+    species: 'working_dog',
+    costCents: 12_000,
+    intervalDays: 30,
+    healthDelta: 0,
+  },
+  water_yard: {
+    label: 'Water the guardian yard (tops reserve, refreshes siting water)',
+    species: 'working_dog',
+    costCents: 400,
+    intervalDays: 1,
+    healthDelta: 0,
   },
   mortality_pickup: {
     label: 'Collect and dispose of mortalities',
@@ -238,7 +305,10 @@ export function performSpeciesChore(
   // Top-level fields the live discipline path reads; speciesDetail alone is
   // advisory and would leave the advertised penalty untouched.
   let tickPatch: Partial<HerdState> = {};
-  const productUnits = herd.productUnits ?? 0;
+  // Draw-through unit state: the chore consumes the same persisted bucket the
+  // `collect` seam draws from, so accrued units cannot be minted twice.
+  let unitsAfter = herd.productUnits ?? 0;
+  let byProductAfter = herd.productUnitsByProductId;
   if (choreId === 'check_brooder') {
     const brooderTempC = Math.max(
       20,
@@ -286,8 +356,19 @@ export function performSpeciesChore(
       };
     }
     const available = Math.max(0, Math.floor(herd.productUnits ?? 0));
+    const explicitBucket = herd.productUnitsByProductId?.['eggs'];
+    const bucketBefore =
+      explicitBucket === undefined
+        ? available
+        : Math.max(0, Math.floor(explicitBucket));
+    // A single-product layer pool adopts the shared total; an explicit bucket
+    // caps the draw at the smaller of the bucket and the total.
+    const stockUnits =
+      explicitBucket === undefined
+        ? available
+        : Math.min(bucketBefore, available);
     const dozens = Math.min(
-      Math.floor(available / EGG_UNITS_PER_DOZEN),
+      Math.floor(stockUnits / EGG_UNITS_PER_DOZEN),
       Math.floor((laying.layingHead * 0.08 * 100) / 100),
     );
     if (dozens <= 0) {
@@ -297,6 +378,16 @@ export function performSpeciesChore(
         data: { reason: 'no accrued egg units to collect' },
       };
     }
+    const settledGrade = eggChoreGrade(herd, state);
+    const drawUnits = dozens * EGG_UNITS_PER_DOZEN;
+    unitsAfter = Math.max(0, available - drawUnits);
+    byProductAfter =
+      herd.productUnitsByProductId === undefined
+        ? undefined
+        : {
+            ...herd.productUnitsByProductId,
+            eggs: Math.max(0, bucketBefore - drawUnits),
+          };
     patch.eggsCollectedDozens = (detail.eggsCollectedDozens ?? 0) + dozens;
     patch.lastEggCollectYearIndex = clock.yearIndex;
     patch.lastEggCollectDay = clock.day;
@@ -307,10 +398,19 @@ export function performSpeciesChore(
         {
           id: eggLotId,
           productId: 'eggs',
-          quantity: dozens * EGG_UNITS_PER_DOZEN,
+          quantity: drawUnits,
           unit: 'egg',
           valueCents: dozens * EGG_CENTS_PER_DOZEN,
-          grade: 'A',
+          grade: settledGrade,
+          origin: {
+            herdId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+          },
+          storageQuality: {
+            storedYearIndex: clock.yearIndex,
+            storedDay: clock.day,
+          },
         },
       ];
     }
@@ -351,6 +451,42 @@ export function performSpeciesChore(
         ),
       };
     }
+  } else if (choreId === 'repair_yard') {
+    // Paid yard recovery: only a housed/secure structure can be re-sited, and
+    // the single writer below rewrites the whole siting record at once. Water
+    // is preserved when already true, otherwise derived from a live reserve so
+    // the chore cannot mint water.
+    if (herd.housing !== 'confined' && herd.housingId === undefined) {
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          reason: 'yard repair needs confined housing or an assigned structure',
+        },
+      };
+    }
+    tickPatch = {
+      yardSiting: {
+        secured: true,
+        sheltered: true,
+        water:
+          herd.yardSiting?.water ?? (herd.waterReserveL ?? 0) > 0,
+      },
+    };
+  } else if (choreId === 'water_yard') {
+    // Paid yard watering: tops the reserve, refreshes the water-care stamp and
+    // rewrites the siting water flag through the same single writer. The
+    // live-reserve derivation in `guardianWalkReduction` reads this back.
+    tickPatch = {
+      waterReserveL: (herd.waterReserveL ?? 0) + GUARDIAN_YARD_WATER_L,
+      yardSiting: {
+        secured: herd.yardSiting?.secured ?? herd.housing === 'confined',
+        sheltered:
+          herd.yardSiting?.sheltered ?? herd.housingId !== undefined,
+        water: true,
+      },
+    };
+    careState = recordCareTask(careState, herdId, 'water', clock);
   }
   const careHerd = careState.livestock[index] ?? herd;
   const livestock = [...careState.livestock];
@@ -365,7 +501,10 @@ export function performSpeciesChore(
       lastChoreDay: clock.day,
       lastChorePhase: clock.phase,
     },
-    productUnits,
+    productUnits: unitsAfter,
+    ...(byProductAfter === undefined
+      ? {}
+      : { productUnitsByProductId: byProductAfter }),
     healthPct: Math.min(100, (herd.healthPct ?? 100) + profile.healthDelta),
   };
   const ledger = postLedgerEntry(
@@ -436,12 +575,25 @@ export function guardianWalkReduction(
   if (headFactor === 0 || healthFactor === 0) return 0;
   // Persisted yard siting is authoritative for working animals: an unsecured,
   // unshaded or waterless yard fails closed instead of assuming an ideal post.
+  // The water flag additionally derives from live care: a purchase-time flag
+  // goes stale, so deterrence needs a topped reserve plus a water-care stamp
+  // within the published window (or a paid yard-watering chore, which writes
+  // both). Legacy herds without any siting keep their prior behavior.
   const siting = herd.yardSiting;
-  if (
-    siting !== undefined &&
-    (!siting.secured || !siting.sheltered || !siting.water)
-  ) {
-    return 0;
+  if (siting !== undefined) {
+    if (!siting.secured || !siting.sheltered) return 0;
+    const now = clock.yearIndex * 365 + clock.day;
+    const waterYear = herd.care?.lastWaterCheckYearIndex;
+    const waterDay = herd.care?.lastWaterCheckDay;
+    const waterAge =
+      waterYear === undefined || waterDay === undefined
+        ? undefined
+        : Math.max(0, now - (waterYear * 365 + waterDay));
+    const waterFresh =
+      waterAge !== undefined &&
+      waterAge <= GUARDIAN_WATER_FRESH_DAYS &&
+      (herd.waterReserveL ?? 0) > 0;
+    if (!siting.water || !waterFresh) return 0;
   }
   return Math.round(0.55 * freshness * headFactor * healthFactor * 1000) / 1000;
 }
@@ -526,12 +678,20 @@ export function speciesChoreAlerts(state: FarmState): readonly {
       );
       if (!assigned) missing.push('guardian assignment');
       if (missing.length > 0) {
+        const needsYardWork = missing.some(
+          (item) =>
+            item === 'secured yard' ||
+            item === 'shade/shelter' ||
+            item === 'water',
+        );
         alerts.push({
           id: `species:${herd.id}:yard_siting`,
           kind: 'event',
-          message: `Guardian dog ${herd.id} cannot protect until ${missing.join(', ')}; use buy_livestock housing=confined then manage_predation action=assign_guardian`,
+          message: `Guardian dog ${herd.id} cannot protect until ${missing.join(', ')}; use perform_species_chore choreId=repair_yard (confined housing) or choreId=water_yard, then manage_predation action=assign_guardian`,
           severity: 'medium',
-          enablingTool: 'manage_predation action=assign_guardian',
+          enablingTool: needsYardWork
+            ? 'perform_species_chore choreId=repair_yard'
+            : 'manage_predation action=assign_guardian',
         });
       }
     }
@@ -693,6 +853,276 @@ export function advanceSpeciesChoresNight(
     changed = true;
     return { ...herd, speciesDetail: next, healthPct };
   });
-  if (!changed && notices.length === state.notices.length) return state;
-  return { ...state, livestock, notices };
+  // Egg cold chain: warm- or long-stored lots step the settled grade down
+  // (never up), with a failed-cold-chain notice naming the lot and the sale
+  // outlet. Replay-safe: an already-stepped grade never re-fires for the same
+  // age, and the notice id is day-unique.
+  let inventoryChanged = false;
+  const inventory = state.inventory.map((lot) => {
+    if (lot.productId !== 'eggs' || lot.quantity <= 0) return lot;
+    const stored = lot.storageQuality;
+    if (stored?.storedDay === undefined) return lot;
+    const storedOrdinal =
+      (stored.storedYearIndex ?? clock.yearIndex) * 365 + stored.storedDay;
+    const ageDays = Math.max(0, now - storedOrdinal);
+    const warm =
+      (stored.holdingTempC ?? EGG_SAFE_STORAGE_TEMP_C) >
+      EGG_SAFE_STORAGE_TEMP_C;
+    const target: 'B' | 'C' | null = warm
+      ? ageDays >= EGG_WARM_SPOIL_DAYS
+        ? 'C'
+        : ageDays >= EGG_WARM_HAIRCUT_DAYS
+          ? 'B'
+          : null
+      : ageDays >= EGG_STALE_DAYS
+        ? 'B'
+        : null;
+    if (target === null) return lot;
+    const current = eggStoredGradeRank(lot.grade);
+    const stepped = eggStoredGradeRank(target);
+    if (current === null || stepped === null || current >= stepped) return lot;
+    const noticeId = `NOTICE-EGG-COLD-CHAIN-${lot.id}-${clock.yearIndex}-${clock.day}`;
+    if (!notices.some((notice) => notice.id === noticeId)) {
+      notices.push({
+        id: noticeId,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: warm ? 'EGG_COLD_CHAIN' : 'EGG_STALE',
+        message:
+          (warm
+            ? `Egg lot ${lot.id} held above ${EGG_SAFE_STORAGE_TEMP_C} C for ${ageDays}d`
+            : `Egg lot ${lot.id} stored ${ageDays}d`) +
+          `: settled grade ${lot.grade ?? 'A'} to ${target} (sell_product product=eggs)`,
+      });
+    }
+    inventoryChanged = true;
+    return { ...lot, grade: target };
+  });
+  if (
+    !changed &&
+    !inventoryChanged &&
+    notices.length === state.notices.length
+  ) {
+    return state;
+  }
+  return { ...state, livestock, inventory, notices };
+}
+
+/* ---------------- Herd fire/spill incident seam (explicit persisted damage only) ----------------
+ *
+ * Engine-owned damage/contamination for broiler/layer/sheep plus swine, dog
+ * and apiary-facing herds. The seam is explicit: `registerHerdIncident`
+ * persists a caller- or seed-derived severity, and the Night pass consumes it
+ * into health/condition/feed reserves with a bounded residual history. Never
+ * infer an incident from manure accrual, litter decay, grazePaddock output,
+ * mineral ticks, predation events or a smoke index — those paths stay silent.
+ * Fish ponds use the spill-containment helper below, which follows the
+ * `POND_TREAT_COST_CENTS` convention in animal-enterprises without importing
+ * it (engine-cycle free); animal-enterprises itself is untouched.
+ */
+
+/** One persisted herd fire/spill incident. */
+export interface HerdIncidentState {
+  readonly kind: 'fire' | 'spill';
+  readonly severityPoints: number;
+  readonly history: readonly number[];
+}
+
+declare module './state/herd-state.ts' {
+  interface HerdState {
+    readonly incident?: HerdIncidentState;
+  }
+}
+
+/** Paid cleanup charge per severity point removed (integer cents, provisional). */
+export const HERD_INCIDENT_CLEANUP_CENTS_PER_POINT = 450;
+/** Bound on retained incident severity history entries. */
+export const HERD_INCIDENT_HISTORY_CAP = 8;
+/** Severity clamp ceiling (0..100 points). */
+export const HERD_INCIDENT_MAX_SEVERITY = 100;
+
+/** Cost in integer cents to clean `points` of incident severity. */
+export function herdIncidentCleanupCostCents(points: number): number {
+  if (!Number.isFinite(points) || points <= 0) return 0;
+  const clamped = Math.max(
+    0,
+    Math.min(HERD_INCIDENT_MAX_SEVERITY, Math.floor(points)),
+  );
+  return clamped * HERD_INCIDENT_CLEANUP_CENTS_PER_POINT;
+}
+
+/**
+ * Deterministic 0..1 draw from a seed/herd/day key (no RNG stream —
+ * isolation-safe). Swine/dog/apiary-facing callers seed incident severity
+ * through this helper instead of a caller-supplied label.
+ */
+export function seededIncidentDraw01(
+  seed: string,
+  herdId: string,
+  yearIndex: number,
+  day: number,
+): number {
+  const key = `${seed}:${herdId}:${yearIndex}:${day}`;
+  let hash = 5381;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = ((hash << 5) + hash + key.charCodeAt(index)) | 0;
+  }
+  return (Math.abs(hash) % 1000) / 1000;
+}
+
+/**
+ * Registers one persisted herd incident (broiler/layer/sheep, swine, dog or
+ * apiary-facing herd). Bounded: a live incident is not overwritten, severity
+ * is clamped to 0..100, history is appended under its cap.
+ */
+export function registerHerdIncident(
+  state: FarmState,
+  herdId: string,
+  kind: 'fire' | 'spill',
+  severityPoints: number,
+): FarmState {
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
+  const herd = state.livestock[index];
+  if (herd === undefined || herd.incident !== undefined) return state;
+  if (!Number.isFinite(severityPoints) || severityPoints <= 0) return state;
+  const severity = Math.max(
+    0,
+    Math.min(HERD_INCIDENT_MAX_SEVERITY, Math.floor(severityPoints)),
+  );
+  if (severity <= 0) return state;
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...herd,
+    incident: { kind, severityPoints: severity, history: [severity] },
+  };
+  return { ...state, livestock };
+}
+
+/** Consumed per-Night incident outcome exchanged between incident callers. */
+export interface HerdIncidentTickResult {
+  readonly healthDebit: number;
+  readonly conditionDebit: number;
+  readonly feedLossKg: number;
+  readonly gradeWriteDownShare: number;
+  readonly residualSeverity: number;
+  readonly history: readonly number[];
+}
+
+/**
+ * One Night of incident consumption for a persisted severity. Health takes
+ * 0.2 points per severity point, condition 0.01 per point, feed reserves lose
+ * 0.5 kg per point, and sale lots carry a grade write-down share of
+ * severity/200. Residual decays 25% per Night; history stays bounded.
+ */
+export function applyHerdIncidentTick(
+  severityPoints: number,
+  history: readonly number[] = [],
+): HerdIncidentTickResult {
+  const severity =
+    Number.isFinite(severityPoints) && severityPoints > 0
+      ? Math.min(HERD_INCIDENT_MAX_SEVERITY, severityPoints)
+      : 0;
+  if (severity <= 0) {
+    return {
+      healthDebit: 0,
+      conditionDebit: 0,
+      feedLossKg: 0,
+      gradeWriteDownShare: 0,
+      residualSeverity: 0,
+      history,
+    };
+  }
+  const residualSeverity =
+    Math.round(Math.max(0, severity * 0.75) * 100) / 100;
+  const nextHistory = [...history, residualSeverity].slice(
+    -HERD_INCIDENT_HISTORY_CAP,
+  );
+  return {
+    healthDebit: Math.round(severity * 0.2 * 100) / 100,
+    conditionDebit: Math.round(severity * 0.01 * 100) / 100,
+    feedLossKg: Math.round(severity * 0.5 * 100) / 100,
+    gradeWriteDownShare:
+      Math.round(Math.min(0.5, severity / 200) * 1000) / 1000,
+    residualSeverity,
+    history: nextHistory,
+  };
+}
+
+/**
+ * Night pass: consumes each persisted herd incident into health, condition
+ * score and feed reserves, carrying the residual with bounded history. A
+ * fully decayed incident clears to no seam (legacy-identical thereafter).
+ */
+export function advanceHerdIncidentsNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  let changed = false;
+  const livestock = state.livestock.map((herd) => {
+    const incident = herd.incident;
+    if (incident === undefined) return herd;
+    const tick = applyHerdIncidentTick(
+      incident.severityPoints,
+      incident.history,
+    );
+    changed = true;
+    const healthPct = Math.max(
+      0,
+      Math.min(100, (herd.healthPct ?? 100) - tick.healthDebit),
+    );
+    const conditionScore = Math.max(
+      1,
+      Math.min(
+        5,
+        Math.round(
+          ((herd.conditionScore ?? 3) - tick.conditionDebit) * 100,
+        ) / 100,
+      ),
+    );
+    const feedReserveKg = Math.max(
+      0,
+      Math.round(((herd.feedReserveKg ?? 0) - tick.feedLossKg) * 100) / 100,
+    );
+    if (tick.residualSeverity <= 0) {
+      const { incident: _dropped, ...rest } = herd;
+      void _dropped;
+      return { ...rest, healthPct, conditionScore, feedReserveKg };
+    }
+    return {
+      ...herd,
+      healthPct,
+      conditionScore,
+      feedReserveKg,
+      incident: {
+        ...incident,
+        severityPoints: tick.residualSeverity,
+        history: tick.history,
+      },
+    };
+  });
+  if (!changed) return state;
+  return { ...state, livestock };
+}
+
+/** Provisional fish spill-containment charge (integer cents, POND_TREAT basis). */
+export const FISH_SPILL_CONTAINMENT_COST_CENTS = 1_200;
+
+/**
+ * Fish spill-containment quote for one pond: paid aeration-style visit that
+ * holds disease pressure without minting lots or inventory. Cost follows the
+ * pond treatment convention; callers post it via postLedgerEntry and surface
+ * the pond tool as the enabling tool.
+ */
+export function fishSpillContainmentQuote(input: {
+  readonly diseasePressurePct?: number;
+}): { readonly costCents: number; readonly contained: boolean } {
+  const pressure = Number.isFinite(input.diseasePressurePct ?? 0)
+    ? Math.max(0, Math.min(100, input.diseasePressurePct ?? 0))
+    : 0;
+  if (pressure <= 0) return { costCents: 0, contained: false };
+  return { costCents: FISH_SPILL_CONTAINMENT_COST_CENTS, contained: true };
 }

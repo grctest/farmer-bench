@@ -104,7 +104,9 @@ export function claimNoticeMet(
   lossDay: number,
   reportedDay: number,
   noticeDays: number = CLAIM_NOTICE_DAYS,
+  alreadySettled = false,
 ): boolean {
+  if (alreadySettled) return false;
   if (!Number.isSafeInteger(lossDay) || !Number.isSafeInteger(reportedDay)) {
     throw new RangeError('claim days must be safe integers');
   }
@@ -124,8 +126,16 @@ export function claimPayoutCents(
     readonly requiredCents: number;
     readonly deductibleCents: number;
     readonly sumInsuredCents?: number;
+    /**
+     * Persisted settled-claim key already consumed (see
+     * `nonCropSettledClaimKey` / `isNonCropClaimSettled`). Checked before any
+     * indemnity is computed so a replayed claim pays zero instead of a second
+     * indemnity.
+     */
+    readonly alreadySettled?: boolean;
   },
 ): number {
+  if (options.alreadySettled === true) return 0;
   if (!options.noticeMet || !options.policyActive) return 0;
   const maxRecoveryCents = Math.min(
     options.carriedCents,
@@ -371,6 +381,23 @@ export function nonCropSettledClaimKey(
   yearIndex: number,
 ): string {
   return `noncrop_claim_settled:${encodeURIComponent(policyId)}:${encodeURIComponent(reference)}:${yearIndex}`;
+}
+
+/**
+ * Reads the persisted settled-claim marker for one loss reference and year.
+ * Purpose: the double-claim guard at the indemnity boundary. Callers pass the
+ * result as `alreadySettled` to `claimPayoutCents` (and `claimNoticeMet`)
+ * before any indemnity is computed, so a replayed claim pays zero.
+ */
+export function isNonCropClaimSettled(
+  funds: Readonly<Record<string, number>> | undefined,
+  policyId: string,
+  reference: string,
+  yearIndex: number,
+): boolean {
+  return (
+    (funds?.[nonCropSettledClaimKey(policyId, reference, yearIndex)] ?? 0) > 0
+  );
 }
 
 /** A registered non-crop asset policy (additive state seam, read-only to status). */

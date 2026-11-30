@@ -215,6 +215,10 @@ function autoEggCollection(
           unit: 'egg',
           valueCents,
           grade: 'A',
+          storageQuality: {
+            storedYearIndex: clock.yearIndex,
+            storedDay: clock.day,
+          },
         },
       ],
     },

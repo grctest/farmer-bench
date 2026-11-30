@@ -81,6 +81,17 @@ export type CropId = (typeof CROP_IDS)[number];
 /** TypeBox schema validating the crop id section of the catalog. */
 export const CropIdSchema = Type.Union(CROP_IDS.map((id) => Type.Literal(id)));
 
+/**
+ * True when a string names a published catalog crop id.
+ * Purpose: the closed guard behind catalog-validated planting, harvest, and
+ * sale paths, so a caller-supplied id (including a perennial block id such as
+ * `apple`) cannot enter an annual-crop path. Owner: catalog/schemas.ts. Sync:
+ * must stay a pure membership test over `CROP_IDS`; it never widens the list.
+ */
+export function isCatalogCropId(value: string): value is CropId {
+  return (CROP_IDS as readonly string[]).includes(value);
+}
+
 const SeedRateSchema = Type.Object(
   {
     component: Type.Optional(Type.String({ minLength: 1 })),

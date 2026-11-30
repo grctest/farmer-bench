@@ -117,6 +117,20 @@ export const MachineSchema = Type.Object(
     fuel_capacity_l: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
     /** Concurrent animal stalls for a milking parlor; absent on other machines. */
     stalls: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+    /**
+     * Rated loader lift capacity in tonnes. Purpose: overload and tip-hazard
+     * settlement reads the catalog rating instead of a caller argument.
+     * Owner: catalog/equipment; Sync: matches `ratedLoadT` in equipment.json.
+     */
+    ratedLoadT: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+    /**
+     * Construct sub-tasks this loader/attachment is suitable for.
+     * Purpose: the construct gate reads suitability from the catalog row.
+     * Owner: catalog/equipment; Sync: values come from `CONSTRUCT_SUB_TASKS`.
+     */
+    suitableConstructTasks: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    ),
     /** Bulk liquid capacity in litres; absent on machines without a tank. */
     milk_capacity_l: Type.Optional(Type.Integer({ minimum: 1 })),
     /**

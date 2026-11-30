@@ -288,6 +288,7 @@ export function floweringHeatFactor(maxTempC: number, hotDays: number): number {
 /** Crop groups with calibrated planting/heat rules (Plan 29 §A.1/A.3). */
 export type CalibratedPlantingCropId =
   | 'corn'
+  | 'corn_early'
   | 'soybean'
   | 'spring_grain'
   | 'sorghum'
@@ -312,7 +313,11 @@ export interface CalibratedPlantingWindow {
 
 /**
  * Canonical planting calendar (Plan 29 §A.1/A.3, Jan-based DOY). Corn optimum
- * Apr 20-May 5 with -0.5%/day May 11-20 and -1.5%/day after May 20; soybean
+ * Apr 20-May 5 with -0.5%/day May 11-20 and -1.5%/day after May 20; corn_early
+ * optimum Apr 15-May 5 (catalog DOY 105-125, from
+ * catalog/data/crops/corn_early.json) with -0.5%/day May 6-20 and -1.5%/day
+ * after May 20, so a late hybrid plant is priced on its own earlier window;
+ * soybean
  * optimum May 20-Jun 5 (catalog DOY 140-156) with -0.4%/day Jun 6-16 and
  * -1.2%/day after Jun 16, so a guide-following Jun plant is not penalized;
  * spring small grains optimum Apr 1-Apr 25 with -1.0%/day after May 1, and
@@ -320,6 +325,8 @@ export interface CalibratedPlantingWindow {
  * Winter wheat uses the catalog Sep 1-20 optimum (Jan days 244-263) with a
  * provisional late vernalization/winter-survival haircut; the catalog's
  * day-290 final-planting void is applied separately by planting settlement.
+ * This table is the authoritative settlement curve: guides and deadlines
+ * must quote these tiers, not the legacy PLANTING_SLOPES values.
  * Source: Story County / Central Iowa calibrated build, editions 2024/2025 &
  * 2025/2026; applicable range central Iowa; tolerance band per tier ±0.1%/day.
  */
@@ -332,6 +339,20 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
     minSoilTempC: 10,
     lateTiers: [
       { startDay: 131, endDay: 140, lossPerDay: 0.005 },
+      { startDay: 141, endDay: null, lossPerDay: 0.015 },
+    ],
+  },
+  // Catalog optimal window Apr 15-May 5 (DOY 105-125) from
+  // catalog/data/crops/corn_early.json; the 10 C gate matches the hybrid's
+  // PLANTING_SLOPES entry, and the late slopes reuse the calibrated corn
+  // magnitudes starting May 6 so a late hybrid plant is priced on its own
+  // earlier window instead of the full-season corn curve.
+  corn_early: {
+    optimalStartDay: 105,
+    optimalEndDay: 125,
+    minSoilTempC: 10,
+    lateTiers: [
+      { startDay: 126, endDay: 140, lossPerDay: 0.005 },
       { startDay: 141, endDay: null, lossPerDay: 0.015 },
     ],
   },
@@ -396,7 +417,8 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
 export function calibratedPlantingCropForCrop(
   cropId: string,
 ): CalibratedPlantingCropId | null {
-  if (cropId === 'corn' || cropId === 'corn_early') return 'corn';
+  if (cropId === 'corn') return 'corn';
+  if (cropId === 'corn_early') return 'corn_early';
   if (cropId === 'soybean') return 'soybean';
   if (cropId === 'oats' || cropId === 'barley') return 'spring_grain';
   if (cropId === 'sorghum') return 'sorghum';
@@ -710,7 +732,13 @@ export function shatterLossFactor(
   return Math.max(0, 1 - daysDelayed * (0.004 + dryness * 0.01));
 }
 
-/** Lodging loss factor shared with the harvest path. */
+/** Lodging loss factor shared with the harvest path.
+ *
+ * ADVISORY legacy calculator: no production settlement caller. The live
+ * lodged-stand loss is `lodgingStressFactor` in yield.ts through the
+ * agronomy-to-harvest settlement path. Do not apply both; this helper is
+ * retained for observability only and must not become a second multiplier.
+ */
 export function lodgingLossFactor(lodgingPct: number): number {
   if (!Number.isFinite(lodgingPct) || lodgingPct < 0 || lodgingPct > 100) {
     throw new RangeError('lodging percentage must be between 0 and 100');

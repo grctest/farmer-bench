@@ -93,6 +93,8 @@ export const COPPER_POISONING_VET_PER_HEAD_CENTS = 750;
  * `parseAnimalScope` 100-head caps: at most this many individual records
  * are stamped per dose; larger flocks keep herd-level decay for the whole
  * flock (group-level fallback) and the sale gate reports the mixed state.
+ * Published in the sale receipt as `attributionCapHead` alongside
+ * `attributionCapped`, so the bound is auditable at every outlet.
  */
 export const COPPER_DOSING_PER_HEAD_CAP = 100;
 /** Bounded history of nightly copper dose stamps retained on a herd. */

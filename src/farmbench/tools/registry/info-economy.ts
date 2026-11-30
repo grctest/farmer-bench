@@ -1069,7 +1069,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'submit_forecast',
       phase: '*',
       description:
-        'Submit an optional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a market price profile (for example corn); prices are scored in cents per bushel against replayed nightly market closes. Forecasts never change farm physics.',
+        'Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a market price profile (for example corn); prices are scored in cents per bushel against replayed nightly market closes. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const subject = stringArgAny(
@@ -1231,7 +1231,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_forecast_calibration',
       phase: '*',
       description:
-        'Score submitted forecasts: weather variables against the deterministic weather record and price forecasts against replayed market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and weather interval coverage.',
+        'Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against replayed market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and provisional weather interval coverage.',
       invoke: (state, args, context) => {
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';

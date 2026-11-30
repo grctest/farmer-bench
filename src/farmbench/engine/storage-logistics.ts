@@ -11,6 +11,36 @@ import type {
 /** Neutral RH fallback matching the weather module's published neutral day. */
 const NEUTRAL_STORAGE_HUMIDITY_PCT = 65;
 
+/**
+ * Residual value haircut retained after a dry-bean overheat, as a share of
+ * the lot value. Purpose: a bean lot dried too hot can be re-dried safe, but
+ * the seed-coat damage never fully reverses; the grade discount persists at
+ * settlement. Owner: storage-logistics; Sync: applied by the drying path via
+ * `clampDryBeanHeatRecovery` so recovery is one bounded step, never a full
+ * restoration.
+ */
+export const DRY_BEAN_RESIDUAL_HEAT_DOCK_SHARE = 0.1;
+
+/**
+ * Clamps dry-bean heat recovery to one bounded step with a residual dock.
+ * Purpose: a repeat overheat must not compound the discount, and a safe
+ * re-dry must not erase it; the stamped share persists with at least the
+ * residual floor. Both shares are bounded in [0, 1]; non-finite inputs throw.
+ */
+export function clampDryBeanHeatRecovery(
+  priorShare: number,
+  newShare: number,
+): number {
+  if (!Number.isFinite(priorShare) || !Number.isFinite(newShare)) {
+    throw new RangeError('heat damage shares must be finite');
+  }
+  const boundedPrior = Math.max(0, Math.min(1, priorShare));
+  const boundedNext = Math.max(0, Math.min(1, newShare));
+  const stepped = Math.max(boundedPrior, boundedNext);
+  if (boundedPrior <= 0) return stepped;
+  return Math.max(stepped, DRY_BEAN_RESIDUAL_HEAT_DOCK_SHARE);
+}
+
 declare module './state/storage-state.ts' {
   interface InventoryLotState {
     readonly grainTemperatureC?: number;

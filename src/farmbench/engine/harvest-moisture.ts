@@ -400,3 +400,39 @@ export function moistureCoupledHarvestLossPct(
     Math.min(100, input.baseLossPct + wetPenalty + dryPenalty + delayPenalty),
   );
 }
+
+/**
+ * Musty-bale grade cap from windrow moisture and curing age. Purpose: the
+ * drying-module mycotoxin helper prices bin mould; a musty bale must downgrade
+ * through the bale-grade path instead of only the bin path. Owner: harvest
+ * moisture; Sync: consumed by the forage bale loop; a dry fresh bale is
+ * unaffected and caps never upgrade a grade.
+ */
+export function baleMustinessGradeCap(
+  moisturePct: number | null | undefined,
+  curingDays: number,
+): 'US No. 2' | 'sample' | null {
+  if (typeof moisturePct !== 'number' || !Number.isFinite(moisturePct)) {
+    return null;
+  }
+  const days = Math.max(0, curingDays);
+  if (moisturePct >= 22 || (moisturePct >= 18 && days > 3)) return 'sample';
+  if (moisturePct >= 16 && days > 7) return 'US No. 2';
+  return null;
+}
+
+/** Applies a mustiness cap worse-wins over the baled grade. */
+export function applyBaleGradeCap(
+  grade: string | null,
+  cap: 'US No. 2' | 'sample' | null,
+): string | null {
+  if (cap === null || grade === null) return grade;
+  const rank: Readonly<Record<string, number>> = {
+    'US No. 1': 3,
+    'US No. 2': 2,
+    sample: 1,
+  };
+  const current = rank[grade] ?? 3;
+  const capped = rank[cap] ?? 1;
+  return capped >= current ? grade : cap;
+}

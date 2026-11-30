@@ -3461,7 +3461,29 @@ export function buildObservationTail(
   const passiveNotices = allNotices.filter(
     (notice) => notice.enablingTool === undefined,
   );
-  const keptActionable = actionableNotices.slice(-MAX_OBSERVED_NOTICES);
+  // Priority slice: pond notices carry a due day (stock at risk) and resolve
+  // to manage/harvest tools, so they are kept ahead of generic actionable
+  // notices when the 100-notice cap binds. Below the cap this keeps exactly
+  // the same set as the plain tail slice.
+  const priorityIds = new Set(
+    actionableNotices
+      .filter(
+        (notice) =>
+          notice.code.startsWith('POND_') ||
+          notice.enablingTool === 'manage_fish_pond' ||
+          notice.enablingTool === 'harvest_fish_pond',
+      )
+      .map((notice) => notice.id),
+  );
+  const keptPriority = actionableNotices.filter((notice) =>
+    priorityIds.has(notice.id),
+  );
+  const keptOther = actionableNotices
+    .filter((notice) => !priorityIds.has(notice.id))
+    .slice(-(MAX_OBSERVED_NOTICES - keptPriority.length));
+  const keptActionable = [...keptOther, ...keptPriority].slice(
+    -MAX_OBSERVED_NOTICES,
+  );
   const passiveRoom = MAX_OBSERVED_NOTICES - keptActionable.length;
   const notices = [
     ...keptActionable,

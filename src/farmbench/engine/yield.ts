@@ -85,7 +85,12 @@ export function harvestedYield(
         continuousCornFactorForHistory(rotation.fieldHistory, rotation.cropId);
 }
 
-/** Returns a bounded water-stress factor for crop yield. */
+/**
+ * ADVISORY legacy calculator: no production settlement caller. The live
+ * water-stress yield effect is `etDeficitYieldFactor` over `WATER_STRESS_KY`,
+ * surfaced to agents via `waterStressKyDiagnostics` in agronomy.ts. Do not
+ * apply this as a second yield multiplier.
+ */
 export function waterStressFactor(waterSupplyRatio: number): number {
   if (!Number.isFinite(waterSupplyRatio) || waterSupplyRatio < 0) {
     throw new RangeError('water supply ratio must be finite and non-negative');

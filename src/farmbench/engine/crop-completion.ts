@@ -249,14 +249,87 @@ export function seedLotEstablishmentFactor(
   const untestedFarmSaved =
     seedLot.certified === false && (!tested || testAge > 365);
   const farmSavedFactor = untestedFarmSaved ? 0.8 : 1;
+  const contaminationFactor = 1 - seedLotContaminationShare(seedLot);
   const factor =
     germFactor *
     vigorFactor *
     purityFactor *
     storageFactor *
     ageFactor *
-    farmSavedFactor;
+    farmSavedFactor *
+    contaminationFactor;
   return Math.max(0.4, Math.min(1, Math.round(factor * 10_000) / 10_000));
+}
+
+/** Maximum dockage share applied to a contaminated seed lot at any exit. */
+export const MAX_SEED_CONTAMINATION_DOCK_PCT = 0.5;
+/** Lawful zero-value disposal charge per unit (integer cents, provisional). */
+export const SEED_DISPOSAL_COST_CENTS_PER_UNIT = 25;
+/** Paid remediation/cleanout/flush clearing one contaminated lot (integer cents). */
+export const SEED_REMEDIATION_COST_CENTS = 15_000;
+
+/**
+ * Contamination share 0..1 stamped on a seed lot. Purpose: one clamp read by
+ * emergence and by every lot exit (sale, processing, donation, feed diversion,
+ * custom slaughter/work, insurance, salvage, collateral). Owner: harvest
+ * settlement; Sync: absent or `clean` means 0, values clamp to 0..1.
+ */
+export function seedLotContaminationShare(
+  seedLot: SeedLotState | undefined,
+): number {
+  const stamp = seedLot?.contamination;
+  if (stamp === undefined || stamp.kind === 'clean') return 0;
+  if (!Number.isFinite(stamp.sharePct)) return 1;
+  return Math.max(0, Math.min(1, stamp.sharePct));
+}
+
+/** Contamination kind stamped on a seed lot, or `clean` when absent. */
+export function seedLotContaminationKind(
+  seedLot: SeedLotState | undefined,
+): string {
+  return seedLot?.contamination?.kind ?? 'clean';
+}
+
+/**
+ * Uniform exit gate for a contaminated seed lot. Purpose: a tainted lot is
+ * refused or settled at max dockage on every exit (sale, processing, donation,
+ * feed diversion, custom slaughter/work, insurance, salvage, collateral); the
+ * lawful alternative is zero-value disposal at a posted cost. Cleared only by
+ * a paid remediation/cleanout/flush. Owner: harvest settlement; Sync: pure,
+ * integer cents, no state writes — side-outlet tools own postings.
+ */
+export function seedLotExitGate(seedLot: SeedLotState | undefined): {
+  readonly allowed: boolean;
+  readonly code: 'SEED_CLEAN' | 'SEED_MAX_DOCKAGE' | 'SEED_DISPOSAL';
+  readonly dockFactor: number;
+  readonly disposalCostCentsPerUnit: number;
+} {
+  const share = seedLotContaminationShare(seedLot);
+  if (share <= 0) {
+    return {
+      allowed: true,
+      code: 'SEED_CLEAN',
+      dockFactor: 1,
+      disposalCostCentsPerUnit: 0,
+    };
+  }
+  if (share >= 1) {
+    return {
+      allowed: false,
+      code: 'SEED_DISPOSAL',
+      dockFactor: 0,
+      disposalCostCentsPerUnit: SEED_DISPOSAL_COST_CENTS_PER_UNIT,
+    };
+  }
+  const dockFactor =
+    Math.round((1 - Math.min(MAX_SEED_CONTAMINATION_DOCK_PCT, share)) * 10_000) /
+    10_000;
+  return {
+    allowed: true,
+    code: 'SEED_MAX_DOCKAGE',
+    dockFactor: Math.max(0, Math.min(1, dockFactor)),
+    disposalCostCentsPerUnit: SEED_DISPOSAL_COST_CENTS_PER_UNIT,
+  };
 }
 
 export function resolvedSeedLotForHarvest(

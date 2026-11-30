@@ -945,6 +945,36 @@ export function coverCropNitrogenCredit(
 ): number {
   return Math.round(biomassKgHa * (nitrogenConcentrationPct / 100));
 }
+
+/** Residue fate for terminated cover biomass. */
+export type ResidueFate = 'returned' | 'removed';
+
+/**
+ * Nitrogen credit honoring residue fate. Purpose: removing rather than
+ * returning biomass forfeits the N credit and its weed/organic legacy instead
+ * of silently granting it. Owner: soil (pure rule); Sync: no termination
+ * caller threads fate yet, so this helper is ADVISORY until one does — the
+ * live settlement path stays `coverCropNitrogenCredit` alone. Do not post
+ * both; that would double-count the N credit.
+ */
+export function residueFateNitrogenCreditKgHa(
+  biomassKgHa: number,
+  fate: ResidueFate,
+  nitrogenConcentrationPct: number = 3,
+): number {
+  if (fate === 'removed') return 0;
+  return coverCropNitrogenCredit(biomassKgHa, nitrogenConcentrationPct);
+}
+
+/**
+ * Weed-seedbank multiplier honoring residue fate. Purpose: returned residue
+ * suppresses the seedbank while removed residue forfeits the suppression.
+ * Owner: soil (pure rule); Sync: mirrors the 0.85 termination suppression
+ * factor; `removed` keeps the bank intact (1.0).
+ */
+export function residueFateWeedSeedbankFactor(fate: ResidueFate): number {
+  return fate === 'removed' ? 1 : 0.85;
+}
 /** Checks or calculates nutrient mass entering, leaving, and remaining in the soil. */
 export function nutrientMassBalance(
   before: SoilState,

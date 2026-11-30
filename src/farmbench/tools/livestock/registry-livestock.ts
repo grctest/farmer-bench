@@ -4,8 +4,7 @@ import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
   woolGradeForHerd,
-} from '../../engine/animal-enterprises.ts';
-import { assetForRule } from '../../engine/automation-assets.ts';
+} from '../../engine/animal-enterprises.ts';import { assetForRule } from '../../engine/automation-assets.ts';
 import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import { calibrationDue } from '../../engine/calibration.ts';
@@ -18,8 +17,13 @@ import {
   milkComponentPricing,
   milkGrade,
 } from '../../engine/dairy-operations.ts';
+import { manureHandlingEconomics } from '../../engine/grazing.ts';
 import { herdWorkFor, runHoofTrimSession } from '../../engine/herd-work.ts';
 import { herdHousingSeams } from '../../engine/housing.ts';
+import {
+  applyHerdIncidentTick,
+  herdIncidentCleanupCostCents,
+} from '../../engine/species-husbandry.ts';
 import {
   updateWorkerDay,
   type WorkerState,
@@ -1791,7 +1795,13 @@ function collectLivestock(
             ? { grade: woolGradeForHerd(herd, state.clock) }
             : {}),
           ...(productId === 'eggs' && herd.speciesId === 'layer'
-            ? { grade: eggLotGrade(herd, state) }
+            ? {
+                grade: eggLotGrade(herd, state),
+                storageQuality: {
+                  storedYearIndex: state.clock.yearIndex,
+                  storedDay: state.clock.day,
+                },
+              }
             : {}),
           ...(productId === 'milk' &&
           herd.speciesId === 'dairy_cow' &&
@@ -2713,6 +2723,251 @@ function milkScreenLivestock(
   };
 }
 
+/** Paid manure removal: prices handling via `manureHandlingEconomics` and clears stored kg. */
+function removeManureLivestock(
+  state: FarmState,
+  input: Record<string, unknown>,
+  herdId: string,
+  herd: LivestockHerd,
+  index: number,
+): ToolInvocationResult {
+  const availableKg = Math.max(0, herd.manureKg ?? 0);
+  if (availableKg <= 0) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, availableKg },
+    };
+  }
+  const rawStorageDays = input['storageDays'] ?? input['storage_days'] ?? 30;
+  const storageDays =
+    typeof rawStorageDays === 'number' && Number.isFinite(rawStorageDays)
+      ? Math.max(1, Math.min(180, Math.floor(rawStorageDays)))
+      : 30;
+  const rawDistanceKm = input['distanceKm'] ?? input['distance_km'] ?? 2;
+  const distanceKm =
+    typeof rawDistanceKm === 'number' && Number.isFinite(rawDistanceKm)
+      ? Math.max(0, Math.min(50, rawDistanceKm))
+      : 2;
+  const groundFrozen =
+    input['groundFrozen'] ?? input['ground_frozen'] ?? undefined;
+  const rawSnow = input['snowCoverCm'] ?? input['snow_cover_cm'];
+  const snowCoverCm =
+    typeof rawSnow === 'number' && Number.isFinite(rawSnow)
+      ? Math.max(0, Math.min(200, rawSnow))
+      : undefined;
+  const numericOrUndefined = (...keys: string[]): number | undefined => {
+    for (const key of keys) {
+      const value = input[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        return value;
+      }
+    }
+    return undefined;
+  };
+  const econ = manureHandlingEconomics({
+    speciesId: herd.speciesId,
+    head: herd.head,
+    housing: herd.housing ?? 'confined',
+    storageDays,
+    distanceKm,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    ...(typeof groundFrozen === 'boolean' ? { groundFrozen } : {}),
+    ...(snowCoverCm === undefined ? {} : { snowCoverCm }),
+    ...(numericOrUndefined('distanceToWaterM', 'distance_to_water_m') ===
+    undefined
+      ? {}
+      : {
+          distanceToWaterM: numericOrUndefined(
+            'distanceToWaterM',
+            'distance_to_water_m',
+          ) as number,
+        }),
+    ...(numericOrUndefined('distanceToWellM', 'distance_to_well_m') ===
+    undefined
+      ? {}
+      : {
+          distanceToWellM: numericOrUndefined(
+            'distanceToWellM',
+            'distance_to_well_m',
+          ) as number,
+        }),
+    ...(numericOrUndefined('distanceToHouseM', 'distance_to_house_m') ===
+    undefined
+      ? {}
+      : {
+          distanceToHouseM: numericOrUndefined(
+            'distanceToHouseM',
+            'distance_to_house_m',
+          ) as number,
+        }),
+  });
+  if (econ.blocked) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        herdId,
+        reason: 'manure handling waits: winter ban, frozen ground or snow',
+        warnings: [...econ.warnings],
+        enablingTool: 'apply_manure',
+      },
+    };
+  }
+  const removedKg = Math.min(
+    availableKg,
+    Math.max(0, Math.round(econ.manureKg * 100) / 100),
+  );
+  if (removedKg <= 0) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, availableKg },
+    };
+  }
+  const costCents = Math.max(0, Math.round(econ.handlingCostCents));
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { herdId, requiredCents: costCents },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Remove manure: ${herdId}`,
+    [
+      {
+        accountId: 'contractor_expense',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...herd,
+    manureKg: Math.round((availableKg - removedKg) * 100) / 100,
+  };
+  const paid: FarmState = {
+    ...state,
+    livestock,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  const cared = recordCareTask(paid, herdId, 'clean');
+  return {
+    state: cared,
+    code: 'OK',
+    data: {
+      herdId,
+      removedKg,
+      costCents,
+      remainingManureKg: Math.max(0, availableKg - removedKg),
+      enablingTool: 'apply_manure',
+    },
+  };
+}
+
+/** Bounded paid cleanup/repair for one persisted herd fire/spill incident. */
+function cleanIncidentLivestock(
+  state: FarmState,
+  input: Record<string, unknown>,
+  herdId: string,
+  herd: LivestockHerd,
+  index: number,
+): ToolInvocationResult {
+  const incident = (
+    herd as LivestockHerd & {
+      readonly incident?: {
+        readonly kind: 'fire' | 'spill';
+        readonly severityPoints: number;
+        readonly history?: readonly number[];
+      };
+    }
+  ).incident;
+  if (incident === undefined || !(incident.severityPoints > 0)) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { herdId, reason: 'no live fire/spill incident on this herd' },
+    };
+  }
+  const rawPoints = input['points'] ?? incident.severityPoints;
+  const points =
+    typeof rawPoints === 'number' && Number.isFinite(rawPoints)
+      ? Math.max(
+          1,
+          Math.min(Math.floor(incident.severityPoints), Math.floor(rawPoints)),
+        )
+      : Math.floor(incident.severityPoints);
+  const costCents = herdIncidentCleanupCostCents(points);
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { herdId, requiredCents: costCents },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Clean ${incident.kind}: ${herdId}`,
+    [
+      { accountId: 'repairs', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const remaining = Math.round((incident.severityPoints - points) * 100) / 100;
+  const tick = applyHerdIncidentTick(remaining, incident.history ?? []);
+  const livestock = [...state.livestock];
+  livestock[index] =
+    tick.residualSeverity <= 0 && remaining <= 0
+      ? ((): LivestockHerd => {
+          const { incident: _dropped, ...rest } = herd as LivestockHerd & {
+            readonly incident?: unknown;
+          };
+          void _dropped;
+          return { ...rest };
+        })()
+      : {
+          ...herd,
+          incident: {
+            kind: incident.kind,
+            severityPoints: tick.residualSeverity,
+            history: tick.history,
+          },
+        };
+  const paid: FarmState = {
+    ...state,
+    livestock,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  const cared = recordCareTask(paid, herdId, 'clean');
+  return {
+    state: cared,
+    code: 'OK',
+    data: {
+      herdId,
+      kind: incident.kind,
+      cleanedPoints: points,
+      costCents,
+      residualSeverity: tick.residualSeverity,
+      enablingTool: 'manage_livestock',
+    },
+  };
+}
+
 /** Agent-advertised `manage_livestock` action enum, including thermal care. */
 export const MANAGE_LIVESTOCK_ACTIONS = [
   'inspect',
@@ -2738,6 +2993,12 @@ export const MANAGE_LIVESTOCK_ACTIONS = [
   'famacha_score',
   'scrapie_tag',
   'milk_screen',
+  'call_vet',
+  'pregnancy_check',
+  'assist_birth',
+  'processor_queue',
+  'remove_manure',
+  'clean_incident',
 ] as const;
 
 const LIVESTOCK_ACTION_HANDLERS: Readonly<
@@ -2748,6 +3009,8 @@ const LIVESTOCK_ACTION_HANDLERS: Readonly<
   milk_screen: milkScreenLivestock,
   water: waterLivestock,
   sell: sellLivestock,
+  remove_manure: removeManureLivestock,
+  clean_incident: cleanIncidentLivestock,
 };
 
 export { manageBees } from './registry-livestock-bees.ts';

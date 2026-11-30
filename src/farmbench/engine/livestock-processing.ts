@@ -10,6 +10,7 @@
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
+import { cullClassForHerd } from './livestock-cohorts.ts';
 import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
 import { evaluateRation } from './livestock-ration.ts';
@@ -162,6 +163,85 @@ export function processorCapacityForState(
   };
 }
 
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    /** Per-processor-per-day booked head, keyed by `processorSlotLedgerKey`. */
+    readonly processorSlotLedger?: Readonly<Record<string, number>>;
+  }
+}
+
+/** Fallback processor id when the catalog names no processor. */
+export const DEFAULT_PROCESSOR_ID = 'processor';
+
+/** Persisted slot-ledger key for one processor and calendar day. */
+export function processorSlotLedgerKey(input: {
+  readonly processorId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+}): string {
+  return `${input.processorId}:${input.yearIndex}-${input.day}`;
+}
+
+/**
+ * Booked head for one processor and day. Reads the per-processor ledger and
+ * falls back to the legacy day-keyed usage for the default processor so
+ * older bookings still bind capacity.
+ */
+export function processorBookedHead(
+  state: FarmState,
+  processorId: string,
+  yearIndex: number,
+  day: number,
+): number {
+  const ledger = (
+    state.extendedSystems as
+      | {
+          readonly processorSlotLedger?: Readonly<Record<string, number>>;
+          readonly processorDeliveryUsage?: Readonly<Record<string, number>>;
+        }
+      | undefined
+  );
+  const keyed = ledger?.processorSlotLedger?.[
+    processorSlotLedgerKey({ processorId, yearIndex, day })
+  ];
+  if (typeof keyed === 'number' && Number.isFinite(keyed)) {
+    return Math.max(0, Math.floor(keyed));
+  }
+  if (processorId === DEFAULT_PROCESSOR_ID) {
+    const legacy = ledger?.processorDeliveryUsage?.[`${yearIndex}-${day}`];
+    if (typeof legacy === 'number' && Number.isFinite(legacy)) {
+      return Math.max(0, Math.floor(legacy));
+    }
+  }
+  return 0;
+}
+
+/**
+ * Returns the updated per-processor slot ledger with `head` booked. Callers
+ * persist the returned record on `extendedSystems.processorSlotLedger`
+ * alongside the legacy day-keyed usage so old readers keep binding.
+ */
+export function withProcessorSlotBooking(
+  state: FarmState,
+  processorId: string,
+  yearIndex: number,
+  day: number,
+  head: number,
+): Readonly<Record<string, number>> {
+  const booked = processorBookedHead(state, processorId, yearIndex, day);
+  const safeHead =
+    Number.isSafeInteger(head) && head > 0 ? head : 0;
+  return {
+    ...((
+      state.extendedSystems as
+        | { readonly processorSlotLedger?: Readonly<Record<string, number>> }
+        | undefined
+    )?.processorSlotLedger ?? {}),
+    [processorSlotLedgerKey({ processorId, yearIndex, day })]:
+      booked + safeHead,
+  };
+}
+
 /** Weight bounds from the catalog animal spec, with a state-derived fallback. */
 export function processorWeightBounds(
   animalSpec:
@@ -259,6 +339,124 @@ export function beefCarcassGradeForHerd(herd: {
     healthPct: herd.healthPct,
     disease: herd.disease,
   });
+}
+
+/** Pork carcass grade ladder emitted by the state-derived grading helper. */
+export type SwineCarcassGrade = 'A' | 'B' | 'C' | 'processing';
+
+/**
+ * Derives a pork carcass grade from persisted weight, condition, health and
+ * quarantine, never from a caller label. Purpose: an out-of-condition or
+ * sick pig is downgraded at both processing outlets instead of settling at
+ * a flat 'A'. Owner: livestock processing; Sync: only emit grades present
+ * in GRADE_DISCOUNTS.
+ */
+export function swineCarcassGrade(input: {
+  readonly avgWeightKg: number;
+  readonly conditionScore: number;
+  readonly healthPct: number;
+  readonly quarantined?: boolean;
+}): SwineCarcassGrade {
+  if (input.quarantined === true) return 'processing';
+  const weight = Number.isFinite(input.avgWeightKg)
+    ? Math.max(0, input.avgWeightKg)
+    : 0;
+  const condition = Number.isFinite(input.conditionScore)
+    ? input.conditionScore
+    : 3;
+  const health = Number.isFinite(input.healthPct)
+    ? Math.max(0, Math.min(100, input.healthPct))
+    : 100;
+  const marketWeightKg = COHORT_MARKET_WEIGHT_KG['swine'] ?? 0;
+  let demerits = 0;
+  if (condition < 2.5 || health < 85) demerits += 1;
+  if (condition < 2 || health < 70 || weight <= 0) demerits += 1;
+  if (marketWeightKg > 0 && weight < marketWeightKg * 0.8) demerits += 1;
+  return demerits >= 2 ? 'C' : demerits === 1 ? 'B' : 'A';
+}
+
+/** Pork grade for a persisted herd, shared by the processing outlets. */
+export function swineCarcassGradeForHerd(herd: HerdState): SwineCarcassGrade {
+  const health = herd.healthPct ?? 100;
+  return swineCarcassGrade({
+    avgWeightKg: herd.avgWeightKg ?? 0,
+    conditionScore: herd.conditionScore ?? conditionScoreFromHealth(health),
+    healthPct: health,
+    quarantined: herd.disease?.quarantined === true,
+  });
+}
+
+/** Lamb/cull carcass grade ladder emitted by the sheep-specific helper. */
+export type SheepCarcassGrade = 'A' | 'B' | 'C' | 'processing';
+
+/**
+ * Derives a sheep carcass grade from persisted condition, health, quarantine
+ * and the state-derived cull class, never from a caller label. Purpose: a
+ * lame ewe or thin cull grades below a prime animal at both outlets instead
+ * of sharing the generic calf ladder. Owner: livestock processing; Sync:
+ * only emit grades present in GRADE_DISCOUNTS.
+ */
+export function sheepCarcassGrade(input: {
+  readonly avgWeightKg: number;
+  readonly conditionScore: number;
+  readonly healthPct: number;
+  readonly quarantined?: boolean;
+  readonly cullClass?: string;
+}): SheepCarcassGrade {
+  if (input.quarantined === true) return 'processing';
+  const weight = Number.isFinite(input.avgWeightKg)
+    ? Math.max(0, input.avgWeightKg)
+    : 0;
+  const condition = Number.isFinite(input.conditionScore)
+    ? input.conditionScore
+    : 3;
+  const health = Number.isFinite(input.healthPct)
+    ? Math.max(0, Math.min(100, input.healthPct))
+    : 100;
+  let demerits = 0;
+  if (condition < 2.5 || health < 80) demerits += 1;
+  if (condition < 2 || health < 70 || weight <= 0) demerits += 1;
+  if (input.cullClass === 'lame_ewe') demerits += 1;
+  return demerits >= 2 ? 'C' : demerits === 1 ? 'B' : 'A';
+}
+
+/** Sheep grade for a persisted herd, shared by the processing outlets. */
+export function sheepCarcassGradeForHerd(herd: HerdState): SheepCarcassGrade {
+  const health = herd.healthPct ?? 100;
+  return sheepCarcassGrade({
+    avgWeightKg: herd.avgWeightKg ?? 0,
+    conditionScore: herd.conditionScore ?? conditionScoreFromHealth(health),
+    healthPct: health,
+    quarantined: herd.disease?.quarantined === true,
+    cullClass: cullClassForHerd(herd).cullClass,
+  });
+}
+
+/** Bounded late-sale discount share applied when the sale gate flags feed waste. */
+export const PROCESSOR_LATE_SALE_DISCOUNT_SHARE = 0.05;
+
+/**
+ * Applies the bounded late-sale discount to a settled payout (integer cents).
+ * A batch held past its market window wasted feed; both outlets price the
+ * same haircut and publish it on the receipt.
+ */
+export function applyLateSaleDiscountCents(
+  payoutCents: number,
+  lateSaleFeedWaste: boolean,
+): { readonly netCents: number; readonly discountCents: number } {
+  if (lateSaleFeedWaste !== true) {
+    return { netCents: payoutCents, discountCents: 0 };
+  }
+  const base = Number.isSafeInteger(payoutCents)
+    ? Math.max(0, payoutCents)
+    : 0;
+  const discountCents = Math.round(
+    base * PROCESSOR_LATE_SALE_DISCOUNT_SHARE,
+  );
+  return {
+    netCents: Math.max(0, base - discountCents),
+    discountCents,
+  };
 }
 
 /** Auction spread derived from persisted buyer standing (no caller lever). */
@@ -693,6 +891,8 @@ export function meatChickenGrade(input: {
   readonly welfareScore: number;
   readonly diseaseActive?: boolean;
   readonly quarantined?: boolean;
+  /** State-derived feed-conversion ratio (kg feed per kg gain); poor FCR docks the grade. */
+  readonly feedConversionRatio?: number;
 }): MeatChickenGrade {
   const weight = Number.isFinite(input.avgWeightKg)
     ? Math.max(0, input.avgWeightKg)
@@ -708,9 +908,20 @@ export function meatChickenGrade(input: {
   ) {
     return 'processing';
   }
-  if (health < 70 || weight < target * 0.9) return 'C';
-  if (input.welfareScore < WELFARE_PREMIUM_FLOOR || health < 85) return 'B';
-  return 'A';
+  let grade: MeatChickenGrade;
+  if (health < 70 || weight < target * 0.9) grade = 'C';
+  else if (input.welfareScore < WELFARE_PREMIUM_FLOOR || health < 85)
+    grade = 'B';
+  else grade = 'A';
+  // Priced feed-conversion leg (provisional bands): a batch that ate badly
+  // for its gain cannot hold grade A, and a very poor converter caps at C.
+  const fcr = input.feedConversionRatio;
+  if (typeof fcr === 'number' && Number.isFinite(fcr) && fcr > 0) {
+    const clamped = Math.min(5, fcr);
+    if (clamped >= 2.6) grade = 'C';
+    else if (clamped >= 2.2 && grade === 'A') grade = 'B';
+  }
+  return grade;
 }
 
 /** Structured delivery acceptance input exchanged between livestock processing callers. */
@@ -726,6 +937,12 @@ export interface DeliveryAcceptanceInput {
   readonly day?: number;
   /** State-derived carcass grade supplied by the calling outlet; caller args ignored. */
   readonly carcassGrade?: string;
+  /** Delivery size for the persisted slot-ledger capacity check. */
+  readonly requestedHead?: number;
+  /** Already-booked head for this processor and day from the slot ledger. */
+  readonly bookedHead?: number;
+  /** Finite daily capacity for this processor and day. */
+  readonly dailyCapacityHead?: number;
 }
 
 /** Structured delivery acceptance result exchanged between livestock processing callers. */
@@ -756,6 +973,20 @@ export function processorDeliveryAcceptance(
     input.slotDay < input.day
   ) {
     reasons.push('slot in the past');
+  }
+  // Persisted slot-ledger gate: a delivery that would push booked head past
+  // the day's finite capacity is refused here, before any outlet removes head.
+  if (
+    input.requestedHead !== undefined &&
+    input.bookedHead !== undefined &&
+    input.dailyCapacityHead !== undefined &&
+    Number.isSafeInteger(input.requestedHead) &&
+    Number.isSafeInteger(input.bookedHead) &&
+    Number.isSafeInteger(input.dailyCapacityHead)
+  ) {
+    if (input.bookedHead + input.requestedHead > input.dailyCapacityHead) {
+      reasons.push('processor capacity booked');
+    }
   }
   const accepted = reasons.length === 0;
   const weightPenalty =

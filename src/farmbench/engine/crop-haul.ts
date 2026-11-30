@@ -1,4 +1,5 @@
 /** Moves harvested grain lots into elevator storage and posts handling fees. */
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { EquipmentCatalog } from '../catalog/equipment.ts';
 import {
   axleLimitLb,
@@ -21,6 +22,257 @@ import { ELEVATOR_RECEIVING_STRUCTURE_ID } from './state/invariants.ts';
 import type { MachineState } from './state/land-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import type { WasteSpillRecordState } from './state/types.ts';
+
+/** Upper bound on retained trailer-bed cleanout records. */
+export const MAX_TRAILER_BED_RECORDS = 24;
+
+/**
+ * Provisional carryover dock on a received lot hauled in a trailer bed that
+ * still carries a different prior product (estimate/low): the elevator grades
+ * the commingled load down until the bed is cleaned. Pending calibration.
+ */
+export const TRAILER_CARRYOVER_DOCK_RATE = 0.02;
+
+/** One trailer bed with its last hauled product and last cleanout stamp. */
+export interface TrailerBedRecord {
+  readonly machineId: string;
+  readonly lastProductId?: string | undefined;
+  readonly lastHaulYearIndex?: number | undefined;
+  readonly lastHaulDay?: number | undefined;
+  readonly lastCleanoutYearIndex?: number | undefined;
+  readonly lastCleanoutDay?: number | undefined;
+}
+
+/** Optional farm-level trailer-bed cleanout state. */
+export interface TrailerBedState {
+  readonly beds: readonly TrailerBedRecord[];
+}
+
+/** Augmentation: trailer beds are optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly trailerBeds?: TrailerBedState;
+  }
+}
+
+/** Returns the trailer-bed seam, or an empty shape for reads. */
+export function trailerBedsFor(state: FarmState): TrailerBedState {
+  return state.extendedSystems?.trailerBeds ?? { beds: [] };
+}
+
+/** Deterministic haul receipt lot id: the persisted idempotency key. */
+export function haulReceiptLotId(orderId: string): string {
+  return `L-${orderId}-ELEV`;
+}
+
+/**
+ * True when the provenance receipt for a haul order is already persisted.
+ * Single receipt-idempotency helper shared by every haul completion hook, so
+ * the field-operation and crop-work-order hooks cannot mint a second receipt,
+ * ticket or handling-fee posting for one order in the same tick.
+ */
+export function hasHaulReceipt(state: FarmState, orderId: string): boolean {
+  return state.inventory.some((lot) => lot.id === haulReceiptLotId(orderId));
+}
+
+/**
+ * Handling fee for a hauled quantity. Single posting authority: the fee is
+ * computed here and posted once alongside the receipt it belongs to.
+ */
+export function haulHandlingFeeCents(bushels: number): number {
+  return Math.round(bushels * ELEVATOR_HANDLING_CENTS_PER_BU);
+}
+
+/** Deterministic haul-spill record id: one release per haul order. */
+export function haulSpillRecordId(orderId: string): string {
+  return `HAUL-SP-${orderId}`;
+}
+
+/**
+ * Records a spill released on the haul path (grain lost at loading, in
+ * transit or at the elevator) as an uncontained waste-spill record. A replay
+ * of the same order returns the state unchanged.
+ */
+export function recordHaulSpill(
+  state: FarmState,
+  orderId: string,
+  bushels: number,
+  clock: SimClock,
+  fieldId?: string,
+): FarmState {
+  if (!Number.isFinite(bushels) || bushels <= 0) {
+    throw new RangeError('haul spill quantity must be finite and positive');
+  }
+  const id = haulSpillRecordId(orderId);
+  const spills = state.extendedSystems?.waste?.spills ?? [];
+  if (spills.some((spill) => spill.id === id)) return state;
+  const record: WasteSpillRecordState = {
+    id,
+    material: 'grain',
+    quantity: bushels,
+    unit: 'bu',
+    ...(fieldId === undefined ? {} : { fieldId }),
+    recordedAt: { ...clock },
+    reportingThresholdStatus: 'unconfigured',
+  };
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      waste: {
+        ...state.extendedSystems?.waste,
+        spills: [...spills, record],
+      },
+    },
+  };
+}
+
+/**
+ * Marks a haul-path spill contained. Missing or already-contained records
+ * leave the state unchanged so containment posts once per release.
+ */
+export function containHaulSpill(
+  state: FarmState,
+  orderId: string,
+  clock: SimClock,
+): FarmState {
+  const id = haulSpillRecordId(orderId);
+  const spills = state.extendedSystems?.waste?.spills ?? [];
+  const spill = spills.find((candidate) => candidate.id === id);
+  if (spill === undefined || spill.containedAt !== undefined) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      waste: {
+        ...state.extendedSystems?.waste,
+        spills: spills.map((candidate) =>
+          candidate.id === id
+            ? { ...candidate, containedAt: { ...clock } }
+            : candidate,
+        ),
+      },
+    },
+  };
+}
+
+/**
+ * True when no uncontained haul-path spill is open for an order. An order
+ * with no release on record reads clean, so hauls that never spill settle
+ * unchanged.
+ */
+export function haulSpillContained(state: FarmState, orderId: string): boolean {
+  const spill = (state.extendedSystems?.waste?.spills ?? []).find(
+    (candidate) => candidate.id === haulSpillRecordId(orderId),
+  );
+  return spill === undefined || spill.containedAt !== undefined;
+}
+
+/** Crop-year ordinal shared by the trailer-bed cleanout comparison. */
+function trailerDayOrdinal(yearIndex: number, day: number): number {
+  return yearIndex * 365 + day;
+}
+
+/**
+ * True when a registered trailer bed still carries a different prior product
+ * with no cleanout since that haul. Unregistered trailers skip the gate, so
+ * runs that never opt into bed tracking settle exactly as before.
+ */
+export function trailerCarryoverBlocked(
+  state: FarmState,
+  machineId: string | null | undefined,
+  productId: string,
+): boolean {
+  if (machineId === null || machineId === undefined) return false;
+  const bed = trailerBedsFor(state).beds.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (bed?.lastProductId === undefined || bed.lastProductId === productId) {
+    return false;
+  }
+  if (
+    bed.lastHaulYearIndex === undefined ||
+    bed.lastHaulDay === undefined
+  ) {
+    return true;
+  }
+  const hauledAt = trailerDayOrdinal(bed.lastHaulYearIndex, bed.lastHaulDay);
+  const cleanedAt =
+    bed.lastCleanoutYearIndex === undefined || bed.lastCleanoutDay === undefined
+      ? -1
+      : trailerDayOrdinal(bed.lastCleanoutYearIndex, bed.lastCleanoutDay);
+  return cleanedAt < hauledAt;
+}
+
+/**
+ * Registers (or re-stamps) a trailer bed cleanout, clearing the last hauled
+ * product. The next haul of any product settles; a different product after
+ * that blocks until the bed is cleaned again.
+ */
+export function recordTrailerBedCleanout(
+  state: FarmState,
+  machineId: string,
+  clock: SimClock,
+): FarmState {
+  if (machineId.length === 0) return state;
+  const beds = [...trailerBedsFor(state).beds];
+  const index = beds.findIndex((bed) => bed.machineId === machineId);
+  const record: TrailerBedRecord =
+    index < 0
+      ? {
+          machineId,
+          lastCleanoutYearIndex: clock.yearIndex,
+          lastCleanoutDay: clock.day,
+        }
+      : {
+          ...(beds[index] as TrailerBedRecord),
+          lastProductId: undefined,
+          lastHaulYearIndex: undefined,
+          lastHaulDay: undefined,
+          lastCleanoutYearIndex: clock.yearIndex,
+          lastCleanoutDay: clock.day,
+        };
+  if (index < 0) beds.push(record);
+  else beds[index] = record;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      trailerBeds: { beds: beds.slice(-MAX_TRAILER_BED_RECORDS) },
+    },
+  };
+}
+
+/**
+ * Stamps the hauled product on a registered trailer bed. Unregistered beds
+ * are left alone so the seam stays opt-in.
+ */
+function stampTrailerBedLoad(
+  state: FarmState,
+  machineId: string | null | undefined,
+  productId: string,
+  clock: SimClock,
+): FarmState {
+  if (machineId === null || machineId === undefined) return state;
+  const beds = trailerBedsFor(state).beds;
+  const index = beds.findIndex((bed) => bed.machineId === machineId);
+  if (index < 0) return state;
+  const updated = [...beds];
+  updated[index] = {
+    ...(updated[index] as TrailerBedRecord),
+    lastProductId: productId,
+    lastHaulYearIndex: clock.yearIndex,
+    lastHaulDay: clock.day,
+  };
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      trailerBeds: { beds: updated },
+    },
+  };
+}
 
 /** Lot fields carried across a haul that are not on the base lot type yet. */
 type HauledGrainLot = InventoryLotState & {
@@ -156,8 +408,8 @@ export function applyHaulWorkOrder(
   effectData: Extract<WorkOrderEffectData, { readonly kind: 'haul_grain' }>,
   completedClock: SimClock,
 ): FarmState {
-  const receivedLotId = `L-${order.id}-ELEV`;
-  if (state.inventory.some((lot) => lot.id === receivedLotId)) return state;
+  const receivedLotId = haulReceiptLotId(order.id);
+  if (hasHaulReceipt(state, order.id)) return state;
   const lotIndex = state.inventory.findIndex(
     (candidateLot) => candidateLot.id === effectData.lotId,
   );
@@ -167,9 +419,29 @@ export function applyHaulWorkOrder(
       `haul work order ${order.id} references unavailable grain`,
     );
   }
-  const feeCents = Math.round(
-    effectData.bushels * ELEVATOR_HANDLING_CENTS_PER_BU,
-  );
+  // Trailer-bed carryover gate: a registered bed that still carries a
+  // different prior product blocks settlement until it is cleaned. The grain
+  // stays on the farm, no fee posts, and the notice names the block so the
+  // agent can clean the bed and re-book the haul.
+  if (trailerCarryoverBlocked(state, order.machineId, lot.productId)) {
+    const notice = {
+      id: uniqueNoticeId(
+        `NOTICE-TRAILER-CARRYOVER-${order.id}`,
+        state.notices,
+      ),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'TRAILER_CARRYOVER_BLOCKED',
+      message:
+        `Haul ${order.id} blocked: trailer ${order.machineId ?? 'unassigned'} ` +
+        `still carries a prior product; clean the bed before hauling ${lot.productId}`,
+    };
+    return state.notices.some((entry) => entry.id === notice.id)
+      ? state
+      : { ...state, notices: [...state.notices, notice] };
+  }
+  const feeCents = haulHandlingFeeCents(effectData.bushels);
   const ledger = postLedgerEntry(
     state.ledger,
     completedClock,
@@ -223,7 +495,7 @@ export function applyHaulWorkOrder(
         }),
     buyerId: effectData.dest,
   };
-  return {
+  const settled = {
     ...state,
     ledger,
     finance: {
@@ -238,4 +510,12 @@ export function applyHaulWorkOrder(
       receivedLot,
     ],
   };
+  // Stamp the hauled product on the trailer bed when the bed is registered,
+  // so the next lot of a different product blocks until cleaned.
+  return stampTrailerBedLoad(
+    settled,
+    order.machineId,
+    lot.productId,
+    completedClock,
+  );
 }

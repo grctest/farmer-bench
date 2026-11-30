@@ -369,6 +369,48 @@ export interface InsuranceAppealResult {
 export const PREVENTED_PLANTING_KIND = 'prevented_planting_payment';
 
 /**
+ * Per-pass dedupe key for one prevented-planting scheduled item. Purpose: the
+ * item id is `PP-<policy>-<event>-<year>-<day>`, so two items filed for the
+ * same policy/event/year (a replay or a crafted duplicate) share every
+ * segment but the filing day. Stripping the trailing day leaves the claim
+ * identity the persisted `preventedPlantingClaimKey` was filed under, and the
+ * settlement pass pays it at most once.
+ */
+export function preventedPlantingDedupeKey(itemId: string): string | null {
+  if (!itemId.startsWith('PP-')) return null;
+  const parts = itemId.split('-');
+  if (parts.length < 5) return null;
+  const day = Number(parts[parts.length - 1]);
+  const year = Number(parts[parts.length - 2]);
+  if (
+    !Number.isSafeInteger(day) ||
+    day < 1 ||
+    day > 365 ||
+    !Number.isSafeInteger(year) ||
+    year < 0
+  ) {
+    return null;
+  }
+  return parts.slice(1, -1).join('-');
+}
+
+/**
+ * Funds marker key for one paid prevented-planting item per claim identity.
+ * Purpose: the in-pass dedupe set stops two items filed for the same
+ * policy/event/year from paying twice in one Night; persisting the marker
+ * stops a re-filed or crafted duplicate from paying on a later tick. Owner:
+ * engine. Sync: keyed on `preventedPlantingDedupeKey` (the same
+ * policy/event/year identity the filing path stamps under
+ * `preventedPlantingClaimKey`); stamped with the indemnity posting.
+ */
+export function preventedPlantingPaidKey(dedupeKey: string): string {
+  if (dedupeKey.length === 0) {
+    throw new RangeError('prevented-planting dedupe key must not be empty');
+  }
+  return `pp_paid:${dedupeKey}`;
+}
+
+/**
  * Funds marker key for one consumed prevented-planting event per policy year.
  * Purpose: stops a multi-day qualifying event from paying a full indemnity on
  * every day the scheduled item is settled and removed. Owner: engine.
@@ -396,7 +438,43 @@ export function settleDuePreventedPlanting(
   );
   if (due.length === 0) return state;
   let next = state;
+  const paidClaimKeys = new Set<string>();
   for (const item of due) {
+    const dedupeKey = preventedPlantingDedupeKey(item.id);
+    const paidKey =
+      dedupeKey === null ? null : preventedPlantingPaidKey(dedupeKey);
+    const alreadyPaid =
+      dedupeKey !== null &&
+      (paidClaimKeys.has(dedupeKey) ||
+        (paidKey !== null &&
+          (next.programsState?.funds?.[paidKey] ?? 0) > 0));
+    if (alreadyPaid) {
+      // Same policy/event/year already paid (this pass or a persisted earlier
+      // posting): the claim key was consumed, so this replayed or re-filed
+      // duplicate settles nothing. Drop it with a notice instead of paying a
+      // second indemnity.
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter(
+          (scheduledItem) => scheduledItem.id !== item.id,
+        ),
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-PREVENTED-PLANTING-DUPLICATE-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'PREVENTED_PLANTING_DUPLICATE',
+            message: `Duplicate prevented-planting settlement skipped: ${item.id}`,
+          },
+        ],
+      };
+      continue;
+    }
+    if (dedupeKey !== null) {
+      paidClaimKeys.add(dedupeKey);
+    }
     const amountCents = item.amountCents ?? 0;
     const ledger = postLedgerEntry(
       next.ledger,
@@ -437,6 +515,17 @@ export function settleDuePreventedPlanting(
         },
       ],
     };
+    if (paidKey !== null) {
+      // Stamp the paid marker with the posting so a later re-file for the
+      // same policy/event/year is a no-op (completed-state guard).
+      next = {
+        ...next,
+        programsState: {
+          applications: next.programsState?.applications ?? [],
+          funds: { ...next.programsState?.funds, [paidKey]: 1 },
+        },
+      };
+    }
   }
   return next;
 }

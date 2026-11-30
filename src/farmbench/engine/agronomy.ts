@@ -172,6 +172,12 @@ export function etWaterQualityFactor(input: {
   );
 }
 
+/**
+ * Single agent-facing drought readout over the calibrated Ky table.
+ * Live water stress is priced by `etDeficitYieldFactor`; the legacy
+ * `waterStressFactor` helper is advisory only and must not be applied as a
+ * second multiplier.
+ */
 export function waterStressKyDiagnostics(input: {
   readonly cropId: string | undefined;
   readonly stage: string | undefined;

@@ -12,7 +12,7 @@
 
 import { absoluteRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { pairedDisposalClear } from './care.ts';
+import { pairedDisposalClear, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
   nearestSensitiveNeighbour,
@@ -47,8 +47,20 @@ import { waterOpsFor } from './water-operations.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
-    /** Opt-in flag enabling nightly disposal compounding under the standard ruleset. */
+    /**
+     * Opt-in run flag enabling nightly disposal compounding under the
+     * `standard` ruleset (see `RunConfigSelection.enableDisposalCompounding`).
+     * Default off: `standard` keeps the flat 15k dispose path byte-identical
+     * for comparability; the Night tick publishes the would-be charge and
+     * enteric pressure via `disposalCompoundingPreview` instead.
+     */
     readonly enableDisposalCompounding?: boolean;
+    /**
+     * Death-movement settlement keys already charged by disposal compounding
+     * (`DISP-<herd>-<movement>`); the single-writer guard against double
+     * posting across Night re-runs. Bounded to the last 512.
+     */
+    readonly disposalCompoundedMovementIds?: readonly string[];
   }
 }
 
@@ -519,6 +531,38 @@ export function herdDiscipline(
       gainMultiplier *= 1 - bunk.intakeDiscount;
       yieldMultiplier *= 1 - bunk.intakeDiscount / 2;
       notices.push(bunk.note);
+    }
+  }
+
+  // Barn atmosphere: stale litter plus crowding raises ammonia; paid
+  // ventilation (persisted `ventilationAirflowHours`) or a muck-out clears
+  // it. Clean, ventilated or default-litter herds read ~0 ppm and keep the
+  // legacy dynamics exactly.
+  const ammoniaPpm = ammoniaPpmForHerd(herd);
+  if (ammoniaPpm >= AMMONIA_HEALTH_THRESHOLD_PPM) {
+    healthPenalty += AMMONIA_HEALTH_PENALTY;
+    mortalityRate += AMMONIA_MORTALITY_RATE;
+    notices.push(
+      `ammonia ${ammoniaPpm} ppm in stale litter: muck out or run paid ` +
+        `ventilation before intake and health slide further`,
+    );
+  }
+
+  // Per-herd lameness: hoof-check/footbath age plus wet plus density. Gated
+  // to herds with no parasite programme so the managed footbath-rotation leg
+  // in `programmePenalties` is never double-counted.
+  if (programme === undefined && ruminantSpecies(herd.speciesId)) {
+    const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+    const lameness = lamenessScoreForHerd(herd, input.clockOrdinal, {
+      wet: weather.precipMm > 3,
+      densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
+    });
+    if (lameness >= LAMENESS_CULL_SCORE) {
+      healthPenalty += LAMENESS_HEALTH_PENALTY;
+      notices.push(
+        `lameness score ${lameness}/3 in wet weather with a stale footbath: ` +
+          `paid footbath resets the stamp for ${FOOTBATH_INTERVAL_DAYS} days`,
+      );
     }
   }
 
@@ -1505,6 +1549,16 @@ export interface StaleDisposal {
   readonly herdId: string;
   readonly daysSinceDeath: number;
   readonly daysLate: number;
+  /** Absolute ordinals of the still-undisposed deaths (settlement key root). */
+  readonly outstandingOrdinals: readonly number[];
+}
+
+/** Settlement key rooting one disposal-compounding charge to a death. */
+export function disposalSettlementKey(
+  herdId: string,
+  movementId: string,
+): string {
+  return `DISP-${herdId}-${movementId}`;
 }
 
 /** Finds undisposed dead stock past the deadline (null when clear). */
@@ -1521,7 +1575,8 @@ export function staleDisposalClock(
     .map((task) => task.yearIndex * 365 + task.day);
   const pairing = pairedDisposalClear(deathOrdinals, disposeOrdinals);
   if (pairing.remainingDeaths.length === 0) return null;
-  const outstandingDeath = Math.max(...pairing.remainingDeaths);
+  const outstandingOrdinals = [...pairing.remainingDeaths];
+  const outstandingDeath = Math.max(...outstandingOrdinals);
   const daysSinceDeath = Math.max(
     0,
     Math.round((clockOrdinal - outstandingDeath) * 6) / 6,
@@ -1537,6 +1592,49 @@ export function staleDisposalClock(
     herdId: herd.id,
     daysSinceDeath,
     daysLate: Math.max(1, Math.floor(daysSinceDeath - deadlineDays)),
+    outstandingOrdinals,
+  };
+}
+
+/**
+ * Standard-ruleset disclosure for the disposal-compounding clock: the severe
+ * deadline, the would-be nightly charge at the existing cap and the enteric
+ * outbreak pressure, without posting anything. Observation layers publish
+ * this so `standard` stays comparable while the clock stays visible.
+ */
+export function disposalCompoundingPreview(
+  herd: Pick<HerdState, 'id' | 'movements' | 'care' | 'healthPct' | 'disease'>,
+  clockOrdinal: number,
+): {
+  readonly code: 'DISPOSAL_ROUTINE' | 'DISPOSAL_DUE';
+  readonly deadlineDays: number;
+  readonly daysLate: number;
+  readonly wouldBeChargeCents: number;
+  readonly entericPressure: number;
+  readonly note: string;
+} {
+  const stale = staleDisposalClock(herd, clockOrdinal);
+  if (stale === null) {
+    return {
+      code: 'DISPOSAL_ROUTINE',
+      deadlineDays: DISPOSAL_COMPOUND_DEADLINE_DAYS,
+      daysLate: 0,
+      wouldBeChargeCents: 0,
+      entericPressure: 0,
+      note: 'no undisposed dead stock past the compounding deadline',
+    };
+  }
+  const charge = disposalCompoundCharge(stale.daysLate);
+  return {
+    code: 'DISPOSAL_DUE',
+    deadlineDays: DISPOSAL_COMPOUND_DEADLINE_DAYS,
+    daysLate: stale.daysLate,
+    wouldBeChargeCents: charge.fineCents,
+    entericPressure: Math.round(charge.outbreakProbability * 1000) / 1000,
+    note:
+      `dead stock undisposed ${stale.daysLate}d past the ` +
+      `${DISPOSAL_COMPOUND_DEADLINE_DAYS}d deadline: would-be charge ` +
+      `${charge.fineCents}c (cap ${DISPOSAL_COMPOUND_CAP_CENTS}c)`,
   };
 }
 
@@ -1566,12 +1664,18 @@ export function disposalCompoundCharge(
   };
 }
 
+/** Maximum retained disposal-compounding settlement keys. */
+export const MAX_DISPOSAL_SETTLEMENT_KEYS = 512;
+
 /**
  * Nightly disposal-compounding advance for the Finance Night close
- * (lottery-adjacent). No-op unless `rulesetId` is `realism_v1`, so the
+ * (lottery-adjacent). No-op unless `rulesetId` is `realism_v1` or the
+ * documented `enableDisposalCompounding` run flag is set, so the default
  * `standard` flat-15k path stays byte-identical. Every posting is
- * double-entry with the lottery's cash clamp; standing moves through the
- * complaint path; outbreak seeds draw on `disposal.avian` only.
+ * double-entry with the lottery's cash clamp and guarded by a single-writer
+ * key per death movement (no double post across Night re-runs); standing
+ * moves through the complaint path; outbreak seeds draw on `disposal.avian`
+ * only.
  */
 export function advanceDisposalCompounding(
   state: FarmState,
@@ -1589,6 +1693,24 @@ export function advanceDisposalCompounding(
   for (const herd of state.livestock) {
     const stale = staleDisposalClock(herd, clockOrdinal);
     if (stale === null) continue;
+    // Single-writer guard: each outstanding death movement settles at most
+    // once, keyed by its movement id (ordinal fallback when unlabelled).
+    const settled = new Set(
+      next.extendedSystems?.disposalCompoundedMovementIds ?? [],
+    );
+    const deathMovements = (herd.movements ?? []).filter(
+      (movement) => movement.kind === 'death',
+    );
+    const keys = stale.outstandingOrdinals.map((ordinal) => {
+      const movement = deathMovements.find(
+        (candidate) => candidate.yearIndex * 365 + candidate.day === ordinal,
+      );
+      return disposalSettlementKey(
+        herd.id,
+        movement?.id ?? `ordinal-${ordinal}`,
+      );
+    });
+    if (keys.length > 0 && keys.every((key) => settled.has(key))) continue;
     const charge = disposalCompoundCharge(stale.daysLate);
     const fineCents = Math.min(
       Math.max(0, next.finance.cashCents),
@@ -1652,6 +1774,16 @@ export function advanceDisposalCompounding(
         };
       }
     }
+    for (const key of keys) settled.add(key);
+    next = {
+      ...next,
+      extendedSystems: {
+        ...next.extendedSystems,
+        disposalCompoundedMovementIds: [...settled].slice(
+          -MAX_DISPOSAL_SETTLEMENT_KEYS,
+        ),
+      },
+    };
     const noticeId = `NOTICE-DISPOSAL-${herd.id}-${clock.yearIndex}-${clock.day}`;
     if (!next.notices.some((notice) => notice.id === noticeId)) {
       next = {
@@ -1789,4 +1921,168 @@ export function stockWaterOutage(
     return true;
   }
   return herd.waterQuality !== undefined && (herd.waterReserveL ?? 0) <= 0;
+}
+
+/** Cap for per-herd ammonia (ppm); simple bounded barn-atmosphere readout. */
+export const AMMONIA_PPM_CAP = 50;
+/** Ammonia level (ppm) at which litter atmosphere costs health. */
+export const AMMONIA_HEALTH_THRESHOLD_PPM = 25;
+/** Nightly health penalty while ammonia sits above the threshold. */
+export const AMMONIA_HEALTH_PENALTY = 0.5;
+/** Nightly mortality-rate add-on while ammonia sits above the threshold. */
+export const AMMONIA_MORTALITY_RATE = 0.0002;
+
+/**
+ * Per-herd ammonia from litter staleness, stocking density and paid
+ * ventilation. Stale litter (bedding condition below 90) plus crowding
+ * builds up to the cap; persisted `ventilationAirflowHours` relieve up to
+ * 60%. Herds on the default litter/density read ~0 ppm, so unmanaged herds
+ * keep the legacy dynamics exactly.
+ */
+export function ammoniaPpmForHerd(
+  herd: Pick<
+    HerdState,
+    'speciesId' | 'head' | 'predation' | 'ventilationAirflowHours'
+  >,
+): number {
+  const bedding = herd.predation?.beddingConditionPct ?? 90;
+  const stale = Math.max(0, Math.min(1, (90 - bedding) / 90));
+  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  const density = cap > 0 ? Math.max(0, herd.head) / cap : 0;
+  const crowding = Math.max(0, Math.min(1, density - 1));
+  const airflow =
+    Number.isFinite(herd.ventilationAirflowHours) &&
+    (herd.ventilationAirflowHours as number) > 0
+      ? (herd.ventilationAirflowHours as number)
+      : 0;
+  const relief = 1 - Math.min(0.6, (airflow / 16) * 0.6);
+  return (
+    Math.round(
+      Math.min(AMMONIA_PPM_CAP, (stale * 30 + crowding * 20) * relief) * 10,
+    ) / 10
+  );
+}
+
+/** Wool fleece grade bands shared with the clip path. */
+export type FleeceGrade = 'A' | 'B' | 'C';
+
+/** Days since the last recorded shearing, or null when never shorn. */
+export function daysSinceShearFor(
+  herd: Pick<HerdState, 'care'>,
+  clockOrdinal: number,
+): number | null {
+  const yearIndex = herd.care?.lastShearYearIndex;
+  const day = herd.care?.lastShearDay;
+  if (yearIndex === undefined || day === undefined) return null;
+  const age = clockOrdinal - (yearIndex * 365 + day);
+  return age >= 0 ? age : null;
+}
+
+/**
+ * Fleece-condition seam: `min(health, fleece)` on the A/B/C ladder. The
+ * fleece band comes from days since shear (fresh relief window reads A,
+ * year-old reads B, older or unknown reads C) dropped one band by weather
+ * moisture-taint; the health band mirrors the clip grader (85/70). The clip
+ * sale path consumes this minimum so a sick or matted flock cannot earn the
+ * full A price.
+ */
+export function fleeceConditionGrade(
+  herd: Pick<HerdState, 'speciesId' | 'healthPct' | 'care'>,
+  clockOrdinal: number,
+  moistureTaint = false,
+): FleeceGrade {
+  const order: Readonly<Record<FleeceGrade, number>> = { A: 0, B: 1, C: 2 };
+  const health = herd.healthPct ?? 100;
+  const healthBand: FleeceGrade =
+    health >= 85 ? 'A' : health >= 70 ? 'B' : 'C';
+  const days = daysSinceShearFor(herd, clockOrdinal);
+  const fleeceBand: FleeceGrade =
+    days === null
+      ? 'B'
+      : days <= SHEAR_RELIEF_DAYS
+        ? 'A'
+        : days <= 365
+          ? 'B'
+          : 'C';
+  const tainted: FleeceGrade =
+    moistureTaint && fleeceBand === 'A'
+      ? 'B'
+      : moistureTaint && fleeceBand === 'B'
+        ? 'C'
+        : fleeceBand;
+  return order[healthBand] >= order[tainted] ? healthBand : tainted;
+}
+
+/** Lameness score ceiling (0 sound .. 3 severely lame). */
+export const LAMENESS_SCORE_CAP = 3;
+/** Lameness score at which a ewe reads as cull-lame. */
+export const LAMENESS_CULL_SCORE = 2;
+/** Nightly health penalty while a herd carries cull-level lameness. */
+export const LAMENESS_HEALTH_PENALTY = 0.25;
+
+/**
+ * Bounded per-herd lameness score from hoof-check/footbath age, wet weather
+ * and stocking density. Ruminant-only (other species read 0 and keep legacy
+ * dynamics); one point each for a stale footbath in the wet, crowding past
+ * the housing cap, and poor health or active disease. Clamped to 0..3.
+ */
+export function lamenessScoreForHerd(
+  herd: HerdState,
+  clockOrdinal: number,
+  input: { readonly wet?: boolean; readonly densityRatio?: number } = {},
+): number {
+  if (!ruminantSpecies(herd.speciesId)) return 0;
+  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  const density =
+    input.densityRatio !== undefined && Number.isFinite(input.densityRatio)
+      ? (input.densityRatio as number)
+      : cap > 0
+        ? Math.max(0, herd.head) / cap
+        : 0;
+  const lastFootbath = footbathOrdinalFor(herd);
+  const stale =
+    lastFootbath === null ||
+    clockOrdinal - lastFootbath > FOOTBATH_INTERVAL_DAYS;
+  let score = 0;
+  if (stale && input.wet === true) score += 1;
+  if (stale && density > 1) score += 1;
+  if ((herd.healthPct ?? 100) < 75 || herd.disease !== undefined) score += 1;
+  return Math.max(0, Math.min(LAMENESS_SCORE_CAP, score));
+}
+
+/** Published fee (cents) for one paid pen-remediation round. */
+export const PEN_REMEDIATION_FEE_CENTS = 3_500;
+/** Bedding condition restored by one pen-remediation round. */
+export const PEN_REMEDIATION_BEDDING_PCT = 95;
+
+/**
+ * Bounded paid pen-remediation action: stamps the `clean` care task (which
+ * refreshes the bedding-dry stamp) and restores the pen bedding condition to
+ * 95, cutting the density-stress gain/introduction legs. Mortality, disease
+ * and movement history are untouched — remediation relieves pressure, it
+ * never erases the dead or the sick. The caller (tool layer) posts
+ * `PEN_REMEDIATION_FEE_CENTS` through the ledger; this helper never touches
+ * cash.
+ */
+export function applyPenRemediation(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock,
+): FarmState {
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
+  if (index < 0) return state;
+  const stamped = recordCareTask(state, herdId, 'clean', clock);
+  const herd = stamped.livestock[index];
+  if (herd === undefined || herd.predation === undefined) return stamped;
+  const livestock = [...stamped.livestock];
+  livestock[index] = {
+    ...herd,
+    predation: {
+      ...herd.predation,
+      beddingConditionPct: PEN_REMEDIATION_BEDDING_PCT,
+    },
+  };
+  return { ...stamped, livestock };
 }

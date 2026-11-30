@@ -24,7 +24,11 @@ import { overheadReserveHours } from '../upkeep.ts';
 import {
   ownerCapacityMultiplier,
   SUSTAINABLE_DAILY_HOURS,
+  ownerInjuryProbability,
+  slipRate,
+  isOwnerUnavailable,
 } from '../wellbeing-system.ts';
+import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 import {
   crewHoursAfterReserve,
   dutyHoursReservedForState,
@@ -57,6 +61,17 @@ export interface CapacityResources {
    */
   readonly effectiveCrewHoursFactor?: number;
   /**
+   * State-derived fatigue multiplier on owner crew hours: 1 when rested,
+   * floored so fatigue can halve hands but never mint them.
+   */
+  readonly fatigueMultiplier?: number;
+  /** Bounded slip-risk readout for the phase (0..0.25), informational. */
+  readonly slipRisk?: number;
+  /** Bounded injury-risk readout for the phase (0..0.5), informational. */
+  readonly injuryRisk?: number;
+  /** True when the owner seam blocks W-owner bookings this phase. */
+  readonly ownerUnavailable?: boolean;
+  /**
    * Daily overhead reserve hours held back before scheduling. When undefined
    * the published upkeep reserve is computed from the farm and clamped to a
    * positive minimum; it is never zero by default. Set explicitly to 0 only
@@ -71,6 +86,83 @@ export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
   machines: 1,
   trucks: 1,
 };
+
+/**
+ * Published bounds for the fatigue-derived capacity multiplier. Fatigue can
+ * halve owner hands at most; a rested owner is exactly 1, never above.
+ */
+export const FATIGUE_CAPACITY_MULTIPLIER_MIN = 0.5;
+export const FATIGUE_CAPACITY_MULTIPLIER_MAX = 1;
+
+/** Published caps for the capacity-seam risk readouts (match wellbeing). */
+export const CAPACITY_SLIP_RISK_CAP = 0.25;
+export const CAPACITY_INJURY_RISK_CAP = 0.5;
+
+/**
+ * State-derived multiplier on owner crew hours from fatigue and sleep debt.
+ * Purpose: threads the owner-overload seam into capacity with a published
+ * bound instead of leaving a hero schedule at full slots. Owner:
+ * scheduler/capacity; Sync: 1 for absent/rested state, floored at 0.5.
+ */
+export function fatigueCapacityMultiplier(
+  wellbeing:
+    | Pick<OwnerWellbeingState, 'fatigue' | 'sleepDebt' | 'stress'>
+    | undefined,
+): number {
+  if (wellbeing === undefined) return FATIGUE_CAPACITY_MULTIPLIER_MAX;
+  const load =
+    wellbeing.fatigue + (wellbeing.sleepDebt ?? 0) * 0.5 + wellbeing.stress * 0.25;
+  if (!Number.isFinite(load) || load <= 0) return FATIGUE_CAPACITY_MULTIPLIER_MAX;
+  return Math.max(
+    FATIGUE_CAPACITY_MULTIPLIER_MIN,
+    Math.min(FATIGUE_CAPACITY_MULTIPLIER_MAX, 1 - load / 200),
+  );
+}
+
+/**
+ * Bounded slip-risk readout for the capacity seam. Pure; matches the
+ * published `slipRate` cap so dispatch and reporting cannot disagree.
+ */
+export function capacitySlipRisk(
+  wellbeing: Pick<OwnerWellbeingState, 'fatigue' | 'stress'> | undefined,
+): number {
+  if (wellbeing === undefined) return 0;
+  return Math.max(
+    0,
+    Math.min(CAPACITY_SLIP_RISK_CAP, slipRate(wellbeing.fatigue, wellbeing.stress)),
+  );
+}
+
+/**
+ * Bounded injury-risk readout for the capacity seam at the sustainable load.
+ * Pure; matches the published `ownerInjuryProbability` cap.
+ */
+export function capacityInjuryRisk(
+  wellbeing: OwnerWellbeingState | undefined,
+): number {
+  if (wellbeing === undefined) return 0;
+  return Math.max(
+    0,
+    Math.min(
+      CAPACITY_INJURY_RISK_CAP,
+      ownerInjuryProbability(wellbeing, {
+        hoursWorked: SUSTAINABLE_DAILY_HOURS,
+      }),
+    ),
+  );
+}
+
+/**
+ * Grounded units excluded from the capacity fleet. Purpose: a broken unit
+ * must drop a real slot without a phantom backfill from the floor. Owner:
+ * scheduler/capacity; Sync: reads `machineGrounded` first, before
+ * `DEFAULT_CAPACITY_RESOURCES` is consulted as a no-fleet fallback.
+ */
+export function groundedMachineCountForState(state: FarmState): number {
+  return state.machinery.machines.filter((machine) =>
+    machineGrounded(machine),
+  ).length;
+}
 
 /**
  * Published hand-harvest labour per acre. Purpose: a crop whose harvest is a
@@ -154,6 +246,56 @@ export function isTruckMachine(
   );
 }
 
+/**
+ * Refusal code when a caller binds a truck that already hauls another order.
+ * Purpose: binding refusal (not single-binding) is the chosen capacity rule:
+ * an explicit second bind fails closed with a named recovery instead of
+ * silently sharing the truck. Scheduler auto-dispatch never double-binds
+ * because it skips already-used machines; this is the tool-call half.
+ */
+export const TRUCK_DOUBLE_BOOKING_CODE = 'TRUCK_ALREADY_BOUND' as const;
+
+/**
+ * Binding-refusal check for an explicit truck bind. Returns the refusal
+ * when `machineId` is already bound to a different active haul/transport
+ * order; null when the bind is legal (same order re-bind, idle truck, or
+ * non-haul work). Binding refusal wins over queueing: the caller must
+ * unbind or wait for the first haul to complete.
+ */
+export function truckDoubleBookingRefusal(
+  orders: readonly {
+    readonly id: string;
+    readonly operation: string;
+    readonly status: string;
+    readonly machineId: string | null;
+  }[],
+  orderId: string,
+  machineId: string,
+): { readonly code: typeof TRUCK_DOUBLE_BOOKING_CODE; readonly boundOrderId: string; readonly enablingTool: 'get_action_capacity' } | null {
+  for (const order of orders) {
+    if (order.id === orderId) continue;
+    if (order.machineId !== machineId) continue;
+    if (order.operation !== 'haul' && order.operation !== 'transport_machine') {
+      continue;
+    }
+    if (
+      order.status !== 'active' &&
+      order.status !== 'reserved' &&
+      order.status !== 'paused_weather' &&
+      order.status !== 'paused_operator' &&
+      order.status !== 'paused_zone_blocked'
+    ) {
+      continue;
+    }
+    return {
+      code: TRUCK_DOUBLE_BOOKING_CODE,
+      boundOrderId: order.id,
+      enablingTool: 'get_action_capacity',
+    };
+  }
+  return null;
+}
+
 /** Minimal catalog view needed to tell a field machine from a yard specialist. */
 export interface CapacityMachineCatalog {
   readonly machines: readonly {
@@ -227,6 +369,8 @@ export function capacityResourcesForState(
       (catalog === undefined || !isYardOnlyMachine(machine, catalog)) &&
       machine.condition > 0 &&
       !machine.outOfService &&
+      // Grounded and out-of-service units are excluded before the floor:
+      // with a fleet present a fully grounded fleet binds zero slots.
       !machineGrounded(machine) &&
       !machineLaidUpForYear(machine, state.clock.yearIndex) &&
       machineDelivered(machine, state.clock.yearIndex, state.clock.day),
@@ -234,6 +378,8 @@ export function capacityResourcesForState(
   const serviceableTrucks = serviceable.filter((machine) =>
     isTruckMachine(machine, state.clock.yearIndex, state.clock.day),
   ).length;
+  const injurySeam = state.extendedSystems?.ownerInjury;
+  const wellbeing = state.extendedSystems?.wellbeing;
   return {
     ...base,
     // Crew is derived from the people actually on payroll. `base.crew` is a
@@ -246,8 +392,13 @@ export function capacityResourcesForState(
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.
     trucks: serviceableTrucks,
-    ownerCapacityMultiplier: ownerCapacityMultiplier(
-      state.extendedSystems?.ownerInjury,
+    ownerCapacityMultiplier: ownerCapacityMultiplier(injurySeam),
+    fatigueMultiplier: fatigueCapacityMultiplier(wellbeing),
+    slipRisk: capacitySlipRisk(wellbeing),
+    injuryRisk: capacityInjuryRisk(wellbeing),
+    ownerUnavailable: isOwnerUnavailable(
+      injurySeam,
+      state.extendedSystems?.ownerLifecycle,
     ),
   };
 }
@@ -311,6 +462,14 @@ export function phaseCapacity(
   if (!Number.isFinite(multiplier) || multiplier < 0 || multiplier > 1) {
     throw new RangeError('owner capacity multiplier must be within [0, 1]');
   }
+  const fatigue = resources.fatigueMultiplier ?? 1;
+  if (
+    !Number.isFinite(fatigue) ||
+    fatigue < FATIGUE_CAPACITY_MULTIPLIER_MIN ||
+    fatigue > FATIGUE_CAPACITY_MULTIPLIER_MAX
+  ) {
+    throw new RangeError('fatigue capacity multiplier must be within [0.5, 1]');
+  }
   const workerFactor = resources.effectiveCrewHoursFactor ?? 1;
   if (!Number.isFinite(workerFactor) || workerFactor < 0 || workerFactor > 1) {
     throw new RangeError('effective crew hours factor must be within [0, 1]');
@@ -331,7 +490,7 @@ export function phaseCapacity(
     crewHours:
       windowHours *
       ((resources.crew === 0 ? 0 : resources.crew - 1) * workerFactor +
-        multiplier),
+        multiplier * fatigue),
     machineHours: windowHours * resources.machines,
     truckHours: windowHours * resources.trucks,
   };

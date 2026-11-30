@@ -196,6 +196,18 @@ export interface CropStand {
   readonly replantRecommended?: boolean;
   /** Consecutive flowering days above the calibrated heat threshold. */
   readonly floweringHotDays?: number;
+  /**
+   * Accumulated bird-exposure loss on a mature sunflower stand, percent.
+   * Purpose: the Night/weather pass may progress this past maturity so alerts
+   * can warn before harvest; settlement recomputes it from exposure days.
+   * Owner: phenology (state shape) / wildlife (rate) / harvest (settlement).
+   */
+  readonly birdDamagePct?: number;
+  /**
+   * Accumulated pod-shatter loss on a mature canola stand, percent. Same
+   * ownership split as birdDamagePct; dry-bean shatter settles in pounds.
+   */
+  readonly shatterPct?: number;
   /** Latest humidity-driven disease infection pressure (0..1). */
   readonly infectionPressure?: number;
   /** Latest leaf-wetness hours used for the infection calculation. */

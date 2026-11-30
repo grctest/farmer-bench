@@ -36,6 +36,14 @@ export interface RunConfigSelection {
     readonly campaignId: string;
     readonly startDay: number;
   };
+  /**
+   * Opt-in flag enabling the nightly disposal-compounding clock under the
+   * `standard` ruleset. Default off: the canonical `standard` scenario keeps
+   * the flat-15k dispose path byte-identical for comparability, while the
+   * Night tick still publishes the deadline/would-be charge/enteric pressure
+   * via `disposalCompoundingPreview`. Set true only for opt-in runs.
+   */
+  readonly enableDisposalCompounding?: boolean;
 }
 
 declare module './state/advanced-systems-state.ts' {
@@ -46,6 +54,12 @@ declare module './state/advanced-systems-state.ts' {
       readonly campaignId: string;
       readonly startDay: number;
     };
+    /**
+     * Opt-in disposal-compounding flag threaded from `RunConfigSelection`.
+     * Absent/false keeps `standard` on the flat dispose path; the resolved
+     * config carries it so `applyRunConfigToState` can stamp extended state.
+     */
+    readonly enableDisposalCompounding?: boolean;
   }
 }
 
@@ -308,6 +322,9 @@ export function resolveRunConfig(
     spatial,
     livestock: { detail: livestockDetail },
     difficulty,
+    ...(selection.enableDisposalCompounding === undefined
+      ? {}
+      : { enableDisposalCompounding: selection.enableDisposalCompounding }),
     observability,
     ...(selection.perturbationProfile === undefined
       ? {}
@@ -351,7 +368,8 @@ export function isCanonicalStandardConfig(config: RunConfigState): boolean {
     config.spatial?.gridEnabled === false &&
     (config.livestock?.detail ?? 'herd') === 'herd' &&
     (config.profileIds ?? []).every((id) => canonicalProfiles.has(id)) &&
-    (config.shockFrequencyMultiplier ?? 1) === 1
+    (config.shockFrequencyMultiplier ?? 1) === 1 &&
+    (config.enableDisposalCompounding ?? false) === false
   );
 }
 
@@ -450,12 +468,20 @@ export function applyRunConfigToState(
           ...state.climate,
           enabledExtremePack: config.enabledExtremePack,
         };
+  const extendedSystems =
+    config.enableDisposalCompounding === undefined
+      ? state.extendedSystems
+      : {
+          ...state.extendedSystems,
+          enableDisposalCompounding: config.enableDisposalCompounding,
+        };
   return {
     ...state,
     finance: { ...state.finance, cashCents: targetCash },
     ledger,
     land,
     ...(climate === undefined ? {} : { climate }),
+    ...(extendedSystems === undefined ? {} : { extendedSystems }),
     runConfig: config,
   };
 }

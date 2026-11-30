@@ -28,6 +28,10 @@ import {
   isForageStorageId,
 } from './forage-constants.ts';
 import { foragePriceFactor } from './harvest.ts';
+import {
+  applyBaleGradeCap,
+  baleMustinessGradeCap,
+} from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
 import type { CropStand } from './phenology.ts';
@@ -36,6 +40,7 @@ import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
   consumeInventoryQuantity,
+  siloHeatingRisk,
   storageCapacityAvailable,
 } from './storage-logistics.ts';
 import { dailyWeather } from './weather.ts';
@@ -258,7 +263,27 @@ export function forageFor(state: FarmState): ForageState | undefined {
   return state.extendedSystems?.forage;
 }
 
-/** Sale-block reason for a baled lot above the catalog severe-moisture band. */
+/**
+ * Sale-block reason for a baled lot above the catalog severe-moisture band.
+ * Hay-lot silo-heating refusal: a wet bale above 22% in warm holding refuses
+ * at sale instead of only downgrading, sharing the grain/oilseed predicate.
+ */
+export function haySiloHeatingRisk(
+  moisturePct: number | null | undefined,
+  holdingHours: number,
+): boolean {
+  if (typeof moisturePct !== 'number' || !Number.isFinite(moisturePct)) {
+    return false;
+  }
+  // Hay bales carry no temperature probe; the Night tick's warm-holding
+  // assumption (25 C) applies, and above-22% bales refuse instead of only
+  // downgrading. Shares the grain/oilseed predicate so notice and gate agree.
+  return (
+    moisturePct > WET_BALING_SEVERE_MOISTURE_PCT &&
+    siloHeatingRisk(moisturePct, 25, holdingHours)
+  );
+}
+
 export function forageLotSaleBlockReason(
   state: FarmState,
   inventoryLotId: string,
@@ -267,9 +292,17 @@ export function forageLotSaleBlockReason(
     (item) => item.inventoryLotId === inventoryLotId,
   );
   if (lot === undefined) return null;
+  const holdingHours =
+    Math.max(
+      0,
+      (state.clock.yearIndex - lot.harvestedYearIndex) * 365 +
+        state.clock.day -
+        lot.harvestedDay,
+    ) * 24;
   if (
     lot.unsaleable === true ||
-    lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT
+    lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT ||
+    haySiloHeatingRisk(lot.moisturePct, holdingHours)
   ) {
     return 'WET_BALING_COMBUSTION_RISK';
   }
@@ -775,16 +808,27 @@ function baleForage(
   // the overlay's 0..1 band); no extra row, cash move or NAV change is made.
   const hayGrade =
     windrow.cropId === 'alfalfa' && field.cropStand !== undefined
-      ? harvestQualityOverlay({
-          cropId: 'alfalfa',
-          stand: field.cropStand,
-          field,
-          daysDelayed,
-          yearIndex: clock.yearIndex,
-          day: clock.day,
-          harvestMoisturePct: windrow.moisturePct,
-          rainDamagePct: Math.min(1, windrow.rainHits * 0.5),
-        }).grade
+      ? applyBaleGradeCap(
+          harvestQualityOverlay({
+            cropId: 'alfalfa',
+            stand: field.cropStand,
+            field,
+            daysDelayed,
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+            harvestMoisturePct: windrow.moisturePct,
+            rainDamagePct: Math.min(1, windrow.rainHits * 0.5),
+          }).grade,
+          baleMustinessGradeCap(
+            windrow.moisturePct,
+            Math.max(
+              0,
+              clock.yearIndex * 365 +
+                clock.day -
+                (windrow.cutYearIndex * 365 + windrow.cutDay),
+            ),
+          ),
+        )
       : null;
   const lot: ForageLotRecord = {
     id: canonicalForageLotId(inventoryLotId),

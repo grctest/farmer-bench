@@ -62,6 +62,8 @@ export interface PromptWindow {
   /** How many of the dropped alerts were critical/high severity. */
   readonly criticalAlertsDropped?: number;
   readonly droppedCriticalAlertIds?: readonly string[];
+  /** Ids of dropped alerts that carried a containment deadline. */
+  readonly droppedDeadlineAlertIds?: readonly string[];
   /** True when the prompt was cut to the usable floor with an explicit marker. */
   readonly truncated?: boolean;
   readonly observability?: ObservabilityLevel;
@@ -178,7 +180,13 @@ const MAX_PROMPT_TOOL_NAMES = 200;
 /** Maximum alerts retained in the prompt after severity ranking. */
 const MAX_PROMPT_ALERTS = 25;
 
+/** Extra deadline-bearing alerts retained past the ranked cap (floor). */
+const MAX_PROMPT_DEADLINE_ALERT_FLOOR = 8;
+
 const MAX_DROPPED_CRITICAL_ALERT_IDS = 8;
+
+/** Cap on dropped deadline-bearing alert ids carried on the window record. */
+const MAX_DROPPED_DEADLINE_ALERT_IDS = 8;
 
 const TRUNCATION_MARKER =
   '[PROMPT TRUNCATED: context window exceeded; critical alerts and nearest deadlines retained below]';
@@ -307,7 +315,33 @@ function truncatePromptToFloor(
   prompt: string,
   budget: number,
   observation: Observation,
+  dropped: readonly AlertObservation[] = [],
 ): string | null {
+  const droppedWarnings = dropped
+    .filter((alert) => !isCriticalAlert(alert))
+    .slice(0, 8)
+    .map((alert) => ({
+      id: alert.id,
+      severity: alert.severity,
+      message: alert.message,
+      ...(alert.enablingTool === undefined
+        ? {}
+        : { enablingTool: alert.enablingTool }),
+      ...(alert.deadlineDay === undefined
+        ? {}
+        : { deadlineDay: alert.deadlineDay }),
+      ...(alert.data === undefined ? {} : { data: alert.data }),
+    }));
+  const nearestDeadlines = [...dropped]
+    .filter((alert) => alert.deadlineDay !== undefined)
+    .sort(
+      (left, right) => (left.deadlineDay ?? 0) - (right.deadlineDay ?? 0),
+    )
+    .slice(0, 8)
+    .map((alert) => ({
+      id: alert.id,
+      deadlineDay: alert.deadlineDay ?? null,
+    }));
   const critical = JSON.stringify({
     truncated: true,
     criticalAlerts: observation.alerts
@@ -329,6 +363,8 @@ function truncatePromptToFloor(
         ? {}
         : { enablingTool: deadline.enablingTool }),
     })),
+    ...(droppedWarnings.length === 0 ? {} : { droppedWarnings }),
+    ...(nearestDeadlines.length === 0 ? {} : { nearestDeadlines }),
   });
   const needed = critical.length + TRUNCATION_MARKER.length + 3;
   if (!Number.isFinite(budget) || budget <= needed) return null;
@@ -479,6 +515,8 @@ export function buildDayPrompt(
   let alertsDropped = alertRanking.duplicates;
   let criticalAlertsDropped = 0;
   const droppedCriticalAlertIds: string[] = [];
+  const droppedDeadlineAlertIds: string[] = [];
+  const droppedAlertSlice: AlertObservation[] = [];
   type TrimStep = {
     readonly name: string;
     readonly apply: (value: Observation) => Observation | null;
@@ -495,8 +533,27 @@ export function buildDayPrompt(
       name: 'alerts',
       apply: (value) => {
         if (value.alerts.length <= MAX_PROMPT_ALERTS) return null;
-        const dropped = value.alerts.slice(MAX_PROMPT_ALERTS);
+        const kept = value.alerts.slice(0, MAX_PROMPT_ALERTS);
+        const keptIds = new Set(kept.map((alert) => alert.id));
+        // Deadline floor: deadline-bearing warnings stay visible past the
+        // ranked cap so truncation cannot drop the due dates the overflow
+        // marker must preserve.
+        const extra = value.alerts
+          .slice(MAX_PROMPT_ALERTS)
+          .filter(
+            (alert) =>
+              alert.deadlineDay !== undefined && !keptIds.has(alert.id),
+          )
+          .slice(0, MAX_PROMPT_DEADLINE_ALERT_FLOOR);
+        for (const alert of extra) keptIds.add(alert.id);
+        const retained = [...kept, ...extra];
+        const dropped = value.alerts.filter(
+          (alert) => !keptIds.has(alert.id),
+        );
         const droppedCritical = dropped.filter(isCriticalAlert);
+        const droppedDeadline = dropped.filter(
+          (alert) => alert.deadlineDay !== undefined,
+        );
         alertsDropped += dropped.length;
         criticalAlertsDropped += droppedCritical.length;
         droppedCriticalAlertIds.push(
@@ -504,7 +561,13 @@ export function buildDayPrompt(
             .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
             .map((alert) => alert.id),
         );
-        return { ...value, alerts: value.alerts.slice(0, MAX_PROMPT_ALERTS) };
+        droppedDeadlineAlertIds.push(
+          ...droppedDeadline
+            .slice(0, MAX_DROPPED_DEADLINE_ALERT_IDS)
+            .map((alert) => alert.id),
+        );
+        droppedAlertSlice.push(...dropped);
+        return { ...value, alerts: retained };
       },
     },
     {
@@ -648,6 +711,7 @@ export function buildDayPrompt(
       rendered.prompt,
       Math.max(maxPromptChars, floor),
       observationForPrompt,
+      droppedAlertSlice,
     );
     if (cut !== null) {
       rendered = { ...rendered, prompt: cut };
@@ -670,6 +734,9 @@ export function buildDayPrompt(
       ...(droppedCriticalAlertIds.length === 0
         ? {}
         : { droppedCriticalAlertIds: [...droppedCriticalAlertIds] }),
+      ...(droppedDeadlineAlertIds.length === 0
+        ? {}
+        : { droppedDeadlineAlertIds: [...droppedDeadlineAlertIds] }),
       ...(truncated ? { truncated: true } : {}),
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),

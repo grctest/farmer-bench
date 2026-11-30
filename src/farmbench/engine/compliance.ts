@@ -734,7 +734,10 @@ export type ViolationKind =
   | 'welfare'
   | 'community_complaint'
   | 'avian_evasion'
-  | 'spray_stop_breach';
+  | 'spray_stop_breach'
+  | 'loader_overload'
+  | 'loader_tip'
+  | 'utility_strike';
 
 /** Provisional inspection fine (cents) by violation kind. */
 export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
@@ -760,7 +763,35 @@ export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
   community_complaint: 5000,
   avian_evasion: 25000,
   spray_stop_breach: 6000,
+  loader_overload: 8000,
+  loader_tip: 15000,
+  utility_strike: 20000,
 };
+
+/** Priced liability (cents) attached to a loader incident at inspection. */
+export function loaderLiabilityCents(
+  kind: 'loader_overload' | 'loader_tip' | 'utility_strike',
+): number {
+  return INSPECTION_FINE_CENTS[kind];
+}
+
+/**
+ * Loader-violation writer. Purpose: the tip/rollover/utility-strike hazard
+ * roll records one violation for the inspection lottery; liability follows the
+ * published fine table. Owner: engine/compliance; Sync: thin wrapper over
+ * `recordViolation`, no new economics.
+ */
+export function recordLoaderViolation(
+  state: FarmState,
+  violation: {
+    readonly kind: 'loader_overload' | 'loader_tip' | 'utility_strike';
+    readonly fieldId?: string;
+    readonly yearIndex?: number;
+    readonly day?: number;
+  },
+): FarmState {
+  return recordViolation(state, violation);
+}
 
 /** Notice code the crop-spray settlement emits on a worked-through cutoff. */
 export const SPRAY_STOP_BREACH_NOTICE_CODE = 'SPRAY_STOP_BREACH';

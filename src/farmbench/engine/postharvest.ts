@@ -101,8 +101,13 @@ export function postharvestProduceGrade(
 ): string {
   const loss = lot.storageQuality?.storageLossPct ?? 0;
   if (!Number.isFinite(loss)) return lineGrade;
-  if (loss >= 0.25) return 'C';
-  if (loss >= 0.1) return 'B';
+  // Bruise stamped at harvest/handling is a grade ceiling alongside holding
+  // loss: B at 0.10, C at 0.25 (pumpkin A->B 0.10/B->C 0.25), so a bruised lot
+  // cannot grade above its handling truth at any outlet.
+  const bruise = Math.max(0, Math.min(1, (lot.bruisePct ?? 0) / 100));
+  const eff = Math.max(loss, bruise);
+  if (eff >= 0.25) return 'C';
+  if (eff >= 0.1) return 'B';
   return lineGrade;
 }
 
@@ -423,13 +428,6 @@ export function processHarvestLot(
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[index];
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (
-    state.inventory.some(
-      (entry) => (entry as GradedLotState).sourceLotId === lotId,
-    )
-  ) {
-    return { ok: false, code: 'DUPLICATE_BATCH' };
-  }
   if (!Number.isSafeInteger(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }

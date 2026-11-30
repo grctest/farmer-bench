@@ -217,11 +217,49 @@ export function applyCustomWorkStandingHit(
   );
 }
 
+/**
+ * Funds marker key for one settled custom-work completion per work-evidence id.
+ * Purpose: a retried or replayed completion posts standing exactly once; the
+ * marker is persisted before the reputation posting so a second call with the
+ * same evidence id is a no-op. Owner: finance engine. Sync: callers key the
+ * posting on the completed work-order evidence id (order + machine), never a
+ * caller-supplied label.
+ */
+export function customWorkCompletionKey(evidenceId: string): string {
+  if (evidenceId.length === 0) {
+    throw new RangeError('custom-work evidence id must not be empty');
+  }
+  return `custom_work_settled:${evidenceId}`;
+}
+
+/** True when the given work-evidence id already settled custom work. */
+export function isCustomWorkSettled(
+  state: FarmState,
+  evidenceId: string,
+): boolean {
+  return (
+    (state.programsState?.funds?.[customWorkCompletionKey(evidenceId)] ?? 0) > 0
+  );
+}
+
 /** Records timely custom work as a sale so standing feeds price multipliers. */
 export function recordCustomWorkSale(
   state: FarmState,
   revenueCents: number,
+  evidenceId?: string,
 ): FarmState {
+  if (evidenceId !== undefined && evidenceId.length > 0) {
+    if (isCustomWorkSettled(state, evidenceId)) return state;
+    const funds = state.programsState?.funds ?? {};
+    const marked: FarmState = {
+      ...state,
+      programsState: {
+        applications: state.programsState?.applications ?? [],
+        funds: { ...funds, [customWorkCompletionKey(evidenceId)]: 1 },
+      },
+    };
+    return recordSaleReputation(marked, COUNTERPARTY.contractor, revenueCents);
+  }
   return recordSaleReputation(state, COUNTERPARTY.contractor, revenueCents);
 }
 

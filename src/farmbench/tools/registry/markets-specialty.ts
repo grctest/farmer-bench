@@ -1329,6 +1329,23 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           basePriceCentsPerUnit: marketPriceCents,
           grade,
           marketPriceCentsPerUnit: marketPriceCents,
+          cropId: lot.productId,
+          lotId: lot.id,
+          // Lot-carried dock truth flows into the settlement choke point so
+          // DON, germination, bruise and severe-moisture dock at this outlet
+          // exactly as at every other settledLotPriceCents outlet.
+          ...(typeof lot.donRiskPct === 'number'
+            ? { donRiskPct: lot.donRiskPct }
+            : {}),
+          ...(typeof lot.germinationPct === 'number'
+            ? { germinationPct: lot.germinationPct }
+            : {}),
+          ...(typeof lot.bruisePct === 'number'
+            ? { bruisePct: lot.bruisePct }
+            : {}),
+          ...(typeof lot.moisturePct === 'number'
+            ? { moisturePct: lot.moisturePct }
+            : {}),
         });
         const price = settledPricing.priceCentsPerUnit;
         const ignoredArgs: string[] = [

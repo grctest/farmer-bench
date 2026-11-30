@@ -1825,6 +1825,73 @@ export function resistanceFactorAfterSpray(
   return Math.round(Math.max(0, Math.min(1, next)) * 1000) / 1000;
 }
 
+/**
+ * Bounded per-pass accrual added by one completed same-mode spray.
+ * Purpose: the accrual rate the audit found missing — every same-mode pass
+ * stamps a small heritable increment even at full rate, so rotation (not
+ * just dose discipline) is what holds resistance down. Provisional
+ * (estimate/low) until multi-season efficacy trials calibrate it.
+ */
+export const RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS = 0.06;
+
+/**
+ * Resistance stamp after one completed same-mode pass: the existing
+ * selection math plus the bounded accrual, clamped 0..1. Rotated modes
+ * start from their own stamp, so alternation still walks the treadmill back.
+ */
+export function resistanceStampAfterPass(
+  current: number,
+  sameModeStreak: number,
+): number {
+  if (!Number.isFinite(current) || current < 0 || current > 1) {
+    throw new RangeError('resistance factor must be between 0 and 1');
+  }
+  if (!Number.isSafeInteger(sameModeStreak) || sameModeStreak < 0) {
+    throw new RangeError('same-mode streak must be a non-negative integer');
+  }
+  const next =
+    current +
+    RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS +
+    (sameModeStreak >= RESISTANCE_SAME_MODE_TRIP
+      ? 0.1 * (sameModeStreak - RESISTANCE_SAME_MODE_TRIP + 1)
+      : 0);
+  return Math.round(Math.max(0, Math.min(1, next)) * 1000) / 1000;
+}
+
+/**
+ * Share of a source field's peak resistance carried to another field by one
+ * shared-equipment pass. Purpose: the carrier topology — an uncleaned
+ * sprayer/implement finishing a resistant field then working a clean
+ * neighbour moves seed and survivors on steel. Provisional (estimate/low).
+ */
+export const CROSS_FIELD_RESISTANCE_CARRIER_SHARE = 0.2;
+
+/** Cap on carried resistance per carrier event (provisional, estimate/low). */
+export const CROSS_FIELD_RESISTANCE_CARRY_CAP = 0.3;
+
+/**
+ * Bounded cross-field resistance spread via the shared-equipment carrier.
+ * Returns the uplift a receiving field inherits from the source peak when
+ * the same machine worked both fields without an intervening cleanout: a
+ * share of the source peak, capped, never negative. Clean equipment
+ * (carrier false) carries nothing; adjacency alone without the carrier
+ * moves nothing, so the topology is equipment-first, not distance-first.
+ */
+export function crossFieldResistanceUplift(
+  sourcePeakResistance: number,
+  sharedEquipmentWithoutCleanout: boolean,
+): number {
+  if (sharedEquipmentWithoutCleanout !== true) return 0;
+  const source = Number.isFinite(sourcePeakResistance)
+    ? Math.max(0, Math.min(1, sourcePeakResistance))
+    : 0;
+  if (source <= 0) return 0;
+  const carried = source * CROSS_FIELD_RESISTANCE_CARRIER_SHARE;
+  return (
+    Math.round(Math.max(0, Math.min(CROSS_FIELD_RESISTANCE_CARRY_CAP, carried)) * 1000) / 1000
+  );
+}
+
 /** Scouting-visible pressure after resistance builds on a field. */
 export function scoutingVisibleResistance(
   basePressure: number,
@@ -1895,4 +1962,149 @@ export function rootAwareSaleRedirect(
   unit: string,
 ): readonly string[] | null {
   return isRootWeightLot(productId, unit) ? ['sell_spot'] : null;
+}
+
+declare module './scheduler/work-orders.ts' {
+  interface WorkOrderState {
+    readonly actualLoadT?: number;
+  }
+  interface CreateWorkOrderInput {
+    readonly actualLoadT?: number;
+  }
+}
+
+/* ---------------- loader construct suitability + overload ------------------ */
+
+/** Construct sub-tasks priced per attachment (grade/dig/lift/carry). */
+export const CONSTRUCT_SUB_TASKS = ['grade', 'dig', 'lift', 'carry'] as const;
+/** Named construct sub-task variant used across loader gates. */
+export type ConstructSubTask = (typeof CONSTRUCT_SUB_TASKS)[number];
+/** Refusal code when the bound attachment cannot perform the sub-task. */
+export const WRONG_ATTACHMENT_CODE = 'WRONG_ATTACHMENT';
+/** Refusal code when the booked load exceeds the attachment rating. */
+export const LOADER_OVERLOAD_CODE = 'LOADER_OVERLOAD';
+
+/**
+ * Per-attachment suitability table for `construct` sub-tasks. Purpose: a blade
+ * grades, a bucket digs/lifts/carries and forks lift/carry — no silent
+ * substitution. Owner: application constraints; Sync: ids match
+ * catalog equipment.json loader attachments; the catalog row stays authoritative.
+ */
+export const ATTACHMENT_CONSTRUCT_SUITABILITY: Readonly<
+  Record<string, readonly ConstructSubTask[]>
+> = {
+  skid_loader_bucket: ['dig', 'lift', 'carry'],
+  skid_loader_blade: ['grade'],
+  skid_loader_forks: ['lift', 'carry'],
+  skid_loader: ['grade', 'dig', 'lift', 'carry'],
+};
+
+/** Loader construct gate outcome (suitability + overload in one read). */
+export interface ConstructAttachmentGate {
+  readonly allowed: boolean;
+  readonly code?: typeof WRONG_ATTACHMENT_CODE | typeof LOADER_OVERLOAD_CODE;
+  readonly detail?: string;
+  readonly misuseHoursUpliftPct?: number;
+  readonly overloadRatio?: number;
+}
+
+/** Hours uplift priced when a capable-but-wrong attachment is worked anyway. */
+export const CONSTRUCT_MISUSE_HOURS_UPLIFT_PCT = 0.25;
+
+/**
+ * Suitability + overload gate for one `construct` sub-task. Purpose: refusal
+ * (`WRONG_ATTACHMENT`) when the attachment cannot do the sub-task, overload
+ * uplift otherwise; misuse hours apply only when the caller accepts the risk
+ * via override. Owner: application constraints; Sync: pure, explicit clamps,
+ * loads in short tons-equivalent tonnes.
+ */
+export function constructAttachmentGate(input: {
+  readonly attachmentId: string;
+  readonly subTask: ConstructSubTask;
+  readonly actualLoadT?: number;
+  readonly ratedLoadT?: number;
+  readonly misuseOverride?: boolean;
+}): ConstructAttachmentGate {
+  const suitable = ATTACHMENT_CONSTRUCT_SUITABILITY[input.attachmentId];
+  if (suitable !== undefined && !suitable.includes(input.subTask)) {
+    if (input.misuseOverride !== true) {
+      return {
+        allowed: false,
+        code: WRONG_ATTACHMENT_CODE,
+        detail: `${input.attachmentId} cannot ${input.subTask}; suitable: ${suitable.join('/')}`,
+      };
+    }
+    return {
+      allowed: true,
+      misuseHoursUpliftPct: CONSTRUCT_MISUSE_HOURS_UPLIFT_PCT,
+      detail: `${input.attachmentId} misused for ${input.subTask} at +25% hours`,
+    };
+  }
+  const actual = input.actualLoadT ?? 0;
+  const rated = input.ratedLoadT ?? 0;
+  if (rated > 0 && actual > rated) {
+    const overloadRatio =
+      Math.round((actual / rated - 1) * 10_000) / 10_000;
+    return {
+      allowed: false,
+      code: LOADER_OVERLOAD_CODE,
+      detail: `load ${actual}T exceeds rated ${rated}T`,
+      overloadRatio: Math.max(0, Math.min(2, overloadRatio)),
+    };
+  }
+  return { allowed: true };
+}
+
+/**
+ * Wear uplift share from overload. Purpose: overloaded lifts grind the
+ * machine; the settlement multiplies base wear by (1 + uplift). Owner:
+ * application constraints; Sync: bounded 0..1, explicit clamp.
+ */
+export function loaderOverloadWearUpliftPct(
+  actualLoadT: number | undefined,
+  ratedLoadT: number | undefined,
+): number {
+  if (
+    actualLoadT === undefined ||
+    ratedLoadT === undefined ||
+    !Number.isFinite(actualLoadT) ||
+    !Number.isFinite(ratedLoadT) ||
+    ratedLoadT <= 0
+  ) {
+    return 0;
+  }
+  const uplift = Math.max(0, actualLoadT / ratedLoadT - 1);
+  return Math.round(Math.max(0, Math.min(1, uplift)) * 10_000) / 10_000;
+}
+
+/** Seeded tip/rollover/utility-strike hazard probability for one loader job. */
+export function loaderTipHazardPct(input: {
+  readonly overloadRatio: number;
+  readonly trained: boolean;
+  readonly machineCondition: number;
+}): number {
+  const overload = Math.max(
+    0,
+    Math.min(2, Number.isFinite(input.overloadRatio) ? input.overloadRatio : 0),
+  );
+  const condition = Math.max(
+    0,
+    Math.min(100, Number.isFinite(input.machineCondition) ? input.machineCondition : 70),
+  );
+  const base = 0.02 + overload * 0.15 + ((100 - condition) / 100) * 0.05;
+  const trained = input.trained ? base * 0.5 : base;
+  return Math.round(Math.max(0, Math.min(1, trained)) * 10_000) / 10_000;
+}
+
+/** True when a seeded hazard draw fires the tip/rollover/utility-strike path. */
+export function loaderHazardFires(hazardPct: number, drawU: number): boolean {
+  if (
+    !Number.isFinite(hazardPct) ||
+    !Number.isFinite(drawU) ||
+    drawU < 0 ||
+    drawU >= 1
+  ) {
+    throw new RangeError('hazard probability and draw must be in [0,1)');
+  }
+  return drawU < Math.max(0, Math.min(1, hazardPct));
 }

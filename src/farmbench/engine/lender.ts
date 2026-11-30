@@ -764,6 +764,25 @@ export function lienSaleGuard(
   return { ...check, enablingTool: 'pay_off_lien' };
 }
 
+/**
+ * Fish-lien sale guard: derives lien collateral from the lots actually sold
+ * instead of a caller-supplied lot id. Every `fish` lot in inventory is
+ * checked for a pledge without a release; the caller's lotId is ignored so a
+ * pledged lot cannot be laundered through an unpledged id. The generic
+ * `lienSaleGuard` above is unchanged for grain/equipment outlets.
+ */
+export function fishLienSaleGuard(
+  applications: readonly string[],
+  lots: readonly { readonly id: string; readonly productId: string }[],
+): PledgedSaleCheck {
+  for (const lot of lots) {
+    if (lot.productId !== 'fish') continue;
+    const check = lienSaleGuard(applications, lot.id);
+    if (!check.allowed) return check;
+  }
+  return { allowed: true };
+}
+
 /** Result of a sale of pledged collateral. */
 export interface PledgedSaleCheck {
   readonly allowed: boolean;

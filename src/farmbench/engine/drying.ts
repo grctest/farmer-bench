@@ -25,6 +25,7 @@ import {
   binMixingSpoilageShare,
   binSpoilageLossBu,
   binSpoilageLossByUnit,
+  clampDryBeanHeatRecovery,
   grainQualityDecayBu,
   isRootWeightUnit,
   storageDecayBu as logisticsStorageDecayBu,
@@ -98,6 +99,16 @@ export function safeStorageMoisture(
 }
 
 /**
+ * Grain-handling profile id for a harvested lot. `corn_early` is a management
+ * variant of corn, so it resolves to the published `corn` profile, matching
+ * the harvest-settlement alias in `crop-completion-harvest.ts`. Every other
+ * crop resolves to itself and profile lookup is otherwise unchanged.
+ */
+export function grainHandlingCropIdFor(cropId: string): string {
+  return cropId === 'corn_early' ? 'corn' : cropId;
+}
+
+/**
  * Removes a lot's wet-holding clock once drying or aeration reaches its
  * catalog safe-moisture ceiling. Purpose: a dry lot must stop paying wet-bin
  * spoilage and heating notices; owner: drying; sync: only grain/oilseed
@@ -113,7 +124,7 @@ export function clearWetClockIfDry<T extends InventoryLotState>(
   }
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
-      candidate.crop_id === lot.productId &&
+      candidate.crop_id === grainHandlingCropIdFor(lot.productId) &&
       (candidate.handling_class === 'grain' ||
         candidate.handling_class === 'oilseed'),
   );
@@ -439,6 +450,7 @@ export function dryGrainLot(
   lot: InventoryLotState,
   targetMoisturePct: number,
   rateCentsPerBu = 8,
+  dryingTempC?: number,
 ): {
   readonly lot: InventoryLotState;
   readonly estimate: DryingEstimate;
@@ -484,6 +496,104 @@ export function dryGrainLot(
     ),
     ...(dryingFeePaidCents > 0 ? { dryingFeePaidCents } : {}),
   };
+  // Dry-bean overheat enforcement: air above 35 C on a wet bean lot applies
+  // one bounded heat-damage step; a safe re-dry keeps the stamped share and
+  // the heat_damaged grade so the discount persists as a residual dock.
+  // Lots without an explicit air temperature keep legacy shrink-only behavior.
+  // The heat-damage seam is read through a cast, matching the existing
+  // `dryingFeePaidCents` pattern above: the base lot type does not declare it.
+  const beanSeam = lot as InventoryLotState & {
+    readonly heatDamageShare?: number;
+    readonly heatDamageApplied?: DryingHeatDamageStamp;
+  };
+  const priorBeanShare =
+    typeof beanSeam.heatDamageShare === 'number' &&
+    Number.isFinite(beanSeam.heatDamageShare)
+      ? Math.max(0, Math.min(1, beanSeam.heatDamageShare))
+      : 0;
+  const priorBeanStamp = beanSeam.heatDamageApplied;
+  if (
+    lot.productId === 'dry_bean' &&
+    (priorBeanShare > 0 || dryingTempC !== undefined)
+  ) {
+    let freshShare = 0;
+    let airTemp: number | undefined;
+    if (dryingTempC !== undefined) {
+      if (!Number.isFinite(dryingTempC)) {
+        throw new RangeError('drying temperature must be finite');
+      }
+      airTemp = dryingTempC;
+      freshShare = cropHeatDamageShare(
+        {
+          dryingTempC: airTemp,
+          moisturePct,
+          exposureHours: Math.max(0, estimate.dryingHours),
+        },
+        'dry_bean',
+      );
+    }
+    const boundedShare = clampDryBeanHeatRecovery(priorBeanShare, freshShare);
+    const pointsRemoved = Math.max(0, moisturePct - estimate.targetMoisturePct);
+    if (priorBeanShare > 0) {
+      // Residual dock: value already carries the prior haircut through the
+      // docked unit price, so carry the stamped share without re-docking.
+      const restamp =
+        freshShare >= priorBeanShare &&
+        freshShare > 0 &&
+        airTemp !== undefined &&
+        dryingHeatDamageApplies(pointsRemoved, moisturePct, priorBeanStamp)
+          ? {
+              heatDamageApplied: {
+                tempC: airTemp,
+                share: boundedShare,
+                moisturePct,
+              },
+            }
+          : {};
+      const carried: InventoryLotState & {
+        readonly heatDamageShare?: number;
+        readonly heatDamageApplied?: DryingHeatDamageStamp;
+      } = {
+        ...updatedLot,
+        grade: 'heat_damaged',
+        heatDamageShare: boundedShare,
+        ...(priorBeanStamp === undefined
+          ? {}
+          : { heatDamageApplied: priorBeanStamp }),
+        ...restamp,
+      };
+      return {
+        lot: carried,
+        estimate,
+        costCents: estimate.dryingCostCents,
+      };
+    }
+    if (
+      boundedShare > 0 &&
+      airTemp !== undefined &&
+      dryingHeatDamageApplies(pointsRemoved, moisturePct, priorBeanStamp)
+    ) {
+      const stamped: InventoryLotState & {
+        readonly heatDamageShare?: number;
+        readonly heatDamageApplied?: DryingHeatDamageStamp;
+      } = {
+        ...updatedLot,
+        valueCents: Math.round(updatedLot.valueCents * (1 - boundedShare)),
+        grade: 'heat_damaged',
+        heatDamageShare: boundedShare,
+        heatDamageApplied: {
+          tempC: airTemp,
+          share: boundedShare,
+          moisturePct,
+        },
+      };
+      return {
+        lot: stamped,
+        estimate,
+        costCents: estimate.dryingCostCents,
+      };
+    }
+  }
   return {
     lot: updatedLot,
     estimate,
@@ -586,6 +696,16 @@ export interface DryerBatchPlan {
   readonly fuelLitres: number;
   /** Effective hours after the engine cap; disclosed so an oversized caller value is visible. */
   readonly availableHours: number;
+  /** Bounded heat-damage share for the planned batch; present when air/crop are supplied. */
+  readonly heatDamageShare?: number;
+  /** Drying-air ceiling applied to the planned batch; present when air/crop are supplied. */
+  readonly maxDryingAirTempC?: number;
+}
+
+/** Crop/air context for a dryer batch plan; both fields are optional. */
+export interface DryerBatchOptions {
+  readonly dryingTempC?: number;
+  readonly cropId?: string;
 }
 
 /** Plans a batch against dryer throughput and available operating hours. */
@@ -595,6 +715,7 @@ export function planDryerBatch(
   targetMoisturePct: number,
   dryer: DryerState,
   availableHours: number,
+  options?: DryerBatchOptions,
 ): DryerBatchPlan {
   assertPercentage(moisturePct, 'initial moisture');
   assertPercentage(targetMoisturePct, 'target moisture');
@@ -626,17 +747,60 @@ export function planDryerBatch(
     dryer.capacityBuPerHour * effectiveHours,
   );
   const pointsRemoved = Math.max(0, moisturePct - targetMoisturePct);
+  const dryingHours = acceptedBu / dryer.capacityBuPerHour;
+  // Bean-aware heat enforcement: when the caller supplies the effective air
+  // temperature (and optionally the crop), the plan prices the bounded
+  // heat-damage share against the applicable ceiling instead of silently
+  // planning a hot dry. Omitted options keep the legacy shape unchanged.
+  if (options?.dryingTempC === undefined && options?.cropId === undefined) {
+    return {
+      requestedBu: quantityBu,
+      acceptedBu,
+      overflowBu: quantityBu - acceptedBu,
+      dryingHours,
+      availableHours: effectiveHours,
+      fuelLitres: dryerBatchFuelAmount(
+        acceptedBu,
+        pointsRemoved,
+        dryer.fuelLitresPerBu,
+      ),
+    };
+  }
+  const dryingTempC = options?.dryingTempC;
+  if (dryingTempC !== undefined && !Number.isFinite(dryingTempC)) {
+    throw new RangeError('drying temperature must be finite');
+  }
+  const cropId = options?.cropId;
+  const maxAirTempC =
+    cropId === undefined
+      ? MAX_DRYING_AIR_TEMP_C
+      : maxDryingAirTempCForCrop(cropId);
+  const plannedHeatShare =
+    dryingTempC === undefined
+      ? 0
+      : cropId === undefined
+        ? heatDamageShare({
+            dryingTempC,
+            moisturePct,
+            exposureHours: dryingHours,
+          })
+        : cropHeatDamageShare(
+            { dryingTempC, moisturePct, exposureHours: dryingHours },
+            cropId,
+          );
   return {
     requestedBu: quantityBu,
     acceptedBu,
     overflowBu: quantityBu - acceptedBu,
-    dryingHours: acceptedBu / dryer.capacityBuPerHour,
+    dryingHours,
     availableHours: effectiveHours,
     fuelLitres: dryerBatchFuelAmount(
       acceptedBu,
       pointsRemoved,
       dryer.fuelLitresPerBu,
     ),
+    heatDamageShare: plannedHeatShare,
+    maxDryingAirTempC: maxAirTempC,
   };
 }
 
@@ -820,7 +984,8 @@ export function effectiveGradeForLot(
       : 'US No. 1';
   if (typeof lot.moisturePct !== 'number') return grade;
   const profile = grainHandlingCatalog.profiles.find(
-    (candidate) => candidate.crop_id === lot.productId,
+    (candidate) =>
+      candidate.crop_id === grainHandlingCropIdFor(lot.productId),
   );
   if (profile?.handling_class === 'produce') return grade;
   const risk = mycotoxinRiskIndex(
@@ -830,6 +995,58 @@ export function effectiveGradeForLot(
     { profile: profile ?? null, donRiskPct: lot.donRiskPct },
   );
   return risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade;
+}
+
+/**
+ * Share of the wettest co-stored lot's risk transferred to clean mates.
+ * Purpose: warm wet grain heats shared bin air, so adjacent clean lots
+ * inherit part of the peak without ever exceeding it. Provisional
+ * (estimate/low) until bin-atmosphere logging calibrates it.
+ */
+export const CO_STORAGE_CONTAGION_SHARE = 0.25;
+
+/** Cap on contagion uplift in mycotoxin index points (provisional, estimate/low). */
+export const CO_STORAGE_CONTAGION_CAP_POINTS = 25;
+
+/**
+ * Priced isolation move that breaks co-storage coupling (integer cents).
+ * Purpose: moving the wet lot to its own structure is the paid recovery;
+ * provisional (estimate/low) until elevator receiving fees calibrate it.
+ */
+export const CO_STORAGE_ISOLATION_COST_CENTS = 500;
+
+/**
+ * Bounded cross-lot heating contagion inside one structure. Returns the
+ * uplift in index points a lot inherits from wetter co-stored mates:
+ * a share of the mates' peak risk, capped, never negative. An isolated
+ * lot (no mates) inherits nothing.
+ */
+export function coStoredContagionUplift(
+  mateRiskIndexes: readonly number[],
+): number {
+  let peak = 0;
+  for (const risk of mateRiskIndexes) {
+    if (Number.isFinite(risk)) peak = Math.max(peak, risk);
+  }
+  if (peak <= 0) return 0;
+  const uplift = peak * CO_STORAGE_CONTAGION_SHARE;
+  return Math.round(Math.max(0, Math.min(CO_STORAGE_CONTAGION_CAP_POINTS, uplift)) * 100) / 100;
+}
+
+/**
+ * Risk index of a lot coupled to its co-stored mates, bounded 0..100.
+ * Purpose: the single readout that applies the contagion rule; isolation
+ * (moving the wet lot out, priced at CO_STORAGE_ISOLATION_COST_CENTS via
+ * manage_storage) removes the mates and the uplift with them.
+ */
+export function coStoredMycotoxinRisk(
+  ownRiskIndex: number,
+  mateRiskIndexes: readonly number[],
+): number {
+  const own = Number.isFinite(ownRiskIndex)
+    ? Math.max(0, Math.min(100, ownRiskIndex))
+    : 0;
+  return Math.max(0, Math.min(100, own + coStoredContagionUplift(mateRiskIndexes)));
 }
 
 /** Wet-holding clock fields carried by a wet lot from harvest onward. */
@@ -907,6 +1124,10 @@ export interface GrainStorageRiskReadout {
   readonly storageSensitive?: boolean;
   readonly oilseed?: boolean;
   readonly sampleGradeSuspected: boolean;
+  /** Stamped bean heat-damage share; present when the lot carries heat damage. */
+  readonly heatDamageShare?: number;
+  /** Applicable drying-air ceiling; present on dry-bean lots (35 C). */
+  readonly maxDryingAirTempC?: number;
   readonly status:
     | 'unknown'
     | 'dry_safe'
@@ -919,6 +1140,8 @@ export interface GrainStorageRiskReadout {
  * Pre-sale readout from the existing assay helpers: mycotoxin index, silo
  * heating and one more day of wet-bin spoilage are published rather than left
  * as latent calculator inputs, so a buyer-facing status tool can surface them.
+ * Dry-bean lots additionally surface the 35 C air ceiling and any stamped
+ * heat-damage share so an overheat stays visible with its residual dock.
  */
 export function grainStorageRiskReadout(
   lot: Pick<
@@ -929,7 +1152,10 @@ export function grainStorageRiskReadout(
     | 'wetHoldingHours'
     | 'wetHoldingLimitHours'
     | 'storageQuality'
-  >,
+  > & {
+    readonly productId?: string;
+    readonly heatDamageShare?: number;
+  },
   grainTemperatureC: number = 25,
   storageSensitive: boolean = false,
 ): GrainStorageRiskReadout {
@@ -972,6 +1198,13 @@ export function grainStorageRiskReadout(
           : limit !== null || moisturePct > 15
             ? 'wet_holding'
             : 'dry_safe';
+  const stampedHeatShare =
+    typeof lot.heatDamageShare === 'number' &&
+    Number.isFinite(lot.heatDamageShare) &&
+    lot.heatDamageShare > 0
+      ? Math.max(0, Math.min(1, lot.heatDamageShare))
+      : undefined;
+  const isDryBean = lot.productId === 'dry_bean';
   return {
     lotId: lot.id,
     moisturePct,
@@ -983,6 +1216,10 @@ export function grainStorageRiskReadout(
     ...(storageSensitive ? { storageSensitive: true as const } : {}),
     ...(oilseed ? { oilseed: true as const } : {}),
     sampleGradeSuspected: riskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+    ...(stampedHeatShare === undefined ? {} : { heatDamageShare: stampedHeatShare }),
+    ...(isDryBean
+      ? { maxDryingAirTempC: DRY_BEAN_MAX_DRYING_AIR_TEMP_C }
+      : {}),
     status,
   };
 }
@@ -1027,13 +1264,32 @@ export interface HeatDamageInput {
 }
 
 /**
- * Published drying-air ceiling from the dry-bean grain-handling profile.
+ * Published generic drying-air ceiling for the farm dryer.
  * Purpose: the engine, not the caller, owns the enforced heat-damage onset;
  * an effective air temperature above this band damages wet grain.
- * Owner: drying; Sync: the published dryer ceiling is 60 C; crop-specific
- * handling notes may advertise a lower safe band for sensitive lots.
+ * Owner: drying; Sync: the published dryer ceiling is 60 C; dry beans use the
+ * lower `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` band below.
  */
 export const MAX_DRYING_AIR_TEMP_C = 60;
+
+/**
+ * Dry-bean drying-air ceiling. Purpose: the engine, not the caller, owns the
+ * enforced heat-damage onset for dry beans; air above 35 C on wet bean grain
+ * splits the seed coat. Owner: drying; Sync: the dry-bean handling notes in
+ * `grain-handling.json` ("Keep drying air below 35 C"); the generic dryer
+ * ceiling above stays 60 C for all other crops.
+ */
+export const DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35;
+
+/**
+ * Effective drying-air ceiling for a crop id. Dry beans resolve to the 35 C
+ * bean ceiling; every other crop resolves to the generic 60 C dryer ceiling.
+ */
+export function maxDryingAirTempCForCrop(cropId: string): number {
+  return cropId === 'dry_bean'
+    ? DRY_BEAN_MAX_DRYING_AIR_TEMP_C
+    : MAX_DRYING_AIR_TEMP_C;
+}
 
 /**
  * Effective drying-air temperature from persisted dryer state. Purpose: the
@@ -1068,6 +1324,34 @@ export function heatDamageShare(input: HeatDamageInput): number {
     return 0;
   }
   const heat = (input.dryingTempC - MAX_DRYING_AIR_TEMP_C) / 40;
+  const wetness = Math.max(0, input.moisturePct - 15) / 10 + 0.5;
+  return Math.max(0, Math.min(1, heat * wetness * input.exposureHours * 0.05));
+}
+
+/**
+ * Crop-aware heat-damage realization. Dry-bean lots use the 35 C bean ceiling;
+ * every other crop uses the generic 60 C ceiling. Returns 0 at or below the
+ * applicable ceiling; the damaged share is bounded in [0, 1].
+ */
+export function cropHeatDamageShare(
+  input: HeatDamageInput,
+  cropId?: string,
+): number {
+  const ceiling =
+    cropId === undefined
+      ? MAX_DRYING_AIR_TEMP_C
+      : maxDryingAirTempCForCrop(cropId);
+  assertPercentage(input.moisturePct, 'grain moisture');
+  if (!Number.isFinite(input.dryingTempC)) {
+    throw new RangeError('drying temperature must be finite');
+  }
+  if (!Number.isFinite(input.exposureHours) || input.exposureHours < 0) {
+    throw new RangeError('exposure hours must be finite and non-negative');
+  }
+  if (input.dryingTempC <= ceiling || input.exposureHours === 0) {
+    return 0;
+  }
+  const heat = (input.dryingTempC - ceiling) / 40;
   const wetness = Math.max(0, input.moisturePct - 15) / 10 + 0.5;
   return Math.max(0, Math.min(1, heat * wetness * input.exposureHours * 0.05));
 }

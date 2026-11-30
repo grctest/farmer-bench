@@ -13,10 +13,10 @@ import { eventMagnitude } from './events-breadth.ts';
 import {
   apiarySaleBlocked,
   finishedGoodSaleBlock,
-  lotConsumptionBlock,
   matchingWithdrawalActive,
-  residueTestRequired,
+  sharedOutletLotBlock,
 } from './food-safety.ts';
+import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import { adjustReputation } from './reputation.ts';
 import type {
   DonationRecord,
@@ -274,14 +274,34 @@ export function resolveDonationLot(
   if (lotId !== undefined && lotId.length > 0) {
     return state.inventory.find((lot) => lot.id === lotId);
   }
-  return state.inventory.find((lot) => lot.productId === productId);
+  // The product fallback prefers the first lot that already passes the
+  // shared donation gate, so a gift resolves sound inventory instead of a
+  // held lot. An explicit id still resolves verbatim so the gift-time gate
+  // reports its specific block. No seed here, so only persisted residue
+  // outcomes gate the fallback; parity with the gift-time
+  // `sharedOutletLotBlock` donation check.
+  const matches = state.inventory.filter(
+    (lot) => lot.productId === productId,
+  );
+  return (
+    matches.find(
+      (lot) => sharedOutletLotBlock(lot, state.clock, 'donation') === null,
+    ) ?? matches[0]
+  );
 }
 
 /**
  * Opens or resets the daily food-bank intake window.
- * Purpose: a Night pass restores the published cap so the next crop day gets a
- * fresh allowance. Owner: engine/community. Sync: cap comes from the published
- * state constant; a previously persisted neutralizer and receipts are kept.
+ * Purpose: a Night pass restores the published cap so the next crop day
+ * gets a fresh allowance. The reset restores ONLY the daily window
+ * (`dailyCapUnits`, `remainingUnits`, reset stamps): transfer-id history
+ * (`donations`) and the donated-standing neutralizer survive, and lot hold
+ * stamps (inventory `lotHoldUntilTick`, owned by the food-safety seam) are
+ * never touched here. Gifts re-check the shared gate at resolution
+ * (`resolveDonationLot`) and at gift time, so a reset can never launder a
+ * held lot. Owner: engine/community. Sync: cap comes from the published
+ * state constant; `assertFoodBankIntake` still bounds receipts and pins
+ * `dailyCapUnits` to the cap.
  */
 export function resetFoodBankIntake(
   state: FarmState,
@@ -356,12 +376,21 @@ export function neighbourSaleBlock(
   // Finished dairy/livestock goods use the same authoritative withdrawal and
   // traceability gate as every other finished-good outlet. Raw animal products
   // stay sellable and are priced by the seeded residue test instead.
-  if (!productId.startsWith('processed_')) {
-    if (lot === undefined) return null;
-    return lotConsumptionBlock(lot, state.clock, {
+  // Every resolved lot first reads the shared lot-level gates with neighbour
+  // parity (no bushel enforcement: gifts are not bushel-denominated), so a
+  // finished-good lot faces the same hold, residue, grade and traceability
+  // truth as a raw lot. The bushel unit gate cannot fire under this parity;
+  // the defensive branch keeps the mapping total if parity ever changes.
+  if (lot !== undefined) {
+    const outletBlock = sharedOutletLotBlock(lot, state.clock, 'neighbour_sale', {
       ...(seed === undefined ? {} : { seed }),
-      requireTraceability: residueTestRequired(productId),
     });
+    if (outletBlock !== null && outletBlock.code !== NON_BUSHEL_LOT_CODE) {
+      return outletBlock;
+    }
+  }
+  if (!productId.startsWith('processed_')) {
+    return null;
   }
   const block = finishedGoodSaleBlock({
     productId,
@@ -718,6 +747,63 @@ export function sprayDriftDecision(risk: number): {
     decision: bounded > SPRAY_DRIFT_RISK_TOLERANCE ? 'HOLD' : 'PROCEED',
     tolerance: SPRAY_DRIFT_RISK_TOLERANCE,
     risk: bounded,
+  };
+}
+
+/** One persisted drift->complaint->standing->price chain for a drift complaint. */
+export interface DriftComplaintChain {
+  readonly neighbourId: string;
+  readonly risk: number;
+  readonly magnitude: number;
+  readonly standingDelta: number;
+  readonly standing: number;
+  /** Buyer-terms multiplier read from the persisted post-complaint standing. */
+  readonly termsMultiplier: number;
+}
+
+/**
+ * Records a drift complaint as one persisted chain: drift risk in, bounded
+ * standing debit persisted on the neighbour, buyer-terms multiplier out
+ * from the persisted post-complaint standing. Purpose: the drift, complaint,
+ * standing and price legs cannot diverge onto separate magnitudes — the
+ * persisted debit equals the returned delta, and buyer terms read the same
+ * standing through `communityStandingMultiplier`. Owner: community engine.
+ * Sync: null when the neighbour is unknown or not drift-exposed; notices
+ * stay with the filing call site so adoption cannot double-file.
+ */
+export function recordDriftComplaint(
+  state: FarmState,
+  neighbourId: string,
+  weather: { readonly windMs?: number; readonly windDirectionDeg?: number },
+  sprayedCropId: string | undefined,
+  clock: SimClock,
+): { readonly state: FarmState; readonly chain: DriftComplaintChain } | null {
+  const neighbour = findNeighbour(state, neighbourId);
+  if (neighbour === undefined) return null;
+  if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) return null;
+  const risk = driftComplaintRisk(
+    { neighbours: [neighbour] },
+    weather,
+    sprayedCropId,
+  );
+  const magnitude = clampComplaintMagnitude(0.5 + risk);
+  const standingDelta = complaintStandingDelta('drift', magnitude);
+  const next = recordNeighbourComplaint(state, neighbourId, clock, {
+    kind: 'drift',
+    magnitude,
+  });
+  const standing =
+    findNeighbour(next, neighbourId)?.standing ?? neighbour.standing;
+  return {
+    state: next,
+    chain: {
+      neighbourId,
+      risk,
+      magnitude,
+      standingDelta,
+      standing,
+      termsMultiplier: communityStandingMultiplier(standing),
+    },
   };
 }
 

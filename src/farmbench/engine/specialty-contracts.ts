@@ -547,6 +547,14 @@ export function isFloristProgramme(programmeId: string | undefined): boolean {
   return programmeId === FLORIST_PROGRAMME_ID;
 }
 
+/** True when a persisted lot/field variety marker denotes a corn_early hybrid. */
+export function isCornEarlyVariety(variety: string | undefined): boolean {
+  return (
+    typeof variety === 'string' &&
+    variety.toLowerCase().includes('corn_early')
+  );
+}
+
 /** Whether a seed SKU is on a programme's approved list. */
 export function isApprovedSeedSku(
   programmeId: string,
@@ -1164,7 +1172,17 @@ export function specialtyIdentityGates(
   const has = (documentId: string): boolean =>
     terms.documents.includes(documentId);
   const varietyMet = !has('variety_record') || floristVarietyRecordMet(record);
+  // A corn_early hybrid variety is not ip_corn conforming on the seed-SKU
+  // alias alone: the lot passes only when the filed off-type sample is inside
+  // tolerance, so a cheaper hybrid cannot mint the premium on paperwork.
+  const cornEarlyBlocked =
+    programmeId === 'ip_corn' &&
+    isCornEarlyVariety(record.variety) &&
+    !(
+      record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct)
+    );
   const approvedSku =
+    !cornEarlyBlocked &&
     (terms.approvedSkuIds.length === 0 ||
       (record.approvedSkuId !== undefined &&
         seedSkuGateMet(programmeId, record.approvedSkuId))) &&

@@ -69,7 +69,9 @@ export const FOOD_BANK_INTAKE_PHASES: readonly string[] = [
  * Purpose: lets the handler reject a replayed transfer even when the caller
  * varies `quantity`/`amount`, which changes the dispatcher dedup key.
  * Owner: engine/state. Sync: `transferId` is engine-derived from the clock and
- * a per-day sequence, never accepted from the caller.
+ * a per-day sequence, never accepted from the caller. Receipts survive the
+ * Night reset (`resetFoodBankIntake` preserves `donations`), so a replayed
+ * transfer id stays rejected across crop days.
  */
 export interface DonationRecord {
   readonly transferId: string;
@@ -89,6 +91,10 @@ export interface DonationRecord {
  * promise in persisted state instead of caller arguments. Owner: engine/state.
  * Sync: `remainingUnits` resets each Night; `donationStandingPoints` accumulates
  * standing awarded by donations and is subtracted by scoring before pricing.
+ * `donations` (transfer-id history) survive the reset, and lot hold stamps
+ * (inventory `lotHoldUntilTick`) are never touched by it — the reset only
+ * restores the daily window. Every gift still re-checks the shared
+ * consumption gate before inventory moves.
  */
 export interface FoodBankIntakeState {
   readonly dailyCapUnits: number;

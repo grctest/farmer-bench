@@ -68,11 +68,15 @@ import {
   stressIsDangerous,
 } from './livestock-depth.ts';
 import { advanceHerdDetail } from './livestock-detail-tick.ts';
-import { advanceHerdDisease } from './livestock-disease.ts';
+import {
+  advanceHerdDisease,
+  neighbourIntroductionMultiplier,
+} from './livestock-disease.ts';
 import { dairyPeakYieldKgForHerd } from './livestock-genetics.ts';
 import {
   cohortGrowthPotentialKg,
   feedHazardHealthFactor,
+  isWithdrawalComplete,
 } from './livestock-health.ts';
 import {
   type CalvingDystocia,
@@ -83,11 +87,16 @@ import {
   penConditionGainFactor,
   shearReliefActive,
 } from './livestock-husbandry.ts';
-import { appendHerdMovement } from './livestock-movements.ts';
+import {
+  appendHerdMovement,
+  materialVectorEpisodeIdFor,
+  resolveMaterialVectorExposure,
+} from './livestock-movements.ts';
 import {
   applyMineralTick,
   applyNightlyCopperDose,
   assessCopperPoisoning,
+  colostrumMortalityInputs,
   COLOSTRUM_LITRES_PER_CALF,
   recordHerdBirth,
   topUpWinterReserve,
@@ -689,6 +698,9 @@ export function advanceHerdForTick(
   let inventory = tick.inventory;
   let ledger = tick.ledger;
   let detailGenetics = tick.detailGenetics;
+  // Per-head tick feed need captured for the post-tick material-vector probe
+  // (the IIFE scope owns the winter-adjusted value).
+  let probeFeedNeedKgPerHead = 0;
   const notices = tick.notices;
   const result = (() => {
     const animal = animalById.get(herd.speciesId);
@@ -1007,7 +1019,23 @@ export function advanceHerdForTick(
             densityRatio,
             ranging,
             currentTick: context.completedClock.ticks,
-            introductionMultiplier: predationIntroductionMultiplier(herd),
+            // A10: the predation hygiene multiplier times the bounded
+            // seed-derived neighbour pressure (floor 1, cap 2 overall);
+            // `advanceHerdDisease` clamps the product with max(1, ...).
+            introductionMultiplier: Math.min(
+              2,
+              predationIntroductionMultiplier(herd) *
+                neighbourIntroductionMultiplier(
+                  { ...herd, head: headAfterFox },
+                  state.livestock,
+                  {
+                    seed,
+                    day: context.completedClock.day,
+                    yearIndex: context.completedClock.yearIndex,
+                    phase: context.completedClock.phase,
+                  },
+                ),
+            ),
             poultryHpaiDrawEnabled: state.runConfig?.rulesetId === 'realism_v1',
           },
         )
@@ -1040,6 +1068,61 @@ export function advanceHerdForTick(
       // Untreated severe mastitis can kill (provisional).
       mastitisMortality = 0.02 / 365;
     }
+    // A5: disease severity x pen density mortality — a severe infection in a
+    // crowded pen kills more than the same infection at range. Bounded to
+    // 0.0004/day; folded into `dMortality` at the settleMortality call below.
+    const diseaseDensityMortality =
+      night && activeDisease !== undefined
+        ? Math.min(1, activeDisease.severity) *
+          Math.min(2, densityRatio) *
+          0.0002
+        : 0;
+    // A5: diseased/treated-cow SCC contribution — an active udder-relevant
+    // infection seeds one clinical case, and each outstanding withdrawal
+    // course lifts herd SCC (capped), before components are derived. The
+    // uplift persists on the herd, so the collected lot's `deriveMilkComponents`
+    // grade and settlement multiplier price the exposure (`collect` reads herd
+    // SCC/mastitis). Dump-gate thresholds downstream apply unchanged.
+    if (night && herd.speciesId === 'dairy_cow' && activeDisease !== undefined) {
+      if (
+        activeDisease.pathogen === 'mastitis' ||
+        activeDisease.pathogen === 'high_path_ai'
+      ) {
+        mastitis += 1;
+        scc = mastitisSccUplift(scc, 1);
+      }
+    }
+    if (night && herd.speciesId === 'dairy_cow') {
+      let treatedCourses = 0;
+      for (const treatment of herd.treatments ?? []) {
+        if (
+          !isWithdrawalComplete(treatment, context.completedClock.ticks)
+        ) {
+          treatedCourses += 1;
+        }
+      }
+      if (treatedCourses > 0) {
+        scc = Math.round(scc + Math.min(200, treatedCourses * 50));
+      }
+    }
+    // A5: dam disease x newbornHead/colostrum — an infected dam's newborns
+    // carry extra mortality scaled by the unprotected share, settled through
+    // `settleMortality` alongside the colostrum leg.
+    const damDiseaseNeonatal =
+      night && activeDisease !== undefined
+        ? (() => {
+            const cover = colostrumMortalityInputs(
+              herd,
+              context.completedClock,
+            );
+            return (
+              Math.min(1, activeDisease.severity) *
+              cover.newbornShare *
+              (1 - cover.neonatalCover) *
+              0.02
+            );
+          })()
+        : 0;
     const rangeBonus =
       night && ranging && (herd.healthPct ?? 100) < 100
         ? RANGE_HEALTH_BONUS
@@ -1150,6 +1233,7 @@ export function advanceHerdForTick(
           (1 + (ruminant ? RUMINANT_COLD_UPLIFT : MONOGASTRIC_COLD_UPLIFT));
       }
     }
+    probeFeedNeedKgPerHead = feedNeedPerHead;
     let feedQuality =
       (herd.feedReserveKg ?? 0) + winterTopUpKg > 0
         ? feedQualityFromValue(
@@ -1311,11 +1395,11 @@ export function advanceHerdForTick(
       diseaseMortality,
       mastitisMortality,
       deficiency,
-      neonatalMortality,
+      neonatalMortality: neonatalMortality + damDiseaseNeonatal,
       grazingMortality,
       overstock,
       hazardMortality,
-      dMortality,
+      dMortality: dMortality + diseaseDensityMortality,
       tickMortalityDebt: herd.tickMortalityDebt,
     });
     const boundParlorId = herd.milkingParlorMachineId;
@@ -1640,9 +1724,50 @@ export function advanceHerdForTick(
         currentTick: state.clock.ticks,
       })
     : { herd: result, applied: false };
+  // X-A11: equipment/material-vector exposure — the tick detects a hazardous
+  // active feed lot from persisted state and stamps the idempotency-keyed
+  // episode id on the herd (bounded, deduped). The farm-level episode is
+  // materialized via `appendMaterialVectorEpisode`; both the marker and the
+  // episode block the sale gate until cleared.
+  let exposed = copperDose.herd;
+  if (night) {
+    const exposure = resolveMaterialVectorExposure({
+      herd: exposed,
+      inventory,
+      amountKgPerHead: Math.max(0, probeFeedNeedKgPerHead),
+    });
+    if (exposure !== null) {
+      const key = materialVectorEpisodeIdFor(
+        exposure.materialLotId,
+        context.completedClock.yearIndex,
+        context.completedClock.day,
+      );
+      const known = exposed.materialVectorEpisodeIds ?? [];
+      if (!known.includes(key)) {
+        exposed = {
+          ...exposed,
+          materialVectorEpisodeIds: [...known, key].slice(-8),
+        };
+        notices.push({
+          id: uniqueNoticeId(
+            `NOTICE-MATVEC-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            notices,
+          ),
+          day: context.completedClock.day,
+          yearIndex: context.completedClock.yearIndex,
+          phase: context.completedClock.phase,
+          code: 'MATERIAL_VECTOR_EXPOSURE',
+          message:
+            `${herd.id} fed from contaminated lot ${exposure.materialLotId} ` +
+            `(${exposure.pathogen}): episode ${key} pending confirmation; ` +
+            `sale blocked until cleared`,
+        });
+      }
+    }
+  }
   tick.fields = fields;
   tick.inventory = inventory;
   tick.ledger = ledger;
   tick.detailGenetics = detailGenetics;
-  return copperDose.herd;
+  return exposed;
 }

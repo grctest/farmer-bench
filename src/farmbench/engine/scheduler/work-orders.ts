@@ -1488,3 +1488,94 @@ function assertTransition(order: WorkOrderState, next: WorkOrderStatus): void {
     );
   }
 }
+
+/* ---------------- Custom-hire replacement window (shop + work-orders seam) ----------------
+ *
+ * Paid replacement cover for a forage/specialty window while the owned
+ * machine sits out of service. The window completes recorded-only at the
+ * real quoted cost: fee and timing come from the shop quote (which preserves
+ * the repair lead-time context), availability and crew-day capacity are
+ * checked here, and no lots or inventory are minted — enabling field tools
+ * still settle real effects.
+ */
+
+/** Per-acre custom-hire window pass-through (integer cents, provisional). */
+export const CUSTOM_HIRE_WINDOW_CENTS_PER_ACRE = 900;
+/** Cap on acres covered by one recorded-only replacement window. */
+export const CUSTOM_HIRE_WINDOW_MAX_ACRES = 640;
+
+/** Recorded-only window completion exchanged with shop callers. */
+export interface CustomHireWindowCompletion {
+  readonly costCents: number;
+  readonly acres: number;
+  readonly coverDays: number;
+  readonly recordedOnly: true;
+  readonly mintsLots: false;
+  readonly mintsInventory: false;
+}
+
+/**
+ * Prices a recorded-only replacement window at real cost: integer cents
+ * from acres and the per-acre rate plus cover days at the shop per-day fee.
+ * Pure — posts nothing and mints no lots or inventory.
+ */
+export function customHireWindowCostCents(input: {
+  readonly acres: number;
+  readonly coverDays: number;
+  readonly rateCentsPerAcre?: number;
+  readonly feeCentsPerDay?: number;
+}): CustomHireWindowCompletion {
+  const acres =
+    Number.isFinite(input.acres) && input.acres > 0
+      ? Math.min(CUSTOM_HIRE_WINDOW_MAX_ACRES, input.acres)
+      : 0;
+  const coverDays =
+    Number.isSafeInteger(input.coverDays) && input.coverDays > 0
+      ? Math.min(14, input.coverDays)
+      : 1;
+  const rate =
+    Number.isSafeInteger(input.rateCentsPerAcre) &&
+    (input.rateCentsPerAcre as number) >= 0
+      ? (input.rateCentsPerAcre as number)
+      : CUSTOM_HIRE_WINDOW_CENTS_PER_ACRE;
+  const fee =
+    Number.isSafeInteger(input.feeCentsPerDay) &&
+    (input.feeCentsPerDay as number) >= 0
+      ? (input.feeCentsPerDay as number)
+      : 8_500;
+  return {
+    costCents: Math.round(acres * rate) + coverDays * fee,
+    acres,
+    coverDays,
+    recordedOnly: true,
+    mintsLots: false,
+    mintsInventory: false,
+  };
+}
+
+/**
+ * Checks replacement-window capacity against the physical contractor pool:
+ * available only when the pool holds enough free crew-days for the request.
+ * Standing never creates crews — it only prioritises within free capacity.
+ */
+export function customHireWindowAvailable(input: {
+  readonly poolCrewDays: number;
+  readonly bookedCrewDays: number;
+  readonly requestedCrewDays?: number;
+}): { readonly available: boolean; readonly freeCrewDays: number } {
+  const pool =
+    Number.isFinite(input.poolCrewDays) && input.poolCrewDays > 0
+      ? input.poolCrewDays
+      : 0;
+  const booked =
+    Number.isFinite(input.bookedCrewDays) && input.bookedCrewDays >= 0
+      ? input.bookedCrewDays
+      : pool;
+  const requested =
+    Number.isSafeInteger(input.requestedCrewDays) &&
+    (input.requestedCrewDays as number) > 0
+      ? (input.requestedCrewDays as number)
+      : 1;
+  const freeCrewDays = Math.max(0, Math.floor(pool - booked));
+  return { available: pool > 0 && freeCrewDays >= requested, freeCrewDays };
+}

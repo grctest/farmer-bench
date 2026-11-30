@@ -666,6 +666,43 @@ export function settlePowerExport(
   };
 }
 
+/**
+ * Published load-shedding mode for grid outages.
+ * Purpose: the canonical spec defines no per-order load-shedding — an outage
+ * stops automation through `powerAvailable` (skip-all) and metered energy
+ * shortfalls settle at the contracted floor in `diversified-enterprises.ts`.
+ * Owner: power-system; Sync: keep this mode aligned with the energy
+ * settlement floor share; any future per-order shedding must replace this
+ * constant, not add a parallel rule.
+ */
+export const POWER_LOAD_SHEDDING_MODE = 'skip_all' as const;
+
+/**
+ * Load-shedding order documentation hook.
+ * Purpose: order and status callers cite one authority for what an outage
+ * does to dependent work — no per-order shedding, automation idles at the
+ * installed load until supply returns. Document-only: behavior is
+ * intentionally skip-all, so this hook publishes the fact rather than
+ * changing settlement. Owner: power-system; Sync: the load figure is the
+ * same `installedAutomationLoadKw` the availability gate reads.
+ */
+export function powerLoadSheddingPolicy(state: FarmState): {
+  readonly mode: typeof POWER_LOAD_SHEDDING_MODE;
+  readonly powerAvailable: boolean;
+  readonly automatedLoadKw: number;
+  readonly outageDaysRemaining: number;
+  readonly enablingTools: readonly ['get_power_status', 'refuel_generator'];
+} {
+  const power = state.extendedSystems?.power;
+  return {
+    mode: POWER_LOAD_SHEDDING_MODE,
+    powerAvailable: powerAvailable(state),
+    automatedLoadKw: installedAutomationLoadKw(state),
+    outageDaysRemaining: power?.outageDaysRemaining ?? 0,
+    enablingTools: ['get_power_status', 'refuel_generator'],
+  };
+}
+
 /** Alert describing a generator that cannot carry two full outage nights. */
 export interface GeneratorReserveAlert {
   readonly code: 'GENERATOR_LOW_RESERVE';

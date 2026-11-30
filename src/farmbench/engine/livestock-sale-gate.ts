@@ -24,10 +24,14 @@ import {
 import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
+  activeMaterialVectorEpisode,
   certificateForHerd,
   isAvianFlockSpecies,
+  MATERIAL_VECTOR_MARKER_FRESH_DAYS,
+  materialVectorEpisodeOrdinal,
   movementEvasionFromHerd,
 } from './livestock-movements.ts';
+import { COPPER_DOSING_PER_HEAD_CAP } from './livestock-nutrition.ts';
 import {
   insideControlZone,
   insideStandstillRadius,
@@ -71,8 +75,17 @@ export const LIVESTOCK_SALE_GATE_CODES = {
 export type LivestockSaleGateCode =
   (typeof LIVESTOCK_SALE_GATE_CODES)[keyof typeof LIVESTOCK_SALE_GATE_CODES];
 
-/** Maximum fine (cents) posted for an unreported movement that evaded a standstill. */
+  /** Maximum fine (cents) posted for an unreported movement that evaded a standstill. */
 export const UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000;
+
+/**
+ * Published per-head attribution cap behind mixed-scope sale outcomes: at
+ * most this many individual records are stamped per dose/operation, so larger
+ * flocks keep a herd-level fallback and the gate reports the mixed state
+ * (`WITHDRAWAL_ACTIVE` all-dosed vs `COHORT_MIXED_WITHDRAWAL`) instead of
+ * silently covering the whole flock. Mirrors `ANIMAL_IDS_PER_OP_CAP`.
+ */
+export const ATTRIBUTION_CAP_HEAD = COPPER_DOSING_PER_HEAD_CAP;
 
 /**
  * Minimum market age for a broiler batch, from the published 63-day grow-out
@@ -286,6 +299,8 @@ export interface LivestockSaleGateResult {
   readonly evasionFineCents: number;
   readonly evasionFinePosted: boolean;
   readonly attributionCapped: boolean;
+  /** Published per-head attribution cap (100) behind mixed-scope outcomes. */
+  readonly attributionCapHead: number;
   /** Prerequisites still missing for an immature broiler batch. */
   readonly maturityDaysRemaining?: number;
   readonly maturityWeightKgRemaining?: number;
@@ -382,6 +397,7 @@ export function livestockSaleGate(
     evasionFineCents: 0,
     evasionFinePosted: false,
     attributionCapped: herd.copperAttributionCapped === true,
+    attributionCapHead: ATTRIBUTION_CAP_HEAD,
     withdrawalTicksRemaining: 0,
     blockingTreatmentId: null,
     blockedIds: [] as readonly string[],
@@ -443,6 +459,45 @@ export function livestockSaleGate(
       reason: `herd ${herd.id} is in bought-in quarantine until day ${herd.quarantineUntilDay}`,
       enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
       daysRemaining: (herd.quarantineUntilDay as number) - ordinal,
+    };
+  }
+  // X-A11/X-A12: equipment/material-vector truth migrates with the herd. A
+  // confirmed farm-level episode blocks like a quarantine; a fresh pending
+  // tick marker blocks until the episode lands or ages out (freshness window).
+  const materialEpisode = activeMaterialVectorEpisode(state, herd.id, ordinal);
+  if (materialEpisode !== null) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'QUARANTINE_BLOCK',
+      reason:
+        `herd ${herd.id} fed from contaminated lot ` +
+        `${materialEpisode.materialLotId ?? 'unknown'} ` +
+        `(${materialEpisode.pathogen ?? 'enteric'}): material-vector ` +
+        `episode ${materialEpisode.id} pending clearance`,
+      enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
+      daysRemaining: 0,
+    };
+  }
+  const pendingMarker = (herd.materialVectorEpisodeIds ?? []).find((id) => {
+    const markerOrdinal = materialVectorEpisodeOrdinal(id);
+    return (
+      markerOrdinal !== null &&
+      ordinal - markerOrdinal >= 0 &&
+      ordinal - markerOrdinal <= MATERIAL_VECTOR_MARKER_FRESH_DAYS
+    );
+  });
+  if (pendingMarker !== undefined) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'QUARANTINE_BLOCK',
+      reason:
+        `herd ${herd.id} has a pending material-vector exposure ` +
+        `(${pendingMarker}): sale blocked until the episode is confirmed ` +
+        `or clears`,
+      enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
+      daysRemaining: 0,
     };
   }
   const activeZone =

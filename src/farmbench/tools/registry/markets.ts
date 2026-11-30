@@ -36,15 +36,25 @@ import { commodityReferenceMovePct } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { cullClassForHerd } from '../../engine/livestock-cohorts.ts';
+import { feedConversionAtWeight } from '../../engine/livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from '../../engine/livestock-health.ts';
 import {
+  applyLateSaleDiscountCents,
   beefCarcassGradeForHerd,
+  calfCullGrade,
+  DEFAULT_PROCESSOR_ID,
+  meatChickenGrade,
+  processorBookedHead,
   processorCapacityForState,
   processorDeliveryAcceptance,
   processorDeliverySlots,
   processorTransportSettlement,
   processorWeightBounds,
+  sheepCarcassGradeForHerd,
+  swineCarcassGradeForHerd,
+  withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
+import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
 import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import {
@@ -92,7 +102,10 @@ import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
 } from '../../engine/value-added-processing.ts';
-import { sellLivestockProduct } from '../livestock/registry-livestock.ts';
+import {
+  cullQuoteForHerd,
+  sellLivestockProduct,
+} from '../livestock/registry-livestock.ts';
 import { manageProcessorQueue } from '../livestock/registry-livestock-depth.ts';
 import {
   asRecord,
@@ -1348,10 +1361,41 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const weightLb = avgWeightKg * 2.20462;
-        // Carcass grade is derived from the persisted pen (weight, ration,
-        // health, disease); a caller `grade` argument is ignored below.
+        // Every carcass grade is derived from persisted herd state (weight,
+        // condition, health, disease, cull class, feed conversion); a caller
+        // `grade` or `avgWeightKg` argument is ignored below.
+        const welfareForGrade = herdWelfare(state, herd);
+        const conditionForGrade =
+          herd.conditionScore ??
+          conditionScoreFromHealth(herd.healthPct ?? 100);
+        const broilerGrade = meatChickenGrade({
+          avgWeightKg,
+          healthPct: herd.healthPct ?? 100,
+          welfareScore: welfareForGrade.score,
+          diseaseActive: herd.disease !== undefined,
+          quarantined: herd.disease?.quarantined === true,
+          feedConversionRatio: feedConversionAtWeight(
+            herd.speciesId,
+            avgWeightKg,
+          ),
+        });
+        const swineGrade = swineCarcassGradeForHerd(herd);
+        const sheepGrade = sheepCarcassGradeForHerd(herd);
+        const cullGrade = calfCullGrade({
+          avgWeightKg,
+          conditionScore: conditionForGrade,
+          welfareScore: welfareForGrade.score,
+        });
         const carcassGrade =
-          species === 'feedlot' ? beefCarcassGradeForHerd(herd) : 'A';
+          species === 'feedlot'
+            ? beefCarcassGradeForHerd(herd)
+            : species === 'broiler'
+              ? broilerGrade
+              : species === 'swine'
+                ? swineGrade
+                : species === 'sheep'
+                  ? sheepGrade
+                  : cullGrade;
         let payoutPerHead: number;
         let payoutBasis: string;
         if (species === 'feedlot') {
@@ -1363,20 +1407,33 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           );
           payoutBasis = `graded carcass at 62% dressing per head (${carcassGrade})`;
         } else if (species === 'swine') {
-          payoutPerHead = Math.round(weightLb * 0.74 * priceFor('pork'));
-          payoutBasis = 'pork at 74% dressing per head';
+          payoutPerHead = Math.round(
+            weightLb * 0.74 * priceFor('pork') * gradeMultiplier(swineGrade),
+          );
+          payoutBasis = `pork at 74% dressing per head (${swineGrade})`;
         } else if (species === 'broiler') {
           payoutPerHead = Math.round(
-            weightLb * 0.72 * priceFor('meat-chicken'),
+            weightLb *
+              0.72 *
+              priceFor('meat-chicken') *
+              gradeMultiplier(broilerGrade),
           );
-          payoutBasis = 'broiler meat at 72% dressing per head';
+          payoutBasis = `broiler meat at 72% dressing per head (${broilerGrade})`;
         } else if (species === 'layer') {
           payoutPerHead = priceFor('spent-hens');
           payoutBasis = 'spent hens per head';
+        } else if (species === 'sheep') {
+          payoutPerHead = Math.round(20000 * gradeMultiplier(sheepGrade));
+          payoutBasis = `lamb cull value per head (${sheepGrade})`;
         } else {
-          payoutPerHead =
-            species === 'sheep' ? 20000 : Math.max(priceFor('cull-cow'), 0);
-          payoutBasis = 'cull value per head';
+          // Beef and dairy culls settle at the same state-derived cull quote
+          // as the live-head outlet (cull class, price curve, procedure
+          // history); the flat cull-cow fallback is retired.
+          payoutPerHead = Math.max(
+            0,
+            cullQuoteForHerd(gate.state, herd, context).priceCentsPerHead,
+          );
+          payoutBasis = `state-derived cull quote per head (${cullGrade})`;
         }
         const payoutCents = payoutPerHead * headCount;
         const ignoredArgs = [
@@ -1400,6 +1457,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           avgWeightKg,
           COHORT_MARKET_WEIGHT_KG[herd.speciesId],
         );
+        const slotProcessorId = processorId ?? DEFAULT_PROCESSOR_ID;
+        const slotBookedHead = processorBookedHead(
+          state,
+          slotProcessorId,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
         const deliveryAcceptance = processorDeliveryAcceptance({
           head: headCount,
           avgWeightKg,
@@ -1409,6 +1473,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           slotDay: slot.slotDay,
           day: state.clock.day,
           carcassGrade,
+          requestedHead: headCount,
+          bookedHead: slotBookedHead,
+          dailyCapacityHead,
         });
         if (!deliveryAcceptance.accepted) {
           return {
@@ -1453,9 +1520,17 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         const welfareAdjustedPayoutCents = Math.round(
           welfareAdjustedBaseCents * processorStanding.priceMultiplier,
         );
+        // Bounded late-sale haircut shared with the process_livestock outlet:
+        // a batch held past its market window wasted feed, priced once here.
+        const lateSale = gate.lateSaleFeedWaste === true;
+        const lateSaleSettlement = applyLateSaleDiscountCents(
+          welfareAdjustedPayoutCents,
+          lateSale,
+        );
+        const settledPayoutCents = lateSaleSettlement.netCents;
         if (
-          !Number.isSafeInteger(welfareAdjustedPayoutCents) ||
-          welfareAdjustedPayoutCents <= 0
+          !Number.isSafeInteger(settledPayoutCents) ||
+          settledPayoutCents <= 0
         ) {
           return {
             state,
@@ -1475,7 +1550,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
           dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
           kind: 'processing',
-          amountCents: welfareAdjustedPayoutCents,
+          amountCents: settledPayoutCents,
           dueYearIndex:
             dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
           productId: species,
@@ -1490,12 +1565,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'receivables',
               direction: 'debit',
-              amountCents: welfareAdjustedPayoutCents,
+              amountCents: settledPayoutCents,
             },
             {
               accountId: 'livestock_sales',
               direction: 'credit',
-              amountCents: welfareAdjustedPayoutCents,
+              amountCents: settledPayoutCents,
             },
           ],
         );
@@ -1521,6 +1596,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 ...(state.extendedSystems?.processorDeliveryUsage ?? {}),
                 [usageKey]: usedToday + headCount,
               },
+              processorSlotLedger: withProcessorSlotBooking(
+                state,
+                slotProcessorId,
+                state.clock.yearIndex,
+                state.clock.day,
+                headCount,
+              ),
             },
           },
           code: 'OK',
@@ -1539,8 +1621,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               0,
               dailyCapacityHead - usedToday - headCount,
             ),
-            payoutCents: welfareAdjustedPayoutCents,
+            payoutCents: settledPayoutCents,
             basePayoutCents: payoutCents,
+            lateSaleFeedWaste: lateSale,
+            lateSaleDiscountCents: lateSaleSettlement.discountCents,
             processorStandingScore: processorStandingBefore,
             processorStandingScoreBefore: processorStandingBefore,
             processorStandingScoreAfter: processorStandingAfter,

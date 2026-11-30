@@ -170,6 +170,24 @@ export const TILL_SETTINGS_DEFAULTS = {
   passes: 1,
 } as const;
 
+/** Seed contamination kinds persisting a tainted lot into settlement. */
+export type SeedLotContaminationKind =
+  | 'clean'
+  | 'seed'
+  | 'fertilizer'
+  | 'chemical'
+  | 'feed'
+  | 'water'
+  | 'flood'
+  | 'refused'
+  | 'drought';
+
+/** Persisted contamination stamp on a seed lot (share 0..1 of the lot). */
+export interface SeedLotContaminationState {
+  readonly kind: SeedLotContaminationKind;
+  readonly sharePct: number;
+}
+
 /** Identity + germination of one seed lot. Consumed via plant effect seedLotId. */
 export interface SeedLotState {
   readonly lotKey: string;
@@ -182,6 +200,13 @@ export interface SeedLotState {
   readonly traitLicensed?: boolean;
   readonly germTestYearIndex?: number;
   readonly germTestDay?: number;
+  /**
+   * Persisted contamination/moisture/drought stamp. Purpose: a tainted seed,
+   * fertilizer, prior-crop/chemical/feed, dirty-water, flood or refused lot
+   * stays tainted through every exit until a paid remediation clears it.
+   * Owner: seed settlement; Sync: share is clamped 0..1, absent means clean.
+   */
+  readonly contamination?: SeedLotContaminationState;
 }
 
 /** Lime incorporation tracking on a field. */
@@ -523,6 +548,16 @@ export interface HealthEpisodeState {
   readonly startedDay: number;
   readonly endedYearIndex?: number;
   readonly endedDay?: number;
+  /**
+   * Equipment/material vector that seeded the episode (`material` for a
+   * contaminated-material lot). Absent for pen-move/treatment episodes.
+   */
+  readonly vectorKind?: string;
+  /**
+   * Persisted contaminated-material lot id; the idempotency key root shared
+   * by the Night tick stamper (`MATVEC-<lot>-<year>-<day>`) and the sale gate.
+   */
+  readonly materialLotId?: string;
 }
 
 /** Tick-level labour reserve / bond. Draws stay in labour. */

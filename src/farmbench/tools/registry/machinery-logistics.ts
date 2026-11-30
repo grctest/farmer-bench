@@ -5,6 +5,7 @@ import {
   CALIBRATION_INTERVAL_DAYS,
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
+  calibrationOverdue,
   type CalibrationKind,
 } from '../../engine/calibration.ts';
 import {
@@ -27,6 +28,8 @@ import {
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_TANK_RESERVE_L,
   isFreezingSeason,
+  MACHINE_SERVICE_DISTANCE_KM,
+  MACHINE_SERVICE_INTERVAL_HOURS,
   refuelTank,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
@@ -302,6 +305,274 @@ export const calibrateToolEntry: OrderedToolDefinition = {
     },
   },
 };
+
+declare module '../../engine/state/land-state.ts' {
+  interface MachineState {
+    readonly lastCleanoutDay?: number;
+    readonly lastCleanoutYearIndex?: number;
+    readonly foulingPct?: number;
+  }
+}
+
+/* ---------------- implement cleaning (tillage/planter, beside calibration) --- */
+/** Paid cleanout price for one tillage/planter implement (integer cents). */
+export const IMPLEMENT_CLEANING_COST_CENTS = 2_500;
+/** Worker hours a paid implement cleanout consumes. */
+export const IMPLEMENT_CLEANING_WORKER_HOURS = 1;
+/** Days after a cleanout before fouling is full again. */
+export const IMPLEMENT_FOULING_INTERVAL_DAYS = 30;
+/** Fouling share at or above which settlement refuses the implement. */
+export const IMPLEMENT_FOULING_REFUSAL_PCT = 0.5;
+/** Refusal code when residue/fouling persists until a paid cleanout. */
+export const IMPLEMENT_FOULED_CODE = 'IMPLEMENT_FOULED';
+
+/**
+ * Persisted fouling/residue share 0..1 for a tillage/planter implement.
+ * Purpose: one clamp read by wear/fuel/emergence settlement so residue
+ * persists until a paid cleaning clears it. Owner: machinery logistics;
+ * Sync: absent stamp means never cleaned (0.6 fouled), values clamp 0..1.
+ */
+export function implementFoulingPct(
+  machine: { readonly lastCleanoutDay?: number; readonly lastCleanoutYearIndex?: number },
+  nowYearIndex: number,
+  nowDay: number,
+): number {
+  if (
+    machine.lastCleanoutDay === undefined ||
+    machine.lastCleanoutYearIndex === undefined
+  ) {
+    return 0.6;
+  }
+  const then = machine.lastCleanoutYearIndex * 365 + machine.lastCleanoutDay;
+  const now = nowYearIndex * 365 + nowDay;
+  const age = Math.max(0, now - then);
+  return Math.round(Math.max(0, Math.min(1, age / IMPLEMENT_FOULING_INTERVAL_DAYS)) * 10_000) / 10_000;
+}
+
+/** True when the implement's fouling needs a paid cleanout. */
+export function implementNeedsCleaning(
+  machine: { readonly lastCleanoutDay?: number; readonly lastCleanoutYearIndex?: number },
+  nowYearIndex: number,
+  nowDay: number,
+): boolean {
+  return implementFoulingPct(machine, nowYearIndex, nowDay) >= IMPLEMENT_FOULING_REFUSAL_PCT;
+}
+
+/**
+ * Cleaning gate for wear/fuel/emergence settlement. Purpose: refusal with
+ * contamination persisting until the paid cleanout clears it. Owner:
+ * machinery logistics; Sync: pure, no state writes.
+ */
+export function implementCleaningGate(
+  machine: { readonly lastCleanoutDay?: number; readonly lastCleanoutYearIndex?: number },
+  nowYearIndex: number,
+  nowDay: number,
+): { readonly allowed: boolean; readonly code?: typeof IMPLEMENT_FOULED_CODE; readonly foulingPct: number } {
+  const foulingPct = implementFoulingPct(machine, nowYearIndex, nowDay);
+  if (foulingPct >= IMPLEMENT_FOULING_REFUSAL_PCT) {
+    return { allowed: false, code: IMPLEMENT_FOULED_CODE, foulingPct };
+  }
+  return { allowed: true, foulingPct };
+}
+
+/** Fuel-burn uplift share from implement fouling (bounded 0..0.08). */
+export function foulingFuelUpliftPct(foulingPct: number): number {
+  const fouling = Math.max(0, Math.min(1, Number.isFinite(foulingPct) ? foulingPct : 0));
+  return Math.round(fouling * 0.08 * 10_000) / 10_000;
+}
+
+/** Wear uplift share from implement fouling (bounded 0..0.1). */
+export function foulingWearUpliftPct(foulingPct: number): number {
+  const fouling = Math.max(0, Math.min(1, Number.isFinite(foulingPct) ? foulingPct : 0));
+  return Math.round(fouling * 0.1 * 10_000) / 10_000;
+}
+
+/** Kinds that carry a paid cleaning routine (tillage + planters only). */
+const CLEANABLE_KINDS: ReadonlySet<string> = new Set(['tillage', 'planter']);
+
+/** Shared clean-implement tool entry beside `calibrate_equipment`. */
+export const cleanImplementToolEntry: OrderedToolDefinition = {
+  order: 69.5,
+  tool: {
+    name: 'clean_implement',
+    domain: 'machinery',
+    action: 'clean_implement',
+    phase: 'M/A/E',
+    description:
+      'Paid cleanout for a tillage/planter implement. Stamps lastCleanoutDay so wear/fuel/emergence settlement reads a clean implement; refusal and contamination persist until this paid action clears them.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const machineId = stringArg(input, 'machineId');
+      const index = state.machinery.machines.findIndex(
+        (machine) => machine.machineId === machineId,
+      );
+      if (index < 0) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      const machine = state.machinery.machines[index];
+      if (machine === undefined) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      const catalogRow = context?.catalog?.equipment.machines.find(
+        (item) => item.id === machine.equipmentId,
+      );
+      if (
+        catalogRow !== undefined &&
+        !CLEANABLE_KINDS.has(catalogRow.kind)
+      ) {
+        return {
+          state,
+          code: 'CLEANING_NOT_APPLICABLE',
+          data: { machineId, kind: catalogRow.kind },
+        };
+      }
+      if (state.finance.cashCents < IMPLEMENT_CLEANING_COST_CENTS) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: IMPLEMENT_CLEANING_COST_CENTS },
+        };
+      }
+      const workerIdRaw = stringArgAny(
+        input,
+        'workerId',
+        'worker_id',
+        'operatorId',
+        'operator',
+      );
+      let labour = state.labour;
+      let labourPayCents = 0;
+      const labourWorkerId = workerIdRaw.length === 0 ? 'W-owner' : workerIdRaw;
+      if (workerIdRaw.length > 0 && workerIdRaw !== 'W-owner') {
+        const found = state.labour?.workers.find(
+          (candidate) => candidate.id === workerIdRaw,
+        );
+        if (found === undefined) {
+          return { state, code: 'NO_OPERATOR', data: { workerId: workerIdRaw } };
+        }
+        if (!found.employed || found.injury !== undefined || found.fatigue >= 90) {
+          return { state, code: 'OPERATOR_EXHAUSTED', data: { workerId: workerIdRaw } };
+        }
+        const updated = updateWorkerDay(found, {
+          hoursWorked: IMPLEMENT_CLEANING_WORKER_HOURS,
+          overtimeAllowed: true,
+          overtimeMultiplier: 1.5,
+        });
+        labourPayCents = updated.payAccruedCents - found.payAccruedCents;
+        if (labour !== undefined) {
+          labour = {
+            ...labour,
+            workers: labour.workers.map((candidate) =>
+              candidate.id === found.id ? updated : candidate,
+            ),
+          };
+        }
+      }
+      const ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Implement cleanout ${machineId}`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: IMPLEMENT_CLEANING_COST_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: IMPLEMENT_CLEANING_COST_CENTS,
+          },
+        ],
+      );
+      const machines = [...state.machinery.machines];
+      machines[index] = {
+        ...machine,
+        lastCleanoutDay: state.clock.day,
+        lastCleanoutYearIndex: state.clock.yearIndex,
+        foulingPct: 0,
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          machinery: { machines },
+          ...(labour === undefined ? {} : { labour }),
+        },
+        code: 'OK',
+        data: {
+          machineId,
+          costCents: IMPLEMENT_CLEANING_COST_CENTS,
+          workerHours: IMPLEMENT_CLEANING_WORKER_HOURS,
+          labour: { workerId: labourWorkerId, payCents: labourPayCents },
+          cleanedDay: state.clock.day,
+          cleanedYearIndex: state.clock.yearIndex,
+        },
+      };
+    },
+  },
+};
+
+/**
+ * Machinery-view service diagnostics. Purpose: surface the hour clock and the
+ * distance clock together, plus stale-stamp flags for bulkTank/cooler assets
+ * whose thermostat calibration lapsed. Owner: machinery logistics; Sync: pure
+ * read of persisted stamps, no state writes.
+ */
+export function machineryServiceDiagnostics(
+  machines: readonly {
+    readonly machineId: string;
+    readonly equipmentId?: string;
+    readonly engineHours: number | null;
+    readonly lastServiceEngineHours?: number;
+    readonly odometerKm?: number;
+    readonly calibrationDays?: Readonly<Record<string, number>>;
+  }[],
+  yearIndex: number,
+  day: number,
+): readonly {
+  readonly machineId: string;
+  readonly hoursUntilService: number;
+  readonly odometerKm: number | null;
+  readonly distanceUntilServiceKm: number | null;
+  readonly staleBulkTankStamp: boolean;
+  readonly staleCoolerStamp: boolean;
+}[] {
+  const nowOrdinal = yearIndex * 365 + day;
+  return machines.map((machine) => {
+    const engineHours = machine.engineHours ?? 0;
+    const lastService = machine.lastServiceEngineHours ?? engineHours;
+    const hoursUntilService = Math.max(
+      0,
+      MACHINE_SERVICE_INTERVAL_HOURS - (engineHours - lastService),
+    );
+    const odometer = machine.odometerKm ?? null;
+    const distanceUntilServiceKm =
+      odometer === null
+        ? null
+        : Math.max(0, Math.round((MACHINE_SERVICE_DISTANCE_KM - odometer) * 100) / 100);
+    const thermostatOverdue = calibrationOverdue(
+      'thermostat',
+      machine.calibrationDays?.['thermostat'],
+      nowOrdinal,
+    );
+    const isBulkTank = machine.equipmentId === 'bulk_tank';
+    const isCoolerAsset =
+      isBulkTank || machine.equipmentId === 'milking_parlor';
+    return {
+      machineId: machine.machineId,
+      hoursUntilService,
+      odometerKm: odometer,
+      distanceUntilServiceKm,
+      staleBulkTankStamp: isBulkTank && thermostatOverdue,
+      staleCoolerStamp: isCoolerAsset && thermostatOverdue,
+    };
+  });
+}
 
 /**
  * Unloads a combine's onboard grain tank into a bushel bin. Purpose: gives the

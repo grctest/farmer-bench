@@ -5,6 +5,7 @@
  * the existing flat frost buffer and nightly energy posting unchanged.
  */
 // @lat: [[crops#Greenhouse climate and IPM]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { MAX_BENEFICIAL_RELEASES_PER_FIELD } from './beneficials.ts';
 import type { SimClock } from './clock.ts';
@@ -36,6 +37,21 @@ export const GREENHOUSE_FAULT_CHANCE_PER_NIGHT = 0.004;
 export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
 /** Engine-quoted parts and labour price for one controller service. */
 export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
+
+/**
+ * Bounded residual debit posted when a controller fault self-clears
+ * unrepaired. Purpose: waiting out a fault must stay strictly worse than
+ * servicing it — the fault nights already cost degraded climate (no control,
+ * humidity +6) and this residual books the unrepaired wear on top, so a
+ * serviced fault always settles cheaper than an ignored one. Owner: engine
+ * greenhouse climate; Sync: below the service quote, posted only when the
+ * fault actually expires unrepaired and cash covers it.
+ */
+export const GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS = 1_500;
+
+/** Observable code for an unrepaired fault expiry. */
+export const GREENHOUSE_FAULT_CLEARED_UNREPAIRED_CODE =
+  'GREENHOUSE_FAULT_CLEARED_UNREPAIRED';
 
 /** Result of a greenhouse action. */
 export type GreenhouseResult =
@@ -310,6 +326,64 @@ function chargeGreenhouseEnergy(
   };
 }
 
+/** Posts the bounded residual debit for a fault that expired unrepaired. */
+function postGreenhouseFaultResidual(
+  state: FarmState,
+  clock: SimClock,
+  fieldId: string,
+): FarmState {
+  const withNotice: FarmState = {
+    ...state,
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-${GREENHOUSE_FAULT_CLEARED_UNREPAIRED_CODE}-${clock.yearIndex}-${clock.day}-${fieldId}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: GREENHOUSE_FAULT_CLEARED_UNREPAIRED_CODE,
+        message: `Controller fault on ${fieldId} cleared unrepaired; residual wear booked; service promptly next time with manage_greenhouse action=service`,
+        enablingTool: 'manage_greenhouse action=service',
+      },
+    ],
+  };
+  if (
+    !Number.isSafeInteger(GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS) ||
+    GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS <= 0 ||
+    withNotice.finance.cashCents < GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS
+  ) {
+    return withNotice;
+  }
+  const ledger = postLedgerEntry(
+    withNotice.ledger,
+    clock,
+    `Greenhouse fault residual wear: ${fieldId}`,
+    [
+      {
+        accountId: 'repairs',
+        direction: 'debit',
+        amountCents: GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS,
+      },
+    ],
+  );
+  return {
+    ...withNotice,
+    ledger,
+    finance: {
+      ...withNotice.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
 export function advanceGreenhouseNight(
   state: FarmState,
   clock: SimClock,
@@ -323,7 +397,11 @@ export function advanceGreenhouseNight(
     if (climate === undefined) continue;
     climateFieldIds.add(field.id);
     let fault = climate.fault;
-    if (fault !== undefined && ordinal > fault.untilDay) fault = undefined;
+    let autoCleared = false;
+    if (fault !== undefined && ordinal > fault.untilDay) {
+      fault = undefined;
+      autoCleared = true;
+    }
     if (fault === undefined) {
       const roll = uniform(
         seed,
@@ -385,6 +463,9 @@ export function advanceGreenhouseNight(
       humidityPct: humidity,
       degreeHours: climate.degreeHours + Math.max(0, inside - 10),
     });
+    if (autoCleared) {
+      next = postGreenhouseFaultResidual(next, clock, field.id);
+    }
   }
   const aggregatedEnergyPostedThisNight = state.ledger.postings.some(
     (posting) =>

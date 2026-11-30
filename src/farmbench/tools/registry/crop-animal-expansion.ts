@@ -1,6 +1,7 @@
 /** Tools for post-harvest lines, protected cultivation, VRI/fertigation and animal enterprises. */
 
 import {
+  aerateFishPond,
   buildFishPond,
   careForFishPond,
   createFishHarvestWorkOrder,
@@ -13,13 +14,18 @@ import {
   fishProvisionalPrice,
   harvestFishPond,
   MAX_FINGERLINGS_PER_ACRE,
+  POND_AERATE_COST_CENTS,
   POND_CAPITAL_CENTS_PER_ACRE,
+  POND_REPAIR_CENTS_PER_POINT,
+  POND_TREAT_COST_CENTS,
   POND_WATER_L_PER_ACRE_DAY,
+  repairFishPond,
   sellFish,
   shearWool,
   stockFishPond,
+  treatFishPond,
 } from '../../engine/animal-enterprises.ts';
-import { lienSaleGuard } from '../../engine/lender.ts';
+import { fishLienSaleGuard } from '../../engine/lender.ts';
 import {
   POND_SEASON_END_DAY,
   POND_SEASON_START_DAY,
@@ -601,13 +607,17 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         domain: 'markets',
         action: 'sell_fish',
         phase: 'M/A/E',
-        description: 'Sell fish lots at the published provisional price.',
+        description:
+          'Sell fish lots at the published provisional price. Sole lawful fish outlet; no catalog fish buyer lane exists and buyerChannelGate stays honey-only.',
         invoke: (state, args) => {
           const input = asRecord(args);
-          const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
-          const lien = lienSaleGuard(
+          // Sole-outlet rule: sell_fish is the only fish buyer path; do not
+          // route fish through buyerChannelGate. Lien collateral derives
+          // from the lots actually sold: every fish lot is checked, and the
+          // caller-supplied lot id is ignored.
+          const lien = fishLienSaleGuard(
             state.programsState?.applications ?? [],
-            requestedLot.length > 0 ? requestedLot : 'fish',
+            state.inventory,
           );
           if (!lien.allowed) {
             return {
@@ -661,6 +671,10 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               seasonEndDay: POND_SEASON_END_DAY,
               gradeMultipliers: FISH_GRADE_MULTIPLIER,
               rationOptions: ['plan', 'under', 'over'],
+              pondActions: ['care', 'aerate', 'treat', 'repair'],
+              aerateCostCents: POND_AERATE_COST_CENTS,
+              treatCostCents: POND_TREAT_COST_CENTS,
+              repairCentsPerPoint: POND_REPAIR_CENTS_PER_POINT,
             },
           },
         }),
@@ -674,8 +688,51 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'manage_fish_pond',
         phase: 'M/A/E',
         description:
-          'Feed, water and inspect a stocked pond. Care raises recorded health and buffers nightly mortality.',
+          'Feed, water and inspect a stocked pond (action=care, default). Paid actions: aerate restores oxygen, treat cuts disease pressure, repair restores pond-structure condition. Care raises recorded health and buffers nightly mortality.',
         invoke: (state, args) => {
+          const rawAction = stringArgAny(asRecord(args), 'action');
+          const pondAction =
+            rawAction === 'aerate' ||
+            rawAction === 'treat' ||
+            rawAction === 'repair'
+              ? rawAction
+              : 'care';
+          const pondId = stringArgAny(asRecord(args), 'pondId');
+          if (pondAction === 'aerate') {
+            const result = aerateFishPond(state, pondId, state.clock);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK',
+                  data: { pondId: result.pondId },
+                }
+              : { state, code: result.code, data: {} };
+          }
+          if (pondAction === 'treat') {
+            const result = treatFishPond(state, pondId, state.clock);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK',
+                  data: { pondId: result.pondId },
+                }
+              : { state, code: result.code, data: {} };
+          }
+          if (pondAction === 'repair') {
+            const result = repairFishPond(
+              state,
+              pondId,
+              state.clock,
+              numberArg(asRecord(args), 'points', 0),
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK',
+                  data: { pondId: result.pondId, restored: result.quantity },
+                }
+              : { state, code: result.code, data: {} };
+          }
           const rawRation = stringArgAny(asRecord(args), 'ration');
           const ration: 'plan' | 'under' | 'over' =
             rawRation === 'under' || rawRation === 'over' ? rawRation : 'plan';

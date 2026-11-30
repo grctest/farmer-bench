@@ -112,6 +112,18 @@ export const POND_CARE_COST_CENTS = 500;
 export const POND_MORTALITY_DISPOSAL_CENTS_PER_FISH = 5;
 /** Bounded nutrient residue retained per harvested survivor. */
 export const POND_RESIDUE_LB_PER_FISH = 0.1;
+/** Paid dissolved-oxygen aeration charge per pond visit, in integer cents. */
+export const POND_AERATE_COST_CENTS = 800;
+/** Paid disease-treatment charge per pond visit, in integer cents. */
+export const POND_TREAT_COST_CENTS = 1200;
+/** Paid pond-structure repair charge per restored condition point, in cents. */
+export const POND_REPAIR_CENTS_PER_POINT = 400;
+/** Dissolved-oxygen level that raises a POND_OXYGEN_ALERT. */
+export const POND_OXYGEN_ALERT_PCT = 60;
+/** Disease-pressure level that raises a POND_DISEASE_ALERT. */
+export const POND_DISEASE_ALERT_PCT = 50;
+/** Single-night death share that marks a mass-mortality event. */
+export const POND_MASS_MORTALITY_SHARE = 0.5;
 
 /** Upper bound on fish ponds. */
 export const MAX_FISH_PONDS = 20;
@@ -199,6 +211,20 @@ export interface FishPondState {
   /** Delivered and required litres from the last stocked Night (FP-03). */
   readonly waterDeliveredLToday?: number;
   readonly waterShortagePct?: number;
+  /** Dissolved-oxygen level 0..100 from the last stocked Night. */
+  readonly oxygenPct?: number;
+  /** Disease pressure 0..100: per-pond illness plus shared-water exposure. */
+  readonly diseasePressurePct?: number;
+  /** Pond-structure condition 0..100; mirrors the structures[] entry. */
+  readonly conditionPct?: number;
+  readonly lastAerateYearIndex?: number;
+  readonly lastAerateDay?: number;
+  readonly lastTreatYearIndex?: number;
+  readonly lastTreatDay?: number;
+  /** Integer deaths in the worst single Night; mass-mortality marker. */
+  readonly worstNightDeaths?: number;
+  readonly worstNightDeathsYearIndex?: number;
+  readonly worstNightDeathsDay?: number;
 }
 
 /** Aquaculture collection on extended state. */
@@ -319,6 +345,9 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
     healthPct: pond.healthPct ?? 100,
     survivalPct: pond.survivalPct ?? 100,
     ration: pond.ration ?? 'plan',
+    oxygenPct: pond.oxygenPct ?? 100,
+    diseasePressurePct: pond.diseasePressurePct ?? 0,
+    conditionPct: pond.conditionPct ?? 100,
     waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY,
     waterLToday: (pond.acres ?? 0) * POND_WATER_L_PER_ACRE_DAY,
     seasonStartDay: POND_SEASON_START_DAY,
@@ -412,6 +441,264 @@ function pondWaterDeliveredL(
   return Math.max(0, delivered);
 }
 
+/** Clamp helper for bounded pond percentages. */
+function clampPondPct(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+/**
+ * Dissolved-oxygen level 0..100 for a pond Night. Hot, dry weather and dense
+ * stocking depress oxygen; explicit clamp so heat plus crowding cannot go
+ * negative or exceed saturation.
+ */
+export function pondOxygenPct(input: {
+  readonly tMaxC: number;
+  readonly precipMm: number;
+  readonly acres: number;
+  readonly fingerlings?: number;
+}): number {
+  const acres = Math.max(0, input.acres);
+  const capacity = Math.max(1, acres * MAX_FINGERLINGS_PER_ACRE);
+  const density = Math.max(
+    0,
+    Math.min(1.5, (input.fingerlings ?? 0) / capacity),
+  );
+  const heat = Math.max(0, Math.min(1, (input.tMaxC - 25) / 15));
+  const dry = input.precipMm < 1 ? 1 : input.precipMm < 5 ? 0.5 : 0;
+  return clampPondPct(100 - heat * 30 - dry * 20 - density * 25);
+}
+
+/**
+ * Disease pressure 0..100: per-pond illness from low health, low survival
+ * and low oxygen, plus shared-water exposure from other stocked ponds
+ * already above the alert threshold. Explicit clamp.
+ */
+export function pondDiseasePressure(
+  pond: FishPondState,
+  ponds: readonly FishPondState[],
+): number {
+  const health = pond.healthPct ?? 100;
+  const survival = pond.survivalPct ?? 100;
+  const oxygen = pond.oxygenPct ?? 100;
+  const perPond =
+    (100 - health) * 0.5 +
+    (100 - survival) * 0.3 +
+    (oxygen < POND_OXYGEN_ALERT_PCT
+      ? (POND_OXYGEN_ALERT_PCT - oxygen) * 0.5
+      : 0);
+  const shared = ponds.filter(
+    (other) =>
+      other.id !== pond.id &&
+      other.fingerlings !== undefined &&
+      (other.diseasePressurePct ?? 0) >= POND_DISEASE_ALERT_PCT,
+  ).length;
+  return clampPondPct(perPond + shared * 5);
+}
+
+/** Paid aeration visit: restores dissolved oxygen for one pond. */
+export function aerateFishPond(
+  state: FarmState,
+  pondId: string,
+  clock: SimClock,
+): AnimalEnterpriseResult {
+  const pond = pondById(state, pondId);
+  if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (pond.fingerlings === undefined) {
+    return { ok: false, code: 'POND_NOT_STOCKED' };
+  }
+  if (
+    pond.lastAerateYearIndex === clock.yearIndex &&
+    pond.lastAerateDay === clock.day
+  ) {
+    return { ok: false, code: 'ALREADY_AERATED' };
+  }
+  const worker = (state.labour?.workers ?? []).find((candidate) =>
+    workerAvailable(candidate, 1),
+  );
+  if (worker === undefined) {
+    return {
+      ok: false,
+      code: 'WORKER_UNAVAILABLE',
+      enablingTool: 'hire_worker',
+    };
+  }
+  const costCents = POND_AERATE_COST_CENTS;
+  const ledger = postLedgerEntry(state.ledger, clock, `Aerate ${pondId}`, [
+    { accountId: 'fuel', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  const aerated: FishPondState = {
+    ...pond,
+    oxygenPct: clampPondPct((pond.oxygenPct ?? 100) + 30),
+    lastAerateYearIndex: clock.yearIndex,
+    lastAerateDay: clock.day,
+  };
+  return {
+    ok: true,
+    quantity: 0,
+    revenueCents: 0,
+    pondId,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+            (entry) => (entry.id === pondId ? aerated : entry),
+          ),
+        },
+      },
+    },
+  };
+}
+
+/** Paid disease-treatment visit: knocks back pond disease pressure. */
+export function treatFishPond(
+  state: FarmState,
+  pondId: string,
+  clock: SimClock,
+): AnimalEnterpriseResult {
+  const pond = pondById(state, pondId);
+  if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (pond.fingerlings === undefined) {
+    return { ok: false, code: 'POND_NOT_STOCKED' };
+  }
+  if (
+    pond.lastTreatYearIndex === clock.yearIndex &&
+    pond.lastTreatDay === clock.day
+  ) {
+    return { ok: false, code: 'ALREADY_TREATED' };
+  }
+  const worker = (state.labour?.workers ?? []).find((candidate) =>
+    workerAvailable(candidate, 1),
+  );
+  if (worker === undefined) {
+    return {
+      ok: false,
+      code: 'WORKER_UNAVAILABLE',
+      enablingTool: 'hire_worker',
+    };
+  }
+  const costCents = POND_TREAT_COST_CENTS;
+  const ledger = postLedgerEntry(state.ledger, clock, `Treat ${pondId}`, [
+    { accountId: 'veterinary', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  const treated: FishPondState = {
+    ...pond,
+    diseasePressurePct: clampPondPct((pond.diseasePressurePct ?? 0) - 50),
+    healthPct: Math.min(100, (pond.healthPct ?? 100) + 5),
+    lastTreatYearIndex: clock.yearIndex,
+    lastTreatDay: clock.day,
+  };
+  return {
+    ok: true,
+    quantity: 0,
+    revenueCents: 0,
+    pondId,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+            (entry) => (entry.id === pondId ? treated : entry),
+          ),
+        },
+      },
+    },
+  };
+}
+
+/**
+ * Paid pond-structure repair: restores condition points on the pond's
+ * structures[] entry at a bounded per-point charge. The same condition
+ * write-down is what `environmentalQualityBreakdown` prices into NAV, so
+ * repair pays back exactly the book quality it restores.
+ */
+export function repairFishPond(
+  state: FarmState,
+  pondId: string,
+  clock: SimClock,
+  points?: number,
+): AnimalEnterpriseResult {
+  const pond = pondById(state, pondId);
+  if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  const index = state.structures.findIndex((entry) => entry.id === pondId);
+  if (index === undefined || index < 0) {
+    return { ok: false, code: 'UNKNOWN_STRUCTURE' };
+  }
+  const structure = state.structures[index];
+  if (structure === undefined) return { ok: false, code: 'UNKNOWN_STRUCTURE' };
+  const condition = Math.max(
+    0,
+    Math.min(100, Math.round(structure.condition ?? 100)),
+  );
+  const missing = 100 - condition;
+  if (missing <= 0) return { ok: false, code: 'NOTHING_TO_REPAIR' };
+  const restore = Math.max(
+    1,
+    Math.min(
+      missing,
+      Number.isSafeInteger(points) && (points as number) > 0
+        ? (points as number)
+        : missing,
+    ),
+  );
+  const costCents = restore * POND_REPAIR_CENTS_PER_POINT;
+  if (state.finance.cashCents < costCents) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      enablingTool: 'borrow_operating_line',
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Repair fish pond ${pondId}`,
+    [
+      { accountId: 'repairs', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const structures = [...state.structures];
+  structures[index] = { ...structure, condition: condition + restore };
+  const ponds = (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+    (entry) =>
+      entry.id === pondId
+        ? { ...entry, conditionPct: condition + restore }
+        : entry,
+  );
+  return {
+    ok: true,
+    quantity: restore,
+    revenueCents: 0,
+    pondId,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      structures,
+      extendedSystems: { ...state.extendedSystems, aquaculture: { ponds } },
+    },
+  };
+}
+
 /** Books a harvest work order so pond harvests obey the scheduler. */
 export function createFishHarvestWorkOrder(
   state: FarmState,
@@ -500,6 +787,7 @@ export function advanceAquacultureNight(
   const weather = dailyWeather(seed, weatherDay);
   const hotDry = weather.tMaxC >= 30 && weather.precipMm < 1;
   let mortalityDisposalCents = 0;
+  const nightDeaths = new Map<string, number>();
   const ponds = aquaculture.ponds.map((pond) => {
     if (pond.fingerlings === undefined) return pond;
     const caredRecently =
@@ -543,12 +831,26 @@ export function advanceAquacultureNight(
     );
     const deaths = pond.fingerlings - survivingCount;
     mortalityDisposalCents += deaths * POND_MORTALITY_DISPOSAL_CENTS_PER_FISH;
+    nightDeaths.set(pond.id, deaths);
     const growthDays = Math.min(
       FISH_GROWTH_DAYS,
       (pond.growthDays ?? 0) +
         (healthPct >= 50 ? (ration === 'under' ? 0.5 : 1) : 0),
     );
-    return {
+    // Dissolved oxygen from tonight's heat, rain and stocking density; paid
+    // aeration earlier today already lifted the carried level.
+    const aeratedToday =
+      pond.lastAerateYearIndex === clock.yearIndex &&
+      pond.lastAerateDay === clock.day;
+    const oxygenPct = aeratedToday
+      ? clampPondPct(pond.oxygenPct ?? 100)
+      : pondOxygenPct({
+          tMaxC: weather.tMaxC,
+          precipMm: weather.precipMm,
+          acres: pond.acres,
+          fingerlings: survivingCount,
+        });
+    const withOxygen: FishPondState = {
       ...pond,
       fingerlings: survivingCount,
       healthPct,
@@ -557,7 +859,57 @@ export function advanceAquacultureNight(
       waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY,
       waterDeliveredLToday: Math.round(deliveredL),
       waterShortagePct: Math.round(effectiveShortage * 100),
+      oxygenPct,
     };
+    // Disease pressure is per-pond illness plus shared-water exposure across
+    // tonight's stocked ponds; paid treatment earlier today already cut it.
+    const treatedToday =
+      pond.lastTreatYearIndex === clock.yearIndex &&
+      pond.lastTreatDay === clock.day;
+    const diseasePressurePct = treatedToday
+      ? clampPondPct(withOxygen.diseasePressurePct ?? 0)
+      : pondDiseasePressure(
+          withOxygen,
+          aquaculture.ponds.map((candidate) =>
+            candidate.id === pond.id ? withOxygen : candidate,
+          ),
+        );
+    const worstDeaths = Math.max(pond.worstNightDeaths ?? 0, deaths);
+    return {
+      ...withOxygen,
+      diseasePressurePct,
+      ...(worstDeaths <= 0
+        ? {}
+        : {
+            worstNightDeaths: worstDeaths,
+            worstNightDeathsYearIndex: clock.yearIndex,
+            worstNightDeathsDay: clock.day,
+          }),
+    };
+  });
+
+  // Pond structures age with time and stress: each stocked Night wears the
+  // matching structures[] entry so the condition write-down priced by
+  // environmentalQualityBreakdown reflects real pond wear. Paid repair via
+  // repairFishPond restores it.
+  const structures = state.structures.map((structure) => {
+    const pond = ponds.find(
+      (candidate) =>
+        candidate.id === structure.id && candidate.fingerlings !== undefined,
+    );
+    if (pond === undefined) return structure;
+    // Base age wear plus stress wear from poor health and water shortage,
+    // bounded so one Night costs at most 10 condition points.
+    const healthWear = Math.round((100 - (pond.healthPct ?? 100)) / 25);
+    const shortageWear = Math.round((pond.waterShortagePct ?? 0) / 50);
+    const wear = Math.max(0, Math.min(10, 2 + healthWear + shortageWear));
+    const condition = Math.max(
+      0,
+      Math.min(100, Math.round(structure.condition ?? 100) - wear),
+    );
+    return structure.condition === condition
+      ? structure
+      : { ...structure, condition };
   });
 
   let ledger = state.ledger;
@@ -584,8 +936,36 @@ export function advanceAquacultureNight(
         `${pond.id} received ${pond.waterDeliveredLToday ?? 0} L against ${Math.round(pond.acres * POND_WATER_L_PER_ACRE_DAY)} L demand`,
       );
     }
+    if ((pond.oxygenPct ?? 100) < POND_OXYGEN_ALERT_PCT) {
+      addNotice(
+        'POND_OXYGEN_ALERT',
+        `${pond.id} dissolved oxygen is ${pond.oxygenPct ?? 100}%: aerate (aerate_fish_pond) before stock stress compounds`,
+      );
+    }
+    if ((pond.diseasePressurePct ?? 0) >= POND_DISEASE_ALERT_PCT) {
+      addNotice(
+        'POND_DISEASE_ALERT',
+        `${pond.id} disease pressure is ${pond.diseasePressurePct ?? 0}%: treat (treat_fish_pond) before shared water spreads it`,
+      );
+    }
     if (mortalityDisposalCents > 0 && pond.survivalPct !== undefined) {
       addNotice('POND_MORTALITY', `${pond.id} lost stock overnight`);
+    }
+    // Mass-mortality threshold: stamp the worst Night on the pond seam for
+    // the sale guard and the agent readout. No condemned lot is persisted:
+    // the canonical spec prices inventory at net realizable value and dead
+    // fish have no bid, so a zero-value lot would only brick sell_fish behind
+    // the defensive DEAD_FISH_NOT_SALEABLE guard, which stays refusal-only.
+    const deaths = nightDeaths.get(pond.id) ?? 0;
+    const openedWith = (pond.fingerlings ?? 0) + deaths;
+    if (
+      openedWith > 0 &&
+      deaths / openedWith >= POND_MASS_MORTALITY_SHARE
+    ) {
+      addNotice(
+        'POND_MORTALITY',
+        `${pond.id} suffered mass mortality overnight (${deaths} of ${openedWith} lost): dead stock is not saleable`,
+      );
     }
     const careOverdue = !(
       pond.lastCareYearIndex === clock.yearIndex &&
@@ -608,6 +988,7 @@ export function advanceAquacultureNight(
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
     notices,
+    structures,
     extendedSystems: { ...state.extendedSystems, aquaculture: { ponds } },
   };
 }
@@ -889,6 +1270,16 @@ export function harvestFishPond(
                 waterDeliveredLToday: _delivered,
                 waterShortagePct: _shortage,
                 ration: _ration,
+                oxygenPct: _oxygen,
+                diseasePressurePct: _disease,
+                conditionPct: _condition,
+                lastAerateYearIndex: _aerateYear,
+                lastAerateDay: _aerateDay,
+                lastTreatYearIndex: _treatYear,
+                lastTreatDay: _treatDay,
+                worstNightDeaths: _worstDeaths,
+                worstNightDeathsYearIndex: _worstYear,
+                worstNightDeathsDay: _worstDay,
                 ...rest
               } = entry;
               void _harvested;
@@ -901,6 +1292,16 @@ export function harvestFishPond(
               void _delivered;
               void _shortage;
               void _ration;
+              void _oxygen;
+              void _disease;
+              void _condition;
+              void _aerateYear;
+              void _aerateDay;
+              void _treatYear;
+              void _treatDay;
+              void _worstDeaths;
+              void _worstYear;
+              void _worstDay;
               // Residue is retained as a bounded nutrient seam; the pond
               // structure keeps its capital resale basis (safe exclusion:
               // the asset is still a real, reusable pond after harvest).
@@ -927,6 +1328,15 @@ export function careForFishPond(
   if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (pond.fingerlings === undefined) {
     return { ok: false, code: 'POND_NOT_STOCKED' };
+  }
+  // One husbandry visit per pond-day: the Night tick already credits a
+  // recent visit for three days, so a second same-day visit would double-pay
+  // health for one day's work.
+  if (
+    pond.lastCareYearIndex === clock.yearIndex &&
+    pond.lastCareDay === clock.day
+  ) {
+    return { ok: false, code: 'ALREADY_CARED' };
   }
   const worker = (state.labour?.workers ?? []).find((candidate) =>
     workerAvailable(candidate, 1),
@@ -989,7 +1399,7 @@ export function careForFishPond(
   };
 }
 
-/** Sells fish lots at the published price. */
+/** Sells fish lots at the published price. Sole lawful fish outlet. */
 export function sellFish(
   state: FarmState,
   quantityLb: number,

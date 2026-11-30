@@ -6,6 +6,8 @@
  * downside of a "hero schedule" through a six-week peak. The agent sees coarse
  * bands rather than the underlying numbers.
  */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { isOwnerAvailableForWork } from './owner-health.ts';
 import type {
   OwnerLifecycleState,
@@ -219,6 +221,155 @@ export function ownerInjuryProbability(
 }
 
 /**
+ * Guardian-dog handling seam: disposition and bite risk.
+ *
+ * Guardian dogs are capital animals (bought via `buy_livestock`, linked via
+ * `assign_guardian`), not generic safety hazards, so this seam applies only
+ * in the guardian-dog handling context surfaced by `get_owner_status`. The
+ * generic `ownerInjuryProbability` / `slipRate` paths below are unchanged.
+ */
+
+/** Disposition of one guardian-dog herd as seen by the handling owner. */
+export type GuardianDogDisposition = 'steady' | 'reactive' | 'aggressive';
+
+/** Base daily bite probability per handling contact before disposition. */
+export const GUARDIAN_DOG_BITE_BASE_PROBABILITY = 0.002;
+
+/** Disposition multipliers applied to the base bite probability. */
+export const GUARDIAN_DOG_DISPOSITION_MULTIPLIER: Readonly<
+  Record<GuardianDogDisposition, number>
+> = {
+  steady: 0.5,
+  reactive: 1,
+  aggressive: 2.5,
+};
+
+/** Upper bound on one posted guardian-dog liability, in integer cents. */
+export const GUARDIAN_DOG_LIABILITY_CAP_CENTS = 250_000;
+
+/** Flat liability posted per bite incident, in integer cents. */
+export const GUARDIAN_DOG_BITE_LIABILITY_CENTS = 50_000;
+
+/**
+ * Derives a guardian-dog herd's disposition from persisted health and walk
+ * freshness. A healthy, freshly worked dog is steady; a stale or sick dog is
+ * reactive; a sick and stale dog is aggressive. Never reads caller labels.
+ */
+export function guardianDogDisposition(input: {
+  readonly healthPct?: number;
+  readonly walkFresh?: boolean;
+}): GuardianDogDisposition {
+  const health = Number.isFinite(input.healthPct)
+    ? (input.healthPct as number)
+    : 100;
+  const sick = health < 40;
+  const stale = input.walkFresh !== true;
+  if (sick && stale) return 'aggressive';
+  if (sick || stale) return 'reactive';
+  return 'steady';
+}
+
+/**
+ * Bounded daily bite probability for guardian-dog handling contacts.
+ * Clamped to [0, 0.05] so one bad handling day cannot mint an incident.
+ */
+export function guardianDogBiteProbability(input: {
+  readonly disposition?: GuardianDogDisposition;
+  readonly handlingContacts?: number;
+}): number {
+  const contacts =
+    Number.isSafeInteger(input.handlingContacts) &&
+    (input.handlingContacts as number) > 0
+      ? (input.handlingContacts as number)
+      : 1;
+  const multiplier =
+    GUARDIAN_DOG_DISPOSITION_MULTIPLIER[
+      input.disposition ?? 'reactive'
+    ] ?? 1;
+  const raw =
+    1 -
+    (1 - GUARDIAN_DOG_BITE_BASE_PROBABILITY * multiplier) ** contacts;
+  return Math.max(0, Math.min(0.05, raw));
+}
+
+/**
+ * Guardian-handling injury probability: the generic owner injury rate plus
+ * the disposition bite seam. The base rate is untouched; the bite term only
+ * applies when the owner actually handled guardian dogs today.
+ */
+export function guardianHandlingInjuryProbability(input: {
+  readonly baseProbability: number;
+  readonly biteProbability?: number;
+}): number {
+  if (!Number.isFinite(input.baseProbability) || input.baseProbability < 0) {
+    throw new RangeError('base injury probability must be finite');
+  }
+  const bite = Math.max(
+    0,
+    Math.min(0.05, input.biteProbability ?? 0),
+  );
+  return Math.min(0.5, Math.max(0, input.baseProbability) + bite);
+}
+
+/**
+ * Bounded liability for guardian-dog bite incidents, in integer cents.
+ * Explicit clamp: bites × flat charge, capped so one day cannot exceed the
+ * published cap. Pure; the caller posts the returned amount.
+ */
+export function guardianDogLiabilityCents(biteCount: number): number {
+  if (!Number.isSafeInteger(biteCount) || biteCount < 0) {
+    throw new RangeError('bite count must be a non-negative safe integer');
+  }
+  return Math.min(
+    GUARDIAN_DOG_LIABILITY_CAP_CENTS,
+    biteCount * GUARDIAN_DOG_BITE_LIABILITY_CENTS,
+  );
+}
+
+/**
+ * Posts one bounded guardian-dog bite liability for today's handling.
+ * The amount is the same capped figure `get_owner_status` publishes via
+ * `guardianLiabilityCents`; zero bites posts nothing. Guardian-handling
+ * context only; generic safety postings are untouched.
+ */
+export function postGuardianDogLiability(
+  state: FarmState,
+  clock: SimClock,
+  biteCount: number,
+): { readonly state: FarmState; readonly liabilityCents: number } {
+  const liabilityCents = guardianDogLiabilityCents(biteCount);
+  if (liabilityCents <= 0) return { state, liabilityCents: 0 };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Guardian-dog handling liability',
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: liabilityCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: liabilityCents,
+      },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    liabilityCents,
+  };
+}
+
+/**
  * Detects a hero schedule: the owner working over the sustainable load for a
  * sustained stretch without a rest day.
  *
@@ -428,6 +579,74 @@ export function isOwnerUnavailable(
 }
 
 /**
+ * Nightly sick-pay notice stamp: one id per (year, day) keeps the disability
+ * payout exactly-once across retries, reflection replays and Night reruns.
+ */
+export function ownerSickPayStampId(clock: SimClock): string {
+  return `NOTICE-OWNER-SICKPAY-${clock.yearIndex}-${clock.day}`;
+}
+
+/** True when tonight's sick pay was already posted (idempotence guard). */
+export function ownerSickPayAlreadySettled(
+  state: FarmState,
+  clock: SimClock,
+): boolean {
+  const stamp = ownerSickPayStampId(clock);
+  return state.notices.some((notice) => notice.id === stamp);
+}
+
+/**
+ * Posts one bounded disability sick-pay credit exactly once per night.
+ * Eligibility (enrollment, waiting period) is decided by the caller; this is
+ * the settlement seam. Zero or negative amounts and repeat calls post
+ * nothing and change no state. Integer cents with an explicit clamp.
+ */
+export function postOwnerDisabilitySickPayOnce(
+  state: FarmState,
+  clock: SimClock,
+  amountCents: number,
+): { readonly state: FarmState; readonly postedCents: number } {
+  const amount = Math.max(0, Math.round(amountCents));
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    return { state, postedCents: 0 };
+  }
+  if (ownerSickPayAlreadySettled(state, clock)) {
+    return { state, postedCents: 0 };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Owner disability sick pay',
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: amount },
+      { accountId: 'other_income', direction: 'credit', amountCents: amount },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...state.notices,
+        {
+          id: ownerSickPayStampId(clock),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OWNER_SICK_PAY',
+          message: `Disability cover pays ${amount}c sick pay`,
+        },
+      ],
+    },
+    postedCents: amount,
+  };
+}
+
+/**
  * Agent-visible owner status payload.
  *
  * This is the data source the `get_owner_status` observation should publish
@@ -440,6 +659,18 @@ export function ownerStatusPayload(input: {
     | undefined;
   readonly ownerInjury?: OwnerInjurySeam | undefined;
   readonly ownerLifecycle?: OwnerLifecycleState | undefined;
+  /**
+   * Guardian-dog handling context for `get_owner_status`: persisted health
+   * and walk freshness per handled dog herd plus today's handling contacts.
+   * Absent means no guardian handling today, so the bite seam stays neutral.
+   */
+  readonly guardianDogs?:
+    | readonly {
+        readonly healthPct?: number;
+        readonly walkFresh?: boolean;
+      }[]
+    | undefined;
+  readonly handlingContacts?: number | undefined;
 }): OwnerStatus & {
   readonly fatigue: number;
   readonly stress: number;
@@ -453,6 +684,12 @@ export function ownerStatusPayload(input: {
   readonly blockedCapabilities: readonly OwnerCapability[];
   readonly status: OwnerLifecycleStatus;
   readonly terminal: boolean;
+  /** Worst disposition across handled guardian-dog herds, when any. */
+  readonly guardianDisposition?: GuardianDogDisposition;
+  /** Bounded bite probability for today's handling, when any. */
+  readonly guardianBiteProbability?: number;
+  /** Bounded liability exposure for today's handling, in cents. */
+  readonly guardianLiabilityCents?: number;
 } {
   const wellbeing = input.wellbeing;
   const injury = input.ownerInjury;
@@ -491,12 +728,53 @@ export function ownerStatusPayload(input: {
     health: wellbeing.health ?? 100,
     consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
   };
+  const base = ownerStatus(state, hoursWorked);
+  // Guardian-handling context only: fold the worst disposition bite seam into
+  // the published injury risk and price one bounded liability exposure. No
+  // guardian handling today means no bite term and no liability line.
+  const dogs = input.guardianDogs ?? [];
+  if (dogs.length === 0) {
+    return {
+      ...base,
+      fatigue: state.fatigue,
+      stress: state.stress,
+      sleepDebt: state.sleepDebt,
+      ...status,
+    };
+  }
+  const rank: Record<GuardianDogDisposition, number> = {
+    steady: 0,
+    reactive: 1,
+    aggressive: 2,
+  };
+  const guardianDisposition = dogs
+    .map((dog) => guardianDogDisposition(dog))
+    .sort((left, right) => rank[right] - rank[left])[0] ?? 'reactive';
+  const guardianBiteProbability = guardianDogBiteProbability({
+    disposition: guardianDisposition,
+    ...(input.handlingContacts === undefined
+      ? {}
+      : { handlingContacts: input.handlingContacts }),
+  });
+  const guardianLiabilityCents = guardianDogLiabilityCents(
+    guardianBiteProbability > 0.01 ? 1 : 0,
+  );
   return {
-    ...ownerStatus(state, hoursWorked),
+    ...base,
+    injuryRisk:
+      Math.round(
+        guardianHandlingInjuryProbability({
+          baseProbability: ownerInjuryProbability(state, { hoursWorked }),
+          biteProbability: guardianBiteProbability,
+        }) * 1000,
+      ) / 1000,
     fatigue: state.fatigue,
     stress: state.stress,
     sleepDebt: state.sleepDebt,
     ...status,
+    guardianDisposition,
+    guardianBiteProbability,
+    guardianLiabilityCents,
   };
 }
 

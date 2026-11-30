@@ -1,0 +1,49 @@
+{
+  "kind": "consequence-wheat-730d-baseline",
+  "schemaVersion": 1,
+  "driver": "scripted_farm_year",
+  "ruleset": "standard",
+  "seed": "1",
+  "days": 730,
+  "crop": "winter_wheat",
+  "catalog": {
+    "plantingWindow": { "start": { "month": 8, "day": 25 }, "end": { "month": 10, "day": 5 } },
+    "optimalWindow": { "start": { "month": 9, "day": 1 }, "end": { "month": 9, "day": 20 } },
+    "harvestWindow": { "start": { "month": 7, "day": 5 }, "end": { "month": 7, "day": 20 } },
+    "yearOffset": 1,
+    "requiredHorizonDays": 730,
+    "yieldCeiling": { "quantity": 80, "unit": "bu/ac" },
+    "referencePriceCentsPerBu": 600,
+    "provenance": "catalog/data/crops/winter_wheat.json; all magnitudes confidence low (estimate/usda_nass)"
+  },
+  "horizon": {
+    "authority": "requiredHarvestHorizonDays('winter_wheat', 1) = 730 via HARVEST_HORIZON_REQUIREMENTS",
+    "surface": "registry-work-order-harvest.ts harvestHorizonDaysForCrop; OUTSIDE_HARVEST_WINDOW carries requiredHorizonDays + horizonDays; successful year-offset bookings disclose requiredHorizonDays + horizonDays + yearOffset",
+    "guard": "OUTSIDE_HARVEST_WINDOW is kept: a 365-day harvest attempt is refused with reason 'year-offset harvest is unreachable in a 365-day run'"
+  },
+  "boundary": {
+    "dayOrdinal": 365,
+    "preSnapshot": "yearIndex 0, day 365 (end of crop year one)",
+    "postSnapshot": "yearIndex 1, day 1 (start of crop year two)",
+    "comparedSlices": [
+      "stand stage per field",
+      "vernalizationHours per stand",
+      "weedSeedbank per field",
+      "inventory lots (id, productId, quantity, moisturePct, grade)",
+      "ledger postings (count + canonical hash)",
+      "finance cashCents (NAV proxy)"
+    ],
+    "expectedDiff": "no diff except the clock advance (yearIndex 0 day 365 -> yearIndex 1 day 1); zero new lots, zero new ledger postings, zero cash movement attributable to wheat",
+    "replay": "canonical snapshot serialization is byte-identical across repeated hashes and a JSON reload deep-equals the pre-save snapshot: no silent reset, no double-post"
+  },
+  "settlement": {
+    "onceOnly": "grain lot plus at most one straw lot post exactly once at the year-two Jul 5-20 harvest via applyCropWorkOrderCompletion -> harvestToInventory; deterministic haul id L-<order.id>-ELEV; (run_id, tick, state_hash) snapshot dedup",
+    "shortHorizon": "365-day harvest attempt returns OUTSIDE_HARVEST_WINDOW with requiredHorizonDays 730, mints no lot, posts no revenue, moves no NAV",
+    "longHorizon": "the same window day in yearIndex 1 is not OUTSIDE_HARVEST_WINDOW and proceeds to normal completion"
+  },
+  "test": "tests/unit/wheat-730d-replay.test.ts",
+  "notes": [
+    "Boundary contract, not a full 730-day engine trace: window ordinals are derived at test time via cropCalendarWindow so no absolute run-day literal is frozen here.",
+    "Runner-level default of wheat runs to 730 days is documented here; the CLI default change is owned outside this wave's files."
+  ]
+}

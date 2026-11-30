@@ -1378,11 +1378,14 @@ export interface CullClassAssessment {
 /**
  * Derives cull class and lateness from herd state only: open cows from breeding
  * status and days-open, spent hens from layer age/condition, lame ewes from
- * health/condition, aged sows from the published lifespan, health and the
- * replacement-rate-derived open floor. No caller assertion can upgrade an
- * animal to prime.
+ * health/condition (or an explicit bounded lameness score >= 2), aged sows
+ * from the published lifespan, health and the replacement-rate-derived open
+ * floor. No caller assertion can upgrade an animal to prime.
  */
-export function cullClassForHerd(herd: HerdState): CullClassAssessment {
+export function cullClassForHerd(
+  herd: HerdState,
+  opts?: { readonly lamenessScore?: number },
+): CullClassAssessment {
   const health = herd.healthPct ?? 100;
   const condition = herd.conditionScore ?? 3;
   const daysOpen = herd.daysOpen ?? 0;
@@ -1545,8 +1548,16 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
   if (herd.speciesId === 'sheep') {
     const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
     const aged = age >= 2190;
+    const scoredLameness =
+      opts?.lamenessScore !== undefined &&
+      Number.isFinite(opts.lamenessScore) &&
+      (opts.lamenessScore as number) >= 2;
     const lame =
-      aged || condition <= 2 || health < 75 || herd.disease !== undefined;
+      aged ||
+      condition <= 2 ||
+      health < 75 ||
+      herd.disease !== undefined ||
+      scoredLameness;
     return {
       cullClass: lame ? 'lame_ewe' : 'prime',
       monthsLate: lame
@@ -1562,7 +1573,9 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
       reason: lame
         ? aged
           ? `aged ewe at ${age} d (2190 d lifespan) derived from persisted age`
-          : 'lame ewe derived from health, condition and disease state'
+          : scoredLameness
+            ? `lame ewe derived from bounded lameness score ${opts?.lamenessScore}/3`
+            : 'lame ewe derived from health, condition and disease state'
         : 'sound ewe on prime schedule',
     };
   }

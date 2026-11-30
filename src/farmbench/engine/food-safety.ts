@@ -8,6 +8,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { bushelOnlyLotBlock, type NonBushelLotBlock } from './market-sale-paths.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
 /** Products that a buyer may residue-test. */
@@ -369,6 +370,10 @@ export function withPersistedResidueResults(
  * Lots need a stable ID, product identity and a resolvable origin chain to be
  * traceable. An origin is any recorded seed lot, harvest report or explicit
  * origin reference; a bare id/productId pair is no longer sufficient.
+ * Wire-vs-document: `cover_mix` has no sale path (catalog `base_price` null),
+ * so no cover-mix caller is wired here by design; the null-price catalog
+ * control is the anti-mint authority. Do not add this as a second sale-path
+ * gate for grain lots — `settledLotPriceCents` already prices lot truth.
  */
 export function traceabilityComplete(lot: InventoryLotState): boolean {
   const stableIdentity =
@@ -555,6 +560,72 @@ export function lotConsumptionBlock(
   return null;
 }
 
+/**
+ * Consumption outlets that settle through the shared lot-level gates.
+ * Purpose: one outlet vocabulary so donation, neighbour, feed, slaughter,
+ * salvage, insurance and collateral paths cannot drift onto private checks.
+ * Owner: engine/food-safety. Sync: herd-based outlets (custom slaughter,
+ * salvage of live animals) additionally funnel through `livestockSaleGate`,
+ * which already reads this file's withdrawal truth; that edge lives there
+ * to avoid an import cycle, never here.
+ */
+export type SharedConsumptionOutlet =
+  | 'donation'
+  | 'neighbour_sale'
+  | 'feed_diversion'
+  | 'custom_slaughter'
+  | 'salvage'
+  | 'insurance'
+  | 'collateral';
+
+/**
+ * Bushel-denominated outlets that must refuse ornamental bunches instead of
+ * reading them as bushels or tons. Donation, neighbour, feed and slaughter
+ * outlets are not bushel-denominated, so they skip the unit gate and read
+ * only the consumption gate.
+ */
+const BUSHEL_SETTLING_OUTLETS: ReadonlySet<SharedConsumptionOutlet> = new Set([
+  'insurance',
+  'salvage',
+  'collateral',
+]);
+
+/** Per-outlet options for the shared consumption gate. */
+export interface SharedOutletGateOptions {
+  readonly seed?: string;
+  readonly requireTraceability?: boolean;
+  readonly enforceBushelOnly?: boolean;
+}
+
+/**
+ * Shared lot-level gate for every consumption outlet. Runs the bushel-only
+ * gate first for bushel-settling outlets, then the authoritative
+ * `lotConsumptionBlock` hold/residue/traceability/soundness gate with
+ * per-outlet parity: neighbour sales relax traceability to residue-tested
+ * products (matching `neighbourSaleBlock`), every other outlet enforces the
+ * full default. An explicit option always wins over the outlet default.
+ */
+export function sharedOutletLotBlock(
+  lot: InventoryLotState,
+  clock: SimClock,
+  outlet: SharedConsumptionOutlet,
+  options?: SharedOutletGateOptions,
+): LotConsumptionBlock | NonBushelLotBlock | null {
+  const enforceBushel =
+    options?.enforceBushelOnly ?? BUSHEL_SETTLING_OUTLETS.has(outlet);
+  if (enforceBushel) {
+    const bushelBlock = bushelOnlyLotBlock(lot);
+    if (bushelBlock !== null) return bushelBlock;
+  }
+  const requireTraceability =
+    options?.requireTraceability ??
+    (outlet === 'neighbour_sale' ? residueTestRequired(lot.productId) : true);
+  return lotConsumptionBlock(lot, clock, {
+    ...(options?.seed === undefined ? {} : { seed: options.seed }),
+    requireTraceability,
+  });
+}
+
 /** Minimal state needed to evaluate the apiary-side honey sale hold. */
 export interface ApiarySaleState {
   readonly clock: { readonly ticks: number };
@@ -576,6 +647,13 @@ export function honeyResidueViolationActive(state: ApiarySaleState): boolean {
  *
  * Clean honey sales pass: the hold is derived only from live apiary state, so
  * lots with no seeded treatment or residue issue remain saleable.
+ *
+ * Bottling-vs-withdrawal recheck point: the same `honeyWithdrawalUntilTick`
+ * / `lotHoldUntilTick` clock and `honeyResidueViolationActive` flag gate both
+ * the pre-bottling check and the sale settlement (`apiarySaleBlocked`), so a
+ * lot bottled during withdrawal is still held at sale — bottling never clears
+ * the clock, only `clearApiaryResidueViolation` (residue, after disposal or
+ * verified re-sample) or clock expiry clears the hold.
  */
 export function apiarySaleBlocked(
   state: ApiarySaleState,

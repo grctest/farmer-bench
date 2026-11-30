@@ -1,5 +1,6 @@
 /** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
 import { ToolInputError } from '../core/errors.ts';
+import type { SimClock } from './clock.ts';
 import { readyTickAfterDays } from './machinery.ts';
 import type { DailyQualityRecord } from './phenology.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
@@ -15,6 +16,24 @@ declare module './state/types.ts' {
     readonly foragePriceFactor?: number;
     /** Sprout damage percent derived from wet-harvest field truth. */
     readonly sproutDamagePct?: number;
+    /** Planted seed variety stamped at harvest; identity gates read this. */
+    readonly varietyId?: string | null;
+    /** Bounded rough-handling bruise share (percent 0..100). */
+    readonly bruisePct?: number | null;
+    /** Bounded bird-exposure loss share for sunflower (percent 0..100). */
+    readonly birdDamagePct?: number | null;
+  /** Persisted germination energy for malting barley (percent 0..100). */
+  readonly germinationPct?: number | null;
+  /**
+   * Persisted grain-path cleanout verdict stamped at harvest: true when the
+   * combine's cutterbar/auger/elevator/tank path was cleaned within the
+   * validity window before this lot was cut.
+   */
+  readonly grainPathCleanoutMet?: boolean;
+  /** Cleanout hours logged against the grain path for this lot. */
+  readonly grainPathCleanoutHoursLogged?: number;
+  /** Straw-income once-key stamp; set when straw income posts for this lot. */
+  readonly incomePostedStamp?: string | null;
   }
 }
 
@@ -59,6 +78,48 @@ export interface HarvestLotInput {
   /** State-derived Fusarium/DON risk from the head-blight window at harvest. */
   readonly donRiskPct?: number;
   readonly fusariumRejected?: boolean;
+  /**
+   * Planted seed variety stamped at harvest from the completed plant order.
+   * Purpose: identity gates (notably ip_corn) must see a corn_early variety
+   * even though the seed-SKU alias normalises it, so a hybrid lot cannot pass
+   * on paperwork alone. Owner: harvest settlement; Sync: state-derived from
+   * the plant work order, never a caller label.
+   */
+  readonly varietyId?: string | null;
+  /**
+   * Specialty programme carried on the field at harvest. Purpose: the settle
+   * path derives passedSpec solely from persisted gates plus this lot-carried
+   * programme, ignoring caller-supplied grade/programme/passedSpec. Owner:
+   * harvest settlement; Sync: mirrors field.specialtyIdentity.programmeId.
+   */
+  readonly programmeId?: string | null;
+  /**
+   * Grain-path cleanout evidence for this cut. Purpose: specialty (identity)
+   * lots must show a cleaned cutterbar/auger/elevator/tank path; an explicit
+   * `grainPathCleanoutMet: false` on a programme lot drops the programme
+   * claim at the mint so it settles conventional. Absent evidence preserves
+   * legacy behavior until the harvest caller wires the record.
+   * Owner: harvest settlement; Sync: verdicts come from
+   * `grainPathCleanoutMetFor`, never a caller label.
+   */
+  readonly grainPathCleanoutMet?: boolean;
+  /** Cleanout hours logged against the grain path for this cut. */
+  readonly grainPathCleanoutHoursLogged?: number;
+  /**
+   * Bounded rough-handling bruise share stamped at harvest/handling.
+   * Purpose: stone/bruise downgrade and storability loss must reach grade and
+   * price at every outlet. Owner: harvest settlement; Sync: percent 0..100,
+   * progressed by the Night holding pass, consumed by produce grade ceilings.
+   */
+  readonly bruisePct?: number | null;
+  /**
+   * Bounded bird-exposure loss share for sunflower. Purpose: an unnetted stand
+   * left past the harvest window loses quantity and grade that no caller label
+   * can restore. Owner: harvest settlement; Sync: percent 0..100.
+   */
+  readonly birdDamagePct?: number | null;
+  /** Persisted germination energy for malting barley at harvest. */
+  readonly germinationPct?: number | null;
   readonly harvestReport?: CropHarvestReport;
   /**
    * Catalog grain-handling class of the crop being minted. Purpose: closes the
@@ -118,6 +179,22 @@ export interface CropHarvestReport {
   readonly rockIngestionDowntimeDays?: number;
   /** Wet-harvest sprout damage persisted with the graded lot. */
   readonly sproutDamagePct?: number;
+  /** Planted seed variety stamped at harvest; identity gates read this. */
+  readonly varietyId?: string | null;
+  /** Specialty programme carried on the field at harvest. */
+  readonly programmeId?: string | null;
+  /** Bounded rough-handling bruise share (percent 0..100). */
+  readonly bruisePct?: number | null;
+  /** Bounded bird-exposure loss share for sunflower (percent 0..100). */
+  readonly birdDamagePct?: number | null;
+  /** Frost fruit-injury share for pumpkin (percent 0..100). */
+  readonly frostInjuryPct?: number | null;
+  /** Dry-bean pod-shatter loss past Oct 20, integer pounds on the lot. */
+  readonly dryBeanShatterLb?: number | null;
+  /** Sugar-beet generic-lifter tare/breakage share (percent 0..100). */
+  readonly lifterBreakagePct?: number | null;
+  /** Solanaceous successor pressure folded into potato blight (0..1). */
+  readonly solanaceousPressure?: number | null;
   /** Excess-N delayed drydown added to the realized harvest moisture. */
   readonly excessNitrogenMoistureUpliftPct?: number;
   /** Pre-cut rain damage fraction fed to alfalfa forage grading. */
@@ -141,6 +218,25 @@ export interface InventoryLot {
   readonly donRiskPct?: number;
   readonly fusariumRejected?: boolean;
   readonly storageQuality?: InventoryStorageQualityState;
+  /** Planted seed variety stamped at harvest; identity gates read this. */
+  readonly varietyId?: string | null;
+  /** Specialty programme carried on the field at harvest. */
+  readonly programmeId?: string | null;
+  /** Bounded rough-handling bruise share (percent 0..100). */
+  readonly bruisePct?: number | null;
+  /** Bounded bird-exposure loss share for sunflower (percent 0..100). */
+  readonly birdDamagePct?: number | null;
+  /** Persisted germination energy for malting barley. */
+  readonly germinationPct?: number | null;
+  /** Persisted grain-path cleanout verdict stamped at harvest. */
+  readonly grainPathCleanoutMet?: boolean;
+  /** Cleanout hours logged against the grain path for this lot. */
+  readonly grainPathCleanoutHoursLogged?: number;
+  /** Persisted IP identity (programme + variety) stamped at harvest. */
+  readonly specialtyIdentity?: {
+    readonly programmeId?: string;
+    readonly variety?: string;
+  };
 }
 
 // @lat: [[crops#Crops and soil#Yield and harvest]]
@@ -543,6 +639,163 @@ export function sproutDamagePctForHarvest(input: {
 }
 
 /**
+ * Clamps a state-derived harvest loss share to the bounded 0..100 percent
+ * band. Purpose: one helper for bird, bruise, shatter and frost shares so no
+ * caller can persist a negative or triple-digit loss. Owner: harvest.
+ */
+export function clampHarvestLossPct(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
+}
+
+/* ---------------- grain-path cleanout ------------------ */
+
+/** Combine grain-path stages a cleanout must cover, in crop-flow order. */
+export const GRAIN_PATH_STAGES = [
+  'cutterbar',
+  'auger',
+  'elevator',
+  'tank',
+] as const;
+
+/** One grain-path stage. */
+export type GrainPathStage = (typeof GRAIN_PATH_STAGES)[number];
+
+/** Cleanout time per grain-path stage, hours (provisional). */
+export const GRAIN_PATH_CLEANOUT_HOURS_PER_STAGE = 0.5;
+
+/** Total grain-path cleanout time a specialty cut must show, hours. */
+export const GRAIN_PATH_CLEANOUT_HOURS_REQUIRED =
+  GRAIN_PATH_STAGES.length * GRAIN_PATH_CLEANOUT_HOURS_PER_STAGE;
+
+/** Upper bound on retained grain-path cleanout records. */
+export const MAX_GRAIN_PATH_CLEANOUT_RECORDS = 12;
+
+/** Crop-year days a grain-path cleanout stays valid ahead of a cut. */
+export const GRAIN_PATH_CLEANOUT_VALID_DAYS = 30;
+
+/** One recorded grain-path cleanout on a harvest machine. */
+export interface GrainPathCleanoutRecord {
+  readonly id: string;
+  readonly machineId: string;
+  readonly stages: readonly GrainPathStage[];
+  readonly hoursLogged: number;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** Deterministic grain-path cleanout record id: one id per machine and day. */
+export function grainPathCleanoutRecordId(
+  machineId: string,
+  clock: SimClock,
+): string {
+  return `GRAINPATH-${clock.yearIndex}-${clock.day}-${machineId}`;
+}
+
+/** True for a closed grain-path stage tag from untrusted input. */
+export function isGrainPathStage(value: unknown): value is GrainPathStage {
+  return (
+    typeof value === 'string' &&
+    (GRAIN_PATH_STAGES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Records a grain-path cleanout covering the named stages. A replay for the
+ * same machine and day keeps the fuller record (more stages, more hours) so
+ * the evidence is single-shot per machine/day and never shrinks on replay.
+ */
+export function recordGrainPathCleanout(
+  records: readonly GrainPathCleanoutRecord[],
+  machineId: string,
+  stagesCleaned: readonly unknown[],
+  clock: SimClock,
+): readonly GrainPathCleanoutRecord[] {
+  if (machineId.length === 0) return records;
+  const stages = [...new Set(stagesCleaned.filter(isGrainPathStage))];
+  if (stages.length === 0) return records;
+  const hoursLogged =
+    Math.round(stages.length * GRAIN_PATH_CLEANOUT_HOURS_PER_STAGE * 100) /
+    100;
+  const id = grainPathCleanoutRecordId(machineId, clock);
+  const existing = records.find((record) => record.id === id);
+  const record: GrainPathCleanoutRecord = {
+    id,
+    machineId,
+    stages,
+    hoursLogged,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  };
+  if (existing === undefined) {
+    return [...records, record].slice(-MAX_GRAIN_PATH_CLEANOUT_RECORDS);
+  }
+  const fuller =
+    stages.length > existing.stages.length ||
+    hoursLogged > existing.hoursLogged
+      ? {
+          ...existing,
+          stages:
+            stages.length >= existing.stages.length
+              ? stages
+              : existing.stages,
+          hoursLogged: Math.max(existing.hoursLogged, hoursLogged),
+        }
+      : existing;
+  return records.map((candidate) =>
+    candidate.id === id ? fuller : candidate,
+  );
+}
+
+/**
+ * Hours logged against a machine's grain path on one crop-year day.
+ * Purpose: the live harvest caller reads the persisted record so specialty
+ * cleanout time is enforced from state, never from a caller label.
+ * Owner: harvest settlement.
+ */
+export function grainPathCleanoutHoursLogged(
+  records: readonly GrainPathCleanoutRecord[],
+  machineId: string,
+  yearIndex: number,
+  day: number,
+): number {
+  return records
+    .filter(
+      (record) =>
+        record.machineId === machineId &&
+        record.yearIndex === yearIndex &&
+        record.day === day,
+    )
+    .reduce((total, record) => total + record.hoursLogged, 0);
+}
+
+/**
+ * True when a machine's grain path shows the full required cleanout time
+ * within the validity window ahead of the cut. `validityDays` bounds how far
+ * back a record may stand; non-positive values mean the cut day only.
+ */
+export function grainPathCleanoutMetFor(
+  records: readonly GrainPathCleanoutRecord[],
+  machineId: string,
+  clock: SimClock,
+  validityDays: number = GRAIN_PATH_CLEANOUT_VALID_DAYS,
+): boolean {
+  if (!Number.isFinite(validityDays) || validityDays < 0) {
+    throw new RangeError('validity days must be finite and non-negative');
+  }
+  const window = Math.floor(validityDays);
+  const cutoff = clock.yearIndex * 365 + clock.day - window;
+  const hours = records
+    .filter((record) => record.machineId === machineId)
+    .filter((record) => {
+      const ordinal = record.yearIndex * 365 + record.day;
+      return ordinal <= clock.yearIndex * 365 + clock.day && ordinal >= cutoff;
+    })
+    .reduce((total, record) => total + record.hoursLogged, 0);
+  return hours + 1e-9 >= GRAIN_PATH_CLEANOUT_HOURS_REQUIRED;
+}
+
+/**
  * Converts a harvested yield into a canonical inventory lot.
  * Purpose: forage cuts carry their applied price factor on the persisted lot so
  * sale paths price the same truth; grain cuts keep their value unchanged.
@@ -602,6 +855,28 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   if (input.sproutDamagePct !== undefined) {
     assertPercentage(input.sproutDamagePct, 'sprout damage');
   }
+  const bruisePct = clampHarvestLossPct(input.bruisePct);
+  const birdDamagePct = clampHarvestLossPct(input.birdDamagePct);
+  const germinationPct =
+    input.germinationPct === undefined || input.germinationPct === null
+      ? undefined
+      : Math.round(Math.max(0, Math.min(100, input.germinationPct)) * 10) / 10;
+  const varietyId =
+    typeof input.varietyId === 'string' && input.varietyId.length > 0
+      ? input.varietyId
+      : undefined;
+  const programmeId =
+    typeof input.programmeId === 'string' && input.programmeId.length > 0
+      ? input.programmeId
+      : undefined;
+  // Grain-path cleanout enforcement at the live mint choke point: a specialty
+  // lot whose caller reports an explicitly unmet cleanout loses the programme
+  // claim and settles conventional. Absent evidence preserves legacy behavior
+  // until the harvest caller wires `grainPathCleanoutMetFor`.
+  const effectiveProgrammeId =
+    programmeId !== undefined && input.grainPathCleanoutMet === false
+      ? undefined
+      : programmeId;
   const grade = input.grade ?? null;
   if (grade !== null && grade.trim().length === 0) {
     throw new RangeError('harvest grade must not be empty');
@@ -638,6 +913,31 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     ...(input.fusariumRejected === undefined
       ? {}
       : { fusariumRejected: input.fusariumRejected }),
+    ...(varietyId === undefined ? {} : { varietyId }),
+    ...(effectiveProgrammeId === undefined
+      ? {}
+      : { programmeId: effectiveProgrammeId }),
+    ...(input.grainPathCleanoutMet === undefined
+      ? {}
+      : { grainPathCleanoutMet: input.grainPathCleanoutMet }),
+    ...(input.grainPathCleanoutHoursLogged === undefined
+      ? {}
+      : {
+          grainPathCleanoutHoursLogged: input.grainPathCleanoutHoursLogged,
+        }),
+    ...(bruisePct <= 0 ? {} : { bruisePct }),
+    ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
+    ...(germinationPct === undefined ? {} : { germinationPct }),
+    ...(effectiveProgrammeId === undefined && varietyId === undefined
+      ? {}
+      : {
+          specialtyIdentity: {
+            ...(effectiveProgrammeId === undefined
+              ? {}
+              : { programmeId: effectiveProgrammeId }),
+            ...(varietyId === undefined ? {} : { variety: varietyId }),
+          },
+        }),
     ...(input.harvestReport === undefined
       ? {}
       : { harvestReport: input.harvestReport }),

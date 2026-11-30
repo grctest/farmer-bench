@@ -943,3 +943,87 @@ export function runHousingPairFixture(input: {
       range.mortalityHead !== confined.mortalityHead,
   };
 }
+
+/* ---------------- Herd fire/spill incident consumption (explicit only) ----------------
+ *
+ * Engine-owned persisted damage/contamination is consumed here in the tick:
+ * health, condition score, feed reserves and lot grade write down from the
+ * persisted severity, with a bounded residual history carried forward. The
+ * severity itself is written only by the incident seam
+ * (`species-husbandry.ts`); never infer spill or fire damage from manure
+ * accrual, litter decay, grazePaddock output, mineral ticks, predation
+ * events or a smoke index.
+ */
+
+/** Health points debited per persisted incident severity point per tick. */
+export const HERD_INCIDENT_TICK_HEALTH_PER_POINT = 0.2;
+/** Bound on retained per-herd incident residual history entries. */
+export const HERD_INCIDENT_TICK_HISTORY_CAP = 8;
+
+/** Persisted incident damage consumed by one tick. */
+export interface HerdIncidentDamage {
+  /** Persisted fire damage points (0..100); absent means none. */
+  readonly fireDamage?: number;
+  /** Persisted spill contamination points (0..100); absent means none. */
+  readonly spillContamination?: number;
+  /** Bounded residual history carried from prior ticks. */
+  readonly history?: readonly number[];
+}
+
+/** One tick of incident consumption exchanged between grazing callers. */
+export interface HerdIncidentConsumption {
+  readonly healthDebit: number;
+  readonly conditionDebit: number;
+  readonly feedLossKg: number;
+  readonly gradeWriteDownShare: number;
+  readonly residualFireDamage: number;
+  readonly residualSpillContamination: number;
+  readonly history: readonly number[];
+}
+
+function clampIncidentPoints(value: number | undefined): number {
+  if (!Number.isFinite(value ?? 0) || (value ?? 0) <= 0) return 0;
+  return Math.max(0, Math.min(100, value as number));
+}
+
+/**
+ * Consumes one tick of persisted herd fire/spill damage: health, condition
+ * and feed reserves write down from the explicit severity, and sale lots
+ * carry the grade write-down share. Residuals decay 25% per tick with a
+ * bounded history; a fully decayed incident clears to zero.
+ */
+export function consumeHerdIncidentTick(
+  damage: HerdIncidentDamage,
+): HerdIncidentConsumption {
+  const fire = clampIncidentPoints(damage.fireDamage);
+  const spill = clampIncidentPoints(damage.spillContamination);
+  const severity = Math.max(0, Math.min(100, fire + spill));
+  if (severity <= 0) {
+    return {
+      healthDebit: 0,
+      conditionDebit: 0,
+      feedLossKg: 0,
+      gradeWriteDownShare: 0,
+      residualFireDamage: 0,
+      residualSpillContamination: 0,
+      history: damage.history ?? [],
+    };
+  }
+  const residualFireDamage = Math.round(Math.max(0, fire * 0.75) * 100) / 100;
+  const residualSpillContamination =
+    Math.round(Math.max(0, spill * 0.75) * 100) / 100;
+  const history = [...(damage.history ?? []), severity].slice(
+    -HERD_INCIDENT_TICK_HISTORY_CAP,
+  );
+  return {
+    healthDebit:
+      Math.round(severity * HERD_INCIDENT_TICK_HEALTH_PER_POINT * 100) / 100,
+    conditionDebit: Math.round(severity * 0.01 * 100) / 100,
+    feedLossKg: Math.round(severity * 0.5 * 100) / 100,
+    gradeWriteDownShare:
+      Math.round(Math.min(0.5, severity / 200) * 1000) / 1000,
+    residualFireDamage,
+    residualSpillContamination,
+    history,
+  };
+}

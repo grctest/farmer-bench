@@ -45,6 +45,41 @@ declare module './state/land-state.ts' {
   }
 }
 
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly fuelGrade?: 'summer' | 'winter';
+    readonly fuelContaminationPct?: number;
+    readonly fuelQualityStamp?: 'clean' | 'contaminated';
+  }
+}
+
+/**
+ * Opening diesel lot carrying its persisted grade/quality stamp. Purpose: the
+ * lot-side fuel grade/contamination/quality truth lives on L-001 from day 1
+ * (quantity/value unchanged) so every exit gate reads state, never a caller
+ * label. Owner: engine/scenario; Sync: the `declare module` above merges the
+ * stamp into `InventoryLotState` when the module graph is stable; the local
+ * extension below keeps the literal valid regardless.
+ */
+interface OpeningDieselLot extends InventoryLotState {
+  readonly fuelGrade: 'summer' | 'winter';
+  readonly fuelContaminationPct: number;
+  readonly fuelQualityStamp: 'clean' | 'contaminated';
+}
+
+/** Persisted grade/quality stamp for the opening diesel lot (no qty/value change). */
+const OPENING_DIESEL_LOT: OpeningDieselLot = {
+  id: 'L-001',
+  productId: 'diesel',
+  quantity: 1_000,
+  unit: 'L',
+  valueCents: 120_000,
+  storageStructureId: 'fuel_tank',
+  fuelGrade: 'summer',
+  fuelContaminationPct: 0,
+  fuelQualityStamp: 'clean',
+};
+
 const STARTING_CASH_CENTS = 10_000_000;
 const OPERATING_LINE_CENTS = 5_000_000;
 const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 0;
@@ -167,14 +202,7 @@ const OPENING_INFRASTRUCTURE: readonly {
 ];
 
 const INVENTORY: InventoryLotState[] = [
-  {
-    id: 'L-001',
-    productId: 'diesel',
-    quantity: 1_000,
-    unit: 'L',
-    valueCents: 120_000,
-    storageStructureId: 'fuel_tank',
-  },
+  OPENING_DIESEL_LOT,
   {
     id: 'L-002',
     productId: 'layer-ration',

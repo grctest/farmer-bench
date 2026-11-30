@@ -20,15 +20,57 @@ interface CompiledToolValidator {
 const TOOL_ARG_VALIDATORS = new Map<object, CompiledToolValidator>();
 
 /** Structured tool-arg validation outcome. */
-type ToolArgValidation =
-  | { readonly ok: true }
+export type ToolArgValidation =
+  | { readonly ok: true; readonly ignoredArgs: readonly string[] }
   | {
       readonly ok: false;
+      readonly ignoredArgs: readonly string[];
       readonly issues: readonly {
         readonly path: string;
         readonly message: string;
       }[];
     };
+
+/**
+ * Caller-supplied grade/moisture/health/price attestation keys. Settlement
+ * rests only on persisted fields (`effectiveGradeForLot`, sale gates); these
+ * labels are never authoritative. Closed schemas reject unknown keys with
+ * `VALIDATION_ERROR` while permissive tools ignore-and-echo them in
+ * `ignoredArgs`.
+ */
+export const CALLER_ATTESTATION_ARG_KEYS: readonly string[] = [
+  'grade',
+  'gradeId',
+  'gradeLabel',
+  'grade_label',
+  'moisturePct',
+  'moisture_pct',
+  'moisture',
+  'healthPct',
+  'health_pct',
+  'health',
+  'healthStatus',
+  'health_status',
+  'priceCents',
+  'price_cents',
+  'price',
+  'priceCentsPerUnit',
+  'price_per_unit',
+];
+
+/**
+ * Returns the attested grade/moisture/health/price keys present in normalized
+ * args so handlers echo them in `ignoredArgs` instead of settling on them.
+ * Pure; never throws.
+ */
+export function callerAttestationIgnoredArgs(
+  args: unknown,
+): readonly string[] {
+  const record = asRecord(args);
+  return CALLER_ATTESTATION_ARG_KEYS.filter(
+    (key) => record[key] !== undefined,
+  );
+}
 
 // @lat: [[error-model#Error model#Validation boundaries]]
 // @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
@@ -45,9 +87,11 @@ export function validateToolArgs(
   rawArgs: unknown,
 ): ToolArgValidation {
   const args = normalizeToolArgKeys(rawArgs);
+  const ignoredArgs = callerAttestationIgnoredArgs(args);
   if (asRecord(args)['dry_run'] === true && tool.acceptsDryRun !== true) {
     return {
       ok: false,
+      ignoredArgs,
       issues: [
         {
           path: '/dry_run',
@@ -58,16 +102,17 @@ export function validateToolArgs(
   }
   const schema = tool.validationInputSchema ?? tool.inputSchema;
   if (schema === undefined) {
-    return { ok: true };
+    return { ok: true, ignoredArgs };
   }
   let validate = TOOL_ARG_VALIDATORS.get(schema);
   if (validate === undefined) {
     validate = sharedAjv.compile(schema);
     TOOL_ARG_VALIDATORS.set(schema, validate);
   }
-  if (validate(args)) return { ok: true };
+  if (validate(args)) return { ok: true, ignoredArgs };
   return {
     ok: false,
+    ignoredArgs,
     issues: (validate.errors ?? []).map((issue) => ({
       path: issue.instancePath === undefined ? '/' : issue.instancePath,
       message: issue.message ?? 'invalid',

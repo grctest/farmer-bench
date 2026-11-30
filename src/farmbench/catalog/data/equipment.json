@@ -428,6 +428,8 @@
       "lease_cents_per_month": 67500,
       "capabilities": ["construct"],
       "crop_scope": [],
+      "ratedLoadT": 1.5,
+      "suitableConstructTasks": ["grade", "dig", "lift", "carry"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -455,6 +457,8 @@
       "lease_cents_per_month": 4000,
       "capabilities": ["construct"],
       "crop_scope": [],
+      "ratedLoadT": 0.8,
+      "suitableConstructTasks": ["dig", "lift", "carry"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -482,6 +486,8 @@
       "lease_cents_per_month": 4800,
       "capabilities": ["construct"],
       "crop_scope": [],
+      "ratedLoadT": 1.2,
+      "suitableConstructTasks": ["grade"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -509,6 +515,8 @@
       "lease_cents_per_month": 4400,
       "capabilities": ["construct"],
       "crop_scope": [],
+      "ratedLoadT": 1.0,
+      "suitableConstructTasks": ["lift", "carry"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"

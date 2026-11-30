@@ -519,6 +519,19 @@ export function applyZoneDECommit(
         ) {
           return state;
         }
+        const effectNumber = (key: string): number | undefined => {
+          const value = effectData[key];
+          return typeof value === 'number' && Number.isFinite(value) && value >= 0
+            ? value
+            : undefined;
+        };
+        const effectBoolean = (key: string): boolean | undefined => {
+          const value = effectData[key];
+          return typeof value === 'boolean' ? value : undefined;
+        };
+        const groundFrozen = effectBoolean('groundFrozen');
+        const groundSaturated = effectBoolean('groundSaturated');
+        const snowCoverCm = effectNumber('snowCoverCm');
         const spread = applyPenManureZoneSpread(next, zoneId, {
           speciesId,
           head,
@@ -538,6 +551,25 @@ export function applyZoneDECommit(
           ...(typeof effectData['workedFraction'] === 'number'
             ? { workedFraction: effectData['workedFraction'] as number }
             : {}),
+          ...(groundFrozen === undefined ? {} : { groundFrozen }),
+          ...(groundSaturated === undefined ? {} : { groundSaturated }),
+          ...(snowCoverCm === undefined ? {} : { snowCoverCm }),
+          ...(effectNumber('distanceToWaterM') === undefined
+            ? {}
+            : { distanceToWaterM: effectNumber('distanceToWaterM') as number }),
+          ...(effectNumber('distanceToWellM') === undefined
+            ? {}
+            : { distanceToWellM: effectNumber('distanceToWellM') as number }),
+          ...(effectNumber('distanceToHouseM') === undefined
+            ? {}
+            : { distanceToHouseM: effectNumber('distanceToHouseM') as number }),
+          ...(effectNumber('hoursToIncorporation') === undefined
+            ? {}
+            : {
+                hoursToIncorporation: effectNumber(
+                  'hoursToIncorporation',
+                ) as number,
+              }),
         });
         return applySpilloverProducer(
           spread.state,

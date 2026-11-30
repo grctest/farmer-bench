@@ -127,7 +127,13 @@ export type IntercropResult =
         readonly parasiteLoad?: number | undefined;
       };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      /** Registered tool that resolves the refusal, when one exists. */
+      readonly enablingTool?: string;
+      readonly reason?: string;
+    };
 
 /** Posts a cost and returns a state with the given ledger balance. */
 function pay(
@@ -264,7 +270,12 @@ export function grazeCoverCrop(
     (intercrop === undefined || intercrop.terminatedYearIndex !== undefined) &&
     coverStand === undefined
   ) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      enablingTool: 'plant_intercrop',
+      reason: 'no standing cover or companion crop to graze; no N credit',
+    };
   }
   if (!Number.isInteger(days) || days < 1 || days > 30) {
     return { ok: false, code: 'VALIDATION_ERROR' };
@@ -275,16 +286,32 @@ export function grazeCoverCrop(
     const since =
       (clock.yearIndex - last.yearIndex) * 365 + clock.day - last.day;
     if (since < PADDOCK_REST_DAYS_REQUIRED) {
-      return { ok: false, code: 'PRECONDITION_FAILED' };
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        enablingTool: 'get_intercrop_status',
+        reason: `paddock rest interval not met (${since}/${PADDOCK_REST_DAYS_REQUIRED} days)`,
+      };
     }
   }
   const herdIndex = state.livestock.findIndex(
     (candidate) => candidate.id === herdId,
   );
   const herd = state.livestock[herdIndex];
-  if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
+  if (herd === undefined)
+    return {
+      ok: false,
+      code: 'UNKNOWN_HERD',
+      enablingTool: 'buy_livestock',
+      reason: 'grazing needs a herd; no N credit without one',
+    };
   if (!Number.isSafeInteger(herd.head) || herd.head < 1) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      enablingTool: 'buy_livestock',
+      reason: 'herd has no head to graze; no N credit',
+    };
   }
   if (!RUMINANT_SPECIES.has(herd.speciesId)) {
     return { ok: false, code: 'UNSUPPORTED_SPECIES' };
@@ -296,7 +323,12 @@ export function grazeCoverCrop(
   if (!rotation.ok) return { ok: false, code: rotation.code };
   const available = field.forageKgHa ?? 0;
   if (available <= MIN_COVER_FORAGE_KG_HA) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      enablingTool: 'get_intercrop_status',
+      reason: `standing biomass below the ${MIN_COVER_FORAGE_KG_HA} kg/ha graze floor; early graze banks no N credit`,
+    };
   }
   const consumedKgHa = Math.min(
     available - MIN_COVER_FORAGE_KG_HA,
@@ -475,17 +507,52 @@ export function intercropAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool?: string;
 }[] {
-  return state.fields
-    .filter(
-      (field) =>
-        field.intercrop !== undefined &&
-        field.intercrop.terminatedYearIndex === undefined,
-    )
-    .map((field) => ({
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+    enablingTool?: string;
+  }[] = [];
+  for (const field of state.fields) {
+    const intercrop = field.intercrop;
+    const coverStand =
+      field.cropStand?.cropId === 'cover_mix' ? field.cropStand : undefined;
+    if (
+      (intercrop === undefined ||
+        intercrop.terminatedYearIndex !== undefined) &&
+      coverStand === undefined
+    ) {
+      continue;
+    }
+    alerts.push({
       id: `intercrop:${field.id}`,
       kind: 'event' as const,
-      message: `Companion crop ${field.intercrop?.companionId} on ${field.id} still standing`,
+      message: `Companion crop ${field.intercrop?.companionId ?? 'cover_mix'} on ${field.id} still standing`,
       severity: 'low' as const,
-    }));
+      enablingTool: 'terminate_intercrop',
+    });
+    // Graze precondition: standing biomass below the floor or no herd means
+    // an early/herdless graze is refused with no N credit, so say so upfront.
+    if ((field.forageKgHa ?? 0) <= MIN_COVER_FORAGE_KG_HA) {
+      alerts.push({
+        id: `intercrop:graze_floor:${field.id}`,
+        kind: 'event' as const,
+        message: `${field.id} cover is below the ${MIN_COVER_FORAGE_KG_HA} kg/ha graze floor; wait for regrowth before graze_cover_crop`,
+        severity: 'medium' as const,
+        enablingTool: 'get_intercrop_status',
+      });
+    } else if (state.livestock.length === 0) {
+      alerts.push({
+        id: `intercrop:no_herd:${field.id}`,
+        kind: 'event' as const,
+        message: `${field.id} has grazeable cover but no herd; acquire stock with buy_livestock before graze_cover_crop`,
+        severity: 'medium' as const,
+        enablingTool: 'buy_livestock',
+      });
+    }
+  }
+  return alerts;
 }

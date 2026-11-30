@@ -9,6 +9,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   fullConditionValueCents,
   isPeakRepairSeason,
+  MACHINE_SERVICE_DISTANCE_KM,
   machineHoursUntilService,
   readyTickAfterDays,
   repairDowntimeDays,
@@ -224,22 +225,44 @@ export interface MaintenanceDueItem {
   readonly hoursUntilService: number | null;
   /** Alias consumed by upkeep/status readers that name the countdown dueInHours. */
   readonly dueInHours: number | null;
+  /**
+   * Road kilometres before the next service (`MACHINE_SERVICE_DISTANCE_KM`
+   * minus `odometerKm`); null for dated inspections. Disclosed alongside the
+   * hour clock so the machinery view reads both service clocks together.
+   */
+  readonly kmUntilService: number | null;
+  /** Distance-clock alias of `kmUntilService` for status readers. */
+  readonly dueInKm: number | null;
 }
 
-/** Maintenance due: machines past service plus infrastructure inspections. */
+/**
+ * Maintenance due: machines past service plus infrastructure inspections.
+ *
+ * Both service clocks are disclosed together: the 100-hour clock
+ * (`machineHoursUntilService`) and the 500-km distance clock
+ * (`MACHINE_SERVICE_DISTANCE_KM` minus `odometerKm`). Either clock at zero
+ * marks the line overdue, matching `machineServiceOverdue`.
+ */
 export function maintenanceDue(
   state: FarmState,
 ): readonly MaintenanceDueItem[] {
   const items: MaintenanceDueItem[] = [];
   for (const machine of state.machinery.machines) {
     const remaining = machineHoursUntilService(machine);
+    const odometer = machine.odometerKm ?? 0;
+    const kmRemaining =
+      machine.odometerKm === undefined
+        ? MACHINE_SERVICE_DISTANCE_KM
+        : Math.max(0, MACHINE_SERVICE_DISTANCE_KM - odometer);
     items.push({
       id: `machine:${machine.machineId}`,
       kind: 'machine',
       label: `${machine.machineId} service`,
-      overdue: remaining <= 0,
+      overdue: remaining <= 0 || kmRemaining <= 0,
       hoursUntilService: remaining,
       dueInHours: remaining,
+      kmUntilService: kmRemaining,
+      dueInKm: kmRemaining,
     });
   }
   for (const asset of state.extendedSystems?.infrastructure?.assets ?? []) {
@@ -250,6 +273,8 @@ export function maintenanceDue(
       overdue: asset.dueDay < state.clock.day,
       hoursUntilService: null,
       dueInHours: null,
+      kmUntilService: null,
+      dueInKm: null,
     });
   }
   return items;
@@ -444,4 +469,167 @@ export function shopAlerts(state: FarmState): readonly {
     }
   }
   return alerts;
+}
+
+/* ---------------- Custom-hire replacement (shop + work-orders seam) ----------------
+ *
+ * Paid replacement cover while an owned machine sits out of service: a flat
+ * fee scaled by the repair lead-time window and the forage/specialty acres
+ * at risk, gated on real contractor availability and crew-day capacity.
+ * Completing the window is recorded-only — no lots or inventory are minted
+ * (the enabling field tools still settle real effects). Repair lead-time
+ * context (`repairDowntimeDays`/`readyTickAfterDays` basis) is preserved on
+ * the quote so the agent sees the owned-kit return date alongside the cover.
+ */
+
+/** Per-day custom-hire replacement fee (integer cents, provisional). */
+export const CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY = 8_500;
+/** Cap on billable replacement cover days per booking. */
+export const CUSTOM_HIRE_REPLACEMENT_MAX_DAYS = 14;
+/** Per-acre pass-through while the replacement covers the window. */
+export const CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE = 900;
+
+/** Availability-gated replacement quote exchanged with shop callers. */
+export interface CustomHireReplacementQuote {
+  readonly feeCents: number;
+  readonly coverDays: number;
+  readonly readyDay: number;
+  readonly readyYearIndex: number;
+  readonly available: boolean;
+  readonly reason: string;
+}
+
+/**
+ * Quotes paid replacement cover for an out-of-service machine. Fee is
+ * integer cents (`coverDays * per-day fee + acres * per-acre`), timing comes
+ * from the repair lead-time basis, and availability requires both a live
+ * contractor pool signal and enough free crew-days. Pure — posts nothing.
+ */
+export function quoteCustomHireReplacement(input: {
+  readonly downtimeDays: number;
+  readonly acres: number;
+  readonly poolCrewDays: number;
+  readonly bookedCrewDays: number;
+  readonly requestedCrewDays?: number;
+  readonly clock: SimClock;
+}): CustomHireReplacementQuote {
+  const downtime =
+    Number.isSafeInteger(input.downtimeDays) && input.downtimeDays > 0
+      ? Math.min(CUSTOM_HIRE_REPLACEMENT_MAX_DAYS, input.downtimeDays)
+      : 1;
+  const acres =
+    Number.isFinite(input.acres) && input.acres > 0
+      ? Math.min(640, input.acres)
+      : 0;
+  const pool =
+    Number.isFinite(input.poolCrewDays) && input.poolCrewDays > 0
+      ? input.poolCrewDays
+      : 0;
+  const booked =
+    Number.isFinite(input.bookedCrewDays) && input.bookedCrewDays >= 0
+      ? input.bookedCrewDays
+      : pool;
+  const requested =
+    Number.isSafeInteger(input.requestedCrewDays) &&
+    (input.requestedCrewDays as number) > 0
+      ? (input.requestedCrewDays as number)
+      : 1;
+  const freeCrewDays = Math.max(0, pool - booked);
+  const available = pool > 0 && freeCrewDays >= requested;
+  const feeCents =
+    downtime * CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY +
+    Math.round(acres * CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE);
+  const ready = addInfoDays(
+    { yearIndex: input.clock.yearIndex, day: input.clock.day },
+    downtime,
+  );
+  return {
+    feeCents,
+    coverDays: downtime,
+    readyDay: ready.day,
+    readyYearIndex: ready.yearIndex,
+    available,
+    reason: available
+      ? 'replacement cover quoted at real cost; completes the window recorded-only'
+      : 'no contractor crew-days free for the repair window',
+  };
+}
+
+/**
+ * Books quoted replacement cover: debits the fee and stamps the machine
+ * with the replacement job id while its repair lead-time runs. Touches cash
+ * and machinery only — no lots, bins or inventory are minted.
+ */
+export function bookCustomHireReplacement(
+  state: FarmState,
+  machineId: string,
+  quote: CustomHireReplacementQuote,
+  clock: SimClock,
+): ShopResult {
+  if (!quote.available || quote.feeCents <= 0) {
+    return { ok: false, state, code: 'CONTRACTOR_UNAVAILABLE' };
+  }
+  const machine = state.machinery.machines.find(
+    (item) => item.machineId === machineId,
+  );
+  if (machine === undefined) return { ok: false, state, code: 'UNKNOWN_ID' };
+  if (state.finance.cashCents < quote.feeCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const shop = shopFor(state);
+  const readyTick = readyTickAfterDays(clock.ticks, quote.coverDays);
+  const record: RepairJobRecord = {
+    id: `HIRE-${clock.yearIndex}-${clock.day}-${shop.jobs.length}`,
+    machineId,
+    openedYearIndex: clock.yearIndex,
+    openedDay: clock.day,
+    readyYearIndex: quote.readyYearIndex,
+    readyDay: quote.readyDay,
+    quoteCents: quote.feeCents,
+    labourHours: 0,
+    conditionGain: 0,
+    kind: 'repair',
+    complete: false,
+  };
+  const paidLedger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Custom hire: ${machineId}`,
+    [
+      {
+        accountId: 'contractor_expense',
+        direction: 'debit',
+        amountCents: quote.feeCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: quote.feeCents },
+    ],
+  );
+  const paid: FarmState = {
+    ...state,
+    ledger: paidLedger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(paidLedger, 'cash'),
+    },
+  };
+  const machines = state.machinery.machines.map((candidate) =>
+    candidate.machineId === machineId
+      ? {
+          ...candidate,
+          ...(candidate.outOfService === undefined
+            ? {}
+            : { outOfService: candidate.outOfService }),
+          readyTick: Math.max(candidate.readyTick ?? 0, readyTick),
+          workshopJobId: record.id,
+        }
+      : candidate,
+  );
+  return {
+    ok: true,
+    state: {
+      ...withShop(paid, { ...shop, jobs: [...shop.jobs, record] }),
+      machinery: { ...paid.machinery, machines },
+    },
+    data: { id: record.id, costCents: quote.feeCents },
+  };
 }

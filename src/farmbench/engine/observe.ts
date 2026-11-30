@@ -1076,12 +1076,37 @@ export interface ApiaryObservation {
     readonly endDay: number;
     readonly active: boolean;
   }[];
-  readonly miteDynamics?: {
-    readonly accumulatedMiteGrowth: number;
-    readonly predictedThresholdDay: number | null;
-    readonly treatmentWindowOpen: boolean;
-    readonly withdrawalUntilTick: number | null;
-  };
+    readonly miteDynamics?: {
+      readonly accumulatedMiteGrowth: number;
+      readonly predictedThresholdDay: number | null;
+      readonly treatmentWindowOpen: boolean;
+      readonly withdrawalUntilTick: number | null;
+    };
+    /**
+     * Persisted apiary taint readout, separate from the hold countdown (A20).
+     * Distinct id `apiary_taint:{colony}:{grade}` with the
+     * `get_food_safety_status` read tool; never shares an id with the hold.
+     */
+    readonly taintReadout?: {
+      readonly id: string;
+      readonly grade: string | null;
+      readonly basis: 'persisted-state';
+      readonly settlementInput: boolean;
+      readonly enablingTool: string;
+    };
+    /**
+     * Persisted honey-lot hold countdown in ticks, separate from taint (A20).
+     * Distinct id `apiary_hold:{colony}:{tick}` with the `get_apiary_status`
+     * read tool; derived only from `honeyLotHoldUntilTick` state.
+     */
+    readonly holdCountdown?: {
+      readonly id: string;
+      readonly holdUntilTick: number | null;
+      readonly ticksRemaining: number | null;
+      readonly basis: 'persisted-state';
+      readonly settlementInput: boolean;
+      readonly enablingTool: string;
+    };
 }
 
 /** Compact fish-pond view for aquaculture-only decisions. */
@@ -1094,6 +1119,14 @@ export interface PondObservation {
   readonly daysRemaining: number;
   readonly harvestReady: boolean;
   readonly healthPct: number;
+  /**
+   * Persisted outlet grade from `fishGrade` (A16 readout half). Distinct from
+   * the advisory `pond_projection:{id}:grade` observation id; persisted grades
+   * may feed settlement while projections never do.
+   */
+  readonly grade?: 'A' | 'B' | 'C';
+  readonly gradeBasis?: 'persisted-state';
+  readonly gradeSettlementInput?: boolean;
 }
 
 /** Compact hired-crew capability view used to plan delegated work. */
@@ -1877,6 +1910,19 @@ export interface Observation {
   readonly fieldCount: number;
   readonly workOrderCount: number;
   readonly noticeCount: number;
+  /**
+   * Advisory vs persisted settlement basis (A19). Persisted deadline/notice
+   * ids below may feed settlement; advisory projection ids (herd growth and
+   * daily output, `weed_projection:*`, `soil:compaction_projection`,
+   * soil-memory projections) are disclosed here and excluded from
+   * settlement inputs.
+   */
+  readonly settlementBasis?: {
+    readonly basis: 'persisted-settlement-input';
+    readonly persistedIds: readonly string[];
+    readonly projectionIds: readonly string[];
+    readonly projectionsExcludedFromSettlement: boolean;
+  };
   readonly notices: readonly NoticeObservation[];
   /** Notices omitted by the bounded, actionable-first notice slice. */
   readonly noticesDropped?: number;
@@ -2436,6 +2482,9 @@ import {
   resolveDate,
   valueAddedObservation,
 } from './observe-alerts.ts';
+import { fishGrade } from './animal-enterprises.ts';
+import { COMPACTION_PROJECTION_ID } from './soil-grading.ts';
+import { honeyLotHoldUntilTick } from './food-safety.ts';
 import {
   buildObservationContext,
   buildObservationTail,
@@ -3070,8 +3119,49 @@ export function buildObservation(
     }),
     ...(poultryNext.length === 0 ? {} : { poultryNextActions: poultryNext }),
     perennialPayback: perennialPaybackAlerts(state),
-    ...(state.apiary.length > 0 ? { apiary } : {}),
-    ...(ponds === undefined ? {} : { ponds }),
+    ...(state.apiary.length > 0
+      ? {
+          apiary: apiary.map((row) => {
+            const withdrawalUntil =
+              row.miteDynamics?.withdrawalUntilTick ?? null;
+            const holdUntil =
+              withdrawalUntil === null
+                ? null
+                : (honeyLotHoldUntilTick(withdrawalUntil) ?? null);
+            return {
+              ...row,
+              taintReadout: {
+                id: `apiary_taint:${row.colonyId}:${row.storedGrade ?? 'ungraded'}`,
+                grade: row.storedGrade ?? null,
+                basis: 'persisted-state' as const,
+                settlementInput: true,
+                enablingTool: 'get_food_safety_status',
+              },
+              holdCountdown: {
+                id: `apiary_hold:${row.colonyId}:${holdUntil ?? 'none'}`,
+                holdUntilTick: holdUntil,
+                ticksRemaining:
+                  holdUntil === null
+                    ? null
+                    : Math.max(0, holdUntil - clock.ticks),
+                basis: 'persisted-state' as const,
+                settlementInput: true,
+                enablingTool: 'get_apiary_status',
+              },
+            };
+          }),
+        }
+      : {}),
+    ...(ponds === undefined
+      ? {}
+      : {
+          ponds: ponds.map((pond) => ({
+            ...pond,
+            grade: fishGrade(pond.healthPct),
+            gradeBasis: 'persisted-state' as const,
+            gradeSettlementInput: true,
+          })),
+        }),
     ...(coop === undefined
       ? {}
       : (() => {
@@ -3273,6 +3363,24 @@ export function buildObservation(
     ),
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
+    // Advisory vs persisted settlement basis (A19): projections disclosed
+    // here never enter settlement inputs.
+    settlementBasis: {
+      basis: 'persisted-settlement-input' as const,
+      persistedIds: deadlines.map((deadline) => deadline.id),
+      projectionIds: [
+        ...herds.flatMap((herd) => [
+          `herd_projection:${herd.id}:daily_output`,
+          `herd_projection:${herd.id}:growth`,
+        ]),
+        'soil:compaction_projection',
+        ...state.fields.map((field) => `weed_projection:${field.id}:seedbank`),
+        ...state.fields.map(
+          (field) => `${COMPACTION_PROJECTION_ID}:${field.id}`,
+        ),
+      ],
+      projectionsExcludedFromSettlement: true,
+    },
     activity: {
       postings,
       events: dayEvents,

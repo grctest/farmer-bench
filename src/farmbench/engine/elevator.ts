@@ -60,6 +60,26 @@ export const PROVISIONAL_FREIGHT_CENTS_PER_KM = 185;
 /** Provisional one-way distance to the local elevator. */
 export const PROVISIONAL_ELEVATOR_DISTANCE_KM = 18;
 
+/**
+ * Elevator receiving handling fee for a delivered quantity, in whole cents.
+ * Purpose: the single helper behind the ticket `handling_fee` line so the
+ * posted fee and the published per-bushel rate cannot drift. Owner:
+ * engine/elevator.ts. Sync: keep in step with ELEVATOR_HANDLING_CENTS_PER_BU
+ * and the ledger `storage`/`cash` posting.
+ */
+export function handlingFeeCents(
+  quantityBu: number,
+  centsPerBu: number = ELEVATOR_HANDLING_CENTS_PER_BU,
+): number {
+  assertNonNegative(quantityBu, 'handling bushels');
+  assertNonNegative(centsPerBu, 'handling rate');
+  const feeCents = Math.round(quantityBu * centsPerBu);
+  if (!Number.isSafeInteger(feeCents)) {
+    throw new RangeError('handling fee exceeds safe cents');
+  }
+  return feeCents;
+}
+
 /** Bushel payload of one truck at the published short-ton limit. */
 export function truckCapacityBu(
   bushelWeightLb: number = DEFAULT_BUSHEL_WEIGHT_LB,
@@ -298,6 +318,14 @@ export function elevatorSettlementCents(
  * sourced from the neutral module so no path can drift to a second table.
  * Owner: engine/grade-discounts.ts. Sync: this forwarded binding stays the same
  * object as GRADE_DISCOUNTS; keep the alias when the canonical table changes.
+ *
+ * `_downgraded` fallback: contaminationDowngrade (specialty-contracts) stamps
+ * `<grade>_downgraded` for a failed lot. That suffixed grade is intentionally
+ * absent from CANONICAL_GRADE_DISCOUNTS, so canonicalGradeDiscountRate resolves
+ * it through the `?? DEFAULT_GRADE_DISCOUNT` fallback (0.05, slightly
+ * suspect) rather than a table row. Do not add a `_downgraded` row here or in
+ * grade-discounts.ts (out of scope); the fallback discount is the documented
+ * price for a downgraded lot.
  */
 export { CANONICAL_GRADE_DISCOUNTS };
 
@@ -856,6 +884,19 @@ export interface SettlementTicketInput {
   readonly mycotoxinDockageCents?: number;
   readonly inspectionDockageCents?: number;
   readonly queueCostCents?: number;
+  /** Elevator receiving handling fee in whole cents (see ELEVATOR_HANDLING_CENTS_PER_BU). */
+  readonly handlingCents?: number;
+  /** Haul freight bill in whole cents (see freightCostCents). */
+  readonly freightCents?: number;
+  /**
+   * Precomputed reputation price multiplier (e.g. reputationPriceMultiplier).
+   * Computed once by the caller and applied once here; never recompute or
+   * re-apply downstream. Pair with `reputationAlreadyApplied` when the quoted
+   * price was adjusted upstream — supplying both throws.
+   */
+  readonly reputationPriceMultiplier?: number;
+  /** Set when the quoted price was already reputation-adjusted upstream. */
+  readonly reputationAlreadyApplied?: boolean;
 }
 
 /** Line-item ticket: gross plus every deduction and the net, all visible. */
@@ -895,6 +936,8 @@ export function buildSettlementTicket(
     ['mycotoxin_dockage', input.mycotoxinDockageCents ?? 0],
     ['inspection_defect', input.inspectionDockageCents ?? 0],
     ['queue_idle', input.queueCostCents ?? 0],
+    ['handling_fee', input.handlingCents ?? 0],
+    ['freight', input.freightCents ?? 0],
   ] as const) {
     if (!Number.isSafeInteger(value) || value < 0) {
       throw new RangeError(`ticket ${label} must be non-negative whole cents`);
@@ -905,6 +948,29 @@ export function buildSettlementTicket(
   if (!Number.isSafeInteger(quoteGrossCents)) {
     throw new RangeError('ticket gross exceeds safe cents');
   }
+  // The reputation multiplier is computed once by the caller and applied once
+  // here. A pre-adjusted price plus an explicit multiplier is a second
+  // application, so it throws instead of compounding silently.
+  if (
+    input.reputationPriceMultiplier !== undefined &&
+    input.reputationAlreadyApplied === true
+  ) {
+    throw new RangeError(
+      'ticket reputation applied twice: pass either a pre-adjusted price or a multiplier, never both',
+    );
+  }
+  const reputationMultiplier = input.reputationPriceMultiplier ?? 1;
+  if (!Number.isFinite(reputationMultiplier) || reputationMultiplier < 0) {
+    throw new RangeError('ticket reputation multiplier must be finite and non-negative');
+  }
+  const reputationAdjustedGrossCents = Math.round(
+    quoteGrossCents * reputationMultiplier,
+  );
+  if (!Number.isSafeInteger(reputationAdjustedGrossCents)) {
+    throw new RangeError('ticket gross exceeds safe cents');
+  }
+  const reputationDeltaCents =
+    reputationAdjustedGrossCents - quoteGrossCents;
   const certificationPremiumCents = input.certificationPremiumCents ?? 0;
   if (
     !Number.isSafeInteger(certificationPremiumCents) ||
@@ -924,13 +990,22 @@ export function buildSettlementTicket(
           },
         ]
       : []),
+    ...(reputationDeltaCents === 0
+      ? []
+      : [
+          {
+            label: 'reputation_adjustment',
+            amountCents: reputationDeltaCents,
+          },
+        ]),
     ...deductions,
   ];
   const deductionsCents = deductions.reduce(
     (total, line) => total + line.amountCents,
     0,
   );
-  const grossCents = quoteGrossCents + certificationPremiumCents;
+  const grossCents =
+    quoteGrossCents + certificationPremiumCents + reputationDeltaCents;
   if (!Number.isSafeInteger(grossCents)) {
     throw new RangeError('ticket gross exceeds safe cents');
   }
@@ -1282,12 +1357,27 @@ export function elevatorSettlementWithReputation(
   input: SettlementTicketInput,
   reputationScore: number,
 ): SettlementTicket {
+  // Exactly-once: the reputation adjustment is computed once here and passed
+  // down as a pre-adjusted price. A caller-supplied multiplier would apply a
+  // second time inside `buildSettlementTicket`, so it throws instead of
+  // compounding silently.
+  if (
+    input.reputationPriceMultiplier !== undefined ||
+    input.reputationAlreadyApplied === true
+  ) {
+    throw new RangeError(
+      'ticket reputation applied twice: elevatorSettlementWithReputation already adjusts the price',
+    );
+  }
+  const { reputationAlreadyApplied: _ignored, ...rest } = input;
+  void _ignored;
   return buildSettlementTicket({
-    ...input,
+    ...rest,
     priceCentsPerBu: applyReputationTermsToSettlement(
       input.priceCentsPerBu,
       reputationScore,
     ),
+    reputationAlreadyApplied: true,
   });
 }
 

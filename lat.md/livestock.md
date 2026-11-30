@@ -36,6 +36,8 @@ Colonies forage, pollinate crops, and produce honey under weather and placement 
 
 [[src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD]] pins the Varroa mite-load damage gate at `0.5` on the normalized `miteLevel` scale (50%). It lives in its own dependency-free module so the daily colony tick and the quality advisory agree on one number: [[src/farmbench/engine/bees.ts#updateColony]] applies [[src/farmbench/engine/bees.ts#MITE_HEALTH_DEBIT_PER_TICK]] to colony health only while mite load is above the threshold and recovers +1 health at or below it, while the `get_apiary_quality` advisory rounds the same constant into its "treat before the X% damage gate" message. The value is engine-owned rather than caller-supplied, so changing it moves both the health outcome and the published guidance together.
 
+Colony exit is a priced, persisted settlement: [[src/farmbench/engine/bees.ts#disposeColony]] writes a dead-stock colony disposal and [[src/farmbench/engine/bees.ts#sellHiveColony]] sells a live hive with buyer standing and withdrawal gates, both retiring the colony id through the shared high-water mark in [[livestock#Apiary#Shared apiary gates]]. The agent-facing readout is [[src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection]], which derives siting, forage, bloom, mite and winter-risk evidence for observation and `get_apiary_quality` without duplicating the settlement logic.
+
 ### Shared apiary gates
 
 [[src/farmbench/engine/apiary-gates.ts]] centralises the colony-id, split-timing and contract-spray gates so every apiary writer agrees on identity and readiness.
@@ -71,6 +73,8 @@ Dairy adds milking, cooling, grade, and dry-off; processing adds sale and auctio
 The daily path is curve-driven and capped. [[src/farmbench/engine/dairy-operations.ts#lactationCurveFraction]] is `1 - exp(-5*days/305)`, returning zero at day 0 and past day `305`, and [[src/farmbench/engine/dairy-operations.ts#dailyMilkKg]] evaluates the published Wood curve with a `1.15` factor for three milkings; [[src/farmbench/engine/dairy-operations.ts#missedMilkingFactor]] removes `15%` per missed session, so skipping milkings cannot be recovered by a later double session. Tank handling uses the same cold-chain idea as vaccines: [[src/farmbench/engine/dairy-operations.ts#TANK_TEMP_SAFE_MAX_C]] is `4` °C, [[src/farmbench/engine/dairy-operations.ts#TANK_TEMP_FULL_DUMP_C]] is `9` °C for a full dump, and [[src/farmbench/engine/dairy-operations.ts#nextTankTempC]] models passive heat leak that a working cooler must actively remove; [[src/farmbench/engine/dairy-operations.ts#tankDumpNotice]] is the agent-visible failed-chain flag. [[src/farmbench/engine/dairy-operations.ts#shouldDryOff]] closes the lactation at the published dry-off day, and component prices use [[src/farmbench/engine/dairy-operations.ts#milkSccDiscountFactor]] for high cell counts.
 
 Cull and auction outcomes are not a separate economy: they share the bid spread, commission, yardage and processor capacity described in [[livestock-systems#Movement, processing, and reportables]], and every live load is checked against the same withdrawal and quarantine gates before it pays.
+
+The dairy chain is reachable from the opening farm through the published bootstrap in [[src/farmbench/engine/dairy-operations.ts#dairyBootstrapPath]]: buy the cows, install the parlor and tank through their lead times, mix the ration, and collect through the Night dairy tick — no catalog mixer exists and none is invented.
 
 ## Owner load and wellbeing
 

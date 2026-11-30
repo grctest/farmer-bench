@@ -63,6 +63,21 @@ function handHarvestCrewCovers(
 }
 
 /**
+ * Harvest horizon (run days) needed to reach a crop's harvest window.
+ * Purpose: the single horizon authority harvest planning reads, so a
+ * year-offset crop (winter wheat) advertises its 730-day requirement at
+ * booking time instead of failing silently on a 365-day run. Owner: work-order
+ * harvest gating; Sync: delegates to `requiredHarvestHorizonDays` and falls
+ * back to one 365-day crop year for crops without a published requirement.
+ */
+export function harvestHorizonDaysForCrop(
+  cropId: string,
+  yearOffset?: number,
+): number {
+  return requiredHarvestHorizonDays(cropId, yearOffset ?? 0) ?? 365;
+}
+
+/**
  * Coldest forecast minimum across the near-term harvest horizon. Purpose: a
  * root-crop frost decision must see a freeze arriving before the lift finishes,
  * not just today's observed minimum. Owner: work-order harvest gating; Sync:
@@ -205,6 +220,8 @@ export function createHarvestWorkOrder(
                   crop.id,
                   yearOffset,
                 ),
+                horizonDays: harvestHorizonDaysForCrop(crop.id, yearOffset),
+                yearOffset,
                 reason: 'year-offset harvest is unreachable in a 365-day run',
               }
             : {}),
@@ -564,6 +581,10 @@ export function createHarvestWorkOrder(
     kind: 'harvest',
   });
   const data = asRecord(result.data);
+  // Horizon disclosure: a booked year-offset harvest carries its required
+  // horizon so planning sees the 730-day requirement at booking time, not
+  // only on the refusal path. Standard crops carry no horizon fields.
+  const harvestYearOffset = datedHarvest?.year_offset ?? 0;
   const enriched: Record<string, unknown> = {
     ...data,
     ...(partial ? { partial: true, bookedAcres: acres } : {}),
@@ -573,6 +594,16 @@ export function createHarvestWorkOrder(
           handHarvestLabour: handLabour,
           handHarvestEnablingTool: 'manage_harvest',
         }),
+    ...(harvestYearOffset >= 1
+      ? {
+          yearOffset: harvestYearOffset,
+          requiredHorizonDays: requiredHarvestHorizonDays(
+            crop.id,
+            harvestYearOffset,
+          ),
+          horizonDays: harvestHorizonDaysForCrop(crop.id, harvestYearOffset),
+        }
+      : {}),
   };
   if (
     catalogWindowWarning === null ||

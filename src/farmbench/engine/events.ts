@@ -27,7 +27,10 @@ import { advanceLandEnterpriseNight } from './land-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
 import {
+  applyMachineFireDamage,
   applyStructureConditionWrite,
+  MACHINE_FIRE_OBSERVATION_CODE,
+  machineFireLossPct,
   withRecomputedResale,
 } from './machinery.ts';
 import {
@@ -110,6 +113,144 @@ function eventEnablingTool(affectedSystems: readonly string[]): string {
       .map((system) => EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM[system])
       .find((tool): tool is string => tool !== undefined) ?? 'get_events'
   );
+}
+
+/**
+ * Work-order/scheduler ignition target for a fire event: the machine bound to
+ * an active field order burns first (hot engine, fuel, crop around it); only
+ * with no active binding does the yard's first machine take the loss.
+ * Purpose: gives the catalog fire path the same scheduler coupling as the
+ * Night ignition roll in the machinery system. Owner: events.
+ */
+function fireTargetMachineId(state: FarmState): string | undefined {
+  const bound = state.workOrders.find(
+    (order) =>
+      (order.status === 'active' || order.status === 'reserved') &&
+      order.machineId !== null &&
+      order.fieldId.length > 0,
+  )?.machineId;
+  if (
+    typeof bound === 'string' &&
+    state.machinery.machines.some(
+      (machine) => machine.machineId === bound,
+    )
+  ) {
+    return bound;
+  }
+  return state.machinery.machines[0]?.machineId;
+}
+
+/** Bounded standing-crop loss share by catalog fire severity band. */
+const FIRE_CROP_LOSS_SHARE: Readonly<Record<GameEvent['severity'], number>> = {
+  low: 0.1,
+  medium: 0.2,
+  high: 0.3,
+};
+
+/**
+ * Adjacent loss for catalog fires: the ignition machine's bound order loses a
+ * bounded share of standing biological yield (which flows to the harvested
+ * lot), the bound operator takes exposure fatigue (availability follows
+ * through the fatigue gate), and one observation per fire points at paid
+ * `repair_machine` recovery. Purpose: the work-order/scheduler ignition
+ * caller. Owner: events.
+ */
+function applyFireFieldAndCrewLoss(
+  state: FarmState,
+  fireDamaged: ReadonlyMap<string, EventState>,
+  clock: SimClock,
+): FarmState {
+  if (fireDamaged.size === 0) return state;
+  let fields = state.fields;
+  let labour = state.labour;
+  let notices = state.notices;
+  for (const [machineId, event] of fireDamaged) {
+    const machine = state.machinery.machines.find(
+      (candidate) => candidate.machineId === machineId,
+    );
+    const order = state.workOrders.find(
+      (candidate) =>
+        candidate.machineId === machineId &&
+        (candidate.status === 'active' || candidate.status === 'reserved') &&
+        candidate.fieldId.length > 0,
+    );
+    if (order !== undefined) {
+      const fieldIndex = fields.findIndex(
+        (candidate) => candidate.id === order.fieldId,
+      );
+      const field = fieldIndex >= 0 ? fields[fieldIndex] : undefined;
+      const stand = field?.cropStand;
+      if (
+        field !== undefined &&
+        stand?.biologicalYieldPerAcre !== undefined &&
+        Number.isFinite(stand.biologicalYieldPerAcre)
+      ) {
+        const share = FIRE_CROP_LOSS_SHARE[event.severity] ?? 0.2;
+        const kept =
+          Math.max(
+            0,
+            Math.round(stand.biologicalYieldPerAcre * (1 - share) * 100),
+          ) / 100;
+        const nextFields = [...fields];
+        nextFields[fieldIndex] = {
+          ...field,
+          cropStand: { ...stand, biologicalYieldPerAcre: kept },
+        };
+        fields = nextFields;
+      }
+      const operatorId = order.operatorId;
+      if (
+        operatorId !== null &&
+        operatorId !== undefined &&
+        labour !== undefined
+      ) {
+        const workerIndex = labour.workers.findIndex(
+          (candidate) => candidate.id === operatorId,
+        );
+        if (workerIndex >= 0) {
+          const worker = labour.workers[workerIndex];
+          if (worker !== undefined) {
+            labour = {
+              ...labour,
+              workers: labour.workers.map((candidate, index) =>
+                index === workerIndex
+                  ? {
+                      ...candidate,
+                      fatigue: Math.min(100, candidate.fatigue + 20),
+                    }
+                  : candidate,
+              ),
+            };
+          }
+        }
+      }
+    }
+    const noticeId = `NOTICE-${MACHINE_FIRE_OBSERVATION_CODE}-${event.id}`;
+    if (!notices.some((notice) => notice.id === noticeId)) {
+      notices = [
+        ...notices,
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: MACHINE_FIRE_OBSERVATION_CODE,
+          enablingTool: 'repair_machine',
+          message:
+            `Fire ${event.id} damaged machine ${machineId}: ` +
+            `${machineFireLossPct(event.severity)}pt condition loss, ` +
+            `out of service until tick ${machine?.readyTick ?? '?'}. ` +
+            `Adjacent crop/worker loss applied; use repair_machine after the ready tick.`,
+        },
+      ];
+    }
+  }
+  return {
+    ...state,
+    fields,
+    ...(labour === undefined ? {} : { labour }),
+    notices,
+  };
 }
 
 interface ScheduledEventOnset {
@@ -579,6 +720,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       const clock = context.completedClock;
       const triggered: EventState[] = [];
       const targetMachineId = state.machinery.machines[0]?.machineId;
+      const fireTargetMachineIdValue = fireTargetMachineId(state);
       const shockFrequencyMultiplier = shockFrequencyMultiplierFor(
         state.runConfig,
       );
@@ -664,6 +806,10 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ...(definition.id === 'breakdown' && targetMachineId !== undefined
             ? { targetMachineId }
             : {}),
+          ...(definition.id === 'fire' &&
+          fireTargetMachineIdValue !== undefined
+            ? { targetMachineId: fireTargetMachineIdValue }
+            : {}),
         };
         triggered.push(event);
       }
@@ -723,6 +869,14 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       let eventExpenseCents = 0;
       for (const event of triggered) {
         if (event.eventId === 'fire') {
+          // Once-only: replay and reflection re-runs must not re-post the
+          // same fire's cash loss. The `onceKey` binds the posting to the
+          // event id; the condition write-down below couples to NAV through
+          // the resale basis whether or not cash moves here.
+          const onceKey = `fire-loss:${event.id}`;
+          if (ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+            continue;
+          }
           const cost = eventLossCents({
             eventId: event.eventId,
             severity: event.severity,
@@ -733,7 +887,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             ledger = postLedgerEntry(
               ledger,
               clock,
-              `Event repairs: ${event.name}`,
+              `Event repairs + fire liability: ${event.name}`,
               [
                 {
                   accountId: 'repairs',
@@ -742,6 +896,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
                 },
                 { accountId: 'cash', direction: 'credit', amountCents: cost },
               ],
+              onceKey,
             );
             eventExpenseCents += cost;
           }
@@ -758,9 +913,23 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
 
       const brokenMachines = new Set(
         triggered
+          .filter((event) => event.eventId === 'breakdown')
           .map((event) => event.targetMachineId)
           .filter((machineId): machineId is string => machineId !== undefined),
       );
+      // Fire ignition targets: the work-order/scheduler binding resolved at
+      // trigger time. Condition loss, downtime and NAV coupling apply through
+      // `applyMachineFireDamage`; an already-stamped machine keeps its loss
+      // (replay/reflection must not stack fires).
+      const fireDamaged = new Map<string, (typeof triggered)[number]>();
+      for (const event of triggered) {
+        if (event.eventId !== 'fire' || event.targetMachineId === undefined) {
+          continue;
+        }
+        if (!fireDamaged.has(event.targetMachineId)) {
+          fireDamaged.set(event.targetMachineId, event);
+        }
+      }
       // Structure fire damages one deterministic structure per event.
       const burnedStructures = new Map<string, number>();
       for (const event of triggered) {
@@ -806,14 +975,24 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           : { extendedSystems: smokeWindow }),
         events: [...state.events, ...triggered],
         machinery: {
-          machines: state.machinery.machines.map((machine) =>
-            brokenMachines.has(machine.machineId)
-              ? withRecomputedResale(machine, 0, {
-                  yearIndex: clock.yearIndex,
-                  day: clock.day,
-                })
-              : machine,
-          ),
+          machines: state.machinery.machines.map((machine) => {
+            if (brokenMachines.has(machine.machineId)) {
+              return withRecomputedResale(machine, 0, {
+                yearIndex: clock.yearIndex,
+                day: clock.day,
+              });
+            }
+            const fire = fireDamaged.get(machine.machineId);
+            if (fire === undefined || machine.lastFireEventId === fire.id) {
+              return machine;
+            }
+            return applyMachineFireDamage(
+              machine,
+              machineFireLossPct(fire.severity),
+              clock.ticks,
+              fire.id,
+            );
+          }),
         },
         structures: state.structures.map((structure) => {
           const damage = burnedStructures.get(structure.id) ?? 0;
@@ -833,6 +1012,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             phase: event.phase,
             code: `EVENT_${event.eventId.toUpperCase()}`,
             message: `${event.name} event (${event.severity})`,
+            ...(event.eventId === 'fire'
+              ? { enablingTool: 'respond_to_incident' }
+              : {}),
           })),
           ...(compoundFactor > 1
             ? [
@@ -856,6 +1038,12 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           })),
         ],
       };
+      // Adjacent loss for each catalog fire: the bound order's standing crop
+      // takes a bounded severity haircut (which flows to the harvested lot),
+      // the bound operator takes exposure fatigue (availability follows
+      // through the fatigue gate), and the machine write-down surfaces one
+      // observation pointing at paid `repair_machine` recovery.
+      base = applyFireFieldAndCrewLoss(base, fireDamaged, clock);
       for (const event of triggered) {
         const incidentKind =
           event.eventId === 'flood'

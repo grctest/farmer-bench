@@ -3,6 +3,14 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import {
+  binEntryAllowed,
+  commercialDryingFeeCents,
+  DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
+  planDryerBatch,
+  PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+} from './drying.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
 import {
   applyInfrastructureServiceDerates,
@@ -49,6 +57,8 @@ import {
   assetFullConditionValueCents,
   withRecomputedResale,
 } from './machinery.ts';
+import { recordSafetyIncident } from './safety.ts';
+import { siloHeatingRisk } from './storage-logistics.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { hailSwathIntensity } from './weather.ts';
@@ -179,6 +189,9 @@ export interface InfrastructureAssetState {
   /** Idempotency stamp for a construct work order that restored this asset. */
   readonly lastConstructWorkOrderId?: string;
   readonly lastConstructMachineId?: string;
+  /** Dust-sweep stamp: a priced cleanup resets the bin/silo dust credit clock. */
+  readonly lastDustSweepYearIndex?: number;
+  readonly lastDustSweepDay?: number;
   /** Per-event weather stamps; one event cannot charge the same asset twice. */
   readonly lastStormDamageEventId?: string;
   readonly stormDamagePct?: number;
@@ -193,7 +206,69 @@ export interface InfrastructureAssetState {
 /** Bounded infrastructure inventory. */
 export interface InfrastructureState {
   readonly assets: readonly InfrastructureAssetState[];
+  /** Persisted runoff/contamination stamps from failed drainage (not just debits). */
+  readonly runoffStamps?: readonly DrainageRunoffStamp[];
 }
+
+/**
+ * Persisted runoff/contamination stamp written when drainage fails.
+ * Purpose: a failed ditch/culvert or tile blowout leaves water/soil stamps that
+ * persist and spread to named adjacent fields instead of a one-night debit.
+ * Owner: infrastructure; Sync: magnitudes are provisional `estimate/low`
+ * pending calibration; the writer caps retained stamps and never mutates soil.
+ */
+export interface DrainageRunoffStamp {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly waterMm: number;
+  readonly soilLossKgHa: number;
+  readonly source: 'failed_drainage' | 'tile_blowout';
+  /** Adjacent fields the ponded water spread to; empty when unknown. */
+  readonly spreadToFieldIds: readonly string[];
+}
+
+/** Maximum retained drainage-runoff stamps per farm (FIFO). */
+export const MAX_DRAINAGE_RUNOFF_STAMPS = 60;
+
+/** Provisional persisted water depth per failed-drainage stamp (estimate/low). */
+export const DRAINAGE_RUNOFF_STAMP_WATER_MM = 10;
+
+/**
+ * Off-farm propagation scope for flood/escape spread.
+ * Purpose: the explicit scope-out the audit asked for — flood and escape
+ * spread persist to the farm's own fields, herds, structures, and power
+ * loads (plus named adjacent fields via spreadToFieldIds), and stop at the
+ * farm boundary. Neighbours carry reputation/standing rather than mutable
+ * soil/water/asset lots, water bodies have no persisted quality stamp, and
+ * shared-crew capacity is a separate contractor hook — so there is no
+ * state for off-farm spread to mutate. Any future off-farm carrier must
+ * replace this constant, not add a parallel rule.
+ */
+export const OFF_FARM_SPREAD_SCOPE = 'farm_only' as const;
+
+/**
+ * Off-farm spread policy documentation hook. Document-only: behaviour is
+ * intentionally farm-bounded, so this hook publishes the fact rather than
+ * mutating neighbour, water-body, or shared-crew state.
+ */
+export function offFarmSpreadPolicy(): {
+  readonly scope: typeof OFF_FARM_SPREAD_SCOPE;
+  readonly covered: readonly ['fields', 'herds', 'structures', 'power_loads', 'adjacent_fields'];
+  readonly scopedOut: readonly ['neighbours', 'water_bodies', 'shared_crew'];
+  readonly reason: string;
+} {
+  return {
+    scope: OFF_FARM_SPREAD_SCOPE,
+    covered: ['fields', 'herds', 'structures', 'power_loads', 'adjacent_fields'],
+    scopedOut: ['neighbours', 'water_bodies', 'shared_crew'],
+    reason: 'no mutable off-farm soil/water/asset lots exist; neighbour state is reputation/standing and crew capacity is a separate hook',
+  };
+}
+
+/** Provisional persisted soil loss per failed-drainage stamp (estimate/low). */
+export const DRAINAGE_RUNOFF_STAMP_SOIL_KG_HA = 150;
 
 /** Maximum tracked infrastructure assets per farm. */
 export const MAX_INFRASTRUCTURE_ASSETS = 100;
@@ -440,6 +515,38 @@ export function flowerCoolerCapacityGate(
   };
 }
 
+/**
+ * True when a flower lot's stamped holding cooler is no longer serviceable.
+ * Purpose: the single cooler-seam reader consumed at sale, so a lot held in
+ * a failed cooler cannot settle at its pre-failure premium grade. Owner:
+ * infrastructure-assets (cooler parts). Sync: mirrors `flowerCoolingGate`
+ * serviceability (missing structure, non-bunch structure, failed condition,
+ * or failed linked asset); a lot with no stamped cooler is unheld, not failed.
+ */
+export function flowerLotHoldingFailed(
+  state: FarmState,
+  lot: { readonly storageStructureId?: string | null },
+): boolean {
+  const structureId = lot.storageStructureId;
+  if (structureId === undefined || structureId === null) return false;
+  const structure = state.structures.find((item) => item.id === structureId);
+  if (structure === undefined) return true;
+  const bunchCapacity = structure.bunchCapacity ?? structure.capacity;
+  if (
+    structure.capacityUnit !== FLOWER_SALE_UNIT ||
+    !Number.isFinite(bunchCapacity) ||
+    bunchCapacity <= 0
+  ) {
+    return true;
+  }
+  if (structure.condition <= STRUCTURE_FAILED_CONDITION_PCT) return true;
+  const assetId = structure.infrastructureAssetId ?? structure.id;
+  const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
+    (candidate) => candidate.id === assetId,
+  );
+  return asset?.failed === true;
+}
+
 export function buildFlowerCoolerStructure(
   state: FarmState,
   input: { readonly id?: string; readonly clock: SimClock },
@@ -629,7 +736,7 @@ export function addInfrastructureAsset(
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
-      infrastructure: { assets: [...assets, asset] },
+      infrastructure: { ...state.extendedSystems?.infrastructure, assets: [...assets, asset] },
     },
   });
 }
@@ -805,7 +912,7 @@ export function inspectInfrastructureAsset(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        infrastructure: { assets: updated },
+        infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
       },
     }),
     asset,
@@ -842,7 +949,7 @@ export function clearLinkedStorageFailure(
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
-      infrastructure: { assets: updated },
+      infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
     },
   });
 }
@@ -902,7 +1009,7 @@ export function repairInfrastructureAsset(
     },
     extendedSystems: {
       ...state.extendedSystems,
-      infrastructure: { assets: updated },
+      infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
     },
   });
 }
@@ -980,7 +1087,7 @@ export function applyInfrastructureConstruction(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        infrastructure: { assets: updated },
+        infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
       },
       notices: [
         ...state.notices,
@@ -1226,7 +1333,7 @@ export function applyStructureWeatherDamage(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { assets: stormedAssets },
+              infrastructure: { ...state.extendedSystems?.infrastructure, assets: stormedAssets },
             },
           }),
       notices: [
@@ -1421,7 +1528,7 @@ export function applyStructureConstruction(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { assets: clearedAssets },
+              infrastructure: { ...state.extendedSystems?.infrastructure, assets: clearedAssets },
             },
           }),
       notices: [
@@ -1509,7 +1616,7 @@ export function protectAssetsFromFlood(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { assets: protectedAssets },
+              infrastructure: { ...state.extendedSystems?.infrastructure, assets: protectedAssets },
             },
           }),
     },
@@ -1677,7 +1784,10 @@ export function applyFloodAssetExposure(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { assets },
+              infrastructure: {
+                ...state.extendedSystems?.infrastructure,
+                assets,
+              },
             },
           }),
       ...(damagedIds.length === 0
@@ -1702,6 +1812,1043 @@ export function applyFloodAssetExposure(
     damagedIds,
     coldStoreDamagedIds,
   };
+}
+
+/** Dust-load index at/above which a bin/silo entry carries an advisory warning. */
+export const STORAGE_DUST_ADVISORY_THRESHOLD = 40;
+
+/**
+ * Dust-load index at/above which bin/silo entry is refused until cleanup.
+ * Purpose: mirrors the confined-space loss threshold in `bin-entry.ts` so the
+ * refusal gate and the dust/fire loss gate can never disagree. Owner:
+ * infrastructure; Sync: keep aligned with `BIN_DUST_FIRE_LOSS_THRESHOLD`.
+ */
+export const STORAGE_DUST_REFUSAL_THRESHOLD = 60;
+
+/** Bounded priced cleanup that resets the bin/silo dust-sweep clock. */
+export const STORAGE_DUST_CLEANUP_COST_CENTS = 7_500;
+
+/** Dust-load points forgiven while a priced sweep stamp is fresh. */
+export const STORAGE_DUST_SWEEP_CREDIT_PCT = 25;
+
+/** Nights a dust sweep stays fresh before loads read full again. */
+export const STORAGE_DUST_SWEEP_WINDOW_DAYS = 7;
+
+/** Maximum structure-condition points lost in one bounded dust explosion. */
+export const STORAGE_EXPLOSION_MAX_CONDITION_LOSS_PCT = 25;
+
+/** Maximum share of a stored lot destroyed in one bounded dust explosion. */
+export const STORAGE_EXPLOSION_MAX_LOT_LOSS_SHARE = 0.1;
+
+/** Cap on the nightly dust-explosion draw for one structure. */
+export const STORAGE_EXPLOSION_NIGHTLY_CHANCE_CAP = 0.05;
+
+/**
+ * Bounded flat third-party/cleanup liability posted per dust explosion.
+ * Provisional `estimate/low`: a real liability schedule is uncalibrated, so
+ * the seam posts one published flat amount instead of a caller figure.
+ */
+export const STORAGE_EXPLOSION_LIABILITY_CENTS = 25_000;
+
+/** Observable notice codes for the storage-combustion seam. */
+export const STORAGE_DUST_WARNING_CODE = 'STORAGE_DUST_WARNING';
+export const STORAGE_EXPLOSION_CODE = 'STORAGE_EXPLOSION';
+export const STORAGE_ENTRY_REFUSED_CODE = 'STORAGE_ENTRY_REFUSED';
+export const STORAGE_HEATING_CONTAGION_CODE = 'STORAGE_HEATING_CONTAGION';
+export const BALE_COMBUSTION_WARNING_CODE = 'BALE_COMBUSTION_WARNING';
+export const BALE_FIRE_SPREAD_CODE = 'BALE_FIRE_SPREAD';
+export const DRAINAGE_RUNOFF_PERSISTED_CODE = 'DRAINAGE_RUNOFF_PERSISTED';
+
+/** Condition points lost from a barn/shed structure in one bale-fire spread. */
+export const BALE_FIRE_SPREAD_CONDITION_LOSS_PCT = 5;
+
+/** Bounded flat liability posted per bale-fire spread to a structure. */
+export const BALE_FIRE_SPREAD_LIABILITY_CENTS = 10_000;
+
+/** Cap on the nightly bale-fire spread draw for one structure. */
+export const BALE_FIRE_NIGHTLY_CHANCE_CAP = 0.05;
+
+/**
+ * Pure dust-load index 0..100 for the lots in one bin/silo.
+ * Purpose: moisture, wet holding and oilseed handling raise the suspended
+ * dust/fines load that feeds a dust explosion; the index is state-derived,
+ * never caller-supplied. Owner: infrastructure; Sync: thresholds above mirror
+ * the bin-entry advisory/loss gates.
+ */
+export function storageDustLoadPct(
+  lots: readonly {
+    readonly moisturePct?: number | null;
+    readonly wetHoldingHours?: number;
+    readonly storageQuality?: { readonly handlingClass?: string } | undefined;
+  }[],
+): number {
+  let load = 0;
+  for (const lot of lots) {
+    const moisture =
+      typeof lot.moisturePct === 'number' && Number.isFinite(lot.moisturePct)
+        ? lot.moisturePct
+        : 14;
+    load = Math.max(
+      load,
+      Math.max(0, Math.min(70, (moisture - 14) * 6)) +
+        (lot.wetHoldingHours !== undefined && lot.wetHoldingHours > 24
+          ? 15
+          : 0) +
+        (lot.storageQuality?.handlingClass === 'oilseed' ? 10 : 0),
+    );
+  }
+  return Math.max(0, Math.min(100, Math.round(load)));
+}
+
+/** Lots physically held in a structure. */
+function lotsInStructure(
+  state: FarmState,
+  structureId: string,
+): FarmState['inventory'] {
+  return state.inventory.filter(
+    (lot) => lot.storageStructureId === structureId,
+  );
+}
+
+/** Nights since a dust-sweep stamp; Infinity when never swept. */
+function nightsSinceDustSweep(
+  state: FarmState,
+  structureId: string,
+): number {
+  const structure = state.structures.find((item) => item.id === structureId);
+  const assetId = structure?.infrastructureAssetId ?? structureId;
+  const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
+    (candidate) => candidate.id === assetId,
+  );
+  if (
+    asset?.lastDustSweepYearIndex === undefined ||
+    asset?.lastDustSweepDay === undefined
+  ) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return (
+    state.clock.yearIndex * 365 +
+    state.clock.day -
+    (asset.lastDustSweepYearIndex * 365 + asset.lastDustSweepDay)
+  );
+}
+
+/**
+ * Dust-load state for one bin/silo with the priced-sweep credit applied.
+ * Purpose: the single observable behind refusal, warning and explosion draws;
+ * a fresh priced sweep forgives a bounded credit, otherwise loads read full.
+ */
+export function storageDustStatus(
+  state: FarmState,
+  structureId: string,
+): {
+  readonly structureId: string;
+  readonly dustLoadPct: number;
+  readonly advisory: boolean;
+  readonly refusal: boolean;
+  readonly lotCount: number;
+  readonly enablingTool: 'repair_infrastructure_asset';
+} {
+  const lots = lotsInStructure(state, structureId);
+  const sweepFresh =
+    nightsSinceDustSweep(state, structureId) <=
+    STORAGE_DUST_SWEEP_WINDOW_DAYS;
+  const dustLoadPct = Math.max(
+    0,
+    storageDustLoadPct(lots) -
+      (sweepFresh ? STORAGE_DUST_SWEEP_CREDIT_PCT : 0),
+  );
+  return {
+    structureId,
+    dustLoadPct,
+    advisory: dustLoadPct >= STORAGE_DUST_ADVISORY_THRESHOLD,
+    refusal: dustLoadPct >= STORAGE_DUST_REFUSAL_THRESHOLD,
+    lotCount: lots.length,
+    enablingTool: 'repair_infrastructure_asset',
+  };
+}
+
+/** Caller-independent confined-space inputs consumed by entry authorization. */
+export interface StorageEntrySafety {
+  readonly oxygenPct: number;
+  readonly crustedGrain: boolean;
+  readonly harnessUsed: boolean;
+  readonly standbyObserver: boolean;
+}
+
+/**
+ * Bin/silo entry authorization binding `binEntryAllowed` to storage state.
+ * Purpose: a bin/silo entry needs both the confined-space gate from
+ * `drying.ts` and a serviceable dust load; either failure refuses the entry,
+ * posts an observable refusal, and names the one priced recovery. The loss
+ * itself stays in `bin-entry.ts`, which remains the only writer of dust/fire
+ * lot losses. Owner: infrastructure; Sync: consumes (never re-derives) the
+ * `binEntryAllowed` export owned by the earlier drying wave.
+ */
+export function authorizeStorageEntry(
+  state: FarmState,
+  structureId: string,
+  safety: StorageEntrySafety,
+  clock: SimClock,
+):
+  | {
+      readonly allowed: true;
+      readonly state: FarmState;
+      readonly dustLoadPct: number;
+    }
+  | {
+      readonly allowed: false;
+      readonly state: FarmState;
+      readonly code: typeof STORAGE_ENTRY_REFUSED_CODE;
+      readonly reasons: readonly string[];
+      readonly dustLoadPct: number;
+    } {
+  const gate = binEntryAllowed(
+    safety.oxygenPct,
+    safety.crustedGrain,
+    safety.harnessUsed,
+    safety.standbyObserver,
+  );
+  const dust = storageDustStatus(state, structureId);
+  const reasons = [
+    ...gate.reasons,
+    ...(dust.refusal
+      ? [
+          `dust load ${dust.dustLoadPct} at/above refusal ${STORAGE_DUST_REFUSAL_THRESHOLD}; clean before entry`,
+        ]
+      : []),
+  ];
+  if (gate.allowed && !dust.refusal) {
+    if (dust.advisory) {
+      return {
+        allowed: true,
+        state: {
+          ...state,
+          notices: [
+            ...state.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-${STORAGE_DUST_WARNING_CODE}-${clock.yearIndex}-${clock.day}-${structureId}`,
+                state.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: STORAGE_DUST_WARNING_CODE,
+              message: `Dust load ${dust.dustLoadPct} in ${structureId}: ventilate and schedule a cleanup before the next entry; use repair_infrastructure_asset`,
+              enablingTool: 'repair_infrastructure_asset',
+            },
+          ],
+        },
+        dustLoadPct: dust.dustLoadPct,
+      };
+    }
+    return { allowed: true, state, dustLoadPct: dust.dustLoadPct };
+  }
+  return {
+    allowed: false,
+    state: {
+      ...state,
+      notices: [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-${STORAGE_ENTRY_REFUSED_CODE}-${clock.yearIndex}-${clock.day}-${structureId}`,
+            state.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: STORAGE_ENTRY_REFUSED_CODE,
+          message: `Entry to ${structureId} refused (${reasons.join('; ')}); use repair_infrastructure_asset`,
+          enablingTool: 'repair_infrastructure_asset',
+        },
+      ],
+    },
+    code: STORAGE_ENTRY_REFUSED_CODE,
+    reasons,
+    dustLoadPct: dust.dustLoadPct,
+  };
+}
+
+/**
+ * Priced dust cleanup for a bin/silo: posts the bounded fee and stamps the
+ * sweep clock that `storageDustStatus` credits for one week. Purpose: a
+ * refused structure has a priced path back to service that is not a full
+ * repair. Owner: infrastructure; Sync: the fee and credit window are the
+ * published constants above; failure recovery stays in
+ * `repairInfrastructureAsset`.
+ */
+export function cleanStorageStructure(
+  state: FarmState,
+  structureId: string,
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly cleaned: boolean;
+  readonly costCents: number;
+} {
+  const structure = state.structures.find((item) => item.id === structureId);
+  const assetId = structure?.infrastructureAssetId ?? structureId;
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const index = assets.findIndex((asset) => asset.id === assetId);
+  if (index < 0) return { state, cleaned: false, costCents: 0 };
+  if (state.finance.cashCents < STORAGE_DUST_CLEANUP_COST_CENTS) {
+    return { state, cleaned: false, costCents: 0 };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Storage dust cleanup ${structureId}`,
+    [
+      {
+        accountId: 'storage',
+        direction: 'debit',
+        amountCents: STORAGE_DUST_CLEANUP_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: STORAGE_DUST_CLEANUP_COST_CENTS,
+      },
+    ],
+  );
+  const updated = [...assets];
+  const existing = updated[index];
+  if (existing === undefined) return { state, cleaned: false, costCents: 0 };
+  updated[index] = {
+    ...existing,
+    lastDustSweepYearIndex: clock.yearIndex,
+    lastDustSweepDay: clock.day,
+  };
+  return {
+    state: applyInfrastructureServiceDerates({
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        infrastructure: {
+          ...state.extendedSystems?.infrastructure,
+          assets: updated,
+        },
+      },
+    }),
+    cleaned: true,
+    costCents: STORAGE_DUST_CLEANUP_COST_CENTS,
+  };
+}
+
+/**
+ * Bounded dust-explosion caller for one bin/silo.
+ * Purpose: a high-dust structure carries a capped nightly explosion draw; a
+ * hit damages the structure and linked asset, destroys a bounded share of
+ * every resident lot, records a worker incident, and posts a bounded
+ * third-party liability — all observable, all recoverable through
+ * `repair_structure` / `repair_infrastructure_asset` / `cleanStorageStructure`.
+ * Owner: infrastructure; Sync: the lot-loss share mirrors
+ * `BIN_DUST_FIRE_LOSS_SHARE`; draws use the addressed `events` stream so no
+ * other stream moves.
+ */
+export function applyStorageExplosion(
+  state: FarmState,
+  input: {
+    readonly structureId: string;
+    readonly clock: SimClock;
+    readonly seed: string;
+  },
+): {
+  readonly state: FarmState;
+  readonly exploded: boolean;
+  readonly dustLoadPct: number;
+  readonly conditionLossPct: number;
+  readonly liabilityCents: number;
+} {
+  const dust = storageDustStatus(state, input.structureId);
+  if (!dust.refusal) {
+    return {
+      state,
+      exploded: false,
+      dustLoadPct: dust.dustLoadPct,
+      conditionLossPct: 0,
+      liabilityCents: 0,
+    };
+  }
+  const chance = Math.min(
+    STORAGE_EXPLOSION_NIGHTLY_CHANCE_CAP,
+    0.01 + Math.max(0, dust.dustLoadPct - STORAGE_DUST_REFUSAL_THRESHOLD) * 0.002,
+  );
+  const draw = uniform(
+    input.seed,
+    'events',
+    input.clock.day,
+    `storage-explosion:${input.structureId}`,
+    0,
+  );
+  if (!(draw < chance)) {
+    return {
+      state,
+      exploded: false,
+      dustLoadPct: dust.dustLoadPct,
+      conditionLossPct: 0,
+      liabilityCents: 0,
+    };
+  }
+  const conditionLossPct = Math.max(
+    5,
+    Math.min(
+      STORAGE_EXPLOSION_MAX_CONDITION_LOSS_PCT,
+      Math.round(dust.dustLoadPct / 5),
+    ),
+  );
+  const lotShare = Math.min(
+    STORAGE_EXPLOSION_MAX_LOT_LOSS_SHARE,
+    0.02 + dust.dustLoadPct / 1000,
+  );
+  let inventory = state.inventory;
+  let lossCents = 0;
+  for (const lot of lotsInStructure(state, input.structureId)) {
+    const quantityLoss = Math.min(
+      lot.quantity,
+      Math.max(0, Math.floor(lot.quantity * lotShare)),
+    );
+    const valueLoss = Math.min(
+      lot.valueCents,
+      Math.max(0, Math.round(lot.valueCents * lotShare)),
+    );
+    if (quantityLoss <= 0 && valueLoss <= 0) continue;
+    lossCents += valueLoss;
+    inventory = inventory.map((candidate) =>
+      candidate.id === lot.id
+        ? {
+            ...candidate,
+            quantity: Math.max(0, candidate.quantity - quantityLoss),
+            valueCents: candidate.valueCents - valueLoss,
+            grade: 'smoke_damaged',
+          }
+        : candidate,
+    );
+  }
+  const structures = state.structures.map((structure) =>
+    structure.id === input.structureId
+      ? {
+          ...applyStructureConditionWrite(
+            structure,
+            Math.max(0, structure.condition - conditionLossPct),
+          ),
+          stormDamagePct: conditionLossPct,
+          lastStormDamageDay: input.clock.day,
+          cause: 'storage_explosion',
+        }
+      : structure,
+  );
+  const assets = (state.extendedSystems?.infrastructure?.assets ?? []).map(
+    (asset) => {
+      const structure = state.structures.find(
+        (item) => item.id === input.structureId,
+      );
+      const linkedId = structure?.infrastructureAssetId ?? input.structureId;
+      if (asset.id !== linkedId) return asset;
+      const conditionPct = Math.max(0, asset.conditionPct - conditionLossPct);
+      return {
+        ...asset,
+        conditionPct,
+        ...(conditionPct <= STRUCTURE_FAILED_CONDITION_PCT
+          ? {
+              failed: true,
+              failedYearIndex: input.clock.yearIndex,
+              failedDay: input.clock.day,
+            }
+          : {}),
+      };
+    },
+  );
+  let ledger = state.ledger;
+  if (lossCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      input.clock,
+      `Storage explosion loss ${input.structureId}`,
+      [
+        { accountId: 'losses', direction: 'debit', amountCents: lossCents },
+        { accountId: 'inventory', direction: 'credit', amountCents: lossCents },
+      ],
+    );
+  }
+  ledger = postLedgerEntry(
+    ledger,
+    input.clock,
+    `Storage explosion liability ${input.structureId}`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: STORAGE_EXPLOSION_LIABILITY_CENTS,
+      },
+      {
+        accountId: 'accounts_payable',
+        direction: 'credit',
+        amountCents: STORAGE_EXPLOSION_LIABILITY_CENTS,
+      },
+    ],
+  );
+  const withLosses: FarmState = applyInfrastructureServiceDerates({
+    ...state,
+    inventory,
+    structures,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    extendedSystems: {
+      ...state.extendedSystems,
+      infrastructure: {
+        ...state.extendedSystems?.infrastructure,
+        assets,
+      },
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-${STORAGE_EXPLOSION_CODE}-${input.clock.yearIndex}-${input.clock.day}-${input.structureId}`,
+          state.notices,
+        ),
+        day: input.clock.day,
+        yearIndex: input.clock.yearIndex,
+        phase: input.clock.phase,
+        code: STORAGE_EXPLOSION_CODE,
+        message:
+          `Dust explosion in ${input.structureId}: ${conditionLossPct}pts structure damage, ` +
+          `${lossCents}c lot loss; use repair_structure and repair_infrastructure_asset, then cleanStorageStructure`,
+        enablingTool: 'repair_infrastructure_asset',
+      },
+    ],
+  });
+  return {
+    state: recordSafetyIncident(withLosses, {
+      category: 'storage_explosion',
+      detail: `dust explosion in ${input.structureId} at dust load ${dust.dustLoadPct}`,
+    }),
+    exploded: true,
+    dustLoadPct: dust.dustLoadPct,
+    conditionLossPct,
+    liabilityCents: STORAGE_EXPLOSION_LIABILITY_CENTS,
+  };
+}
+
+/** Litres per US gallon for dryer fuel conversions. */
+const DRYER_LITRES_PER_GALLON = 3.785411784;
+
+/** Provisional on-farm dryer fuel rate (L/bu/point) derived from the published gal rate. Lazily evaluated to avoid a module-cycle TDZ read (drying -> crop-quality -> this module). */
+export function dryerProvisionalFuelLitresPerBu(): number {
+  return DRYER_FUEL_GALLONS_PER_BU_PER_POINT * DRYER_LITRES_PER_GALLON;
+}
+
+/** Priced dryer service restoring a worn/out-of-service dryer. */
+export const DRYER_SERVICE_COST_CENTS = 15_000;
+
+/** Provisional commercial-drying fee band for dryer overflow (estimate/low). */
+export const DRYER_OVERFLOW_COMMERCIAL_SCHEDULE = {
+  baseCentsPerBu: 8,
+  perPointCentsPerBu: 2,
+  handlingCentsPerBu: 2,
+} as const;
+
+/** Where dryer overflow goes when the on-farm batch cannot take it. */
+export type DryerOverflowDisposition =
+  | 'none'
+  | 'wet_holding'
+  | 'commercial_drying';
+
+/**
+ * Dryer batch capped by service, breakdown and fuel starvation.
+ * Purpose: the on-farm dryer only accepts what its serviced capacity and
+ * metered fuel can dry; a broken dryer takes nothing (overflow waits in wet
+ * holding against its clock), while a fuel- or capacity-capped batch prices
+ * the remainder against the published commercial schedule. Owner:
+ * infrastructure; Sync: consumes `planDryerBatch`/`commercialDryingFeeCents`
+ * from `drying.ts` (earlier wave) — capacity and fee math are never
+ * re-derived here.
+ */
+export function dryerServiceAdjustedBatch(input: {
+  readonly quantityBu: number;
+  readonly moisturePct: number;
+  readonly targetMoisturePct: number;
+  readonly dryer?: FarmState['dryer'];
+  readonly availableHours: number;
+}): {
+  readonly acceptedBu: number;
+  readonly overflowBu: number;
+  readonly overflowDisposition: DryerOverflowDisposition;
+  readonly commercialFeeCents: number;
+  readonly serviceFactor: number;
+  readonly fuelStarved: boolean;
+  readonly reasons: readonly string[];
+} {
+  const pointsRemoved = Math.max(0, input.moisturePct - input.targetMoisturePct);
+  const dryer = input.dryer;
+  const serviceFactor =
+    dryer === undefined
+      ? 1
+      : dryer.outOfService === true
+        ? 0
+        : Math.max(
+            0,
+            Math.min(1, (dryer.conditionPct ?? 100) / 100),
+          );
+  if (serviceFactor <= 0) {
+    return {
+      acceptedBu: 0,
+      overflowBu: Math.max(0, input.quantityBu),
+      overflowDisposition:
+        input.quantityBu > 0 ? 'wet_holding' : 'none',
+      commercialFeeCents: 0,
+      serviceFactor,
+      fuelStarved: false,
+      reasons: ['dryer_out_of_service'],
+    };
+  }
+  const effectiveCapacityBuPerHour = Math.max(
+    1,
+    (dryer?.capacityBuPerHour ?? PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR) *
+      serviceFactor,
+  );
+  const plan = planDryerBatch(
+    Math.max(0, input.quantityBu),
+    input.moisturePct,
+    input.targetMoisturePct,
+    {
+      capacityBuPerHour: effectiveCapacityBuPerHour,
+      fuelLitresPerBu:
+        dryer?.fuelLitresPerBu ?? dryerProvisionalFuelLitresPerBu(),
+    },
+    Math.max(0, input.availableHours),
+  );
+  const fuelRateLPerBu =
+    dryer?.fuelLitresPerBu ?? dryerProvisionalFuelLitresPerBu();
+  const availableLitres =
+    dryer?.fuelGallonsAvailable === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, dryer.fuelGallonsAvailable) * DRYER_LITRES_PER_GALLON;
+  const fuelNeededL = plan.fuelLitres;
+  if (
+    pointsRemoved > 0 &&
+    fuelRateLPerBu > 0 &&
+    fuelNeededL > availableLitres
+  ) {
+    const affordableBu = Math.max(
+      0,
+      Math.floor(availableLitres / (fuelRateLPerBu * pointsRemoved)),
+    );
+    const acceptedBu = Math.min(plan.acceptedBu, affordableBu);
+    const overflowBu = Math.max(0, input.quantityBu - acceptedBu);
+    return {
+      acceptedBu,
+      overflowBu,
+      overflowDisposition: overflowBu > 0 ? 'commercial_drying' : 'none',
+      commercialFeeCents:
+        overflowBu > 0
+          ? commercialDryingFeeCents(
+              overflowBu,
+              pointsRemoved,
+              DRYER_OVERFLOW_COMMERCIAL_SCHEDULE,
+            )
+          : 0,
+      serviceFactor,
+      fuelStarved: true,
+      reasons: ['dryer_fuel_starved'],
+    };
+  }
+  return {
+    acceptedBu: plan.acceptedBu,
+    overflowBu: plan.overflowBu,
+    overflowDisposition:
+      plan.overflowBu > 0 ? 'commercial_drying' : 'none',
+    commercialFeeCents:
+      plan.overflowBu > 0
+        ? commercialDryingFeeCents(
+            plan.overflowBu,
+            pointsRemoved,
+            DRYER_OVERFLOW_COMMERCIAL_SCHEDULE,
+          )
+        : 0,
+    serviceFactor,
+    fuelStarved: false,
+    reasons: serviceFactor < 1 ? ['dryer_service_derated'] : [],
+  };
+}
+
+/**
+ * Pays one engine-quoted service call restoring the persisted dryer.
+ * Purpose: gives breakdown/out-of-service a bounded priced recovery instead
+ * of a free reset; fuel is metered separately and never topped up here.
+ * Owner: infrastructure; Sync: the quote is the published constant above and
+ * the posting is one balanced repairs/cash pair.
+ */
+export function serviceDryer(
+  state: FarmState,
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly serviced: boolean;
+  readonly costCents: number;
+} {
+  const dryer = state.dryer;
+  if (dryer === undefined) return { state, serviced: false, costCents: 0 };
+  if (
+    dryer.outOfService !== true &&
+    (dryer.conditionPct ?? 100) >= 100
+  ) {
+    return { state, serviced: false, costCents: 0 };
+  }
+  if (state.finance.cashCents < DRYER_SERVICE_COST_CENTS) {
+    return { state, serviced: false, costCents: 0 };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Dryer service',
+    [
+      {
+        accountId: 'repairs',
+        direction: 'debit',
+        amountCents: DRYER_SERVICE_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: DRYER_SERVICE_COST_CENTS,
+      },
+    ],
+  );
+  const { outOfService: _out, ...rest } = dryer;
+  void _out;
+  return {
+    state: {
+      ...state,
+      dryer: { ...rest, conditionPct: 100 },
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    serviced: true,
+    costCents: DRYER_SERVICE_COST_CENTS,
+  };
+}
+
+/** One named pump/well gate result shared by crop and stock-water orders. */
+export interface PumpDependentGate {
+  readonly blocked: boolean;
+  readonly code: 'PUMP_DEPENDENT_BLOCKED';
+  readonly fieldId?: string;
+  readonly failedPumpAssetIds: readonly string[];
+  readonly failedWellAssetIds: readonly string[];
+  readonly enablingTool: 'repair_infrastructure_asset';
+}
+
+/**
+ * Paired-unit pump gating: one authority blocking all dependent orders.
+ * Purpose: a well and its pump form a paired unit (same field, or both
+ * farm-wide); failure of either blocks crop irrigation and stock water alike
+ * with one named recovery. Crop orders consult this through
+ * `assertIrrigationOrderGates` and stock water through `waterSystemStatus`;
+ * both name `repair_infrastructure_asset`, so a broken pump can never block
+ * one order path while silently passing the other. Owner: infrastructure;
+ * Sync: the failed-id sets mirror `waterSystemStatus.failedPumpAssetIds`.
+ */
+export function pumpDependentOrdersGate(
+  state: FarmState,
+  fieldId?: string,
+): PumpDependentGate {
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const inScope = (assetFieldId: string | undefined): boolean =>
+    fieldId === undefined ||
+    assetFieldId === undefined ||
+    assetFieldId === fieldId;
+  const failedPumpAssetIds = assets
+    .filter(
+      (asset) =>
+        asset.kind === 'pump' &&
+        asset.failed === true &&
+        inScope(asset.fieldId),
+    )
+    .map((asset) => asset.id);
+  const failedWellAssetIds = assets
+    .filter(
+      (asset) =>
+        asset.kind === 'well' &&
+        asset.failed === true &&
+        inScope(asset.fieldId),
+    )
+    .map((asset) => asset.id);
+  return {
+    blocked: failedPumpAssetIds.length > 0 || failedWellAssetIds.length > 0,
+    code: 'PUMP_DEPENDENT_BLOCKED',
+    ...(fieldId === undefined ? {} : { fieldId }),
+    failedPumpAssetIds,
+    failedWellAssetIds,
+    enablingTool: 'repair_infrastructure_asset',
+  };
+}
+
+/**
+ * Writes one persisted runoff/contamination stamp for failed drainage.
+ * Purpose: failed ditches/culverts and tile blowouts persist water/soil
+ * stamps (with spread to named adjacent fields), not just nightly debits, so
+ * recovery and liability can read what is still ponded. Owner:
+ * infrastructure; Sync: stamps are FIFO-capped; validation lives in
+ * `assertInfrastructureState`.
+ */
+export function stampDrainageRunoff(
+  state: FarmState,
+  input: {
+    readonly fieldId: string;
+    readonly clock: SimClock;
+    readonly waterMm?: number;
+    readonly soilLossKgHa?: number;
+    readonly source: DrainageRunoffStamp['source'];
+    readonly spreadToFieldIds?: readonly string[];
+  },
+): FarmState {
+  if (!state.fields.some((field) => field.id === input.fieldId)) return state;
+  const spread = (input.spreadToFieldIds ?? []).filter(
+    (id) =>
+      id !== input.fieldId && state.fields.some((field) => field.id === id),
+  );
+  const waterMm = Math.max(
+    0,
+    Math.min(100, input.waterMm ?? DRAINAGE_RUNOFF_STAMP_WATER_MM),
+  );
+  const soilLossKgHa = Math.max(
+    0,
+    Math.min(5_000, input.soilLossKgHa ?? DRAINAGE_RUNOFF_STAMP_SOIL_KG_HA),
+  );
+  const stamp: DrainageRunoffStamp = {
+    id: uniqueNoticeId(
+      `RUNOFF-${input.clock.yearIndex}-${input.clock.day}-${input.fieldId}`,
+      state.notices,
+    ),
+    fieldId: input.fieldId,
+    yearIndex: input.clock.yearIndex,
+    day: input.clock.day,
+    waterMm,
+    soilLossKgHa,
+    source: input.source,
+    spreadToFieldIds: [...spread],
+  };
+  const prior = state.extendedSystems?.infrastructure?.runoffStamps ?? [];
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      infrastructure: {
+        ...state.extendedSystems?.infrastructure,
+        assets: state.extendedSystems?.infrastructure?.assets ?? [],
+        runoffStamps: [...prior, stamp].slice(-MAX_DRAINAGE_RUNOFF_STAMPS),
+      },
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-${DRAINAGE_RUNOFF_PERSISTED_CODE}-${input.clock.yearIndex}-${input.clock.day}-${input.fieldId}`,
+          state.notices,
+        ),
+        day: input.clock.day,
+        yearIndex: input.clock.yearIndex,
+        phase: input.clock.phase,
+        code: DRAINAGE_RUNOFF_PERSISTED_CODE,
+        message:
+          `${input.source} on ${input.fieldId} persisted ${waterMm}mm water / ${soilLossKgHa}kg/ha soil` +
+          (spread.length > 0 ? ` spreading to ${spread.join(', ')}` : '') +
+          '; use repair_infrastructure_asset',
+        enablingTool: 'repair_infrastructure_asset',
+      },
+    ],
+  };
+}
+
+/** Persisted runoff stamps still ponded on a field (read-side authority). */
+export function drainageRunoffStampsFor(
+  state: FarmState,
+  fieldId: string,
+): readonly DrainageRunoffStamp[] {
+  return (
+    state.extendedSystems?.infrastructure?.runoffStamps ?? []
+  ).filter((stamp) => stamp.fieldId === fieldId);
+}
+
+/**
+ * Co-storage heating contagion + bale-combustion spread for one Night.
+ * Purpose: heat does not stay in its own lot. A heating grain lot warms every
+ * co-stored lot (bounded clock acceleration with an observable contagion
+ * notice), and a wet bale in a barn/shed threatens the structure itself
+ * (bounded condition loss, worker incident and liability on a capped draw,
+ * with an early-warning notice while the risk persists). Owner:
+ * infrastructure; Sync: heating reads the shared `siloHeatingRisk` gate at
+ * the 25 C warm-holding assumption so the notice and the market Night pass
+ * agree; bale wetness uses the catalog severe-moisture band from `forage.ts`.
+ */
+export function applyStorageCombustionNight(
+  state: FarmState,
+  clock: SimClock,
+  seed?: string,
+): FarmState {
+  let next = state;
+  let emitted: FarmState['notices'][number][] = [];
+  for (const structure of next.structures) {
+    const lots = lotsInStructure(next, structure.id);
+    if (lots.length === 0) continue;
+    const heating = lots.filter((lot) =>
+      siloHeatingRisk(
+        typeof lot.moisturePct === 'number' ? lot.moisturePct : 14,
+        25,
+        lot.wetHoldingHours ?? 0,
+        lot.storageQuality?.handlingClass === 'oilseed',
+      ),
+    );
+    if (heating.length > 0 && lots.length > 1) {
+      const heatedIds = new Set(heating.map((lot) => lot.id));
+      next = {
+        ...next,
+        inventory: next.inventory.map((lot) =>
+          lot.storageStructureId === structure.id && !heatedIds.has(lot.id)
+            ? {
+                ...lot,
+                wetHoldingHours: (lot.wetHoldingHours ?? 0) + 6,
+              }
+            : lot,
+        ),
+      };
+      emitted.push({
+        id: uniqueNoticeId(
+          `NOTICE-${STORAGE_HEATING_CONTAGION_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`,
+          [...next.notices, ...emitted],
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: STORAGE_HEATING_CONTAGION_CODE,
+        message:
+          `Heating lot in ${structure.id} is warming ${lots.length - heating.length} co-stored lot(s); aerate or dry now with manage_storage`,
+        enablingTool: 'manage_storage',
+      });
+    }
+    const isBarn =
+      structure.id === 'barn' ||
+      structure.id === 'machine_shed' ||
+      structure.capacityUnit === 'sq_ft';
+    if (!isBarn) continue;
+    const wetBales = lots.filter(
+      (lot) =>
+        lot.productId === 'hay' &&
+        typeof lot.moisturePct === 'number' &&
+        lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT,
+    );
+    if (wetBales.length === 0) continue;
+    emitted.push({
+      id: uniqueNoticeId(
+        `NOTICE-${BALE_COMBUSTION_WARNING_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`,
+        [...next.notices, ...emitted],
+      ),
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: BALE_COMBUSTION_WARNING_CODE,
+      message:
+        `${wetBales.length} wet bale(s) in ${structure.id} carry combustion risk; move or sell with manage_forage before heat spreads`,
+      enablingTool: 'manage_forage',
+    });
+    if (seed === undefined || seed.length === 0) continue;
+    const worstMoisture = Math.max(
+      ...wetBales.map((lot) => lot.moisturePct ?? WET_BALING_SEVERE_MOISTURE_PCT),
+    );
+    const chance = Math.min(
+      BALE_FIRE_NIGHTLY_CHANCE_CAP,
+      0.01 +
+        Math.max(0, worstMoisture - WET_BALING_SEVERE_MOISTURE_PCT) * 0.005,
+    );
+    const draw = uniform(
+      seed,
+      'events',
+      clock.day,
+      `bale-spread:${structure.id}`,
+      0,
+    );
+    if (!(draw < chance)) continue;
+    const structures = next.structures.map((candidate) =>
+      candidate.id === structure.id
+        ? {
+            ...applyStructureConditionWrite(
+              candidate,
+              Math.max(0, candidate.condition - BALE_FIRE_SPREAD_CONDITION_LOSS_PCT),
+            ),
+            stormDamagePct: BALE_FIRE_SPREAD_CONDITION_LOSS_PCT,
+            lastStormDamageDay: clock.day,
+            cause: 'bale_combustion_spread',
+          }
+        : candidate,
+    );
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Bale combustion spread liability ${structure.id}`,
+      [
+        {
+          accountId: 'losses',
+          direction: 'debit',
+          amountCents: BALE_FIRE_SPREAD_LIABILITY_CENTS,
+        },
+        {
+          accountId: 'accounts_payable',
+          direction: 'credit',
+          amountCents: BALE_FIRE_SPREAD_LIABILITY_CENTS,
+        },
+      ],
+    );
+    next = recordSafetyIncident(
+      {
+        ...next,
+        structures,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        notices: [
+          ...next.notices,
+          ...emitted,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-${BALE_FIRE_SPREAD_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`,
+              [...next.notices, ...emitted],
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: BALE_FIRE_SPREAD_CODE,
+            message:
+              `Wet-bale heat spread to ${structure.id}: ${BALE_FIRE_SPREAD_CONDITION_LOSS_PCT}pts structure damage plus liability; use repair_structure`,
+            enablingTool: 'repair_structure',
+          },
+        ],
+      },
+      {
+        category: 'bale_combustion_spread',
+        detail: `wet-bale heat spread to ${structure.id}`,
+      },
+    );
+    emitted = [];
+  }
+  if (emitted.length === 0) return next;
+  return { ...next, notices: [...next.notices, ...emitted] };
 }
 
 /** Validates infrastructure and succession seams without changing them. */
@@ -1757,12 +2904,55 @@ export function assertInfrastructureState(state: FarmState): void {
         );
       }
       if (
+        (asset.lastDustSweepYearIndex === undefined) !==
+        (asset.lastDustSweepDay === undefined)
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} dust sweep date is incomplete`,
+        );
+      }
+      if (
         asset.failed === true &&
         (asset.failedYearIndex === undefined || asset.failedDay === undefined)
       ) {
         throw new TypeError(
           `infrastructure asset ${asset.id} failure date is missing`,
         );
+      }
+    }
+  }
+  const stamps = state.extendedSystems?.infrastructure?.runoffStamps;
+  const stampFieldIds = new Set(state.fields.map((field) => field.id));
+  if (stamps !== undefined) {
+    if (!Array.isArray(stamps) || stamps.length > MAX_DRAINAGE_RUNOFF_STAMPS) {
+      throw new TypeError('drainage runoff stamps must be a bounded array');
+    }
+    for (const stamp of stamps) {
+      if (stamp.id.length === 0) {
+        throw new TypeError('drainage runoff stamp id is blank');
+      }
+      if (!stampFieldIds.has(stamp.fieldId)) {
+        throw new TypeError(
+          `drainage runoff stamp references unknown field ${stamp.fieldId}`,
+        );
+      }
+      if (
+        !Number.isFinite(stamp.waterMm) ||
+        stamp.waterMm < 0 ||
+        !Number.isFinite(stamp.soilLossKgHa) ||
+        stamp.soilLossKgHa < 0
+      ) {
+        throw new TypeError('drainage runoff stamp amounts are invalid');
+      }
+      if (stamp.source !== 'failed_drainage' && stamp.source !== 'tile_blowout') {
+        throw new TypeError('drainage runoff stamp source is invalid');
+      }
+      for (const spreadId of stamp.spreadToFieldIds) {
+        if (!stampFieldIds.has(spreadId) || spreadId === stamp.fieldId) {
+          throw new TypeError(
+            `drainage runoff stamp spreads to unknown field ${spreadId}`,
+          );
+        }
       }
     }
   }
@@ -1812,7 +3002,9 @@ export function advanceInfrastructureNight(
   seed?: string,
 ): FarmState {
   const assets = state.extendedSystems?.infrastructure?.assets;
-  if (assets === undefined || assets.length === 0) return state;
+  if (assets === undefined || assets.length === 0) {
+    return applyStorageNightTail(state, clock, seed, []);
+  }
   const inspected = [...assets];
   if (seed !== undefined && seed.length > 0) {
     for (const [index, asset] of assets.entries()) {
@@ -1856,67 +3048,142 @@ export function advanceInfrastructureNight(
     }
   }
   const changed = inspected.some((asset, index) => asset !== assets[index]);
+  const priorFailedIds = new Set(
+    assets
+      .filter((asset) => asset.failed === true)
+      .map((asset) => asset.id),
+  );
+  const newlyFailedDrainageFieldIds = inspected
+    .filter(
+      (asset) =>
+        asset.failed === true &&
+        !priorFailedIds.has(asset.id) &&
+        (DRAINAGE_ASSET_KINDS as readonly string[]).includes(asset.kind) &&
+        asset.fieldId !== undefined,
+    )
+    .map((asset) => asset.fieldId as string);
   const dueIds = new Set(dueCandidates.map((asset) => asset.id));
   const flagged = inspected.filter(
     (asset) => asset.failed === true || dueIds.has(asset.id),
   );
-  if (flagged.length === 0) {
-    if (!changed) return state;
-    return applyInfrastructureServiceDerates({
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        infrastructure: { assets: inspected },
-      },
+  const based =
+    flagged.length === 0
+      ? !changed
+        ? state
+        : applyInfrastructureServiceDerates({
+            ...state,
+            extendedSystems: {
+              ...state.extendedSystems,
+              infrastructure: { ...state.extendedSystems?.infrastructure, assets: inspected },
+            },
+          })
+      : applyInfrastructureServiceDerates({
+          ...state,
+          ...(changed
+            ? {
+                extendedSystems: {
+                  ...state.extendedSystems,
+                  infrastructure: { ...state.extendedSystems?.infrastructure, assets: inspected },
+                },
+              }
+            : {}),
+          notices: [
+            ...state.notices,
+            ...flagged.map((asset, index) => ({
+              id: uniqueNoticeId(
+                `NOTICE-INFRA-${clock.yearIndex}-${clock.day}-${index}`,
+                state.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code:
+                asset.failed === true
+                  ? 'INFRASTRUCTURE_FAILED'
+                  : 'INFRASTRUCTURE_INSPECTION_DUE',
+              message: `${asset.kind} ${asset.id} ${asset.failed === true ? 'failed; use repair_infrastructure_asset' : 'inspection due; use inspect_infrastructure_asset'}`,
+              ...(asset.failed === true
+                ? {
+                    failedAssetIds: [asset.id],
+                    enablingTool: 'repair_infrastructure_asset',
+                  }
+                : { enablingTool: 'inspect_infrastructure_asset' }),
+            })),
+            ...flagged
+              .filter((asset) => asset.failed === true)
+              .map((asset, index) => ({
+                id: uniqueNoticeId(
+                  `NOTICE-INFRA-KIND-${clock.yearIndex}-${clock.day}-${index}`,
+                  state.notices,
+                ),
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: infrastructureFailureCode(asset.kind),
+                message: `${asset.kind} ${asset.id} failed; use repair_infrastructure_asset`,
+                failedAssetIds: [asset.id],
+                enablingTool: 'repair_infrastructure_asset',
+              })),
+          ],
+        });
+  return applyStorageNightTail(based, clock, seed, newlyFailedDrainageFieldIds);
+}
+
+/**
+ * Storage night tail: runoff persistence for newly failed drainage,
+ * dust early-warning notices, bounded explosion draws, and co-storage /
+ * bale-combustion spread. Purpose: one bounded tail keeps the failure,
+ * combustion and runoff seams in a single Night pass without touching the
+ * inspection/failure rolls above. Owner: infrastructure.
+ */
+function applyStorageNightTail(
+  state: FarmState,
+  clock: SimClock,
+  seed: string | undefined,
+  newlyFailedDrainageFieldIds: readonly string[],
+): FarmState {
+  let tailed = state;
+  for (const fieldId of newlyFailedDrainageFieldIds) {
+    tailed = stampDrainageRunoff(tailed, {
+      fieldId,
+      clock,
+      source: 'failed_drainage',
     });
   }
-  return applyInfrastructureServiceDerates({
-    ...state,
-    ...(changed
-      ? {
-          extendedSystems: {
-            ...state.extendedSystems,
-            infrastructure: { assets: inspected },
-          },
-        }
-      : {}),
-    notices: [
-      ...state.notices,
-      ...flagged.map((asset, index) => ({
-        id: uniqueNoticeId(
-          `NOTICE-INFRA-${clock.yearIndex}-${clock.day}-${index}`,
-          state.notices,
-        ),
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code:
-          asset.failed === true
-            ? 'INFRASTRUCTURE_FAILED'
-            : 'INFRASTRUCTURE_INSPECTION_DUE',
-        message: `${asset.kind} ${asset.id} ${asset.failed === true ? 'failed; use repair_infrastructure_asset' : 'inspection due; use inspect_infrastructure_asset'}`,
-        ...(asset.failed === true
-          ? {
-              failedAssetIds: [asset.id],
-              enablingTool: 'repair_infrastructure_asset',
-            }
-          : { enablingTool: 'inspect_infrastructure_asset' }),
-      })),
-      ...flagged
-        .filter((asset) => asset.failed === true)
-        .map((asset, index) => ({
-          id: uniqueNoticeId(
-            `NOTICE-INFRA-KIND-${clock.yearIndex}-${clock.day}-${index}`,
-            state.notices,
-          ),
+  for (const structure of tailed.structures) {
+    const dust = storageDustStatus(tailed, structure.id);
+    if (!dust.advisory || dust.lotCount === 0) continue;
+    const marker =
+      `NOTICE-${STORAGE_DUST_WARNING_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`;
+    if (tailed.notices.some((notice) => notice.id === marker)) continue;
+    tailed = {
+      ...tailed,
+      notices: [
+        ...tailed.notices,
+        {
+          id: uniqueNoticeId(marker, tailed.notices),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
-          code: infrastructureFailureCode(asset.kind),
-          message: `${asset.kind} ${asset.id} failed; use repair_infrastructure_asset`,
-          failedAssetIds: [asset.id],
+          code: STORAGE_DUST_WARNING_CODE,
+          message:
+            `Dust load ${dust.dustLoadPct} in ${structure.id} is at/above advisory ${STORAGE_DUST_ADVISORY_THRESHOLD}; ` +
+            'ventilate and clean before the next entry; use repair_infrastructure_asset',
           enablingTool: 'repair_infrastructure_asset',
-        })),
-    ],
-  });
+        },
+      ],
+    };
+  }
+  if (seed !== undefined && seed.length > 0) {
+    for (const structure of tailed.structures) {
+      const dust = storageDustStatus(tailed, structure.id);
+      if (!dust.refusal || dust.lotCount === 0) continue;
+      tailed = applyStorageExplosion(tailed, {
+        structureId: structure.id,
+        clock,
+        seed,
+      }).state;
+    }
+  }
+  return applyStorageCombustionNight(tailed, clock, seed);
 }

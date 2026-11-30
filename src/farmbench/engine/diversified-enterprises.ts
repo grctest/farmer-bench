@@ -17,8 +17,10 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   creditPowerExportMeter,
   POWER_BUY_CENTS_PER_KWH,
-  type PowerPriceCatalog,
   powerAvailable,
+  POWER_LOAD_SHEDDING_MODE,
+  type PowerPriceCatalog,
+  powerLoadSheddingPolicy,
 } from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
 import { applyNutrients } from './soil.ts';
@@ -911,6 +913,39 @@ export function digesterNavDeltaCents(): number {
     Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
     DIGESTER_CAPITAL_CENTS
   );
+}
+
+/**
+ * Energy shortfall / load-shedding order documentation hook.
+ * Purpose: convert (field-to-energy) / meter (export meter, surplus) / settle
+ * (energy, biogas, power export) seams already exist; what was missing is the
+ * named shortfall policy orders cite. A weak resource year or degraded
+ * structure settles at the contracted floor rather than zero, and grid
+ * outages shed all automated load at once (`skip_all` — the canonical spec
+ * defines no per-order shedding). Document-only: behavior is intentionally
+ * skip-all, so this hook publishes the policy for order documentation.
+ * Owner: diversified-enterprises (settlement part); Sync: the floor share is
+ * `ENERGY_CONTRACTED_FLOOR_SHARE` and the mode mirrors
+ * `POWER_LOAD_SHEDDING_MODE`.
+ */
+export function energyShortfallLoadSheddingNote(state: FarmState): {
+  readonly contractedFloorShare: typeof ENERGY_CONTRACTED_FLOOR_SHARE;
+  readonly loadShedding: typeof POWER_LOAD_SHEDDING_MODE;
+  readonly powerAvailable: boolean;
+  readonly outageDaysRemaining: number;
+  readonly enablingTools: readonly [
+    'settle_energy_contracts',
+    'get_power_status',
+  ];
+} {
+  const shedding = powerLoadSheddingPolicy(state);
+  return {
+    contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
+    loadShedding: shedding.mode,
+    powerAvailable: shedding.powerAvailable,
+    outageDaysRemaining: shedding.outageDaysRemaining,
+    enablingTools: ['settle_energy_contracts', 'get_power_status'],
+  };
 }
 
 /** Builds a digester once the herd is large enough to feed it. */

@@ -11,6 +11,12 @@ import {
 } from './grade-discounts.ts';
 import { reputationPriceMultiplier } from './reputation.ts';
 import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
+import {
+  barleyMoistureDockCentsPerBu,
+  dryBeanDockCentsPerLb,
+  DRY_BEAN_SEVERE_MOISTURE_PCT,
+  MALTING_DON_REJECT_RISK_PCT,
+} from './crop-quality.ts';
 
 // @lat: [[events-markets#Markets and risks]]
 export const NO_CONTRACT_CODE = 'NO_CONTRACT';
@@ -253,6 +259,20 @@ export interface SettledLotPricingInput {
   readonly saleRefusal?: SaleRefusal | null;
   readonly hasStateSignedBuyer?: boolean;
   readonly incomePostedStamp?: string | null;
+  /**
+   * Lot-carried dock inputs, all state-derived from harvest/storage truth.
+   * Purpose: DON, germination, bruise, moisture, splits and FM dock through
+   * this choke point at every outlet instead of only where the grade ladder
+   * reaches. Owner: market-sale-paths; Sync: magnitudes come from the
+   * published crop-quality dock rows, never from a caller price claim.
+   */
+  readonly donRiskPct?: number | null;
+  readonly germinationPct?: number | null;
+  readonly bruisePct?: number | null;
+  readonly moisturePct?: number | null;
+  readonly splitsPct?: number | null;
+  readonly foreignMaterialPct?: number | null;
+  readonly severeMoisturePct?: number | null;
 }
 
 /** Resolved per-unit sale price and the state signals behind it. */
@@ -280,10 +300,50 @@ function isPositive(value: unknown): value is number {
 export function settledLotPriceCents(
   input: SettledLotPricingInput,
 ): SettledLotPrice {
-  const grade =
+  // Lot-carried quality truth overrides the passed grade label: DON at or
+  // above the malting reject risk refuses the lot to sample; malting barley
+  // below 95% germination falls to feed; bruise caps sound grades; moisture
+  // above the severe gate samples the lot. A caller label cannot clear these.
+  const donRisk =
+    typeof input.donRiskPct === 'number' && Number.isFinite(input.donRiskPct)
+      ? input.donRiskPct
+      : 0;
+  const germination =
+    typeof input.germinationPct === 'number' &&
+    Number.isFinite(input.germinationPct)
+      ? input.germinationPct
+      : 100;
+  const bruise =
+    typeof input.bruisePct === 'number' && Number.isFinite(input.bruisePct)
+      ? Math.max(0, input.bruisePct)
+      : 0;
+  const moisture =
+    typeof input.moisturePct === 'number' && Number.isFinite(input.moisturePct)
+      ? input.moisturePct
+      : null;
+  const severeMoisture =
+    typeof input.severeMoisturePct === 'number' &&
+    Number.isFinite(input.severeMoisturePct)
+      ? input.severeMoisturePct
+      : input.cropId === 'dry_bean'
+        ? DRY_BEAN_SEVERE_MOISTURE_PCT
+        : null;
+  const rawGrade =
     typeof input.grade === 'string' && input.grade.length > 0
       ? input.grade
       : 'US No. 1';
+  const grade =
+    donRisk >= MALTING_DON_REJECT_RISK_PCT
+      ? 'sample'
+      : rawGrade === 'malting' && germination < 95
+        ? 'feed'
+        : bruise >= 25 && (rawGrade === 'US No. 1' || rawGrade === 'US No. 2')
+          ? 'sample'
+          : bruise >= 10 && rawGrade === 'US No. 1'
+            ? 'US No. 2'
+            : severeMoisture !== null && moisture !== null && moisture > severeMoisture
+              ? 'sample'
+              : rawGrade;
   const marketPrice = isPositive(input.marketPriceCentsPerUnit)
     ? Math.round(input.marketPriceCentsPerUnit)
     : 0;
@@ -361,6 +421,29 @@ export function settledLotPriceCents(
   } else if (isPositive(input.qualityIndex) && isPositive(basePrice)) {
     settledValueCentsPerUnit = Math.round(basePrice * input.qualityIndex);
   }
+  // Published per-unit dock rows by crop, applied after the grade haircut so
+  // a docked lot prices differently from a sound lot at the same grade. A
+  // null-price (cover) crop never reaches here: the unsellable guard above
+  // refuses it to zero cash at every outlet that settles through this path.
+  // Unsigned sugar_beet intentionally settles at the published 0.8x
+  // spot_fallback book factor via its lot value, not a hard no_contract
+  // refusal (timing-curves documents the fallback as the settlement intent).
+  const dockCentsPerUnit =
+    input.cropId === 'barley'
+      ? barleyMoistureDockCentsPerBu(moisture)
+      : input.cropId === 'dry_bean'
+        ? dryBeanDockCentsPerLb({
+            ...(moisture === null ? {} : { moisturePct: moisture }),
+            ...(typeof input.splitsPct === 'number'
+              ? { splitsPct: input.splitsPct }
+              : {}),
+            ...(typeof input.foreignMaterialPct === 'number'
+              ? { foreignMaterialPct: input.foreignMaterialPct }
+              : {}),
+          })
+        : 0;
+  const applyDock = (price: number): number =>
+    dockCentsPerUnit > 0 ? Math.max(1, price - dockCentsPerUnit) : price;
   if (
     settledValueCentsPerUnit !== null &&
     Number.isSafeInteger(settledValueCentsPerUnit) &&
@@ -379,7 +462,9 @@ export function settledLotPriceCents(
         ? Math.round(basePrice * stateFactor)
         : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
     return {
-      priceCentsPerUnit: applyCounterpartyTerms(Math.max(1, payable)),
+      priceCentsPerUnit: applyDock(
+        applyCounterpartyTerms(Math.max(1, payable)),
+      ),
       settledValueCentsPerUnit,
       gradeAdjustedMarketPriceCents,
       grade,
@@ -387,7 +472,7 @@ export function settledLotPriceCents(
     };
   }
   return {
-    priceCentsPerUnit: applyCounterpartyTerms(gradeAdjustedMarketPriceCents),
+    priceCentsPerUnit: applyDock(applyCounterpartyTerms(gradeAdjustedMarketPriceCents)),
     settledValueCentsPerUnit: null,
     gradeAdjustedMarketPriceCents,
     grade,

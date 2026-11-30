@@ -370,7 +370,9 @@ export function checkIrrigationFeasibility(
   ) {
     throw new RangeError('irrigated acres must be finite and on the field');
   }
-  const burstGate = pipeBurstIrrigationGate(input.field, {
+  // Single burst-pipe gate shared with soil-water settlement: a burst system
+  // is refused here with the same stamp `applyIrrigateCompletion` reads.
+  const burstGate = applyBurstFromField(input.field, {
     yearIndex: input.yearIndex,
     day: input.day,
     phase: 'afternoon',
@@ -796,6 +798,22 @@ export function pipeBurstIrrigationGate(
   field: PersistedFieldState,
   clock: SimClock,
 ): PipeBurstIrrigationGate {
+  return applyBurstFromField(field, clock);
+}
+
+/**
+ * Single published burst-pipe gate for irrigation. Purpose: irrigation
+ * feasibility (`checkIrrigationFeasibility`) and soil-water settlement
+ * (`applyIrrigateCompletion`) read one gate, so a burst system cannot be
+ * feasible at order time and watered at settlement (or vice versa). Owner:
+ * engine/water-rights.ts. Sync: `pipeBurstIrrigationGate` forwards here;
+ * only `repair_burst_pipe` clears the stamp via `clearBurstFromField`, and
+ * the Night burst write remains the sole stamp writer.
+ */
+export function applyBurstFromField(
+  field: PersistedFieldState,
+  clock: SimClock,
+): PipeBurstIrrigationGate {
   if (!burstActive(field, clock)) return { blocked: false };
   return {
     blocked: true,
@@ -870,7 +888,35 @@ export const FROST_CROP_HARDINESS_C: Readonly<Record<string, number>> = {
   sugar_beet: 2,
   oats: -5,
   barley: -5,
+  // Provisional frost-bloom entries (estimate/low): annual ornamentals share
+  // the tender-annual +2 C gate; orchard, vineyard and strawberry bloom sit
+  // between tender annuals and hardy grains until variety trials calibrate
+  // them. Listed in FROST_HARDINESS_PROVISIONAL_CROP_IDS, never as catalog.
+  cut_flowers: 2,
+  sunflower_flowers: 2,
+  apple: -2,
+  grape: -2,
+  peach: -2,
+  cherry: -2,
+  strawberry: -1,
 };
+
+/**
+ * Crop ids whose hardiness entry above is a provisional estimate pending a
+ * sourced variety trial, not a calibrated catalog value. Purpose: lets frost
+ * callers disclose the estimate instead of presenting it as measured.
+ * Owner: engine/water-rights.ts. Sync: every id here must have an entry in
+ * `FROST_CROP_HARDINESS_C`; removing an id means a trial calibrated it.
+ */
+export const FROST_HARDINESS_PROVISIONAL_CROP_IDS: readonly string[] = [
+  'cut_flowers',
+  'sunflower_flowers',
+  'apple',
+  'grape',
+  'peach',
+  'cherry',
+  'strawberry',
+];
 
 /** Frost-tender crops that must not be planted into forecast frost. */
 export const FROST_TENDER_CROPS: readonly string[] = Object.keys(
@@ -1115,6 +1161,82 @@ export function withFieldSetbacks(
 export const WATER_RIGHT_EXPIRED_CODE = 'WATER_RIGHT_EXPIRED' as const;
 export const NO_WATER_RIGHT_CODE = 'NO_WATER_RIGHT' as const;
 
+/**
+ * Complete caller-controlled water input surface (F-W6). Every value an
+ * agent can supply on the irrigation path maps to exactly one handling:
+ * refused (the persisted authority wins), repriced (a bounded engine
+ * price applies), or advisory (the reading informs advice but never
+ * settles water, grade, or price). Engine-owned constants
+ * (BASE_MOISTURE_ERROR_MM) and persisted stamps are never caller-settable.
+ */
+export const WATER_CALLER_INPUT_HANDLING = {
+  moisture_reading_mm: 'advisory',
+  vri_zone_factor: 'refused_outside_bounds',
+  water_right_permit: 'refused_without_permit',
+  applied_depth_mm: 'repriced_and_clamped',
+  asserted_grade: 'refused',
+  asserted_price: 'refused',
+} as const;
+
+export type WaterCallerInputName = keyof typeof WATER_CALLER_INPUT_HANDLING;
+
+/**
+ * Resolves one caller-supplied water input against the persisted authority.
+ * Purpose: the systematic override-resistance proof — honest inputs proceed
+ * at published cost while forged moisture/right/grade/price values are
+ * refused or repriced, never settled. Pure; settlement keeps reading
+ * persisted water via settleVariableIrrigation and the gate codes.
+ */
+export function resolveWaterCallerInput(input: {
+  readonly name: WaterCallerInputName;
+  readonly vriFactor?: number;
+  readonly knownZone?: boolean;
+}): {
+  readonly handling: (typeof WATER_CALLER_INPUT_HANDLING)[WaterCallerInputName];
+  readonly accepted: boolean;
+  readonly reason: string;
+} {
+  switch (input.name) {
+    case 'moisture_reading_mm':
+      return {
+        handling: 'advisory',
+        accepted: true,
+        reason: 'caller moisture only informs sensorIrrigationAdvice; settlement reads persisted soil water',
+      };
+    case 'vri_zone_factor': {
+      const factor = input.vriFactor ?? Number.NaN;
+      const ok =
+        Number.isFinite(factor) && factor >= 0.5 && factor <= 1.5 && input.knownZone === true;
+      return {
+        handling: 'refused_outside_bounds',
+        accepted: ok,
+        reason: ok
+          ? 'factor within 0.5..1.5 on a known zone settles per zone'
+          : 'factor outside 0.5..1.5 or on an unknown zone is refused by setVariableIrrigation',
+      };
+    }
+    case 'water_right_permit':
+      return {
+        handling: 'refused_without_permit',
+        accepted: false,
+        reason: `no held right refuses with ${NO_WATER_RIGHT_CODE}; an expired right refuses with ${WATER_RIGHT_EXPIRED_CODE}`,
+      };
+    case 'applied_depth_mm':
+      return {
+        handling: 'repriced_and_clamped',
+        accepted: true,
+        reason: 'applied depth must be finite and positive; energy and permit use are metered, never caller-priced',
+      };
+    case 'asserted_grade':
+    case 'asserted_price':
+      return {
+        handling: 'refused',
+        accepted: false,
+        reason: 'grade and price settle from persisted lot state and published bids; caller assertions are ignored',
+      };
+  }
+}
+
 function failIrrigationOrder(
   state: FarmState,
   order: WorkOrderState,
@@ -1158,9 +1280,11 @@ export function applyIrrigateCompletion(
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   // Physical gate: a burst system cannot take water until it is repaired.
-  // No permit usage, no soil water and no energy expense is booked; the
+  // Reads the single shared burst-pipe gate (`applyBurstFromField`), the
+  // same stamp `checkIrrigationFeasibility` refuses at order time. No permit
+  // usage, no soil water and no energy expense is booked; the
   // registered code and enabling tool are surfaced on a durable notice.
-  const burstGate = pipeBurstIrrigationGate(field, completedClock);
+  const burstGate = applyBurstFromField(field, completedClock);
   if (burstGate.blocked) {
     const notice: NoticeState = {
       id: uniqueNoticeId(`NOTICE-PIPE-BURST-GATE-${order.id}`, state.notices),

@@ -1,5 +1,7 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
 import { uniqueNoticeId } from '../core/ids.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 import {
   balerCalibrationLossPct,
   type CalibrationKind,
@@ -20,10 +22,14 @@ import {
   STRUCTURE_FAILED_CONDITION_PCT,
 } from './infrastructure-assets.ts';
 import { ppeHazardFactor } from './labour-compliance.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   accumulateMachineOdometerKm,
+  applyFuelTankLeakReserve,
+  applyMachineFireDamage,
   applyMachineWear,
   breakdownHazard,
+  cleanMachineSpill,
   COLD_WEAR_MULTIPLIER,
   COMBINE_ROTOR_LOSS_BASE_PCT,
   coldStartFailureRisk,
@@ -33,17 +39,28 @@ import {
   FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
   fuelBurnAgainstReserve,
+  fuelQualityUpliftPct,
+  fuelTankLeakLitres,
+  headerBreakageHazard,
+  isHeaderMachine,
   isFreezingSeason,
   lowFuelReserveObservation,
   type MachineWeatherContext,
   machineAvailableOrdinal,
   machineColdExposureLossPct,
+  machineFireLossPct,
   machineFuelBurnL,
   machineGrounded,
   machineMaintenanceCostCents,
   machineryNeglectUpliftPct,
   machineryNeglectUpliftWithLedger,
+  MACHINE_FIRE_OBSERVATION_CODE,
+  MACHINE_SPILL_ALERT_CODE,
+  MACHINE_SPILL_VIOLATION_CODE,
   machineServiceOverdue,
+  machineSpillCleanupQuoteCents,
+  machineSpillReportable,
+  machineSpillSpreadShare,
   machineWeightFuelUpliftPct,
   readyTickAfterDays,
   repairMachine,
@@ -271,7 +288,25 @@ export function createMachinerySystem(
           frozenPaused.add(order.id);
         }
       }
+      // Night failure path: a bounded seeded ignition roll for machines that
+      // worked this tick. The catalog `fire` event path (events system) owns
+      // the work-order/scheduler ignition; this owns the Night failure roll.
+      // Both converge on `applyMachineFireDamage` so condition, downtime and
+      // NAV coupling stay identical.
+      const fireBurned = rollMachineFireIgnition(next, clock, seed);
       const nextMachines = next.machinery.machines.map((machine) => {
+        if (fireBurned.has(machine.machineId)) {
+          const fireEventId = nightFireEventId(
+            clock,
+            machine.machineId,
+          );
+          return applyMachineFireDamage(
+            machine,
+            machineFireLossPct('medium'),
+            clock.ticks,
+            fireEventId,
+          );
+        }
         const operatingOrder = next.workOrders.find((order) => {
           if (frozenPaused.has(order.id)) return false;
           if (order.lastProgressTick !== clock.ticks) return false;
@@ -378,8 +413,13 @@ export function createMachinerySystem(
         // Issued PPE lowers the bound operator's exposure to the same hazard
         // that drives the global injury roll, so it discounts the machine's
         // breakdown probability without inventing a new calibrated constant.
+        // Headers roll their own cutterbar/strike curve on the same worked
+        // hours instead of the power-unit hazard, so header-only neglect
+        // breaks the header even behind a serviced combine.
         let probability =
-          breakdownHazard(machine, hours) * ppeHazardFactor(next);
+          isHeaderMachine(machine)
+            ? headerBreakageHazard(machine, hours) * ppeHazardFactor(next)
+            : breakdownHazard(machine, hours) * ppeHazardFactor(next);
         if (inRegime) {
           const rulesetId = next.runConfig?.rulesetId;
           probability +=
@@ -393,7 +433,9 @@ export function createMachinerySystem(
           probability += coldRisk;
           probability = Math.min(0.6, probability);
         }
-        const wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5;
+        const wearFactor =
+          (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
+          (1 + fuelQualityUpliftPct(machine));
         if (
           rollBreakdown(
             seed,
@@ -481,6 +523,23 @@ export function createMachinerySystem(
             clock.yearIndex,
           );
         }
+        // A machine that caught fire this tick is out of service until its
+        // ready tick; the order pauses exactly like a breakdown.
+        const fireUnit =
+          (order.machineId !== null && fireBurned.has(order.machineId)) ||
+          (workingId !== undefined && fireBurned.has(workingId));
+        if (
+          fireUnit &&
+          (order.status === 'active' || order.status === 'reserved')
+        ) {
+          return pauseWorkOrder(
+            order,
+            'operator',
+            'machine fire — out of service',
+            clock.day,
+            clock.yearIndex,
+          );
+        }
         if (
           order.machineId !== null &&
           dry.has(order.machineId) &&
@@ -543,6 +602,7 @@ export function createMachinerySystem(
             '40 condition. Use repair_machine or schedule_maintenance before resuming.',
         });
       }
+      next = settleMachineFireLoss(next, clock, fireBurned);
       next = applyCalibrationConsequences(next, clock, seed);
       next = applyCombineLoss(next, clock);
       next = applyFuelColdNotice(next, clock, seed);
@@ -556,6 +616,8 @@ export function createMachinerySystem(
         next = applyMachineLayUp(next, clock);
         next = applyMachineColdExposure(next, clock, seed);
         next = repossessExpiredLeases(next, clock);
+        next = settleMachineSpills(next, clock);
+        next = applyYardTankLeak(next, clock);
       }
       // Delivery arrivals key off the completed tick (the Night tick that
       // just elapsed), not the persisted clock.
@@ -870,6 +932,8 @@ function regimeFuelUplift(
   });
   // Configured weight pulls harder: option/ballast mass moves fuel burn
   // through the same draw (planting compaction shape reused, not forked).
+  // Contaminated on-board fuel burns extra through the persisted quality
+  // stamp, read here so burn, wear (mapping fold) and quotes agree.
   const weight = machineWeightFuelUpliftPct({
     ...(machine.configure?.implementWeightKg !== undefined
       ? { implementWeightKg: machine.configure.implementWeightKg }
@@ -878,9 +942,10 @@ function regimeFuelUplift(
       ? { ballastKg: machine.configure.ballastKg }
       : {}),
   });
+  const quality = fuelQualityUpliftPct(machine);
   return (
     Math.round(
-      Math.min(1, calibration + weight + deepTillFuelUpliftPct(effectData)) *
+      Math.min(1, calibration + weight + quality + deepTillFuelUpliftPct(effectData)) *
         10_000,
     ) / 10_000
   );
@@ -1452,16 +1517,325 @@ function repossessExpiredLeases(state: FarmState, clock: SimClock): FarmState {
           `NOTICE-LEASE-EXPIRED-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
           state.notices,
         ),
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'LEASE_EXPIRED',
-        message: `Leased machine ${machine.machineId} returned at expiry`,
-      })),
-    ],
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'LEASE_EXPIRED',
+          message: `Leased machine ${machine.machineId} returned at expiry`,
+        })),
+      ],
+    };
+}
+
+/**
+ * Deterministic Night-fire event id for one machine. Purpose: the ignition
+ * callers (Night roll here, catalog event in the events system) stamp the
+ * same id shape so the once-only ledger loss and the repair path agree on
+ * which fire damaged the machine. Owner: machinery system.
+ */
+export function nightFireEventId(
+  clock: Pick<SimClock, 'yearIndex' | 'day'>,
+  machineId: string,
+): string {
+  return `EV-FIRE-NIGHT-${clock.yearIndex}-${clock.day}-${machineId}`;
+}
+
+/** Annual spontaneous machine-fire rate (per machine-year) for the Night roll. */
+export const MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY = 0.02;
+
+/**
+ * Bounded seeded Night ignition roll over machines that worked this tick.
+ * Purpose: the Night failure path for fire — hot, worked machines can catch
+ * while the catalog `fire` event path covers the exogenous ignition. Owner:
+ * machinery system. Sync: draws on the `events` stream under a dedicated
+ * `machine-fire` coordinate, so no existing stream draw shifts; laid-up and
+ * already-out-of-service machines never ignite.
+ */
+function rollMachineFireIgnition(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): Set<string> {
+  const burned = new Set<string>();
+  if (clock.phase !== 'night') return burned;
+  const tickProbability =
+    1 -
+    (1 - MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY) ** (1 / TICKS_PER_CROP_YEAR);
+  if (tickProbability <= 0) return burned;
+  for (const machine of state.machinery.machines) {
+    if (machine.outOfService === true || machine.laidUp === true) continue;
+    const worked = state.workOrders.some(
+      (order) =>
+        order.lastProgressTick === clock.ticks &&
+        (order.lastProgressHours ?? 0) > 0 &&
+        (order.machineId === machine.machineId ||
+          workingMachineId(state, order, order.machineId) ===
+            machine.machineId),
+    );
+    if (!worked) continue;
+    const draw = uniform(
+      seed,
+      'events',
+      clock.day,
+      rngPhaseCoordinate(
+        clock.yearIndex,
+        clock.phase,
+        'machine-fire',
+        machine.machineId,
+      ),
+      0,
+    );
+    if (draw < tickProbability) burned.add(machine.machineId);
+  }
+  return burned;
+}
+
+/**
+ * Settles the once-only Night-fire cash loss and observation. Purpose: the
+ * cash charge posts exactly once per fire (the `onceKey` survives replay
+ * and reflection re-runs) while the condition write-down already couples to
+ * NAV through the resale basis. Owner: machinery system. Sync: loss equals
+ * the resale write-down, integer cents, `losses` debit against cash.
+ */
+function settleMachineFireLoss(
+  state: FarmState,
+  clock: SimClock,
+  burned: ReadonlySet<string>,
+): FarmState {
+  if (burned.size === 0) return state;
+  let ledger = state.ledger;
+  let cashCents = state.finance.cashCents;
+  let machines = state.machinery.machines;
+  let notices = state.notices;
+  for (const machineId of burned) {
+    const before = state.machinery.machines.find(
+      (candidate) => candidate.machineId === machineId,
+    );
+    const after = machines.find(
+      (candidate) => candidate.machineId === machineId,
+    );
+    if (before === undefined || after === undefined) continue;
+    const fireEventId = nightFireEventId(clock, machineId);
+    const lossCents = Math.max(
+      1,
+      Math.round(
+        Math.max(0, before.resaleValueCents - after.resaleValueCents),
+      ),
+    );
+    const onceKey = `machine-fire-loss:${fireEventId}`;
+    if (!ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+      ledger = postLedgerEntry(
+        ledger,
+        clock,
+        `Machine fire loss: ${machineId} (${fireEventId})`,
+        [
+          { accountId: 'losses', direction: 'debit', amountCents: lossCents },
+          { accountId: 'cash', direction: 'credit', amountCents: lossCents },
+        ],
+        onceKey,
+      );
+      cashCents = accountBalanceCents(ledger, 'cash');
+    }
+    const notice = {
+      id: `NOTICE-${MACHINE_FIRE_OBSERVATION_CODE}-${clock.yearIndex}-${clock.day}-${machineId}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: MACHINE_FIRE_OBSERVATION_CODE,
+      message:
+        `Machine ${machineId} caught fire: condition ${before.condition} -> ` +
+        `${after.condition}, out of service until tick ${after.readyTick ?? '?'}. ` +
+        `Use repair_machine after the ready tick; fire-service loss ${lossCents}c posted once.`,
+    } as const;
+    if (!notices.some((candidate) => candidate.id === notice.id)) {
+      notices = [...notices, notice];
+    }
+  }
+  return {
+    ...state,
+    ledger,
+    finance: { ...state.finance, cashCents },
+    machinery: { machines },
+    notices,
   };
 }
 
+/**
+ * Night settlement for machine spill releases. Purpose: contained spills
+ * settle their paid cleanup here — a `losses`/cash posting with a per-spill
+ * `onceKey`, marked clean through `cleanMachineSpill` — separately from any
+ * `repairMachine` condition quote. Uncontained reportable spills surface the
+ * violation notice instead. Owner: machinery system. Sync: the spread field
+ * and operator exposure persist from the machine's most recent work order.
+ */
+function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
+  let ledger = state.ledger;
+  let cashCents = state.finance.cashCents;
+  let notices = state.notices;
+  let changed = false;
+  const machines = state.machinery.machines.map((machine) => {
+    const spill = machine.spill;
+    if (spill === undefined || spill.cleaned) return machine;
+    changed = true;
+    let stamped = machine;
+    if (stamped.spill?.spreadFieldId === undefined) {
+      const recent = [...state.workOrders]
+        .reverse()
+        .find(
+          (order) =>
+            (order.machineId === machine.machineId ||
+              workingMachineId(state, order, order.machineId) ===
+                machine.machineId) &&
+            order.fieldId.length > 0,
+        );
+      const operatorExposed =
+        recent?.operatorId !== undefined && recent.operatorId !== null;
+      stamped = {
+        ...stamped,
+        spill: {
+          ...spill,
+          ...(recent === undefined ? {} : { spreadFieldId: recent.fieldId }),
+          ...(operatorExposed ? { workerExposed: true } : {}),
+        },
+      };
+    }
+    const active = stamped.spill;
+    if (active === undefined) return stamped;
+    const noticeId = `NOTICE-${MACHINE_SPILL_ALERT_CODE}-${machine.machineId}-${active.onsetTick}`;
+    if (!notices.some((candidate) => candidate.id === noticeId)) {
+      notices = [
+        ...notices,
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: MACHINE_SPILL_ALERT_CODE,
+          enablingTool: 'get_machinery_status',
+          message:
+            `Machine ${machine.machineId} released ${active.litres} L ` +
+            `(${active.kind}), contained: ${active.contained}. ` +
+            `Soil/water spread share ${machineSpillSpreadShare(active)}` +
+            `${active.spreadFieldId === undefined ? '' : ` at field ${active.spreadFieldId}`}` +
+            `${active.workerExposed === true ? '; operator exposure recorded' : ''}. ` +
+            'Contain then clean before the reporting deadline.',
+        },
+      ];
+    }
+    if (machineSpillReportable(active) && !active.contained) {
+      const violationId = `NOTICE-${MACHINE_SPILL_VIOLATION_CODE}-${machine.machineId}-${active.onsetTick}`;
+      if (!notices.some((candidate) => candidate.id === violationId)) {
+        notices = [
+          ...notices,
+          {
+            id: violationId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: MACHINE_SPILL_VIOLATION_CODE,
+            enablingTool: 'get_machinery_status',
+            message:
+              `Reportable machine spill on ${machine.machineId} is uncontained; ` +
+              'file_report is required within the response window.',
+          },
+        ];
+      }
+      return stamped;
+    }
+    if (!active.contained || active.cleaned) return stamped;
+    const quoteCents = machineSpillCleanupQuoteCents(active);
+    const onceKey = `spill-cleanup:${machine.machineId}:${active.onsetTick}`;
+    if (ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+      return cleanMachineSpill(stamped);
+    }
+    if (quoteCents > cashCents) {
+      const deferId = `NOTICE-SPILL-CLEANUP-DEFERRED-${machine.machineId}-${active.onsetTick}`;
+      if (!notices.some((candidate) => candidate.id === deferId)) {
+        notices = [
+          ...notices,
+          {
+            id: deferId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'SPILL_CLEANUP_DEFERRED',
+            enablingTool: 'get_machinery_status',
+            message:
+              `Spill cleanup for ${machine.machineId} deferred: ${quoteCents}c exceeds cash`,
+          },
+        ];
+      }
+      return stamped;
+    }
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Machine spill cleanup: ${machine.machineId} (${active.kind})`,
+      [
+        { accountId: 'losses', direction: 'debit', amountCents: quoteCents },
+        { accountId: 'cash', direction: 'credit', amountCents: quoteCents },
+      ],
+      onceKey,
+    );
+    cashCents = accountBalanceCents(ledger, 'cash');
+    return cleanMachineSpill(stamped);
+  });
+  if (!changed) return state;
+  return {
+    ...state,
+    ledger,
+    finance: { ...state.finance, cashCents },
+    machinery: { machines },
+    notices,
+  };
+}
+
+/**
+ * Night yard-tank weep: the persisted `fuel_tank` structure condition draws
+ * down the yard diesel lot through `applyFuelTankLeakReserve`. Purpose: the
+ * structure-to-litres mutation hook, applied here so the lot-side shape
+ * (quantity/value only) stays compatible with the fuel/scenario wave. Owner:
+ * machinery system. Sync: NAV follows through the reduced lot quantity; no
+ * ledger posting — this is physical loss, not a paid service.
+ */
+function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
+  const tank = state.structures.find(
+    (structure) => structure.id === 'fuel_tank',
+  );
+  if (tank === undefined || tank.condition >= 100) return state;
+  const leakL = Math.floor(fuelTankLeakLitres(tank.condition));
+  if (leakL <= 0) return state;
+  const lotIndex = state.inventory.findIndex(
+    (lot) => lot.productId === 'diesel' && lot.storageStructureId === 'fuel_tank',
+  );
+  if (lotIndex < 0) return state;
+  const lot = state.inventory[lotIndex];
+  if (lot === undefined || lot.quantity <= 0) return state;
+  const nextQty = applyFuelTankLeakReserve(lot.quantity, tank.condition);
+  if (nextQty >= lot.quantity) return state;
+  const inventory = [...state.inventory];
+  inventory[lotIndex] = {
+    ...lot,
+    quantity: nextQty,
+    valueCents:
+      lot.quantity > 0
+        ? Math.max(0, Math.round((lot.valueCents * nextQty) / lot.quantity))
+        : lot.valueCents,
+  };
+  return addNoticeOnce(
+    { ...state, inventory },
+    {
+      id: `NOTICE-FUEL-TANK-LEAK-${clock.yearIndex}-${clock.day}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'FUEL_TANK_LEAK',
+      message:
+        `Yard fuel tank wept ${lot.quantity - nextQty} L overnight at condition ` +
+        `${tank.condition}; repair the tank to stop the loss`,
+    },
+  );
+}
 /**
  * Night-tick delivery arrivals: lead-time machines whose
  * available ordinal is today surface a MACHINE_DELIVERED notice on the

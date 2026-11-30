@@ -1278,12 +1278,17 @@ export interface FrostHarvestGate {
 }
 
 /**
- * Forecast-aware harvest frost gate for tender crops (helper
- * only). Lifting frost-damaged tubers/beans/pods into the bin discounts the
- * grade instead of killing a stand, so the gate warns with an explicit
- * override and a bounded quality risk rather than blocking the pass. Uses
- * the planting gate's tender list and 2 C trigger. Wiring into harvest
- * creation belongs to the harvest owner (seam request).
+ * Canonical frost-harvest verdict shared by every harvest gate. Forecast-aware
+ * gate for tender crops (helper only): lifting frost-damaged tubers/beans/pods
+ * into the bin discounts the grade instead of killing a stand, so the gate
+ * warns with an explicit override and a bounded quality risk rather than
+ * blocking the pass. Uses the planting gate's tender list and 2 C trigger.
+ * Wiring into harvest creation belongs to the harvest owner (seam request).
+ * The field-level `frostHarvestGateForField` (water-operations) is a thin
+ * delegate that resolves crop + protection and forwards here, so both gates
+ * return an identical verdict for identical inputs. Use
+ * `assertFrostHarvestGateParity` to pin that parity in code; do not fork the
+ * thresholds or tender list.
  */
 export function frostHarvestGate(input: {
   readonly cropId: string;
@@ -1332,6 +1337,39 @@ export function frostHarvestGate(input: {
         : 'frost_gate:frost_forecast_harvest_requires_explicit_override',
     ],
   };
+}
+
+/**
+ * Pins frost-gate parity in code: recomputes the canonical verdict for the
+ * given inputs and throws when the candidate gate differs on any field.
+ * Purpose: the field-level delegate (`frostHarvestGateForField`) must return
+ * an identical verdict for identical inputs; call this assertion wherever the
+ * delegated result is consumed so a forked threshold or tender list fails
+ * closed instead of silently diverging.
+ */
+export function assertFrostHarvestGateParity(
+  candidate: FrostHarvestGate,
+  input: {
+    readonly cropId: string;
+    readonly forecastMinC?: number;
+    readonly override?: boolean;
+    readonly protectedBufferC?: number;
+  },
+): void {
+  const canonical = frostHarvestGate(input);
+  const warningsMatch =
+    candidate.warnings.length === canonical.warnings.length &&
+    candidate.warnings.every((warning, index) => warning === canonical.warnings[index]);
+  if (
+    candidate.gated !== canonical.gated ||
+    candidate.requiresOverride !== canonical.requiresOverride ||
+    candidate.qualityRisk !== canonical.qualityRisk ||
+    !warningsMatch
+  ) {
+    throw new RangeError(
+      'frost harvest gate parity violated: delegated verdict differs from the canonical gate',
+    );
+  }
 }
 
 /** Deterministic field centroid derived from a stable field id. */

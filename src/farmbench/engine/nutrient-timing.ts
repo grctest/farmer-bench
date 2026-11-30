@@ -1,4 +1,7 @@
 /** Models nitrogen timing: fall gating, wet-spring loss, and rescue options. */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
 
 export type NitrogenForm = 'anhydrous' | 'urea' | 'uan' | 'manure';
 
@@ -488,6 +491,170 @@ export function mixingPadSpillOutcome(input: {
     contained: false,
     warnings: ['mixing_pad_spill:cleanup_required_do_not_wash_to_wellhead'],
   };
+}
+
+/** Upper bound on retained mixing-pad spill records. */
+export const MAX_MIXING_PAD_SPILL_RECORDS = 24;
+
+/** One persisted mixing-pad spill with its containment state. */
+export interface MixingPadSpillRecord {
+  readonly id: string;
+  readonly fieldId?: string | undefined;
+  readonly spillKg: number;
+  readonly contained: boolean;
+  readonly cleanupCostCents: number;
+  readonly reportable: boolean;
+  readonly nearWellhead: boolean;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly containedYearIndex?: number | undefined;
+  readonly containedDay?: number | undefined;
+}
+
+/** Augmentation: mixing-pad spills are optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly mixingPadSpills?: readonly MixingPadSpillRecord[];
+  }
+}
+
+/** Returns the retained mixing-pad spill records, or an empty list. */
+export function mixingPadSpillsFor(state: FarmState): readonly MixingPadSpillRecord[] {
+  return state.extendedSystems?.mixingPadSpills ?? [];
+}
+
+/**
+ * Deterministic mixing-pad spill record id: one id per field (or pad), day
+ * and sequence slot. Single helper shared by the record and containment
+ * writers so both resolve the same persisted release.
+ */
+export function mixingPadSpillRecordId(
+  clock: SimClock,
+  fieldId: string | undefined,
+  slot: number,
+): string {
+  return `MIXSPILL-${clock.yearIndex}-${clock.day}-${fieldId ?? 'pad'}-${slot}`;
+}
+
+/**
+ * Records a mixing-pad spill as a persisted release with containment state.
+ * Purpose: connects the pure `mixingPadSpillOutcome` to a durable seam — the
+ * release, its cleanup cost and its reportable flag survive on state instead
+ * of vanishing with the tool call, and a replay of the same field/day/amount
+ * returns the state unchanged so the cleanup posts once.
+ * Owner: nutrient timing; Sync: the cleanup cost authority stays
+ * `mixingPadSpillOutcome`; this writer only persists and posts it.
+ */
+export function recordMixingPadSpill(
+  state: FarmState,
+  input: {
+    readonly spillKg: number;
+    readonly contained: boolean;
+    readonly fieldId?: string;
+    readonly nearWellhead?: boolean;
+  },
+  clock: SimClock,
+): FarmState {
+  const outcome = mixingPadSpillOutcome({
+    spillKg: input.spillKg,
+    contained: input.contained,
+    ...(input.nearWellhead === undefined
+      ? {}
+      : { nearWellhead: input.nearWellhead }),
+  });
+  const spills = [...mixingPadSpillsFor(state)];
+  // Idempotency: the same uncontained release (field/day/amount) recorded
+  // twice settles once; containment of the first record is the only follow-up.
+  const duplicate = spills.find(
+    (candidate) =>
+      !candidate.contained &&
+      (candidate.fieldId ?? undefined) === (input.fieldId ?? undefined) &&
+      candidate.yearIndex === clock.yearIndex &&
+      candidate.day === clock.day &&
+      candidate.spillKg === input.spillKg,
+  );
+  if (duplicate !== undefined) return state;
+  const record: MixingPadSpillRecord = {
+    id: mixingPadSpillRecordId(clock, input.fieldId, spills.length + 1),
+    ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
+    spillKg: input.spillKg,
+    contained: outcome.contained,
+    cleanupCostCents: outcome.cleanupCostCents,
+    reportable: outcome.cleanupCostCents > 0,
+    nearWellhead: input.nearWellhead === true,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  };
+  const recorded: FarmState = {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      mixingPadSpills: [...spills, record].slice(-MAX_MIXING_PAD_SPILL_RECORDS),
+    },
+  };
+  if (outcome.cleanupCostCents <= 0) return recorded;
+  const ledger = postLedgerEntry(
+    recorded.ledger,
+    clock,
+    `Mixing-pad spill cleanup: ${record.id}`,
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: outcome.cleanupCostCents },
+      { accountId: 'cash', direction: 'credit', amountCents: outcome.cleanupCostCents },
+    ],
+  );
+  return {
+    ...recorded,
+    ledger,
+    finance: {
+      ...recorded.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/**
+ * Marks a mixing-pad spill contained. Missing or already-contained records
+ * leave the state unchanged so containment settles once per release.
+ */
+export function containMixingPadSpill(
+  state: FarmState,
+  spillId: string,
+  clock: SimClock,
+): FarmState {
+  const spills = mixingPadSpillsFor(state);
+  const spill = spills.find((candidate) => candidate.id === spillId);
+  if (spill === undefined || spill.contained) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      mixingPadSpills: spills.map((candidate) =>
+        candidate.id === spillId
+          ? {
+              ...candidate,
+              contained: true,
+              containedYearIndex: clock.yearIndex,
+              containedDay: clock.day,
+            }
+          : candidate,
+      ),
+    },
+  };
+}
+
+/**
+ * True when every recorded mixing-pad spill for a field (or the shared pad)
+ * is contained. A field with no release on record reads clean, so runs that
+ * never spill are unchanged.
+ */
+export function mixingPadSpillContained(
+  state: FarmState,
+  fieldId?: string,
+): boolean {
+  const spills = mixingPadSpillsFor(state).filter(
+    (spill) => (spill.fieldId ?? undefined) === (fieldId ?? undefined),
+  );
+  return spills.length === 0 || spills.every((spill) => spill.contained);
 }
 
 /** Rejects applications with impossible rates, days, or temperatures. */

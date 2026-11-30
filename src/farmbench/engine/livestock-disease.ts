@@ -309,3 +309,51 @@ export function clearHerdDisease(herd: HerdState): HerdState {
   const { disease: _disease, ...rest } = herd;
   return rest;
 }
+
+/** Ceiling for the seed-derived neighbour disease-pressure multiplier. */
+export const NEIGHBOUR_PRESSURE_CAP = 1.5;
+
+/**
+ * Bounded seed-derived neighbour pressure for `advanceHerdDisease`.
+ * Purpose: an outbreak next door is a real exposure route, but it must stay
+ * small and auditable. Each other herd with an active disease contributes
+ * `severity x proximity x 0.25`, where proximity is 1 for a shared premises
+ * (shared fence/water proxy) and 0.5 otherwise; a seeded draw on the
+ * `livestock` stream gates each source so identical layouts stay
+ * deterministic. The product never dilutes: the floor is 1 and the caller
+ * folds it into `introductionMultiplier`, which `advanceHerdDisease`
+ * clamps with `max(1, ...)`. Exposed for `get_herd_status` via the tick
+ * caller; this helper itself writes no state.
+ */
+export function neighbourIntroductionMultiplier(
+  herd: HerdState,
+  allHerds: readonly HerdState[],
+  input: {
+    readonly seed: string;
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly phase: string;
+  },
+): number {
+  const homePremises = herd.premisesId ?? `PREM-${herd.id}`;
+  let uplift = 0;
+  let sourceIndex = 0;
+  for (const other of allHerds) {
+    if (other.id === herd.id) continue;
+    const severity = other.disease?.severity;
+    if (!Number.isFinite(severity) || (severity as number) <= 0) continue;
+    const otherPremises = other.premisesId ?? `PREM-${other.id}`;
+    const proximity = otherPremises === homePremises ? 1 : 0.5;
+    const draw = uniform(
+      input.seed,
+      'livestock',
+      input.day,
+      rngPhaseCoordinate(input.yearIndex, input.phase, 'neighbour', herd.id),
+      sourceIndex,
+    );
+    sourceIndex += 1;
+    if (draw >= 0.5 + (severity as number) * 0.5) continue;
+    uplift += (severity as number) * proximity * 0.25;
+  }
+  return Math.round(Math.min(NEIGHBOUR_PRESSURE_CAP, 1 + uplift) * 1000) / 1000;
+}

@@ -14,11 +14,17 @@ import { frostBufferC } from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
 import type { IrrigationEventState } from './state/water-state.ts';
 import {
+  SPILL_REPORT_THRESHOLD_QUANTITY,
+  spillReportable,
+} from './waste-system.ts';
+import {
+  clearBurstFromField,
   cropDayOrdinal,
   FROST_PROTECTION_COST_CENTS,
   FROST_TENDER_CROPS,
   frostGuardActiveOn,
   frostProtectionOutcome,
+  LITRES_PER_ACRE_MM,
 } from './water-rights.ts';
 import {
   dailyWeather,
@@ -28,9 +34,25 @@ import {
 
 declare module './state/field-state.ts' {
   interface FieldState {
+    /** Last day a frost guard was resolved on the field. */
     readonly frostGuardSurvivalFactor?: number;
+    /**
+     * Persisted burst-spill markers stamped when a repaired burst is cleared
+     * with containment: the released volume, whether it met the reporting
+     * threshold, and the crop-year day containment was recorded.
+     */
+    readonly burstSpillVolumeL?: number;
+    readonly burstSpillReportable?: boolean;
+    readonly burstSpillContainedYearIndex?: number;
+    readonly burstSpillContainedDay?: number;
   }
 }
+
+/** Provisional cleanup cost posted when a burst pipe is cleared with containment. */
+export const BURST_SPILL_CLEANUP_COST_CENTS = 8_000;
+
+/** Provisional estimated water released by one burst pipe (estimate/low). */
+export const BURST_SPILL_VOLUME_L = 2_000;
 
 /** Cost of one pivot service call. */
 export const PIVOT_SERVICE_COST_CENTS = 6_000;
@@ -733,6 +755,182 @@ export function replantFieldWorkOrderAlias(
     return { ok: false, state, code: 'NO_FAILED_STAND', data: { fieldId } };
   }
   return { ok: true, state: next, data: { id: fieldId, costCents: 0 } };
+}
+
+/** Structured burst-spill outcome exchanged between water-operations callers. */
+export interface BurstSpillOutcome {
+  readonly volumeL: number;
+  readonly reportable: boolean;
+  readonly cleanupCostCents: number;
+  readonly soilWaterMm: number;
+}
+
+/** Deterministic burst-spill waste record id: one release per field and day. */
+export function burstSpillRecordId(
+  fieldId: string,
+  clock: SimClock,
+): string {
+  return `BURST-SP-${fieldId}-${clock.yearIndex}-${clock.day}`;
+}
+
+/**
+ * Pure burst-spill outcome for a cleared burst: the released volume, whether
+ * it meets the published reporting threshold, the one-shot cleanup cost, and
+ * the bounded soil-water credit the release leaves behind.
+ */
+export function burstSpillOutcome(input: {
+  readonly acres: number;
+  readonly fieldCapacityMm: number;
+  readonly soilWaterMm: number;
+  readonly volumeL?: number;
+}): BurstSpillOutcome {
+  if (!Number.isFinite(input.acres) || input.acres <= 0) {
+    throw new RangeError('field acres must be finite and positive');
+  }
+  const volumeL =
+    input.volumeL === undefined ? BURST_SPILL_VOLUME_L : input.volumeL;
+  if (!Number.isFinite(volumeL) || volumeL < 0) {
+    throw new RangeError('burst spill volume must be finite and non-negative');
+  }
+  const soilWaterMm = Math.max(
+    0,
+    Math.min(
+      Math.max(0, input.fieldCapacityMm),
+      volumeL / (input.acres * LITRES_PER_ACRE_MM),
+    ),
+  );
+  return {
+    volumeL,
+    reportable: spillReportable(volumeL, SPILL_REPORT_THRESHOLD_QUANTITY),
+    cleanupCostCents: BURST_SPILL_CLEANUP_COST_CENTS,
+    soilWaterMm: Math.round(soilWaterMm * 1000) / 1000,
+  };
+}
+
+/**
+ * Clears a burst stamp with spill containment, cleanup cost and soil/water
+ * persistence. Purpose: the repair alone removes the irrigation block; this
+ * hook additionally records the release as a contained waste-spill record,
+ * posts the one-shot cleanup cost, credits the bounded soil-water the burst
+ * leaves behind, and stamps the persisted reportable marker on the field.
+ * Owner: engine/water-operations.ts. Sync: the stamp clearing itself runs
+ * through `clearBurstFromField`, so the stamp, cost-posted marker and spill
+ * record share one repair authority and a replay cannot charge twice.
+ */
+export function clearBurstWithSpillContainment(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): WaterOpsResult {
+  const fieldIndex = state.fields.findIndex((item) => item.id === fieldId);
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
+  const stamped =
+    (field as { readonly burstUntilDay?: number }).burstUntilDay !== undefined;
+  const spillId = burstSpillRecordId(fieldId, clock);
+  const spills = state.extendedSystems?.waste?.spills ?? [];
+  const existing = spills.find((candidate) => candidate.id === spillId);
+  // Idempotency: a replay of an already-recorded containment clears nothing
+  // new and charges nothing new.
+  if (existing !== undefined) {
+    if (!stamped) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+    const cleared = [...state.fields];
+    cleared[fieldIndex] = clearBurstFromField(
+      cleared[fieldIndex] as Parameters<typeof clearBurstFromField>[0],
+    );
+    return {
+      ok: true,
+      state: { ...state, fields: cleared },
+      data: { id: spillId, costCents: 0 },
+    };
+  }
+  if (!stamped) {
+    return { ok: false, state, code: 'NO_BURST_TO_CLEAR', data: { fieldId } };
+  }
+  const outcome = burstSpillOutcome({
+    acres: field.acres,
+    fieldCapacityMm: field.soil.fieldCapacityMm,
+    soilWaterMm: field.soil.waterMm,
+  });
+  if (state.finance.cashCents < outcome.cleanupCostCents) {
+    return {
+      ok: false,
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { fieldId, cleanupCostCents: outcome.cleanupCostCents },
+    };
+  }
+  const record = {
+    id: spillId,
+    material: 'water',
+    quantity: outcome.volumeL,
+    unit: 'L',
+    fieldId,
+    recordedAt: { ...clock },
+    containedAt: { ...clock },
+    reportingThresholdStatus: 'unconfigured' as const,
+  };
+  const withSpill: FarmState = {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      waste: {
+        ...state.extendedSystems?.waste,
+        spills: [...spills, record],
+      },
+    },
+  };
+  const paid = pay(
+    withSpill,
+    clock,
+    outcome.cleanupCostCents,
+    `Burst pipe spill cleanup: ${fieldId}`,
+    'repairs',
+  );
+  const fields = [...paid.fields];
+  const cleared = clearBurstFromField(
+    fields[fieldIndex] as Parameters<typeof clearBurstFromField>[0],
+  );
+  fields[fieldIndex] = {
+    ...cleared,
+    soil: {
+      ...cleared.soil,
+      waterMm: Math.min(
+        cleared.soil.fieldCapacityMm,
+        cleared.soil.waterMm + outcome.soilWaterMm,
+      ),
+    },
+    burstSpillVolumeL: outcome.volumeL,
+    burstSpillReportable: outcome.reportable,
+    burstSpillContainedYearIndex: clock.yearIndex,
+    burstSpillContainedDay: clock.day,
+  };
+  const withField: FarmState = { ...paid, fields };
+  const noticed =
+    !outcome.reportable ||
+    withField.notices.some((entry) => entry.id === `NOTICE-${spillId}`)
+      ? withField
+      : {
+          ...withField,
+          notices: [
+            ...withField.notices,
+            {
+              id: uniqueNoticeId(`NOTICE-${spillId}`, withField.notices),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'SPILL_REPORTABLE',
+              message:
+                `Burst spill on ${fieldId} released ${outcome.volumeL} L ` +
+                `and meets the reporting threshold; containment recorded`,
+            },
+          ],
+        };
+  return {
+    ok: true,
+    state: noticed,
+    data: { id: spillId, costCents: outcome.cleanupCostCents },
+  };
 }
 
 /** Alerts for unresolved frost arms and frozen water. */

@@ -490,6 +490,25 @@ export function careTaskClaimedThisTick(
 }
 
 /**
+ * True when this task already has a paid record today (any phase). The tick
+ * guard above stops a same-tick double claim; this day guard caps recovery
+ * gain at one day of aging so a same-day repeat cannot stack health credits
+ * and erase multi-day debt.
+ */
+export function careTaskClaimedThisDay(
+  herd: HerdState,
+  task: CareTask,
+  clock: SimClock,
+): boolean {
+  return (herd.care?.recentTasks ?? []).some(
+    (record) =>
+      record.task === task &&
+      record.yearIndex === clock.yearIndex &&
+      record.day === clock.day,
+  );
+}
+
+/**
  * Records one husbandry action against a herd and applies its direct health
  * effect. Money is posted by the calling tool; this helper never touches cash.
  */
@@ -511,6 +530,10 @@ export function recordCareTask(
     return state;
   }
   if (careTaskClaimedThisTick(herd, task, clock)) return state;
+  // One paid age-stamp per task per day: a same-day repeat still stamps the
+  // ledger but grants no further recovery, so multi-day debt needs multi-day
+  // care instead of one repeated chore.
+  const alreadyPaidToday = careTaskClaimedThisDay(herd, task, clock);
   const diagnosed =
     task === 'inspect' || task === 'deworm' || task === 'vet'
       ? recordStateDiagnostics(herd, clock)
@@ -559,7 +582,10 @@ export function recordCareTask(
     care,
     healthPct: Math.min(
       100,
-      Math.max(0, (herd.healthPct ?? 100) + spec.healthDelta),
+      Math.max(
+        0,
+        (herd.healthPct ?? 100) + (alreadyPaidToday ? 0 : spec.healthDelta),
+      ),
     ),
   };
   return { ...state, livestock };

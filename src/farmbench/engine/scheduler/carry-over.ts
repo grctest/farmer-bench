@@ -189,7 +189,6 @@ export function resumeConditionsMet(
 
 /** Pause kinds accepted by `pauseWorkOrder` and published by pause tools. */
 export type PausedKind = 'weather' | 'operator' | 'zone_blocked';
-
 const WEATHER_PAUSE_TERMS = [
   'weather',
   'storm',
@@ -247,6 +246,39 @@ export function isPaused(order: WorkOrderState): boolean {
     order.status === 'paused_weather' ||
     order.status === 'paused_operator' ||
     order.status === 'paused_zone_blocked'
+  );
+}
+
+/** Pausable order kinds sharing one cancel-instead-of-complete path. */
+export type PausableCancelKind = 'plant' | 'harvest' | 'zone_commit' | 'other';
+
+/**
+ * Classifies an order for the shared cancel-parity path. Planting, harvest
+ * and zone-commit (zoned) orders all route through `autoResumeDecision` +
+ * `isPastAutoCancelThreshold`; the kind only labels the cancellation while
+ * the cap and the cancel-instead-of-complete rule stay identical.
+ */
+export function cancelParityKindForOrder(
+  order: WorkOrderState,
+): PausableCancelKind {
+  if (order.operation === 'plant') return 'plant';
+  if (order.operation === 'harvest') return 'harvest';
+  if (order.zoneId !== undefined || order.zones !== undefined) {
+    return 'zone_commit';
+  }
+  return 'other';
+}
+
+/**
+ * True for every pausable kind: parity means no kind completes or backfills
+ * coverage past the cap — planting, harvest and zone-commit all cancel.
+ */
+export function isPausableCancelKind(kind: PausableCancelKind): boolean {
+  return (
+    kind === 'plant' ||
+    kind === 'harvest' ||
+    kind === 'zone_commit' ||
+    kind === 'other'
   );
 }
 
@@ -484,6 +516,13 @@ export interface ResumeDecisionContext {
   readonly observed?: ObservedConditions;
   /** Pause kind that deliberately permits an automatic operator-pause resume. */
   readonly allowOperatorResume?: boolean;
+  /**
+   * Pausable kind for the shared cancel-parity path. Planting, harvest and
+   * zone-commit orders share the cancel-instead-of-complete rule; when
+   * absent it is derived from the order. Per-kind handling labels the
+   * cancellation only — the cap never differs by kind.
+   */
+  readonly cancelKind?: PausableCancelKind;
   /** Unit cost of the work already committed, used for the sunk-cost booking. */
   readonly sunkCostPerAcre?: number;
   /** Cached-seam work-window verdict for outdoor crew work. */
@@ -500,6 +539,14 @@ export interface ResumeDecisionContext {
  * Order matters: the 21-day cap and a closed window cancel the order (booking
  * the sunk cost), an operator pause is never auto-resumed, unmet gates and a
  * missing operator hold it, and only then does it resume.
+ *
+ * Late-start invariant: a replanted stand persists its late start in
+ * `plantingDay`/`plantingYear`, and the yield/settlement scar flows through
+ * planting fitness and the remaining GDD window (see
+ * `replantLateStartStamp` in engine/crop-operations.ts, timed via
+ * `gddForDay`). No separate debit is posted because the canonical
+ * fitness/GDD pricing already carries it, so the scar survives replay and
+ * rollover through persisted state alone.
  */
 export function autoResumeDecision(
   order: WorkOrderState,
@@ -517,8 +564,14 @@ export function autoResumeDecision(
     context.currentDay,
     context.currentYearIndex,
   );
+  // Single cancel path: planting, harvest and zone-commit orders share this
+  // cap check, so no kind completes or backfills coverage past the cap.
+  const cancelKind = context.cancelKind ?? cancelParityKindForOrder(order);
 
-  if (isPastAutoCancelThreshold(daysPaused)) {
+  if (
+    isPastAutoCancelThreshold(daysPaused) &&
+    isPausableCancelKind(cancelKind)
+  ) {
     return {
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',

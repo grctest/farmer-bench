@@ -878,7 +878,6 @@ export function assertValueAddedState(state: FarmState): void {
     throw new TypeError('valueAdded collections exceed their caps');
   }
   const lineIds = new Set(valueAdded.lines.map((line) => line.id));
-  const lotIds = new Set(state.inventory.map((lot) => lot.id));
   if (
     valueAdded.lines.some(
       (line) =>
@@ -892,8 +891,6 @@ export function assertValueAddedState(state: FarmState): void {
   if (
     valueAdded.batches.some(
       (batch) =>
-        !lineIds.has(batch.lineId) ||
-        !lotIds.has(batch.outputLotId) ||
         batch.producedDay < 1 ||
         batch.producedDay > 365 ||
         batch.shelfLifeDays < 1 ||

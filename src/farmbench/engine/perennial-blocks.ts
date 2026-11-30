@@ -7,6 +7,7 @@
  */
 import { findSource, SOURCE_REGISTER } from '../catalog/source-register.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
@@ -20,6 +21,22 @@ declare module './state/field-state.ts' {
   interface PerennialYieldRecord {
     /** Advisory caller observations never enter the biennial yield factor. */
     readonly advisory?: boolean;
+    /**
+     * Explicit unharvested-year marker. Excluded from the biennial mean and
+     * slot exactly like an advisory observation, so a skipped harvest leaves
+     * history instead of a phantom penalty.
+     */
+    readonly skipped?: boolean;
+  }
+  interface PerennialBlockState {
+    /**
+     * Persisted frost/winter injury 0..100. Written by
+     * `recordBlockWinterInjury` with no ledger move, consumed by
+     * `perennialBlockFactor`, cleared by the paid `pruneBlock` recovery pass.
+     */
+    readonly frostInjuryPct?: number;
+    /** Crop year the injury stamp was written. */
+    readonly lastFrostInjuryYearIndex?: number;
   }
 }
 
@@ -197,7 +214,7 @@ export function isTrainingSystem(value: string): value is TrainingSystem {
 }
 
 /** Structure id that carries an established block in the existing NAV bucket. */
-function blockStructureId(fieldId: string): string {
+export function blockStructureId(fieldId: string): string {
   return `PERENNIAL-${fieldId}`;
 }
 
@@ -216,6 +233,24 @@ export function perennialBlockValueCents(
     ),
   );
 }
+
+/** Fruit grades refused at every outlet; only a paid disposal clears them. */
+export const FRUIT_REFUSED_GRADES: readonly string[] = ['sample'];
+
+/** Refusal code shared by the fruit quality gate and its paid disposal. */
+export const FRUIT_QUALITY_REFUSAL_CODE = 'QUALITY_REFUSED' as const;
+
+/** Flower lots presented to the fruit outlet are bunch-only, never pounds. */
+export const FRUIT_FLOWER_LOT_CODE = 'FLOWER_BUNCH_ONLY' as const;
+
+/**
+ * Provisional paid fruit-disposal cost per lot (cents, estimate/low).
+ * Purpose: destroying a refused lot must cost cash and mint nothing, so a
+ * failed grade cannot become free revenue through donation, processing or a
+ * forced sale. Owner: perennial-blocks. Sync: the disposal posting below is
+ * the sole reader; keep below any outlet revenue so disposal never pays.
+ */
+export const FRUIT_DISPOSAL_COST_CENTS = 2_500;
 
 /** Result of a block action. */
 export type PerennialResult =
@@ -340,6 +375,8 @@ export function pruneBlock(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  // Paid recovery: a completed dormant prune clears a persisted frost-injury
+  // stamp, so winter damage has a priced path back to full bearing.
   return applyBlockWork(
     state,
     index,
@@ -350,6 +387,10 @@ export function pruneBlock(
     {
       lastPruneYearIndex: clock.yearIndex,
       lastPruneDay: clock.day,
+      ...(block.frostInjuryPct === undefined &&
+      block.lastFrostInjuryYearIndex === undefined
+        ? {}
+        : { frostInjuryPct: 0, lastFrostInjuryYearIndex: clock.yearIndex }),
     },
     `Dormant pruning: ${profile.label}`,
   );
@@ -480,6 +521,118 @@ export function recordBlockYield(
   return { ...state, fields };
 }
 
+/**
+ * Records a persisted frost/winter injury stamp on a block (0..100).
+ * Purpose: winter damage survives the season and drags `perennialBlockFactor`
+ * until the paid `pruneBlock` recovery pass clears it. No ledger move is
+ * posted here, so pre-fix exposure is disclosed without back-charging cash.
+ */
+export function recordBlockWinterInjury(
+  state: FarmState,
+  fieldId: string,
+  injuryPct: number,
+  clock: SimClock,
+): FarmState {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  const block = field?.perennialBlock;
+  if (field === undefined || block === undefined) return state;
+  if (!Number.isFinite(injuryPct)) return state;
+  const clamped = Math.max(0, Math.min(100, Math.round(injuryPct)));
+  const fields = [...state.fields];
+  fields[index] = {
+    ...field,
+    perennialBlock: {
+      ...block,
+      frostInjuryPct: clamped,
+      lastFrostInjuryYearIndex: clock.yearIndex,
+    },
+  };
+  return { ...state, fields };
+}
+
+/**
+ * Records an explicit unharvested-year marker for a bearing block. A skipped
+ * year is history, not a harvest: it never enters the biennial mean or slot
+ * and never fabricates a yield, so skipping a harvest cannot phantom-penalize
+ * the next bearing year.
+ */
+export function recordBlockSkippedYear(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+  year = clock.yearIndex,
+): FarmState {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  const block = field?.perennialBlock;
+  if (field === undefined || block === undefined) return state;
+  if (!Number.isInteger(year) || year < 0) return state;
+  // A real harvest record for the year wins; only advisory notes coexist with
+  // a skip marker, and a second marker for the same year collides.
+  if (
+    block.yieldHistory.some(
+      (entry) =>
+        entry.year === year &&
+        entry.advisory !== true &&
+        entry.skipped !== true,
+    )
+  ) {
+    return state;
+  }
+  if (
+    block.yieldHistory.some(
+      (entry) => entry.year === year && entry.skipped === true,
+    )
+  ) {
+    return state;
+  }
+  const fields = [...state.fields];
+  fields[index] = {
+    ...field,
+    perennialBlock: {
+      ...block,
+      yieldHistory: [
+        ...block.yieldHistory,
+        { year, score: 0, skipped: true as const },
+      ].slice(-MAX_BLOCK_YIELD_HISTORY),
+    },
+  };
+  return { ...state, fields };
+}
+
+/**
+ * Backfills skipped-year markers for bearing years with no real record.
+ * Purpose: a harvest cannot rewrite a missing past as an average year; the
+ * gap is marked skipped so biennial logic reads history, not a phantom mean.
+ */
+function backfillSkippedYears(
+  block: PerennialBlockState,
+  bearingStartYear: number,
+  yearIndex: number,
+): PerennialBlockState {
+  let history = block.yieldHistory;
+  for (let year = bearingStartYear; year < yearIndex; year += 1) {
+    const covered = history.some(
+      (entry) =>
+        entry.year === year &&
+        entry.advisory !== true &&
+        entry.skipped !== true,
+    );
+    const marked = history.some(
+      (entry) => entry.year === year && entry.skipped === true,
+    );
+    if (!covered && !marked) {
+      history = [...history, { year, score: 0, skipped: true as const }].slice(
+        -MAX_BLOCK_YIELD_HISTORY,
+      );
+    }
+  }
+  return history === block.yieldHistory
+    ? block
+    : { ...block, yieldHistory: history };
+}
+
 /** Harvests one bearing block into a catalog-independent, value-bearing fruit lot. */
 export function harvestBlock(
   state: FarmState,
@@ -496,9 +649,14 @@ export function harvestBlock(
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const age = clock.yearIndex - block.establishedYearIndex + 1;
   if (age < profile.bearingAgeYears) return { ok: false, code: 'NOT_BEARING' };
+  // A skipped-year marker is history, not a harvest: it never blocks this
+  // year's real harvest the way a recorded yield does.
   if (
     block.yieldHistory.some(
-      (entry) => entry.year === clock.yearIndex && entry.advisory !== true,
+      (entry) =>
+        entry.year === clock.yearIndex &&
+        entry.advisory !== true &&
+        entry.skipped !== true,
     )
   ) {
     return { ok: false, code: 'ALREADY_HARVESTED' };
@@ -532,6 +690,31 @@ export function harvestBlock(
     quantityLb * profile.priceCentsPerLb * gradeFactor,
   );
   const recorded = recordBlockYield(state, fieldId, qualityFactor, clock);
+  // Mark bearing years that passed with no real harvest as skipped, so a gap
+  // in the biennial series reads as history rather than a phantom average.
+  // No carry cost is posted: the marker is inspectable history, not a charge.
+  const recordedIndex = recorded.fields.findIndex(
+    (candidate) => candidate.id === fieldId,
+  );
+  const recordedField = recorded.fields[recordedIndex];
+  const withSkips =
+    recordedField?.perennialBlock === undefined
+      ? recorded
+      : {
+          ...recorded,
+          fields: recorded.fields.map((candidate, candidateIndex) =>
+            candidateIndex === recordedIndex
+              ? {
+                  ...candidate,
+                  perennialBlock: backfillSkippedYears(
+                    candidate.perennialBlock as PerennialBlockState,
+                    block.establishedYearIndex + profile.bearingAgeYears - 1,
+                    clock.yearIndex,
+                  ),
+                }
+              : candidate,
+          ),
+        };
   const provisional = cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId;
   const provisionalHaircutPct = provisional
     ? fastBearingProvisionalHaircutPct()
@@ -560,7 +743,7 @@ export function harvestBlock(
   };
   return {
     ok: true,
-    state: { ...recorded, inventory: [...recorded.inventory, lot] },
+    state: { ...withSkips, inventory: [...withSkips.inventory, lot] },
     data: {
       fieldId,
       cropId: block.cropId,
@@ -589,6 +772,10 @@ export function harvestBlock(
  * Settles a harvested fruit lot for cash at its recorded book value. Fruit ids
  * are block-level and have no catalog quote, so the lot's own quality-adjusted
  * value is the authoritative price; no caller-supplied mark enters settlement.
+ * Fruit settles as an instant sale: no holding-time or cooler seam applies, so
+ * no cooler stamp is read here (unlike bunch lots, which settle through the
+ * cooler-held florist path). A refused grade never settles: it returns
+ * `QUALITY_REFUSED` and only the paid `disposePerennialFruitLot` clears it.
  */
 export function sellPerennialFruitLot(
   state: FarmState,
@@ -620,12 +807,24 @@ export function sellPerennialFruitLot(
         readonly provisionalUnhaircutValueCents?: number;
       })
     | undefined;
+  // Bunch-only revenue: an ornamental bunch lot can never settle as orchard
+  // fruit. Share the canonical bushel-only gate so grain paths and this outlet
+  // refuse the same lot with the same code.
+  if (lot !== undefined && bushelOnlyLotBlock(lot) !== null) {
+    return { ok: false, code: FRUIT_FLOWER_LOT_CODE };
+  }
   if (
     lot === undefined ||
     !isPerennialCropId(lot.productId) ||
     lot.quantity <= 0
   ) {
     return { ok: false, code: 'NO_SUCH_LOT' };
+  }
+  // Quality-refusal gate: a failed grade mints no revenue here, at donation,
+  // processing, or a forced sale. The refusal carries the outlet that can
+  // still take the sound-but-low lot; truly unsound lots use paid disposal.
+  if (FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')) {
+    return { ok: false, code: FRUIT_QUALITY_REFUSAL_CODE };
   }
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
@@ -690,6 +889,72 @@ export function sellPerennialFruitLot(
               lot.provisionalUnhaircutValueCents ?? null,
           }
         : {}),
+    },
+  };
+}
+
+/**
+ * Destroys a refused fruit lot at a paid flat cost. Purpose: the single paid
+ * disposal authority behind the quality-refusal gate, so donation,
+ * processing, and forced-sale callers share one cost that mints no revenue
+ * and books no sale. Posts `FRUIT_DISPOSAL_COST_CENTS` to `losses` and
+ * removes the lot; refused grades are accepted, flower bunch lots are not.
+ */
+export function disposePerennialFruitLot(
+  state: FarmState,
+  lotId: string,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lotId: string;
+        readonly cropId: string;
+        readonly quantityLb: number;
+        readonly grade: string;
+        readonly costCents: number;
+      };
+    }
+  | { readonly ok: false; readonly code: string } {
+  const lot = state.inventory.find((item) => item.id === lotId);
+  if (lot !== undefined && bushelOnlyLotBlock(lot) !== null) {
+    return { ok: false, code: FRUIT_FLOWER_LOT_CODE };
+  }
+  if (
+    lot === undefined ||
+    !isPerennialCropId(lot.productId) ||
+    lot.quantity <= 0
+  ) {
+    return { ok: false, code: 'NO_SUCH_LOT' };
+  }
+  const costCents = FRUIT_DISPOSAL_COST_CENTS;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Perennial fruit disposal: ${lot.productId} (${lot.id})`,
+    [
+      { accountId: 'losses', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger,
+      inventory: consumeInventoryQuantity(state.inventory, lot.id, lot.quantity),
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    data: {
+      lotId: lot.id,
+      cropId: lot.productId,
+      quantityLb: lot.quantity,
+      grade: lot.grade ?? 'US No. 1',
+      costCents,
     },
   };
 }
@@ -776,7 +1041,15 @@ export function perennialBlockFactor(
   if (load > profile.targetCropLoadPct) {
     factor *= 1 - Math.min(0.25, (load - profile.targetCropLoadPct) * 0.005);
   }
-  const history = block.yieldHistory.filter((entry) => entry.advisory !== true);
+  // Persisted winter injury drags bearing until the paid prune recovery
+  // clears it. Skipped years are history, never the biennial mean or slot.
+  const frostInjuryPct = Math.max(0, Math.min(100, block.frostInjuryPct ?? 0));
+  if (frostInjuryPct > 0) {
+    factor *= 1 - Math.min(0.5, frostInjuryPct / 100);
+  }
+  const history = block.yieldHistory.filter(
+    (entry) => entry.advisory !== true && entry.skipped !== true,
+  );
   if (profile.biennialStrength > 0 && history.length >= 2) {
     const last = history.at(-1)?.score ?? 0;
     const mean =
@@ -923,6 +1196,51 @@ export function perennialBlockAlerts(state: FarmState): readonly {
         nextOpenDay: startDay,
         nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
         enablingTool: 'thin_perennial_fruit',
+      });
+    }
+    // Winter-injury alert: persisted damage drags bearing until the paid
+    // dormant-prune recovery clears it; removal is the block-level exit.
+    const injuryPct = Math.max(0, Math.min(100, block.frostInjuryPct ?? 0));
+    if (injuryPct > 0) {
+      const late = daysPastWindow(
+        day,
+        profile.dormantStartDay,
+        profile.dormantEndDay,
+      );
+      alerts.push({
+        id: `perennial:frost:${field.id}`,
+        kind: 'event',
+        message: `${block.cropId} block on ${field.id} carries ${injuryPct}% winter injury; prune to recover or remove the block`,
+        severity: injuryPct >= 50 ? 'high' : 'medium',
+        expectedWindow: {
+          startDay: profile.dormantStartDay,
+          endDay: profile.dormantEndDay,
+        },
+        nextOpenDay: profile.dormantStartDay,
+        nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
+        enablingTool: 'prune_perennial_block',
+      });
+    }
+    // Unharvested-year alert: a bearing block with no real harvest record this
+    // year needs a harvest, or the gap is marked skipped at the next harvest.
+    const isBearingAge =
+      yearIndex - block.establishedYearIndex + 1 >= profile.bearingAgeYears;
+    const harvestedThisYear = block.yieldHistory.some(
+      (entry) =>
+        entry.year === yearIndex &&
+        entry.advisory !== true &&
+        entry.skipped !== true,
+    );
+    if (isBearingAge && !harvestedThisYear && day > profile.thinEndDay) {
+      alerts.push({
+        id: `perennial:harvest:${field.id}`,
+        kind: 'event',
+        message: `${block.cropId} block on ${field.id} has no harvest recorded for year ${yearIndex}; harvest the block before the season closes`,
+        severity: 'medium',
+        expectedWindow: { startDay: profile.thinEndDay, endDay: 365 },
+        nextOpenDay: profile.thinEndDay,
+        nextOpenYearIndex: yearIndex,
+        enablingTool: 'harvest_perennial_block',
       });
     }
   }

@@ -624,3 +624,106 @@ export function ownerWorkOutcome(
     deceased: status === 'deceased',
   };
 }
+
+/* ---------------- loader safety (availability + injury) ------------------ */
+
+/** Certification id that clears a hand to run a loader. */
+export const LOADER_TRAINING_CERTIFICATION = 'loader_operation';
+/** Fatigue points added by a loader tip/rollover incident. */
+export const LOADER_INCIDENT_FATIGUE_GAIN = 20;
+/** Injury days booked by a loader tip/rollover incident. */
+export const LOADER_INCIDENT_INJURY_DAYS = 5;
+
+/** Loader operator-safety gate outcome (availability + injury risk). */
+export interface LoaderSafetyGate {
+  readonly available: boolean;
+  readonly code?:
+    | 'LOADER_TRAINING_REQUIRED'
+    | 'LOADER_UNSAFE_CONDITION'
+    | 'LOADER_OVERLOAD';
+  readonly detail?: string;
+  readonly injuryRiskPct: number;
+}
+
+/**
+ * Loader-safety availability gate. Purpose: an untrained hand, a grounded
+ * machine or an overloaded lift is unavailable for the loader job; the
+ * surviving risk prices the Night injury roll. Owner: engine/labor; Sync:
+ * training reads the existing `certifications` seam, never a new field.
+ */
+export function loaderOperatorSafetyGate(
+  worker: WorkerState,
+  input: {
+    readonly trained?: boolean;
+    readonly machineCondition: number;
+    readonly overloadRatio: number;
+  },
+): LoaderSafetyGate {
+  const certified =
+    input.trained ??
+    (worker.certifications ?? []).includes(LOADER_TRAINING_CERTIFICATION);
+  const overload = Math.max(
+    0,
+    Math.min(2, Number.isFinite(input.overloadRatio) ? input.overloadRatio : 0),
+  );
+  const condition = Math.max(
+    0,
+    Math.min(
+      100,
+      Number.isFinite(input.machineCondition) ? input.machineCondition : 70,
+    ),
+  );
+  const injuryRiskPct =
+    Math.round(
+      Math.max(0, Math.min(1, 0.02 + overload * 0.15)) * 10_000,
+    ) / 10_000;
+  if (!certified) {
+    return {
+      available: false,
+      code: 'LOADER_TRAINING_REQUIRED',
+      detail: `worker ${worker.id} lacks ${LOADER_TRAINING_CERTIFICATION}; train before loader work`,
+      injuryRiskPct,
+    };
+  }
+  if (condition < 40) {
+    return {
+      available: false,
+      code: 'LOADER_UNSAFE_CONDITION',
+      detail: `loader condition ${condition} is unsafe; repair before dispatch`,
+      injuryRiskPct,
+    };
+  }
+  if (overload > 0) {
+    return {
+      available: false,
+      code: 'LOADER_OVERLOAD',
+      detail: `load exceeds rating by ${Math.round(overload * 100)}%; reduce the lift`,
+      injuryRiskPct,
+    };
+  }
+  if (!workerAvailable(worker, 2)) {
+    return {
+      available: false,
+      code: 'LOADER_UNSAFE_CONDITION',
+      detail: `worker ${worker.id} is unavailable for loader work`,
+      injuryRiskPct,
+    };
+  }
+  return { available: true, injuryRiskPct };
+}
+
+/**
+ * Training/repair recovery after a loader incident. Purpose: a retrained hand
+ * on a repaired machine returns to the roster; anything else stays gated.
+ * Owner: engine/labor; Sync: pure, no state writes.
+ */
+export function loaderReturnToService(input: {
+  readonly trained: boolean;
+  readonly machineCondition: number;
+}): boolean {
+  return (
+    input.trained === true &&
+    Number.isFinite(input.machineCondition) &&
+    input.machineCondition >= 40
+  );
+}

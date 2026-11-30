@@ -228,3 +228,28 @@ export function flowerLotGrade(
 ): string {
   return `${cropId}:${grade}`;
 }
+
+/**
+ * Resolves the sale grade for a persisted flower lot. Purpose: every flower
+ * outlet must price from the lot's persisted grade — never a caller label or a
+ * grain default — so Night decay downgrades reach cash. Owner:
+ * engine/flower-quality.ts. Sync: prefers the stamped lot grade, then the
+ * persisted flower-quality snapshot grade, and floors to `cull` when neither
+ * is a valid florist grade.
+ */
+export function persistedFlowerSaleGrade(lot: {
+  readonly grade?: string | null;
+  readonly storageQuality?: {
+    readonly flowerQuality?: { readonly grade?: string | null } | null;
+  } | null;
+}): FlowerGrade {
+  const stamped = lot.grade;
+  if (typeof stamped === 'string' && isFlowerGrade(stamped)) {
+    return stamped as FlowerGrade;
+  }
+  const snapshot = lot.storageQuality?.flowerQuality?.grade;
+  if (typeof snapshot === 'string' && isFlowerGrade(snapshot)) {
+    return snapshot as FlowerGrade;
+  }
+  return 'cull';
+}

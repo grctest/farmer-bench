@@ -29,6 +29,85 @@ import type { MachineState } from './state/types.ts';
 /** Conversion used to read calibrated lactation yields (lb/day) as kg/day. */
 const MILK_LB_PER_KG = 2.2046226218;
 
+/**
+ * One step of the intended dairy-enterprise acquisition order from the
+ * opening state (no dairy cows, parlor, or tank). Purpose: the bootstrap
+ * chain purchase-gated in the equipment audit is reachable only in this
+ * order — herd first via buy_livestock, then parlor (28-day lead) and tank
+ * (14-day lead) via buy_machine, then ration/milking/cooling through the
+ * Night dairy tick. TMR mixing needs no catalog mixer: mix_tmr plus
+ * purchased feed covers the ration. Lead times and prices below are the
+ * catalog rows for milking_parlor/bulk_tank and the animals row for
+ * dairy_cow (all estimate/low); the function reads them from the passed
+ * catalog slice so a catalog change moves the disclosure with it.
+ */
+export interface DairyBootstrapCatalogRow {
+  readonly id: string;
+  readonly lead_time_days?: number | null;
+  readonly purchase_price_cents?: number | null;
+  readonly purchase_price_cents_per_head?: number | null;
+}
+
+export interface DairyBootstrapStep {
+  readonly step: number;
+  readonly action: string;
+  readonly tool: string;
+  readonly detail: string;
+  readonly leadDays: number | null;
+  readonly priceCents: number | null;
+}
+
+export function dairyBootstrapPath(
+  catalogRows: readonly DairyBootstrapCatalogRow[],
+): readonly DairyBootstrapStep[] {
+  const byId = new Map(catalogRows.map((row) => [row.id, row]));
+  const parlor = byId.get('milking_parlor');
+  const tank = byId.get('bulk_tank');
+  const cow = byId.get('dairy_cow');
+  return [
+    {
+      step: 1,
+      action: 'acquire_dairy_herd',
+      tool: 'buy_livestock',
+      detail: 'Establish the dairy_cow enterprise before any milking chain can run.',
+      leadDays: 0,
+      priceCents: cow?.purchase_price_cents_per_head ?? null,
+    },
+    {
+      step: 2,
+      action: 'buy_milking_parlor',
+      tool: 'buy_machine',
+      detail: 'Parlor must be delivered and configured before first milking.',
+      leadDays: parlor?.lead_time_days ?? 28,
+      priceCents: parlor?.purchase_price_cents ?? null,
+    },
+    {
+      step: 3,
+      action: 'buy_bulk_tank',
+      tool: 'buy_machine',
+      detail: 'Tank must be serviceable with cooling before milk can be stored.',
+      leadDays: tank?.lead_time_days ?? 14,
+      priceCents: tank?.purchase_price_cents ?? null,
+    },
+    {
+      step: 4,
+      action: 'mix_and_feed_tmr',
+      tool: 'mix_tmr',
+      detail: 'Mix the TMR ration from purchased feed; no catalog mixer required.',
+      leadDays: 0,
+      priceCents: null,
+    },
+    {
+      step: 5,
+      action: 'first_milking',
+      tool: 'collect_products',
+      detail: 'Twice-daily milking settles through the Night dairy tick once herd, parlor, and tank exist.',
+      leadDays: 0,
+      priceCents: null,
+    },
+  ];
+}
+
 export interface DairyCow {
   readonly id: string;
   readonly daysInMilk: number;
@@ -916,4 +995,68 @@ function clampRange(value: number, min: number, max: number): number {
 /** Round3. */
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+/* ---------------- Dairy spill/fire incident seam (explicit persisted damage only) --------------
+ *
+ * Dairy-path equivalents of the herd fire/spill seam: a persisted spill or
+ * fire severity on the dairy herd is consumed here into milk held, tank
+ * grade and health, with a bounded residual history. Severity is written
+ * only by the dairy incident seam; never infer it from milk accrual, tank
+ * temperature drift, mastitis ticks or cooler failures.
+ */
+
+/** Paid dairy cleanup charge per severity point removed (integer cents). */
+export const DAIRY_INCIDENT_CLEANUP_CENTS_PER_POINT = 600;
+/** Bound on retained dairy incident residual history entries. */
+export const DAIRY_INCIDENT_HISTORY_CAP = 8;
+
+/** Cost in integer cents to clean `points` of dairy spill/fire severity. */
+export function dairyIncidentCleanupCostCents(points: number): number {
+  if (!Number.isFinite(points) || points <= 0) return 0;
+  const clamped = Math.max(0, Math.min(100, Math.floor(points)));
+  return clamped * DAIRY_INCIDENT_CLEANUP_CENTS_PER_POINT;
+}
+
+/** One tick of dairy incident consumption. */
+export interface DairyIncidentConsumption {
+  readonly milkHeldKg: number;
+  readonly healthDebit: number;
+  readonly gradeWriteDownShare: number;
+  readonly residualSeverity: number;
+  readonly history: readonly number[];
+}
+
+/**
+ * Consumes one tick of persisted dairy spill/fire severity: held milk scales
+ * at 0.5 kg per point, health debits 0.2 per point, and settled lots carry a
+ * grade write-down share of severity/200 (capped at 0.5). Residual decays 25%
+ * per tick with bounded history.
+ */
+export function consumeDairyIncidentTick(
+  severityPoints: number,
+  history: readonly number[] = [],
+): DairyIncidentConsumption {
+  const severity =
+    Number.isFinite(severityPoints) && severityPoints > 0
+      ? Math.min(100, severityPoints)
+      : 0;
+  if (severity <= 0) {
+    return {
+      milkHeldKg: 0,
+      healthDebit: 0,
+      gradeWriteDownShare: 0,
+      residualSeverity: 0,
+      history,
+    };
+  }
+  const residualSeverity = Math.round(Math.max(0, severity * 0.75) * 100) / 100;
+  return {
+    milkHeldKg: Math.round(severity * 0.5 * 100) / 100,
+    healthDebit: Math.round(severity * 0.2 * 100) / 100,
+    gradeWriteDownShare:
+      Math.round(Math.min(0.5, severity / 200) * 1000) / 1000,
+    residualSeverity,
+    history: [...history, residualSeverity].slice(-DAIRY_INCIDENT_HISTORY_CAP),
+  };
 }

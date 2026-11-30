@@ -17,6 +17,7 @@ import {
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
+  bulkTankObservation,
   deriveMilkComponents,
   milkAndBlock,
   milkComponentPricing,
@@ -24,7 +25,6 @@ import {
   milkSettlementValueCents,
   milkSpoilageShare,
   purchaseLactationDay,
-  TANK_TEMP_SAFE_MAX_C,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
@@ -216,8 +216,18 @@ function honeyQualityMultiplier(state: FarmState): number | null {
   return multipliers.length === 0 ? null : Math.min(...multipliers);
 }
 
-/** Egg grade multiplier from the active laying flock's shell quality. */
-export function eggShellQualityMultiplier(state: FarmState): number {
+/** Settled shell multiplier carried by one stored egg lot grade. */
+function eggLotShellMultiplier(grade: unknown): number {
+  if (grade === 'B') return 0.6;
+  if (grade === 'C') return 0.5;
+  return 1;
+}
+
+/** Egg grade multiplier from live flock shell quality and settled lot grades. */
+export function eggShellQualityMultiplier(
+  state: FarmState,
+  lots: readonly FarmState['inventory'][number][] = state.inventory,
+): number {
   const flocks = state.livestock.flatMap((herd) =>
     (herd.poultryCycle?.batches ?? [])
       .filter((batch) => batch.phase === 'laying' && batch.birdCount > 0)
@@ -226,14 +236,34 @@ export function eggShellQualityMultiplier(state: FarmState): number {
         shell: batch.shellQualityPct ?? 96,
       })),
   );
-  if (flocks.length === 0) return 1;
-  const birds = flocks.reduce((sum, flock) => sum + flock.birds, 0);
-  const average =
-    birds > 0
-      ? flocks.reduce((sum, flock) => sum + flock.shell * flock.birds, 0) /
-        birds
-      : 96;
-  return Math.max(0.5, Math.min(1, average / 100));
+  // No active laying batch means no live flock basis — but stored lots keep
+  // their settled shell grade instead of pricing at a default 1.
+  const flockMultiplier =
+    flocks.length === 0
+      ? 1
+      : (() => {
+          const birds = flocks.reduce((sum, flock) => sum + flock.birds, 0);
+          const average =
+            birds > 0
+              ? flocks.reduce(
+                  (sum, flock) => sum + flock.shell * flock.birds,
+                  0,
+                ) / birds
+              : 96;
+          return Math.max(0.5, Math.min(1, average / 100));
+        })();
+  const eggLots = lots.filter(
+    (lot) => lot.productId === 'eggs' && lot.quantity > 0,
+  );
+  if (eggLots.length === 0) return flockMultiplier;
+  const lotMultiplier = Math.min(
+    ...eggLots.map((lot) =>
+      eggLotShellMultiplier(
+        (lot as { grade?: unknown }).grade,
+      ),
+    ),
+  );
+  return Math.max(0.25, Math.min(1, Math.min(flockMultiplier, lotMultiplier)));
 }
 
 /**
@@ -775,20 +805,16 @@ export function sellLivestockProduct(
   // dump, warm-tank cooler block). The cold chain is derived only from the
   // persisted bulk-tank state the tick maintains; a caller-supplied tankTempC
   // is reported in ignoredCallerArgs and can never downgrade a warm load.
-  const milkHeadTotal = welfareHerds.reduce(
-    (total, herd) => total + Math.max(1, herd.head),
-    0,
-  );
-  const milkTankTempC =
-    welfareHerds.length === 0
-      ? 3
-      : welfareHerds.reduce(
-          (total, herd) =>
-            total + (herd.tankTempC ?? 3) * Math.max(1, herd.head),
-          0,
-        ) / milkHeadTotal;
+  // Single temperature authority: `bulkTankObservation` over the welfare herds
+  // owns tankTempC/coolingOk/dumpShare for both the gate and the graded
+  // discounts below — the average is never re-derived or clamped here.
+  const milkTank = bulkTankObservation(welfareHerds);
+  const milkTankTempC = milkTank.tankTempC;
   if (productId === 'milk' && welfareHerds.length > 0) {
-    const totalHead = milkHeadTotal;
+    const totalHead = welfareHerds.reduce(
+      (total, herd) => total + Math.max(1, herd.head),
+      0,
+    );
     const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
       welfareHerds.reduce(
         (total, herd) => total + pick(herd) * Math.max(1, herd.head),
@@ -816,7 +842,7 @@ export function sellLivestockProduct(
       },
       {
         withdrawalActive,
-        tankTempC: Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C),
+        tankTempC: milkTankTempC,
         sccLimit: 400,
       },
     );
@@ -832,6 +858,7 @@ export function sellLivestockProduct(
         data: {
           productId,
           blockReason: block.blockReason,
+          temperatureC: milkTankTempC,
           ...(block.blockReason === 'SCC'
             ? {
                 scc: gateScc,
