@@ -58,7 +58,10 @@ import {
   withRecomputedResale,
 } from './machinery.ts';
 import { recordSafetyIncident } from './safety.ts';
-import { siloHeatingRisk } from './storage-logistics.ts';
+import {
+  advanceStoragePestsNight,
+  siloHeatingRisk,
+} from './storage-logistics.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { hailSwathIntensity } from './weather.ts';
@@ -120,6 +123,9 @@ const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
 
 /** Maximum condition lost by an unprotected asset on an overdue flood night. */
 const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
+
+/** Extra flood-exposure budget attributable to persisted drainage runoff. */
+export const FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10;
 
 export const COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5;
 export const COLD_STORE_FLOOD_PROTECTION_FACTOR = 0.5;
@@ -1649,6 +1655,11 @@ export function applyFloodAssetExposure(
     ),
   );
   if (damagePct <= 0) return { state, damagedIds: [], coldStoreDamagedIds };
+  const exposurePctFor = (fieldId: string | undefined): number =>
+    Math.min(
+      MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT,
+      damagePct + floodRunoffExposureBonusPct(state, fieldId),
+    );
   const damagedIds: string[] = [];
   const machines = state.machinery.machines.map((machine) => {
     const wasProtected = machine.floodSafe === true;
@@ -1669,7 +1680,10 @@ export function applyFloodAssetExposure(
       return cleared;
     }
     damagedIds.push(machine.machineId);
-    const condition = Math.max(0, machine.condition - damagePct);
+    const machineFieldId = [...state.workOrders]
+      .reverse()
+      .find((order) => order.machineId === machine.machineId)?.fieldId;
+    const condition = Math.max(0, machine.condition - exposurePctFor(machineFieldId));
     const basis = assetFullConditionValueCents(machine);
     return {
       ...cleared,
@@ -1696,9 +1710,14 @@ export function applyFloodAssetExposure(
       cleared = rest;
     }
     const coldStore = structure.coldStore === true;
+    const structureFieldId = state.fields.find(
+      (field) =>
+        structure.id.includes(field.id) || structure.name.includes(field.id),
+    )?.id;
+    const localDamagePct = exposurePctFor(structureFieldId);
     const exposurePct = coldStore
-      ? Math.max(1, Math.round(damagePct * COLD_STORE_FLOOD_DAMAGE_FACTOR))
-      : damagePct;
+      ? Math.max(1, Math.round(localDamagePct * COLD_STORE_FLOOD_DAMAGE_FACTOR))
+      : localDamagePct;
     const protectedPct =
       wasProtected && coldStore
         ? Math.round(exposurePct * (1 - COLD_STORE_FLOOD_PROTECTION_FACTOR))
@@ -1753,11 +1772,12 @@ export function applyFloodAssetExposure(
       return cleared;
     }
     damagedIds.push(asset.id);
-    const conditionPct = Math.max(0, asset.conditionPct - damagePct);
+    const localDamagePct = exposurePctFor(asset.fieldId);
+    const conditionPct = Math.max(0, asset.conditionPct - localDamagePct);
     return {
       ...cleared,
       conditionPct,
-      stormDamagePct: damagePct,
+      stormDamagePct: localDamagePct,
       lastStormDamageDay: clock.day,
       cause: 'flood',
       lastFloodDamageYearIndex: clock.yearIndex,
@@ -2685,6 +2705,79 @@ export function drainageRunoffStampsFor(
   ).filter((stamp) => stamp.fieldId === fieldId);
 }
 
+/** Notice code for a paired pump/well failure reaching a live order at Night. */
+export const PUMP_DEPENDENT_ORDER_BLOCKED_CODE = 'PUMP_DEPENDENT_ORDER_BLOCKED';
+
+/**
+ * Night reader for the paired pump/well order gate.
+ * Purpose: a pump that fails after an irrigation order was bound must surface
+ * through the same authority and enabling tool as an order-time refusal;
+ * without this reader the bound order silently applies no water. Owner:
+ * infrastructure; Sync: consumes `pumpDependentOrdersGate` verbatim and emits
+ * at most one notice per field per day, so repeated Night ticks stay idempotent.
+ */
+export function applyPumpDependentOrderExposure(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const fieldIds = new Set(
+    state.workOrders
+      .filter(
+        (order) =>
+          (order.status === 'active' || order.status === 'reserved') &&
+          order.effectData?.kind === 'irrigate_field',
+      )
+      .map((order) => order.fieldId),
+  );
+  let next = state;
+  for (const fieldId of fieldIds) {
+    const gate = pumpDependentOrdersGate(next, fieldId);
+    if (!gate.blocked) continue;
+    const id = `NOTICE-${PUMP_DEPENDENT_ORDER_BLOCKED_CODE}-${clock.yearIndex}-${clock.day}-${fieldId}`;
+    if (next.notices.some((notice) => notice.id === id)) continue;
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: gate.code,
+          message:
+            `Irrigation order on ${fieldId} is blocked by ${gate.failedPumpAssetIds.length} failed pump(s) ` +
+            `and ${gate.failedWellAssetIds.length} failed well(s); use ${gate.enablingTool}`,
+          enablingTool: gate.enablingTool,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/**
+ * Bounded extra flood exposure from persisted drainage runoff on one field.
+ * Purpose: a failed ditch/culvert leaves water ponded across Night ticks, so a
+ * later flood on that field must not price the same asset as dry ground. Owner:
+ * infrastructure; Sync: reads `drainageRunoffStampsFor`, caps the budget at
+ * `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT`, and never mutates the stamps.
+ */
+export function floodRunoffExposureBonusPct(
+  state: FarmState,
+  fieldId: string | undefined,
+): number {
+  if (fieldId === undefined) return 0;
+  const waterMm = drainageRunoffStampsFor(state, fieldId).reduce(
+    (total, stamp) => total + Math.max(0, stamp.waterMm),
+    0,
+  );
+  return Math.max(
+    0,
+    Math.min(FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT, Math.round(waterMm / 2)),
+  );
+}
+
 /**
  * Co-storage heating contagion + bale-combustion spread for one Night.
  * Purpose: heat does not stay in its own lot. A heating grain lot warms every
@@ -3003,7 +3096,10 @@ export function advanceInfrastructureNight(
 ): FarmState {
   const assets = state.extendedSystems?.infrastructure?.assets;
   if (assets === undefined || assets.length === 0) {
-    return applyStorageNightTail(state, clock, seed, []);
+    return applyPumpDependentOrderExposure(
+      applyStorageNightTail(state, clock, seed, []),
+      clock,
+    );
   }
   const inspected = [...assets];
   if (seed !== undefined && seed.length > 0) {
@@ -3126,7 +3222,10 @@ export function advanceInfrastructureNight(
               })),
           ],
         });
-  return applyStorageNightTail(based, clock, seed, newlyFailedDrainageFieldIds);
+  return applyPumpDependentOrderExposure(
+    applyStorageNightTail(based, clock, seed, newlyFailedDrainageFieldIds),
+    clock,
+  );
 }
 
 /**
@@ -3185,5 +3284,8 @@ function applyStorageNightTail(
       }).state;
     }
   }
-  return applyStorageCombustionNight(tailed, clock, seed);
+  return advanceStoragePestsNight(
+    applyStorageCombustionNight(tailed, clock, seed),
+    clock,
+  );
 }

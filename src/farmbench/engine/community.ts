@@ -13,7 +13,10 @@ import { eventMagnitude } from './events-breadth.ts';
 import {
   apiarySaleBlocked,
   finishedGoodSaleBlock,
+  ignoredLotOutletArgs,
   matchingWithdrawalActive,
+  refusedLotDisposal,
+  type RefusedLotDisposal,
   sharedOutletLotBlock,
 } from './food-safety.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
@@ -265,6 +268,38 @@ export function deriveDonationTransferId(
   return `donation-${state.clock.yearIndex}-${state.clock.day}-${neighbourId}-${sourceId}`;
 }
 
+/**
+ * Donation-outlet decision for one lot. Purpose: a held, condemned or
+ * crop-refused lot is refused here through the same `refusedLotDisposal`
+ * fallback as salvage, insurance and collateral; it earns no standing and
+ * caller grade/price/buyer keys are ignored and echoed. Owner: engine/community.
+ * Sync: no state mutation — the caller posts the one disposal cost through
+ * `disposeRefusedLot` if it removes the lot.
+ */
+export function donationOutletDecision(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+  overrides?: Record<string, unknown>,
+  seed?: string,
+): {
+  readonly allowed: boolean;
+  readonly code: 'OK' | 'LOT_REFUSED';
+  readonly disposal: RefusedLotDisposal | null;
+  readonly ignoredArgs: readonly string[];
+} {
+  const ignoredArgs = ignoredLotOutletArgs(overrides);
+  const block = sharedOutletLotBlock(lot, state.clock, 'donation', {
+    ...(seed === undefined ? {} : { seed }),
+  });
+  const disposal = refusedLotDisposal(block, ignoredArgs);
+  return {
+    allowed: disposal === null,
+    code: disposal === null ? 'OK' : disposal.code,
+    disposal,
+    ignoredArgs,
+  };
+}
+
 /** Resolves a donation lot by explicit id, falling back to a product match. */
 export function resolveDonationLot(
   state: FarmState,
@@ -285,7 +320,7 @@ export function resolveDonationLot(
   );
   return (
     matches.find(
-      (lot) => sharedOutletLotBlock(lot, state.clock, 'donation') === null,
+      (lot) => donationOutletDecision(state, lot).allowed,
     ) ?? matches[0]
   );
 }
@@ -357,6 +392,7 @@ export function neighbourSaleBlock(
 ): {
   readonly code: NeighbourSaleBlockCode;
   readonly enablingTool: string;
+  readonly disposal?: RefusedLotDisposal;
 } | null {
   const traceable = chainAuditReport(state).traceable;
   if (productId === 'honey_extracted') {
@@ -386,7 +422,8 @@ export function neighbourSaleBlock(
       ...(seed === undefined ? {} : { seed }),
     });
     if (outletBlock !== null && outletBlock.code !== NON_BUSHEL_LOT_CODE) {
-      return outletBlock;
+      const disposal = refusedLotDisposal(outletBlock);
+      return { ...outletBlock, ...(disposal === null ? {} : { disposal }) };
     }
   }
   if (!productId.startsWith('processed_')) {

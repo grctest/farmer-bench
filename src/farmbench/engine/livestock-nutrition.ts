@@ -670,6 +670,23 @@ export function copperWithdrawalUntilDay(input: {
   };
 }
 
+/**
+ * Explicit disclosure for a copper dose whose flock exceeds the per-head
+ * attribution cap. Individual copper state above the cap is not reconstructable
+ * from retained stamps, so the whole dosed flock shares one bounded group
+ * withdrawal and a caller must not read capped attribution as precise.
+ */
+export interface CopperAttributionDisclosure {
+  /** Per-head stamp cap for one dose (`COPPER_DOSING_PER_HEAD_CAP`). */
+  readonly capHead: number;
+  /** Head above the cap whose individual copper state is unavailable. */
+  readonly affectedHead: number;
+  /** Total dosed flock head. */
+  readonly flockHead: number;
+  /** Bounded withdrawal applied at group level (days, clamped). */
+  readonly groupWithdrawalDays: number;
+}
+
 /** Structured copper poisoning outcome exchanged between livestock nutrition callers. */
 export interface CopperPoisoningOutcome {
   readonly herd: HerdState;
@@ -679,9 +696,37 @@ export interface CopperPoisoningOutcome {
   readonly capped: boolean;
   /** Explicit state-derived attribution cap flag consumed by the sale gate. */
   readonly attributionCapped?: boolean;
+  /**
+   * Present when the flock exceeds the cap: discloses the bound, the affected
+   * head count and the bounded group withdrawal so capped attribution cannot
+   * be read as precise per-ewe state.
+   */
+  readonly attributionDisclosure?: CopperAttributionDisclosure;
   readonly deathsHead: number;
   /** Group treatment record; present only without individuals. */
   readonly treatment?: TreatmentRecord;
+}
+
+function copperAttributionDisclosure(
+  flockHead: number,
+  withdrawalDays: number,
+): CopperAttributionDisclosure | undefined {
+  const head = Math.max(0, Math.floor(flockHead));
+  const capHead = COPPER_DOSING_PER_HEAD_CAP;
+  const affectedHead = Math.max(0, head - Math.min(head, capHead));
+  if (affectedHead <= 0) return undefined;
+  const days = Number.isFinite(withdrawalDays)
+    ? withdrawalDays
+    : COPPER_TOXICITY_WITHDRAWAL_DAYS;
+  return {
+    capHead,
+    affectedHead,
+    flockHead: head,
+    groupWithdrawalDays: Math.max(
+      0,
+      Math.min(COPPER_TOXICITY_WITHDRAWAL_DAYS, Math.floor(days)),
+    ),
+  };
 }
 
 /**
@@ -708,6 +753,10 @@ export function applyCopperPoisoning(
   if (!assessment.poisoned)
     return { herd, dosedHead: 0, capped: false, deathsHead: 0 };
   const head = Math.max(0, Math.floor(herd.head));
+  const attributionDisclosure = copperAttributionDisclosure(
+    head,
+    assessment.withdrawalDays,
+  );
   const deaths = Math.min(head, Math.max(0, assessment.deathsHead));
   const remainingHead = head - deaths;
   const healthPct = Math.max(
@@ -745,6 +794,9 @@ export function applyCopperPoisoning(
       dosedHead: 0,
       capped: head > COPPER_DOSING_PER_HEAD_CAP,
       attributionCapped: head > COPPER_DOSING_PER_HEAD_CAP,
+      ...(attributionDisclosure === undefined
+        ? {}
+        : { attributionDisclosure }),
       deathsHead: deaths,
       treatment,
     };
@@ -812,6 +864,7 @@ export function applyCopperPoisoning(
     dosedHead: markCount,
     capped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
     attributionCapped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
+    ...(attributionDisclosure === undefined ? {} : { attributionDisclosure }),
     deathsHead: dead.size,
   };
 }

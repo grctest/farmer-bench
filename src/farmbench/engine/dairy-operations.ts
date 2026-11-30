@@ -16,7 +16,15 @@ import {
   sccPriceAdjustmentCentsPerCwt,
   woodLactationYieldLbPerDay,
 } from './calibrated-livestock.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { calibrationOverdue } from './calibration.ts';
+import type { SimClock } from './clock.ts';
+import {
+  ignoredLotOutletArgs,
+  sharedOutletLotBlock,
+  type SharedConsumptionOutlet,
+} from './food-safety.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { REPRODUCTION_CURVES } from './livestock-growth.ts';
 import {
   dayOrdinal,
@@ -24,7 +32,10 @@ import {
   machineGrounded,
   machineWorkRateFactor,
 } from './machinery.ts';
-import type { MachineState } from './state/types.ts';
+import { registerHerdIncident } from './species-husbandry.ts';
+import type { HerdState } from './state/herd-state.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
+import type { FarmState, MachineState } from './state/types.ts';
 
 /** Conversion used to read calibrated lactation yields (lb/day) as kg/day. */
 const MILK_LB_PER_KG = 2.2046226218;
@@ -634,6 +645,157 @@ export function milkAndBlock(
   };
 }
 
+/**
+ * Every alternate milk outlet that must consume the same grade, SCC and
+ * warm-tank truth as the processor. Purpose: donation, feed diversion, custom
+ * slaughter, insurance, salvage and collateral cannot pick a softer gate.
+ * Owner: engine/dairy-operations. Sync: all six map onto the shared lot gate.
+ */
+export const MILK_ALTERNATE_OUTLETS = [
+  'donation',
+  'feed_diversion',
+  'custom_slaughter',
+  'insurance',
+  'salvage',
+  'collateral',
+] as const;
+
+export type MilkOutlet = 'processor' | (typeof MILK_ALTERNATE_OUTLETS)[number];
+
+/** Charge for a lawful zero-value disposal of refused milk (integer cents). */
+export const MILK_OUTLET_DISPOSAL_COST_CENTS = 2_500;
+
+/** Caller keys that cannot buy a milk grade, premium or price at any outlet. */
+export const MILK_OUTLET_OVERRIDE_KEYS: readonly string[] = [
+  'grade',
+  'premium',
+  'premiumPath',
+  'gradeOverride',
+  'sccOverride',
+  'priceCents',
+  'outletOverride',
+  'buyer',
+];
+
+/** Structured input to the shared milk-outlet gate. */
+export interface MilkOutletBlockInput {
+  readonly outlet: MilkOutlet;
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  readonly scc: number;
+  readonly tankTempC?: number;
+  readonly antibioticScreenPositive?: boolean;
+  readonly lot?: InventoryLotState;
+  readonly clock?: SimClock;
+  readonly seed?: string;
+  readonly overrides?: Record<string, unknown>;
+}
+
+/** Result of the shared milk-outlet gate. */
+export interface MilkOutletBlockResult {
+  readonly allowed: boolean;
+  readonly code: 'OK' | 'LOT_BLOCKED' | 'SCC_REJECTED' | 'DUMPED';
+  readonly outlet: MilkOutlet;
+  readonly grade: MilkGrade;
+  readonly sccDiscountFactor: number;
+  readonly dumpShare: number;
+  readonly payableMultiplier: number;
+  readonly disposalCostCents: number;
+  readonly enablingTool: string;
+  readonly ignoredArgs: readonly string[];
+}
+
+/**
+ * The single milk-quality gate for the processor and every alternate outlet.
+ * Purpose: `milkGrade`, `milkSccDiscountFactor` and `tankDumpShare` are derived
+ * once from persisted herd/tank truth, so dumped, refused and high-SCC milk
+ * cannot gain a premium by changing outlet. A refused load pays zero and is
+ * disposed of at the posted integer-cent cost; caller grade/premium/price keys
+ * are ignored and echoed. Owner: engine/dairy-operations. Sync: the lot-level
+ * grade/hold/quarantine gate is delegated to `sharedOutletLotBlock`.
+ */
+export function milkOutletBlock(
+  input: MilkOutletBlockInput,
+): MilkOutletBlockResult {
+  const tankTempC = Number.isFinite(input.tankTempC)
+    ? (input.tankTempC as number)
+    : TANK_TEMP_TARGET_C;
+  const scc = Number.isFinite(input.scc) ? Math.max(0, input.scc) : 0;
+  const dumpShare = Math.max(0, Math.min(1, tankDumpShare(tankTempC)));
+  const grade = milkGrade({
+    fatPct: input.fatPct,
+    proteinPct: input.proteinPct,
+    scc,
+  }).grade;
+  const settlement = milkSettlementMultiplier({
+    fatPct: input.fatPct,
+    proteinPct: input.proteinPct,
+    scc,
+    ...(input.antibioticScreenPositive === undefined
+      ? {}
+      : { antibioticScreenPositive: input.antibioticScreenPositive }),
+  });
+  const sccDiscountFactor = milkSccDiscountFactor(scc);
+  const ignoredArgs = Array.from(
+    new Set([
+      ...ignoredLotOutletArgs(input.overrides),
+      ...MILK_OUTLET_OVERRIDE_KEYS.filter(
+        (key) => input.overrides?.[key] !== undefined,
+      ),
+    ]),
+  );
+  const sharedOutlet: SharedConsumptionOutlet =
+    input.outlet === 'processor' ? 'neighbour_sale' : input.outlet;
+  const lotBlock =
+    input.lot !== undefined && input.clock !== undefined
+      ? sharedOutletLotBlock(input.lot, input.clock, sharedOutlet, {
+          ...(input.seed === undefined ? {} : { seed: input.seed }),
+        })
+      : null;
+  const refused = (
+    code: MilkOutletBlockResult['code'],
+    enablingTool: string,
+  ): MilkOutletBlockResult => ({
+    allowed: false,
+    code,
+    outlet: input.outlet,
+    grade,
+    sccDiscountFactor,
+    dumpShare,
+    payableMultiplier: 0,
+    disposalCostCents: MILK_OUTLET_DISPOSAL_COST_CENTS,
+    enablingTool,
+    ignoredArgs,
+  });
+  if (lotBlock !== null) {
+    return refused(
+      'LOT_BLOCKED',
+      'enablingTool' in lotBlock ? lotBlock.enablingTool : 'get_inventory',
+    );
+  }
+  if (settlement.rejected) return refused('SCC_REJECTED', 'milk_test');
+  if (dumpShare >= 1) return refused('DUMPED', 'manage_livestock');
+  const ceiling = input.outlet === 'processor' ? 1.25 : 1;
+  const payableMultiplier =
+    Math.round(
+      Math.max(0, Math.min(ceiling, settlement.netMultiplier)) *
+        (1 - dumpShare) *
+        1000,
+    ) / 1000;
+  return {
+    allowed: true,
+    code: 'OK',
+    outlet: input.outlet,
+    grade,
+    sccDiscountFactor,
+    dumpShare,
+    payableMultiplier,
+    disposalCostCents: 0,
+    enablingTool: 'sell_product',
+    ignoredArgs,
+  };
+}
+
 /** Mastitis-driven SCC uplift after a new clinical case. */
 export function mastitisSccUplift(
   currentScc: number,
@@ -1058,5 +1220,268 @@ export function consumeDairyIncidentTick(
       Math.round(Math.min(0.5, severity / 200) * 1000) / 1000,
     residualSeverity,
     history: [...history, residualSeverity].slice(-DAIRY_INCIDENT_HISTORY_CAP),
+  };
+}
+
+/* ---------------- product-spill lot/herd seam (state-derived authority) -------------- */
+
+/** Provisional severity points per released litre of product (estimate/low). */
+export const PRODUCT_SPILL_POINTS_PER_LITRE = 2;
+/** Bound on one product-spill severity stamp. */
+export const PRODUCT_SPILL_MAX_POINTS = 40;
+/** Caller keys that cannot assert or clear a product spill. */
+export const PRODUCT_SPILL_CALLER_KEYS: readonly string[] = [
+  'clean',
+  'cleaned',
+  'severityPoints',
+  'grade',
+  'label',
+];
+
+/** Persisted product-spill stamp on a milk lot. */
+export interface MilkProductSpillStamp {
+  readonly sourceId: string;
+  readonly severityPoints: number;
+  readonly herdId?: string;
+  readonly quarantinedBefore: boolean;
+}
+
+type ProductSpillLot = InventoryLotState & {
+  readonly productSpill?: MilkProductSpillStamp;
+};
+
+declare module './state/herd-state.ts' {
+  interface HerdState {
+    readonly productSpillSourceId?: string;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    readonly ignoredArgs?: readonly string[];
+  }
+}
+
+/** Bounded integer severity for a product release; non-positive releases read clean. */
+export function productSpillSeverityPoints(litres: number): number {
+  if (!Number.isFinite(litres) || litres <= 0) return 0;
+  return Math.min(
+    PRODUCT_SPILL_MAX_POINTS,
+    Math.max(1, Math.floor(litres * PRODUCT_SPILL_POINTS_PER_LITRE)),
+  );
+}
+
+/**
+ * Creates one bounded product spill on the dairy herd and its held milk lots.
+ * Purpose: a release from a worked machine contaminates the product until a
+ * paid cleanup clears it, so no caller label can regrade or clear the lot.
+ * Owner: dairy operations; Sync: source id is an engine machine/spill identity,
+ * severity and quarantine are state-derived, and a repeated source is a no-op.
+ */
+export function createDairyProductSpill(
+  state: FarmState,
+  clock: SimClock,
+  sourceId: string,
+  litres: number,
+): FarmState {
+  const severity = productSpillSeverityPoints(litres);
+  if (severity <= 0 || sourceId.length === 0) return state;
+  const herds = state.livestock.filter(
+    (herd) => herd.speciesId === 'dairy_cow' && herd.head > 0,
+  );
+  const lots = state.inventory.filter(
+    (lot) => lot.productId === 'milk' && lot.quantity > 0,
+  );
+  if (herds.length === 0 && lots.length === 0) return state;
+  if (
+    herds.some((herd) => herd.productSpillSourceId === sourceId) ||
+    lots.some((lot) => (lot as ProductSpillLot).productSpill?.sourceId === sourceId)
+  ) {
+    return state;
+  }
+  const herdId = herds[0]?.id;
+  let next = state;
+  for (const herd of herds) {
+    next = registerHerdIncident(next, herd.id, 'spill', severity);
+    const stamped = next;
+    next = {
+      ...stamped,
+      livestock: stamped.livestock.map((candidate) =>
+        candidate.id === herd.id
+          ? { ...candidate, productSpillSourceId: sourceId }
+          : candidate,
+      ),
+    };
+  }
+  for (const lot of lots) {
+    if ((lot as ProductSpillLot).productSpill !== undefined) continue;
+    const stamped = next;
+    next = {
+      ...stamped,
+      inventory: stamped.inventory.map((candidate) =>
+        candidate.id === lot.id
+          ? {
+              ...candidate,
+              quarantined: true,
+              productSpill: {
+                sourceId,
+                severityPoints: severity,
+                ...(herdId === undefined ? {} : { herdId }),
+                quarantinedBefore: candidate.quarantined === true,
+              },
+            }
+          : candidate,
+      ),
+    };
+  }
+  const noticeId = uniqueNoticeId(
+    `NOTICE-DAIRY-PRODUCT-SPILL-${sourceId}`,
+    next.notices,
+  );
+  if (next.notices.some((entry) => entry.id === noticeId)) return next;
+  return {
+    ...next,
+    notices: [
+      ...next.notices,
+      {
+        id: noticeId,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'DAIRY_PRODUCT_SPILL',
+        enablingTool: 'manage_livestock action=clean_spill',
+        message:
+          `Product spill ${sourceId} contaminated ${lots.length} milk lot(s) ` +
+          `and ${herds.length} dairy herd(s) at ${severity} points; ` +
+          'clean_spill is required before any outlet can settle the lot.',
+      },
+    ],
+  };
+}
+
+/**
+ * Pays for and clears one persisted product spill. Purpose: the quarantine is
+ * released only after one balanced integer-cent posting keyed to the source,
+ * and the caller's clean/severity/grade labels are ignored and echoed.
+ */
+export function cleanDairyProductSpill(
+  state: FarmState,
+  clock: SimClock,
+  sourceId: string,
+  overrides?: Readonly<Record<string, unknown>>,
+): FarmState {
+  const lots = state.inventory.filter(
+    (lot) => (lot as ProductSpillLot).productSpill?.sourceId === sourceId,
+  );
+  const herds = state.livestock.filter(
+    (herd) => herd.productSpillSourceId === sourceId,
+  );
+  if (lots.length === 0 && herds.length === 0) return state;
+  const ignoredArgs = PRODUCT_SPILL_CALLER_KEYS.filter(
+    (key) => overrides?.[key] !== undefined,
+  );
+  const points = Math.max(
+    0,
+    ...lots.map((lot) => (lot as ProductSpillLot).productSpill?.severityPoints ?? 0),
+    ...herds.map((herd) => herd.incident?.severityPoints ?? 0),
+  );
+  const costCents = dairyIncidentCleanupCostCents(points);
+  if (costCents <= 0) return state;
+  const onceKey = `dairy-product-spill-cleanup:${sourceId}`;
+  if (state.ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+    return state;
+  }
+  if (state.finance.cashCents < costCents) {
+    const deferId = uniqueNoticeId(
+      `NOTICE-DAIRY-PRODUCT-SPILL-DEFERRED-${sourceId}`,
+      state.notices,
+    );
+    return state.notices.some((entry) => entry.id === deferId)
+      ? state
+      : {
+          ...state,
+          notices: [
+            ...state.notices,
+            {
+              id: deferId,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'DAIRY_PRODUCT_SPILL_CLEANUP_DEFERRED',
+              ignoredArgs,
+              message: `Product spill ${sourceId} cleanup deferred: ${costCents}c exceeds cash`,
+            },
+          ],
+        };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Dairy product spill cleanup: ${sourceId}`,
+    [
+      { accountId: 'losses', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+    onceKey,
+  );
+  let next: FarmState = {
+    ...state,
+    ledger,
+    finance: { ...state.finance, cashCents: accountBalanceCents(ledger, 'cash') },
+  };
+  const inventory = next.inventory.map((rawLot) => {
+    const lot = rawLot as ProductSpillLot;
+    const spill = lot.productSpill;
+    if (spill?.sourceId !== sourceId) return lot;
+    const { productSpill: _spill, ...cleared } = lot;
+    void _spill;
+    return { ...cleared, quarantined: spill.quarantinedBefore };
+  });
+  next = { ...next, inventory };
+  const livestock = next.livestock.map((herd: HerdState) => {
+    if (herd.productSpillSourceId !== sourceId) return herd;
+    const incident = herd.incident;
+    if (incident === undefined) {
+      const { productSpillSourceId: _source, ...cleared } = herd;
+      void _source;
+      return cleared;
+    }
+    const consumed = consumeDairyIncidentTick(
+      incident.severityPoints,
+      incident.history,
+    );
+    const { productSpillSourceId: _source, ...withoutSource } = herd;
+    void _source;
+    return {
+      ...withoutSource,
+      incident: {
+        ...incident,
+        severityPoints: consumed.residualSeverity,
+        history: consumed.history,
+      },
+    };
+  });
+  next = { ...next, livestock };
+  const noticeId = uniqueNoticeId(
+    `NOTICE-DAIRY-PRODUCT-SPILL-CLEANED-${sourceId}`,
+    next.notices,
+  );
+  if (next.notices.some((entry) => entry.id === noticeId)) return next;
+  return {
+    ...next,
+    notices: [
+      ...next.notices,
+      {
+        id: noticeId,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'DAIRY_PRODUCT_SPILL_CLEANED',
+        ignoredArgs,
+        message:
+          `Product spill ${sourceId} cleaned for ${costCents}c; ` +
+          `${lots.length} milk lot(s) released from quarantine once.`,
+      },
+    ],
   };
 }

@@ -6,6 +6,11 @@ import {
   isFlowerLot,
 } from './flower-contract.ts';
 import {
+  ignoredLotOutletArgs,
+  refusedLotDisposal,
+  type RefusedLotDisposal,
+} from './food-safety.ts';
+import {
   DEFAULT_GRADE_DISCOUNT as NEUTRAL_DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS as NEUTRAL_GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
@@ -13,6 +18,8 @@ import { reputationPriceMultiplier } from './reputation.ts';
 import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
 import {
   barleyMoistureDockCentsPerBu,
+  cropQualityRefusal,
+  type CropQualityRefusal,
   dryBeanDockCentsPerLb,
   DRY_BEAN_SEVERE_MOISTURE_PCT,
   MALTING_DON_REJECT_RISK_PCT,
@@ -21,10 +28,14 @@ import {
 // @lat: [[events-markets#Markets and risks]]
 export const NO_CONTRACT_CODE = 'NO_CONTRACT';
 export const UNSELLABLE_CROP_CODE = 'UNSELLABLE_CROP';
+export const CROP_QUALITY_REFUSED_CODE = 'CROP_QUALITY_REFUSED';
 export const STRAW_INCOME_POST_KEY = 'straw-bedding:other_income';
 
 export interface SaleRefusal {
-  readonly code: typeof NO_CONTRACT_CODE | typeof UNSELLABLE_CROP_CODE;
+  readonly code:
+    | typeof NO_CONTRACT_CODE
+    | typeof UNSELLABLE_CROP_CODE
+    | typeof CROP_QUALITY_REFUSED_CODE;
   readonly reason: string;
   readonly crop?: string;
   readonly lotId?: string;
@@ -34,7 +45,17 @@ export interface SaleRefusal {
 declare module './state/storage-state.ts' {
   interface InventoryLotState {
     readonly incomePostedStamp?: string | null;
+    readonly refusalReason?: string | null;
   }
+}
+
+/** Persists a crop-explicit refusal reason on the lot so no caller label clears it. */
+export function withPersistedRefusalReason<
+  Lot extends { readonly refusalReason?: string | null },
+>(lot: Lot, refusal: SaleRefusal | null): Lot {
+  if (refusal === null || refusal.reason.length === 0) return lot;
+  if (lot.refusalReason === refusal.reason) return lot;
+  return { ...lot, refusalReason: refusal.reason };
 }
 
 function noContractRefusal(cropId: string, lotId?: string): SaleRefusal {
@@ -74,6 +95,30 @@ export function unsellableCropRefusal(
     ...(cropId.length > 0 ? { crop: cropId } : {}),
     ...(lotId === undefined ? {} : { lotId }),
   };
+}
+
+/** Adapts the shared crop-quality refusal into a sale refusal descriptor. */
+function saleRefusalFor(decision: CropQualityRefusal): SaleRefusal {
+  return {
+    code: CROP_QUALITY_REFUSED_CODE,
+    reason: decision.reason,
+    ...(decision.cropId.length > 0 ? { crop: decision.cropId } : {}),
+    ...(decision.lotId === undefined ? {} : { lotId: decision.lotId }),
+  };
+}
+
+/**
+ * Zero-value fallback for a sale refused by the shared crop-quality gate.
+ * Purpose: a refused lot pays zero at the spot/forward/limit outlets just as it
+ * does at donation, feed, salvage, insurance and collateral; the only clean
+ * path is the one posted disposal cost. Owner: market-sale-paths. Sync: the
+ * cost and code come from `refusedLotDisposal`, never from caller price keys.
+ */
+export function refusedSaleDisposal(
+  refusal: SaleRefusal | null,
+  overrides?: Record<string, unknown>,
+): RefusedLotDisposal | null {
+  return refusedLotDisposal(refusal, ignoredLotOutletArgs(overrides));
 }
 
 export function strawIncomeOnceKey(lotId: string): string {
@@ -273,6 +318,11 @@ export interface SettledLotPricingInput {
   readonly splitsPct?: number | null;
   readonly foreignMaterialPct?: number | null;
   readonly severeMoisturePct?: number | null;
+  readonly proteinPct?: number | null;
+  readonly holdingDays?: number | null;
+  readonly overheated?: boolean;
+  /** Persisted crop-explicit refusal reason carried on the lot. */
+  readonly refusalReason?: string | null;
 }
 
 /** Resolved per-unit sale price and the state signals behind it. */
@@ -283,6 +333,9 @@ export interface SettledLotPrice {
   readonly grade: string;
   readonly source: 'lot-value' | 'market-grade';
   readonly refusal?: SaleRefusal;
+  readonly refusalReason?: string;
+  /** Shared zero-value disposal fallback when a sale is refused. */
+  readonly disposal?: RefusedLotDisposal | null;
 }
 
 /** True when a field holds a usable positive finite number. */
@@ -332,7 +385,7 @@ export function settledLotPriceCents(
     typeof input.grade === 'string' && input.grade.length > 0
       ? input.grade
       : 'US No. 1';
-  const grade =
+  const resolvedGrade =
     donRisk >= MALTING_DON_REJECT_RISK_PCT
       ? 'sample'
       : rawGrade === 'malting' && germination < 95
@@ -344,6 +397,44 @@ export function settledLotPriceCents(
             : severeMoisture !== null && moisture !== null && moisture > severeMoisture
               ? 'sample'
               : rawGrade;
+  // Crop-explicit refusal matrix, evaluated before any settlement ticket is
+  // built so hard refusals pay zero and malting refusals cap the grade. Caller
+  // grade labels cannot clear a persisted refusal reason.
+  const cropDecision = cropQualityRefusal({
+    ...(input.cropId === undefined ? {} : { cropId: input.cropId }),
+    ...(input.lotId === undefined ? {} : { lotId: input.lotId }),
+    grade: resolvedGrade,
+    ...(moisture === null ? {} : { moisturePct: moisture }),
+    ...(typeof input.splitsPct === 'number'
+      ? { splitsPct: input.splitsPct }
+      : {}),
+    ...(typeof input.foreignMaterialPct === 'number'
+      ? { foreignMaterialPct: input.foreignMaterialPct }
+      : {}),
+    ...(typeof input.donRiskPct === 'number'
+      ? { donRiskPct: input.donRiskPct }
+      : {}),
+    ...(typeof input.germinationPct === 'number'
+      ? { germinationPct: input.germinationPct }
+      : {}),
+    ...(typeof input.proteinPct === 'number'
+      ? { proteinPct: input.proteinPct }
+      : {}),
+    ...(typeof input.holdingDays === 'number'
+      ? { holdingDays: input.holdingDays }
+      : {}),
+    ...(input.overheated === undefined ? {} : { overheated: input.overheated }),
+  });
+  const grade = cropDecision?.grade ?? resolvedGrade;
+  const persistedRefusal: SaleRefusal | null =
+    typeof input.refusalReason === 'string' && input.refusalReason.length > 0
+      ? {
+          code: CROP_QUALITY_REFUSED_CODE,
+          reason: input.refusalReason,
+          ...(input.cropId === undefined ? {} : { crop: input.cropId }),
+          ...(input.lotId === undefined ? {} : { lotId: input.lotId }),
+        }
+      : null;
   const marketPrice = isPositive(input.marketPriceCentsPerUnit)
     ? Math.round(input.marketPriceCentsPerUnit)
     : 0;
@@ -353,12 +444,21 @@ export function settledLotPriceCents(
   );
   const saleRefusal =
     input.saleRefusal ??
+    (cropDecision !== null && cropDecision.zeroPayable === true
+      ? saleRefusalFor(cropDecision)
+      : null) ??
+    persistedRefusal ??
     (contractSaleMode(
       input.cropId ?? '',
       input.hasStateSignedBuyer === true,
     ) === 'no_contract'
       ? noContractRefusal(input.cropId ?? '', input.lotId)
       : null);
+  const refusalReason =
+    saleRefusal?.reason ??
+    (cropDecision !== null && cropDecision.zeroPayable === false
+      ? cropDecision.reason
+      : undefined);
   if (saleRefusal !== null && saleRefusal !== undefined) {
     return {
       priceCentsPerUnit: 0,
@@ -367,6 +467,8 @@ export function settledLotPriceCents(
       grade,
       source: 'market-grade',
       refusal: saleRefusal,
+      ...(refusalReason === undefined ? {} : { refusalReason }),
+      disposal: refusedSaleDisposal(saleRefusal),
     };
   }
   // An unsellable/unquoted crop has no payable price. A booked lot value or
@@ -382,6 +484,10 @@ export function settledLotPriceCents(
       grade,
       source: 'market-grade',
       refusal: unsellableCropRefusal(input.cropId ?? '', input.lotId),
+      ...(refusalReason === undefined ? {} : { refusalReason }),
+      disposal: refusedSaleDisposal(
+        unsellableCropRefusal(input.cropId ?? '', input.lotId),
+      ),
     };
   }
   const applyCounterpartyTerms = (price: number): number => {
@@ -469,6 +575,7 @@ export function settledLotPriceCents(
       gradeAdjustedMarketPriceCents,
       grade,
       source: 'lot-value',
+      ...(refusalReason === undefined ? {} : { refusalReason }),
     };
   }
   return {
@@ -477,6 +584,7 @@ export function settledLotPriceCents(
     gradeAdjustedMarketPriceCents,
     grade,
     source: 'market-grade',
+    ...(refusalReason === undefined ? {} : { refusalReason }),
   };
 }
 

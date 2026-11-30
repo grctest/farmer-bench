@@ -289,6 +289,8 @@ export type WorkOrderEffectData =
        * compared against the bound machine/attachment catalog row at dispatch.
        */
       readonly attachmentKind?: string;
+      /** Loader construct sub-task priced against the bound attachment. */
+      readonly subTask?: 'grade' | 'dig' | 'lift' | 'carry';
       readonly trafficOverride?: boolean;
     };
 
@@ -556,6 +558,9 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     ...(input.trafficOverride === true ||
     input.effectData?.trafficOverride === true
       ? { trafficOverride: true as const }
+      : {}),
+    ...(Number.isFinite(input.actualLoadT) && (input.actualLoadT as number) >= 0
+      ? { actualLoadT: Math.min(1_000, input.actualLoadT as number) }
       : {}),
   };
 }

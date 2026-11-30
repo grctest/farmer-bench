@@ -64,6 +64,23 @@ export interface PromptWindow {
   readonly droppedCriticalAlertIds?: readonly string[];
   /** Ids of dropped alerts that carried a containment deadline. */
   readonly droppedDeadlineAlertIds?: readonly string[];
+  /**
+   * Enabling tools for dropped critical/high alerts kept in the truncated
+   * floor payload (12-F1). Counts alone cannot resolve a real warning.
+   */
+  readonly droppedCriticalEnablingTools?: readonly string[];
+  /**
+   * Critical/high alerts removed by a reduced observability level before the
+   * prompt slice was built. Each is recorded with `presentInPrompt: false`,
+   * so an accountability gap is never advertised as a present remedy.
+   */
+  readonly unobservableCriticalAlerts?: readonly {
+    readonly id: string;
+    readonly severity?: string;
+    readonly enablingTool: string | null;
+    readonly deadlineDay: number | null;
+    readonly presentInPrompt: false;
+  }[];
   /** True when the prompt was cut to the usable floor with an explicit marker. */
   readonly truncated?: boolean;
   readonly observability?: ObservabilityLevel;
@@ -189,7 +206,7 @@ const MAX_DROPPED_CRITICAL_ALERT_IDS = 8;
 const MAX_DROPPED_DEADLINE_ALERT_IDS = 8;
 
 const TRUNCATION_MARKER =
-  '[PROMPT TRUNCATED: context window exceeded; critical alerts and nearest deadlines retained below]';
+  '[PROMPT TRUNCATED: context window exceeded; critical alerts, dropped critical causes/ids/deadlines/enabling tools, and nearest deadlines retained below]';
 
 /** Strategy-critical tools that must never fall past the text-prompt cut. */
 const EXPANSION_TOOL_NAMES: readonly string[] = [
@@ -317,6 +334,22 @@ function truncatePromptToFloor(
   observation: Observation,
   dropped: readonly AlertObservation[] = [],
 ): string | null {
+  const droppedCritical = dropped
+    .filter(isCriticalAlert)
+    .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
+    .map((alert) => ({
+      id: alert.id,
+      severity: alert.severity,
+      message: alert.message,
+      ...(alert.enablingTool === undefined
+        ? {}
+        : { enablingTool: alert.enablingTool }),
+      ...(alert.deadlineDay === undefined
+        ? {}
+        : { deadlineDay: alert.deadlineDay }),
+      ...(alert.data === undefined ? {} : { data: alert.data }),
+      ...(alert.requires === undefined ? {} : { requires: alert.requires }),
+    }));
   const droppedWarnings = dropped
     .filter((alert) => !isCriticalAlert(alert))
     .slice(0, 8)
@@ -332,6 +365,16 @@ function truncatePromptToFloor(
         : { deadlineDay: alert.deadlineDay }),
       ...(alert.data === undefined ? {} : { data: alert.data }),
     }));
+  const enablingToolNames = (alerts: readonly AlertObservation[]) =>
+    alerts.flatMap((alert) =>
+      alert.enablingTool === undefined ? [] : [alert.enablingTool],
+    );
+  const criticalEnablingTools = [
+    ...new Set([
+      ...enablingToolNames(observation.alerts.filter(isCriticalAlert)),
+      ...enablingToolNames(dropped.filter(isCriticalAlert)),
+    ]),
+  ].slice(0, MAX_PROMPT_ALERTS);
   const nearestDeadlines = [...dropped]
     .filter((alert) => alert.deadlineDay !== undefined)
     .sort(
@@ -340,7 +383,11 @@ function truncatePromptToFloor(
     .slice(0, 8)
     .map((alert) => ({
       id: alert.id,
+      cause: alert.message,
       deadlineDay: alert.deadlineDay ?? null,
+      ...(alert.enablingTool === undefined
+        ? {}
+        : { enablingTool: alert.enablingTool }),
     }));
   const critical = JSON.stringify({
     truncated: true,
@@ -354,7 +401,17 @@ function truncatePromptToFloor(
         ...(alert.enablingTool === undefined
           ? {}
           : { enablingTool: alert.enablingTool }),
+        ...(alert.deadlineDay === undefined
+          ? {}
+          : { deadlineDay: alert.deadlineDay }),
+        ...(alert.data === undefined ? {} : { data: alert.data }),
       })),
+    // Beyond the floor: retained by id, cause, deadline and enabling tool so
+    // a sub-floor critical warning is still resolvable (12-F1).
+    ...(droppedCritical.length === 0 ? {} : { droppedCritical }),
+    criticalEnablingTools,
+    spillover:
+      'Critical warnings beyond the floor are listed above with ids, cause, deadline and enablingTool; call those tools to page the full records.',
     deadlines: observation.deadlines.slice(0, 8).map((deadline) => ({
       id: deadline.id,
       daysUntil: deadline.daysUntil,
@@ -409,24 +466,41 @@ export function buildDayPrompt(
   const roundsUsed = session.reflectionPhase
     ? session.reflectionRoundsUsed
     : session.roundsUsed;
-  const observation = applyObservability(
-    cachedObservation(session.run.state, {
-      ...(options.transcript === undefined
-        ? {}
-        : { transcript: options.transcript }),
-      navCents: navSnapshot(session.run).navCents,
-      rounds: {
-        used: roundsUsed,
-        left: Math.max(0, maxRounds - roundsUsed),
-        max: maxRounds,
-        phase: clock.phase,
-      },
-    }),
-    {
-      level: observability,
-      seed: session.run.seed,
+  const rawObservation = cachedObservation(session.run.state, {
+    ...(options.transcript === undefined
+      ? {}
+      : { transcript: options.transcript }),
+    navCents: navSnapshot(session.run).navCents,
+    rounds: {
+      used: roundsUsed,
+      left: Math.max(0, maxRounds - roundsUsed),
+      max: maxRounds,
+      phase: clock.phase,
     },
-  );
+  });
+  const observation = applyObservability(rawObservation, {
+    level: observability,
+    seed: session.run.seed,
+  });
+  const visibleAlertIds = new Set(observation.alerts.map((alert) => alert.id));
+  const unobservableCriticalAlerts =
+    observability === 'full'
+      ? []
+      : rawObservation.alerts
+          .filter(
+            (alert) =>
+              isCriticalAlert(alert) && !visibleAlertIds.has(alert.id),
+          )
+          .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
+          .map((alert) => ({
+            id: alert.id,
+            ...(alert.severity === undefined
+              ? {}
+              : { severity: alert.severity }),
+            enablingTool: alert.enablingTool ?? null,
+            deadlineDay: alert.deadlineDay ?? null,
+            presentInPrompt: false as const,
+          }));
   const alertRanking = selectPromptAlerts(observation.alerts);
   const observationForPrompt: Observation = {
     ...observation,
@@ -720,6 +794,15 @@ export function buildDayPrompt(
   }
   const prompt = rendered.prompt;
   const estimatedChars = prompt.length;
+  const droppedCriticalEnablingTools = [
+    ...new Set(
+      droppedAlertSlice.flatMap((alert) =>
+        isCriticalAlert(alert) && alert.enablingTool !== undefined
+          ? [alert.enablingTool]
+          : [],
+      ),
+    ),
+  ].slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS);
   return {
     prompt,
     window: {
@@ -737,6 +820,12 @@ export function buildDayPrompt(
       ...(droppedDeadlineAlertIds.length === 0
         ? {}
         : { droppedDeadlineAlertIds: [...droppedDeadlineAlertIds] }),
+      ...(droppedCriticalEnablingTools.length === 0
+        ? {}
+        : { droppedCriticalEnablingTools }),
+      ...(unobservableCriticalAlerts.length === 0
+        ? {}
+        : { unobservableCriticalAlerts }),
       ...(truncated ? { truncated: true } : {}),
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),

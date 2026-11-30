@@ -105,7 +105,12 @@ export function postharvestProduceGrade(
   // loss: B at 0.10, C at 0.25 (pumpkin A->B 0.10/B->C 0.25), so a bruised lot
   // cannot grade above its handling truth at any outlet.
   const bruise = Math.max(0, Math.min(1, (lot.bruisePct ?? 0) / 100));
-  const eff = Math.max(loss, bruise);
+  const chill = Math.max(
+    0,
+    Math.min(0.3, (lot.storageQuality?.chillingPct ?? 0) / 100),
+  );
+  const eff = Math.max(loss, bruise, chill);
+  if (chill > 0 && eff === chill) return 'chilled';
   if (eff >= 0.25) return 'C';
   if (eff >= 0.1) return 'B';
   return lineGrade;

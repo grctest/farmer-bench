@@ -176,8 +176,24 @@ export function canonicalForageLotId(inventoryLotId: string): string {
 }
 
 /**
- * Returns a notice id that is unique against the supplied notices, suffixing
- * repeated bases so several notices emitted in one tick cannot collide.
+ * Stable-id convention for notices: a notice id is derived only from its event
+ * key, never from the current notice list, tick order or a suffix counter.
+ * Purpose: re-emitting the same event key resolves the same id, so a caller
+ * that dedupes notices by id keeps exactly one and a replay cannot mint a
+ * suffixed twin. Owner: core ids; Sync: the event key is used verbatim.
+ */
+export function stableNoticeId(eventKey: string): string {
+  if (eventKey.length === 0) {
+    throw new RangeError('notice event key must not be empty');
+  }
+  return eventKey;
+}
+
+/**
+ * Allocates a notice id unique against the current list, suffixing on collision.
+ * Purpose: distinct notices in one tick must never share an id. Re-emission of
+ * an identical event key uses `stableNoticeId` at the validity boundary instead.
+ * Owner: core ids; Sync: call sites keep `(base, notices)` semantics.
  */
 export function uniqueNoticeId(
   base: string,

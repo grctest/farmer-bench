@@ -10,6 +10,16 @@
 
 import type { SimClock } from './clock.ts';
 import {
+  ignoredLotOutletArgs,
+  lotGradeHoldQuarantineBlock,
+  refusedLotDisposal,
+  type RefusedLotDisposal,
+} from './food-safety.ts';
+import {
+  fuelLotCollateralValueCents,
+  fuelLotOutletGate,
+} from './fuel-pricing.ts';
+import {
   COLLATERAL_ADVANCE_PCT,
   collateralValueKey,
   recordLoanDefaultConsequences,
@@ -178,6 +188,46 @@ export function recordWarehouseReceipt(
   };
 }
 
+/**
+ * Collateral-outlet decision for one lot. Purpose: a refused lot pledges zero
+ * at the lender through the shared `refusedLotDisposal` fallback, and a
+ * contaminated diesel lot pledges zero through the shared fuel outlet gate;
+ * caller grade/price/buyer keys are ignored and echoed. Owner: lender.
+ * Sync: integer cents, no state mutation — the caller posts the one disposal
+ * cost through `disposeRefusedLot` if it removes the lot.
+ */
+export function collateralOutletLotDecision(
+  lot: FarmState['inventory'][number],
+  state: FarmState,
+  overrides?: Record<string, unknown>,
+): {
+  readonly allowed: boolean;
+  readonly valueCents: number;
+  readonly disposal: RefusedLotDisposal | null;
+  readonly ignoredArgs: readonly string[];
+} {
+  if (lot.productId === 'diesel') {
+    const gate = fuelLotOutletGate(lot, 'collateral', overrides);
+    return {
+      allowed: gate.allowed,
+      valueCents: gate.allowed ? fuelLotCollateralValueCents(lot) : 0,
+      disposal: gate.disposal,
+      ignoredArgs: gate.ignoredArgs,
+    };
+  }
+  const ignoredArgs = ignoredLotOutletArgs(overrides);
+  const disposal = refusedLotDisposal(
+    lotGradeHoldQuarantineBlock(lot, state.clock),
+    ignoredArgs,
+  );
+  return {
+    allowed: disposal === null,
+    valueCents: disposal === null ? Math.max(0, Math.round(lot.valueCents)) : 0,
+    disposal,
+    ignoredArgs,
+  };
+}
+
 /** Builds the state-derived eligible collateral picture for a farm. */
 // @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 export function eligibleCollateralFromState(
@@ -186,7 +236,10 @@ export function eligibleCollateralFromState(
   const applications = state.programsState?.applications ?? [];
   const receiptedGrainCents = state.inventory
     .filter((lot) => hasWarehouseReceipt(applications, lot.id))
-    .reduce((total, lot) => total + Math.max(0, Math.round(lot.valueCents)), 0);
+    .reduce(
+      (total, lot) => total + collateralOutletLotDecision(lot, state).valueCents,
+      0,
+    );
   const prepaidCents = Math.max(
     0,
     accountBalanceCents(state.ledger, 'prepaid_expenses'),
@@ -669,14 +722,21 @@ export function resolveCollateralValueCents(
   const lot = state.inventory.find(
     (candidate) => candidate.id === collateralId,
   );
-  if (
-    lot !== undefined &&
-    !hasWarehouseReceipt(state.programsState?.applications ?? [], lot.id)
-  ) {
+  if (lot === undefined) {
+    const derived =
+      machine?.resaleValueCents ?? structure?.resaleValueCents;
+    return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
+      ? Math.round(derived)
+      : null;
+  }
+  if (!hasWarehouseReceipt(state.programsState?.applications ?? [], lot.id)) {
     return null;
   }
-  const derived =
-    machine?.resaleValueCents ?? structure?.resaleValueCents ?? lot?.valueCents;
+  // Collateral consumes the same zero-value fallback as every other outlet,
+  // and a contaminated diesel lot pledges zero rather than its book value.
+  const decision = collateralOutletLotDecision(lot, state);
+  if (!decision.allowed) return null;
+  const derived = decision.valueCents;
   return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
     ? Math.round(derived)
     : null;

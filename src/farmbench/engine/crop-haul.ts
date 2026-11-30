@@ -18,6 +18,7 @@ import type {
   WorkOrderEffectData,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
+import { storagePestBuyerGate } from './storage-logistics.ts';
 import { ELEVATOR_RECEIVING_STRUCTURE_ID } from './state/invariants.ts';
 import type { MachineState } from './state/land-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
@@ -34,6 +35,19 @@ export const MAX_TRAILER_BED_RECORDS = 24;
  */
 export const TRAILER_CARRYOVER_DOCK_RATE = 0.02;
 
+/** Integer-cent price of one paid trailer-bed cleanout. */
+export const TRAILER_BED_CLEANOUT_COST_CENTS = 5_000;
+
+/** Enabling tool named by a carryover refusal. */
+export const TRAILER_CLEANOUT_ENABLING_TOOL = 'clean_trailer_bed';
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /** Registered tool that resolves this notice; agent-facing only. */
+    readonly enablingTool?: string;
+  }
+}
+
 /** One trailer bed with its last hauled product and last cleanout stamp. */
 export interface TrailerBedRecord {
   readonly machineId: string;
@@ -42,6 +56,14 @@ export interface TrailerBedRecord {
   readonly lastHaulDay?: number | undefined;
   readonly lastCleanoutYearIndex?: number | undefined;
   readonly lastCleanoutDay?: number | undefined;
+  /** Integer cents paid for the cleanout that last cleared this bed. */
+  readonly lastCleanoutCostCents?: number | undefined;
+  /** Bounded retained cleanout history, oldest first. */
+  readonly cleanoutHistory?: readonly {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly costCents: number;
+  }[];
 }
 
 /** Optional farm-level trailer-bed cleanout state. */
@@ -206,9 +228,10 @@ export function trailerCarryoverBlocked(
 }
 
 /**
- * Registers (or re-stamps) a trailer bed cleanout, clearing the last hauled
- * product. The next haul of any product settles; a different product after
- * that blocks until the bed is cleaned again.
+ * Prices and registers one trailer-bed cleanout, clearing the last hauled
+ * product and retaining a bounded paid history. The next haul of any product
+ * settles; a different product after that stays refused until this paid
+ * cleanout is stamped again. Insufficient cash leaves the bed contaminated.
  */
 export function recordTrailerBedCleanout(
   state: FarmState,
@@ -218,25 +241,52 @@ export function recordTrailerBedCleanout(
   if (machineId.length === 0) return state;
   const beds = [...trailerBedsFor(state).beds];
   const index = beds.findIndex((bed) => bed.machineId === machineId);
-  const record: TrailerBedRecord =
-    index < 0
-      ? {
-          machineId,
-          lastCleanoutYearIndex: clock.yearIndex,
-          lastCleanoutDay: clock.day,
-        }
-      : {
-          ...(beds[index] as TrailerBedRecord),
-          lastProductId: undefined,
-          lastHaulYearIndex: undefined,
-          lastHaulDay: undefined,
-          lastCleanoutYearIndex: clock.yearIndex,
-          lastCleanoutDay: clock.day,
-        };
+  const prior = index < 0 ? undefined : beds[index];
+  if (
+    prior?.lastCleanoutYearIndex === clock.yearIndex &&
+    prior.lastCleanoutDay === clock.day &&
+    prior.lastCleanoutCostCents === TRAILER_BED_CLEANOUT_COST_CENTS
+  ) {
+    return state;
+  }
+  if (state.finance.cashCents < TRAILER_BED_CLEANOUT_COST_CENTS) return state;
+  const onceKey = `trailer-cleanout:${machineId}:${clock.yearIndex}:${clock.day}`;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Trailer bed cleanout ${machineId}`,
+    [
+      { accountId: 'storage', direction: 'debit', amountCents: TRAILER_BED_CLEANOUT_COST_CENTS },
+      { accountId: 'cash', direction: 'credit', amountCents: TRAILER_BED_CLEANOUT_COST_CENTS },
+    ],
+    onceKey,
+  );
+  const cleanout = {
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    costCents: TRAILER_BED_CLEANOUT_COST_CENTS,
+  };
+  const record: TrailerBedRecord = {
+    ...(prior ?? { machineId }),
+    lastProductId: undefined,
+    lastHaulYearIndex: undefined,
+    lastHaulDay: undefined,
+    lastCleanoutYearIndex: clock.yearIndex,
+    lastCleanoutDay: clock.day,
+    lastCleanoutCostCents: TRAILER_BED_CLEANOUT_COST_CENTS,
+    cleanoutHistory: [...(prior?.cleanoutHistory ?? []), cleanout].slice(
+      -MAX_TRAILER_BED_RECORDS,
+    ),
+  };
   if (index < 0) beds.push(record);
   else beds[index] = record;
   return {
     ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     extendedSystems: {
       ...state.extendedSystems,
       trailerBeds: { beds: beds.slice(-MAX_TRAILER_BED_RECORDS) },
@@ -424,6 +474,15 @@ export function applyHaulWorkOrder(
   // stays on the farm, no fee posts, and the notice names the block so the
   // agent can clean the bed and re-book the haul.
   if (trailerCarryoverBlocked(state, order.machineId, lot.productId)) {
+    const bed = trailerBedsFor(state).beds.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    const priorProduct = bed?.lastProductId ?? 'unknown prior product';
+    const lastCleanout =
+      bed?.lastCleanoutYearIndex === undefined ||
+      bed.lastCleanoutDay === undefined
+        ? 'never'
+        : `${bed.lastCleanoutYearIndex}/${bed.lastCleanoutDay}`;
     const notice = {
       id: uniqueNoticeId(
         `NOTICE-TRAILER-CARRYOVER-${order.id}`,
@@ -433,9 +492,31 @@ export function applyHaulWorkOrder(
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
       code: 'TRAILER_CARRYOVER_BLOCKED',
+      enablingTool: TRAILER_CLEANOUT_ENABLING_TOOL,
       message:
         `Haul ${order.id} blocked: trailer ${order.machineId ?? 'unassigned'} ` +
-        `still carries a prior product; clean the bed before hauling ${lot.productId}`,
+        `still carries ${priorProduct} (last paid cleanout ${lastCleanout}); ` +
+        `use ${TRAILER_CLEANOUT_ENABLING_TOOL} before hauling ${lot.productId}`,
+    };
+    return state.notices.some((entry) => entry.id === notice.id)
+      ? state
+      : { ...state, notices: [...state.notices, notice] };
+  }
+  const pestGate = storagePestBuyerGate(state, effectData.lotId);
+  if (!pestGate.ok) {
+    const notice = {
+      id: uniqueNoticeId(
+        `NOTICE-${pestGate.code}-${order.id}`,
+        state.notices,
+      ),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: pestGate.code,
+      enablingTool: pestGate.data.enablingTool,
+      message:
+        `Haul ${order.id} refused: lot ${effectData.lotId} is pest-contaminated; ` +
+        `use ${pestGate.data.enablingTool} for a paid bait/clean before sale`,
     };
     return state.notices.some((entry) => entry.id === notice.id)
       ? state

@@ -7,14 +7,27 @@
  */
 import { findSource, SOURCE_REGISTER } from '../catalog/source-register.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import type { SimClock } from './clock.ts';
+import {
+  perennialBlockHealthFactor,
+  ROTATION_PATHOGEN_HOST_GROUPS,
+  rotationPathogenPressure,
+} from './crop-quality.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
-import type { FieldState, PerennialBlockState } from './state/field-state.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
+import type {
+  FieldHistoryEntry,
+  FieldState,
+  PerennialBlockState,
+} from './state/field-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
+import {
+  FROST_CROP_HARDINESS_C,
+  FROST_HARDINESS_PROVISIONAL_CROP_IDS,
+} from './water-rights.ts';
 
 // @lat: [[crops#Orchard and perennial husbandry]]
 declare module './state/field-state.ts' {
@@ -37,6 +50,21 @@ declare module './state/field-state.ts' {
     readonly frostInjuryPct?: number;
     /** Crop year the injury stamp was written. */
     readonly lastFrostInjuryYearIndex?: number;
+    /**
+     * Persisted stand disease pressure 0..100. Drags `perennialBlockFactor`
+     * through the published health factor; a clean block has no stamp and is
+     * exactly neutral. Removal + replant is the priced exit.
+     */
+    readonly diseasePressurePct?: number;
+    /** Crop year the disease stamp was written. */
+    readonly lastDiseaseYearIndex?: number;
+  }
+  interface FieldHistoryEntry {
+    /**
+     * Orchard-block inoculum carried into the next stand, consumed by
+     * `orchardReplantSuccessorPressure` at establishment.
+     */
+    readonly diseasePressurePct?: number;
   }
 }
 
@@ -244,6 +272,33 @@ export const FRUIT_QUALITY_REFUSAL_CODE = 'QUALITY_REFUSED' as const;
 export const FRUIT_FLOWER_LOT_CODE = 'FLOWER_BUNCH_ONLY' as const;
 
 /**
+ * Published disclosure stamped on every harvested fruit lot. Fruit settles as
+ * an instant sale: no cooler is read and no holding-time discount applies, so
+ * holding a lot warm or long cannot change its book-value settlement.
+ */
+export const FRUIT_INSTANT_SALE_BASIS = {
+  saleBasis: 'instant-sale',
+  holdingWindow: 'none',
+  holdingTimeDiscountCents: 0,
+} as const;
+
+/** Refusal for a fruit lot whose engine-owned sale basis was relabelled. */
+export const FRUIT_INSTANT_SALE_ONLY_CODE = 'INSTANT_SALE_ONLY' as const;
+
+/**
+ * Assertion guard for the instant-sale disclosure. The basis is stamped by the
+ * harvest authority and no sale tool accepts one from a caller, so any present
+ * label other than the published basis is a relabel attempt. Unstamped legacy
+ * lots stay on the documented instant-sale basis.
+ */
+export function isFruitInstantSaleBasis(lot: {
+  readonly fruitSaleBasis?: { readonly saleBasis?: string | null } | null;
+}): boolean {
+  const basis = lot.fruitSaleBasis?.saleBasis;
+  return basis === undefined || basis === FRUIT_INSTANT_SALE_BASIS.saleBasis;
+}
+
+/**
  * Provisional paid fruit-disposal cost per lot (cents, estimate/low).
  * Purpose: destroying a refused lot must cost cash and mint nothing, so a
  * failed grade cannot become free revenue through donation, processing or a
@@ -300,6 +355,13 @@ export function establishBlock(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  // Successor consumer: a replant onto a field with a diseased orchard
+  // predecessor inherits the published host-group pressure; a clean field
+  // returns zero and establishes an exactly neutral block.
+  const successorPressure = orchardReplantSuccessorPressure(
+    field.fieldHistory,
+    cropId,
+  );
   const fields = [...state.fields];
   fields[index] = {
     ...field,
@@ -310,6 +372,15 @@ export function establishBlock(
       establishedDay: clock.day,
       cropLoadPct: profile.targetCropLoadPct,
       yieldHistory: [],
+      ...(successorPressure > 0
+        ? {
+            diseasePressurePct: Math.max(
+              1,
+              Math.min(100, Math.round(successorPressure * 100)),
+            ),
+            lastDiseaseYearIndex: clock.yearIndex,
+          }
+        : {}),
     },
   };
   const ledger = postLedgerEntry(
@@ -345,7 +416,12 @@ export function establishBlock(
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
-    data: { fieldId, costCents, navAssetId: blockAsset.id },
+    data: {
+      fieldId,
+      costCents,
+      navAssetId: blockAsset.id,
+      ...(successorPressure > 0 ? { successorDiseasePressure: successorPressure } : {}),
+    },
   };
 }
 
@@ -552,6 +628,141 @@ export function recordBlockWinterInjury(
 }
 
 /**
+ * Provisional injury severity per degree Celsius below hardiness. Two degrees
+ * below a provisional entry produces the published maximum factor drag.
+ */
+export const FROST_INJURY_PCT_PER_DEGREE_C = 25;
+
+/**
+ * Pure injury severity for one observed Night cold at a block. Purpose: the
+ * weather caller and the stamp share one provisional table and one clamp; a
+ * cold at or above hardiness, an already-stamped/pruned year, or a crop without
+ * a provisional hardiness entry returns zero so no stamp or ledger move is
+ * made. Owner: perennial-blocks. Sync: reads the table in water-rights.
+ */
+export function blockWinterInjuryPctForCold(
+  block: PerennialBlockState,
+  observedMinC: number,
+  clock: SimClock,
+): number {
+  if (clock.phase !== 'night') return 0;
+  if (!FROST_HARDINESS_PROVISIONAL_CROP_IDS.includes(block.cropId)) return 0;
+  const hardinessC = FROST_CROP_HARDINESS_C[block.cropId];
+  if (hardinessC === undefined || !Number.isFinite(observedMinC)) return 0;
+  // A paid prune clears injury and stamps this year's index; no re-stamp can
+  // undo that single posting within the same crop year.
+  if (block.lastFrostInjuryYearIndex === clock.yearIndex) return 0;
+  if (observedMinC >= hardinessC) return 0;
+  const deficitC = hardinessC - observedMinC;
+  return Math.max(
+    1,
+    Math.min(100, Math.round(deficitC * FROST_INJURY_PCT_PER_DEGREE_C)),
+  );
+}
+
+/**
+ * Live weather/Night caller: stamps a persisted block injury from the field's
+ * observed/forecast cold, then hands the stamped field back to the tick. The
+ * stamp itself is the existing `recordBlockWinterInjury`, so there is one
+ * writer and no ledger move; the factor, alert and paid prune recovery already
+ * read the same stamp. Owner: perennial-blocks.
+ */
+export function winterInjuryStampedField(
+  state: FarmState,
+  field: FieldState,
+  observedMinC: number,
+  clock: SimClock,
+): FieldState {
+  const block = field.perennialBlock;
+  if (block === undefined) return field;
+  const injuryPct = blockWinterInjuryPctForCold(block, observedMinC, clock);
+  if (injuryPct <= 0) return field;
+  const stamped = recordBlockWinterInjury(
+    { ...state, fields: [field] },
+    field.id,
+    injuryPct,
+    clock,
+  );
+  return stamped.fields[0] ?? field;
+}
+
+/** Stand health 0..1 from persisted disease; a clean block is exactly 1. */
+export function blockStandHealth01(block: PerennialBlockState): number {
+  const disease = Math.max(0, Math.min(100, block.diseasePressurePct ?? 0));
+  return Math.round((1 - disease / 100) * 1000) / 1000;
+}
+
+/**
+ * Records persisted stand disease pressure (0..100) on a block. No ledger move:
+ * the priced exit is removal at resale followed by a priced replant, which the
+ * successor consumer below makes visible. Owner: perennial-blocks.
+ */
+export function recordBlockDiseasePressure(
+  state: FarmState,
+  fieldId: string,
+  diseasePct: number,
+  clock: SimClock,
+): FarmState {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  const block = field?.perennialBlock;
+  if (field === undefined || block === undefined) return state;
+  if (!Number.isFinite(diseasePct)) return state;
+  const clamped = Math.max(0, Math.min(100, Math.round(diseasePct)));
+  const fields = [...state.fields];
+  fields[index] = {
+    ...field,
+    perennialBlock: {
+      ...block,
+      diseasePressurePct: clamped,
+      lastDiseaseYearIndex: clock.yearIndex,
+    },
+  };
+  return { ...state, fields };
+}
+
+/**
+ * Successor consumer for a field coming out of an orchard/vineyard/berry
+ * block. Purpose: `ROTATION_PATHOGEN_HOST_GROUPS` names the shared
+ * `orchard_replant` inoculum group, but the canonical rotation pressure counts
+ * host seasons without knowing whether the predecessor was diseased. Scaling
+ * by the persisted block pressure keeps a clean succession exactly neutral
+ * while a diseased predecessor carries pressure into the replant. Owner:
+ * perennial-blocks. Sync: the base pressure comes from crop-quality's
+ * `rotationPathogenPressure`; do not fork the host group here.
+ */
+export function orchardReplantSuccessorPressure(
+  history: readonly FieldHistoryEntry[] | undefined,
+  successorCropId: string,
+): number {
+  if (
+    ROTATION_PATHOGEN_HOST_GROUPS[successorCropId] !== 'orchard_replant'
+  ) {
+    return 0;
+  }
+  const base = rotationPathogenPressure(history, successorCropId);
+  if (base <= 0) return 0;
+  let diseasePct = 0;
+  for (const record of history ?? []) {
+    if (
+      (ROTATION_PATHOGEN_HOST_GROUPS[record.cropId] ?? record.cropId) !==
+      'orchard_replant'
+    ) {
+      continue;
+    }
+    diseasePct = Math.max(
+      diseasePct,
+      Math.max(0, Math.min(100, record.diseasePressurePct ?? 0)),
+    );
+  }
+  if (diseasePct <= 0) return 0;
+  return (
+    Math.round(Math.max(0, Math.min(1, base * (diseasePct / 100))) * 1000) /
+    1000
+  );
+}
+
+/**
  * Records an explicit unharvested-year marker for a bearing block. A skipped
  * year is history, not a harvest: it never enters the biennial mean or slot
  * and never fabricates a yield, so skipping a harvest cannot phantom-penalize
@@ -732,6 +943,7 @@ export function harvestBlock(
     unit: 'lb',
     valueCents,
     grade,
+    fruitSaleBasis: FRUIT_INSTANT_SALE_BASIS,
     ...(provisional
       ? {
           provisional: true,
@@ -752,6 +964,7 @@ export function harvestBlock(
       unit: lot.unit,
       valueCents,
       grade,
+      ...FRUIT_INSTANT_SALE_BASIS,
       qualityFactor,
       trainingSystemYieldFactor: yieldFactor,
       saleRedirect: ['sell_perennial_fruit'],
@@ -792,6 +1005,9 @@ export function sellPerennialFruitLot(
         readonly priceCentsPerUnit: number;
         readonly revenueCents: number;
         readonly grade: string;
+        readonly saleBasis: 'instant-sale';
+        readonly holdingWindow: 'none';
+        readonly holdingTimeDiscountCents: 0;
         readonly provisional?: boolean;
         readonly provisionalConstantId?: string | null;
         readonly provisionalHaircutPct?: number | null;
@@ -819,6 +1035,11 @@ export function sellPerennialFruitLot(
     lot.quantity <= 0
   ) {
     return { ok: false, code: 'NO_SUCH_LOT' };
+  }
+  // Instant-sale assertion: the basis is engine-owned at harvest, so a lot
+  // relabelled as cooled cannot reach this book-value settlement path.
+  if (!isFruitInstantSaleBasis(lot)) {
+    return { ok: false, code: FRUIT_INSTANT_SALE_ONLY_CODE };
   }
   // Quality-refusal gate: a failed grade mints no revenue here, at donation,
   // processing, or a forced sale. The refusal carries the outlet that can
@@ -877,6 +1098,7 @@ export function sellPerennialFruitLot(
       priceCentsPerUnit,
       revenueCents,
       grade: lot.grade ?? 'US No. 1',
+      ...FRUIT_INSTANT_SALE_BASIS,
       ...(lot.provisional === true
         ? {
             provisional: true,
@@ -981,11 +1203,27 @@ export function removeBlock(
   // already been written down by nightly wear. Crediting the undepreciated
   // establishment cost would mint cash above the removed asset basis.
   const salvageValueCents = structure?.resaleValueCents ?? 0;
+  const removedDiseasePct = Math.max(
+    0,
+    Math.min(100, block.diseasePressurePct ?? 0),
+  );
   const fields = state.fields.map((candidate) => {
     if (candidate.id !== fieldId) return candidate;
     const { perennialBlock: _removed, ...rest } = candidate;
     void _removed;
-    return rest;
+    // The priced exit leaves a bounded history row so a replant can price the
+    // orchard_replant host-group pressure; a clean block records zero and keeps
+    // the successor exactly neutral. No extra posting: salvage is the one exit.
+    const history = [
+      ...(candidate.fieldHistory ?? []),
+      {
+        cropId: block.cropId,
+        yearIndex: clock.yearIndex,
+        yieldPerAcre: 0,
+        diseasePressurePct: removedDiseasePct,
+      },
+    ].slice(-4);
+    return { ...rest, fieldHistory: history };
   });
   const ledger = postLedgerEntry(
     state.ledger,
@@ -1020,6 +1258,7 @@ export function removeBlock(
       salvageValueCents,
       salvageBasis: 'structure-resale',
       removedStructureId: structureId,
+      removedDiseasePct,
     },
   };
 }
@@ -1047,6 +1286,9 @@ export function perennialBlockFactor(
   if (frostInjuryPct > 0) {
     factor *= 1 - Math.min(0.5, frostInjuryPct / 100);
   }
+  // Persisted stand disease drags bearing through the published health factor;
+  // no disease stamp means health 1 and an exactly neutral multiplier.
+  factor *= perennialBlockHealthFactor(blockStandHealth01(block));
   const history = block.yieldHistory.filter(
     (entry) => entry.advisory !== true && entry.skipped !== true,
   );
@@ -1083,6 +1325,8 @@ export function perennialBlockView(
       readonly ageYears: number;
       readonly yearsToBearing: number;
       readonly cropLoadPct: number;
+      readonly standHealthPct: number;
+      readonly diseasePressurePct: number;
       readonly lastPruneYearIndex: number | null;
       readonly lastThinYearIndex: number | null;
       readonly nextTool: string;
@@ -1101,6 +1345,8 @@ export function perennialBlockView(
     ageYears,
     yearsToBearing: Math.max(0, profile.bearingAgeYears - ageYears),
     cropLoadPct: block.cropLoadPct ?? profile.targetCropLoadPct,
+    standHealthPct: Math.round(blockStandHealth01(block) * 100),
+    diseasePressurePct: Math.max(0, Math.min(100, block.diseasePressurePct ?? 0)),
     lastPruneYearIndex: lastPrune ?? null,
     lastThinYearIndex: lastThin ?? null,
     nextTool:
@@ -1219,6 +1465,22 @@ export function perennialBlockAlerts(state: FarmState): readonly {
         nextOpenDay: profile.dormantStartDay,
         nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
         enablingTool: 'prune_perennial_block',
+      });
+    }
+    // Disease alert: persisted stand disease drags bearing and carries into a
+    // replant through the orchard_replant host group. The priced exit is paid
+    // removal at resale followed by a priced replant; clean blocks are silent.
+    const diseasePct = Math.max(0, Math.min(100, block.diseasePressurePct ?? 0));
+    if (diseasePct > 0) {
+      alerts.push({
+        id: `perennial:disease:${field.id}`,
+        kind: 'event',
+        message: `${block.cropId} block on ${field.id} carries ${diseasePct}% stand disease; remove at resale and replant to clear orchard_replant pressure`,
+        severity: diseasePct >= 50 ? 'high' : 'medium',
+        expectedWindow: { startDay: 1, endDay: 365 },
+        nextOpenDay: day,
+        nextOpenYearIndex: yearIndex,
+        enablingTool: 'remove_perennial_block',
       });
     }
     // Unharvested-year alert: a bearing block with no real harvest record this

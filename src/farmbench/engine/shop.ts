@@ -4,6 +4,7 @@
  */
 // @lat: [[machinery-labor#Shop, parts and preventive maintenance]]
 import type { SimClock } from './clock.ts';
+import { BASE_POOL_CREW_DAYS } from './contractor-capacity.ts';
 import { addInfoDays } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
@@ -16,6 +17,7 @@ import {
   repairMachine,
   repairQuoteCents,
 } from './machinery.ts';
+import { customHireWindowAvailable } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published common parts with provisional cost and lead-time bands. */
@@ -79,7 +81,11 @@ export type ShopResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        readonly replacementCover?: ReplacementCoverQuote;
+      };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
 
@@ -373,7 +379,28 @@ export function openRepairJob(
       }),
       machinery: { ...paid.machinery, machines },
     },
-    data: { id: record.id, costCents: quoteCents },
+    data: {
+      id: record.id,
+      costCents: quoteCents,
+      replacementCover: quoteRepairReplacementCover({
+        downtimeDays: days,
+        acres: state.workOrders
+          .filter(
+            (order) =>
+              order.machineId === machineId &&
+              (order.status === 'active' || order.status === 'reserved'),
+          )
+          .reduce(
+            (sum, order) =>
+              sum +
+              (Number.isFinite(order.acres) ? Math.max(0, order.acres) : 0),
+            0,
+          ),
+        poolCrewDays: replacementPoolCrewDays(state),
+        bookedCrewDays: 0,
+        clock,
+      }),
+    },
   };
 }
 
@@ -426,12 +453,14 @@ export function shopAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly replacementCover?: ReplacementCoverQuote;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    replacementCover?: ReplacementCoverQuote;
   }[] = [];
   for (const item of maintenanceDue(state).filter((entry) => entry.overdue)) {
     alerts.push({
@@ -467,6 +496,42 @@ export function shopAlerts(state: FarmState): readonly {
         });
       }
     }
+  }
+  for (const machine of state.machinery.machines) {
+    if (machine.outOfService !== true) continue;
+    const downtimeDays =
+      Number.isSafeInteger(machine.repairTimeDays) &&
+      (machine.repairTimeDays as number) > 0
+        ? Math.min(CUSTOM_HIRE_REPLACEMENT_MAX_DAYS, machine.repairTimeDays as number)
+        : 1;
+    const acres = state.workOrders
+      .filter(
+        (order) =>
+          order.machineId === machine.machineId &&
+          (order.status === 'active' || order.status === 'reserved'),
+      )
+      .reduce(
+        (sum, order) =>
+          sum + (Number.isFinite(order.acres) ? Math.max(0, order.acres) : 0),
+        0,
+      );
+    const replacementCover = quoteRepairReplacementCover({
+      downtimeDays,
+      acres,
+      poolCrewDays: replacementPoolCrewDays(state),
+      bookedCrewDays: 0,
+      clock: state.clock,
+    });
+    alerts.push({
+      id: `shop:replacement:${machine.machineId}`,
+      kind: 'event',
+      message:
+        `Replacement cover for ${machine.machineId}: ${replacementCover.feeCents}c ` +
+        `for a ${replacementCover.coverDays}-day window until day ${replacementCover.readyDay} ` +
+        `(ready year ${replacementCover.readyYearIndex}); ${replacementCover.reason}`,
+      severity: 'low',
+      replacementCover,
+    });
   }
   return alerts;
 }
@@ -553,6 +618,53 @@ export function quoteCustomHireReplacement(input: {
       ? 'replacement cover quoted at real cost; completes the window recorded-only'
       : 'no contractor crew-days free for the repair window',
   };
+}
+
+/** Replacement-cover quote with its capacity window and enabling tool. */
+export interface ReplacementCoverQuote extends CustomHireReplacementQuote {
+  readonly windowAvailable: boolean;
+  readonly freeCrewDays: number;
+  readonly enablingTool: 'manage_shop';
+}
+
+/**
+ * Combines the priced replacement quote with the physical window check so a
+ * repair decision sees the cost and the real cover window together. Pure.
+ */
+export function quoteRepairReplacementCover(input: {
+  readonly downtimeDays: number;
+  readonly acres: number;
+  readonly poolCrewDays: number;
+  readonly bookedCrewDays: number;
+  readonly requestedCrewDays?: number;
+  readonly clock: SimClock;
+}): ReplacementCoverQuote {
+  const window = customHireWindowAvailable({
+    poolCrewDays: input.poolCrewDays,
+    bookedCrewDays: input.bookedCrewDays,
+    ...(input.requestedCrewDays === undefined
+      ? {}
+      : { requestedCrewDays: input.requestedCrewDays }),
+  });
+  const quote = quoteCustomHireReplacement(input);
+  return {
+    ...quote,
+    windowAvailable: window.available,
+    freeCrewDays: window.freeCrewDays,
+    enablingTool: 'manage_shop',
+  };
+}
+
+/** Crew-day pool signal from the farm's published regional capacity reading. */
+export function replacementPoolCrewDays(state: FarmState): number {
+  const pct =
+    Number.isFinite(state.contractorCapacityPct) &&
+    (state.contractorCapacityPct as number) >= 0
+      ? Math.min(100, state.contractorCapacityPct as number)
+      : 100;
+  return Math.round(
+    BASE_POOL_CREW_DAYS.combine_harvest * Math.max(0, pct) / 100,
+  );
 }
 
 /**

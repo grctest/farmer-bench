@@ -84,6 +84,19 @@ export interface InventoryLotState {
   readonly grainHumidityPct?: number;
   grade?: string | null;
   /**
+   * Disclosure-only settlement basis for perennial fruit lots. Fruit settles
+   * as an engine-owned instant sale at recorded book value: no cooler is read
+   * and no holding-time discount applies. Written at harvest and read at sale;
+   * no sale caller supplies it, so a lot cannot be relabelled as cooled.
+   * Owner: perennial-blocks; Sync: the three literals are fixed published
+   * disclosures, never caller inputs or a price mark.
+   */
+  readonly fruitSaleBasis?: {
+    readonly saleBasis: 'instant-sale';
+    readonly holdingWindow: 'none';
+    readonly holdingTimeDiscountCents: 0;
+  };
+  /**
    * State-derived Fusarium/DON risk captured at harvest. Purpose: a high-pressure,
    * unsprayed head-blight window must reject malting grade and premium at every
    * later sale, even if paperwork still says in-spec. Owner: harvest grading;
@@ -114,6 +127,13 @@ export interface InventoryLotState {
    * published forage price band and read by storage/spoilage settlement.
    */
   readonly foragePriceFactor?: number;
+  /**
+   * Persisted pond identity for a harvested fish lot. Purpose: the fish grade
+   * gate resolves the lot back to its pond without trusting a caller id.
+   * Owner: animal enterprises; Sync: written once at harvest, absent on legacy
+   * fish lots which stay gated by their stamped lot grade.
+   */
+  readonly sourcePondId?: string;
   /** Foundation seam (06): explicit degrade ladder for settlement. */
   readonly qualityGrade?: QualityGrade;
   harvestReport?: import('../harvest.ts').CropHarvestReport;

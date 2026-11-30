@@ -706,7 +706,11 @@ export function frostHarvestGateForField(
   forecastMinC?: number,
   override?: boolean,
 ): FrostHarvestGate {
-  const cropId = field.cropStand?.cropId;
+  // A dedicated perennial block has no annual cropStand, but its crop id is
+  // still a hardiness-table entry (apple/grape/peach/cherry/strawberry). Read
+  // the same frost verdict for blocks so a pure block field is gated exactly
+  // like an annual stand of the same crop.
+  const cropId = field.cropStand?.cropId ?? field.perennialBlock?.cropId;
   if (cropId === undefined) {
     return {
       gated: false,

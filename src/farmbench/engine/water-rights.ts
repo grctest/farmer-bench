@@ -3,12 +3,19 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
+import {
+  ignoredLotOutletArgs,
+  refusedLotDisposal,
+  sharedOutletLotBlock,
+  type SharedConsumptionOutlet,
+} from './food-safety.ts';
 import { postLedgerEntry } from './ledger.ts';
 import { failWorkOrder, type WorkOrderState } from './scheduler/work-orders.ts';
 import type { FieldState as FieldStateDecl } from './state/field-state.ts';
 import type {
   FarmState,
   FieldState,
+  InventoryLotState,
   IrrigationEventState,
   NoticeState,
   WaterAllocationState,
@@ -29,6 +36,12 @@ declare module './state/field-state.ts' {
      * bill, so `repair_burst_pipe` only clears the stamp and never charges twice.
      */
     readonly burstCostPosted?: boolean;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    readonly ignoredArgs?: readonly string[];
   }
 }
 
@@ -300,6 +313,137 @@ export function droughtSeverityForState(state: FarmState): number {
       state.clock.ticks < event.expiresAtTick,
   );
   return active === undefined ? 1 : clamp(eventSeverityMagnitude(active), 0, 1);
+}
+
+/**
+ * Caller keys that cannot relabel drought, contamination, grade or price truth
+ * at any crop/water-dependent outlet. Purpose: one published override surface
+ * so a forged grade, moisture reading, buyer or price is refused and echoed,
+ * never settled. Owner: engine/water-rights.
+ */
+export const WATER_OUTLET_OVERRIDE_KEYS: readonly string[] = [
+  'assertedGrade',
+  'asserted_grade',
+  'grade',
+  'gradeOverride',
+  'moisturePct',
+  'moistureReadingMm',
+  'droughtSeverity',
+  'price',
+  'priceCents',
+  'assertedPrice',
+  'buyer',
+  'buyerId',
+];
+
+/** Echoes caller override keys an outlet refuses to honour. */
+export function ignoredWaterOutletArgs(
+  args: Record<string, unknown> | undefined,
+): readonly string[] {
+  if (args === undefined) return [];
+  return Array.from(
+    new Set([
+      ...ignoredLotOutletArgs(args),
+      ...WATER_OUTLET_OVERRIDE_KEYS.filter((key) => args[key] !== undefined),
+    ]),
+  );
+}
+
+/**
+ * Grade ceiling for a drought-stressed lot from persisted severity only.
+ * Purpose: every alternate outlet reads the same clamp as settlement; a caller
+ * cannot raise the grade by naming a different buyer or passing a grade key.
+ * Owner: engine/water-rights. Sync: severity clamps to 0..1, returned grade is
+ * a published unsound/sample label only.
+ */
+export function droughtLotGradeCeiling(
+  severity: number,
+  grade?: string,
+): string {
+  const bounded = Number.isFinite(severity) ? clamp(severity, 0, 1) : 0;
+  if (bounded >= 1) return 'condemned';
+  if (bounded >= 0.6) return 'sample';
+  return typeof grade === 'string' && grade.length > 0 ? grade : 'US No. 1';
+}
+
+/** Structured input to the shared drought/contamination outlet gate. */
+export interface DroughtOutletLotInput {
+  readonly lot: InventoryLotState;
+  readonly clock: SimClock;
+  readonly state: FarmState;
+  readonly outlet: SharedConsumptionOutlet;
+  readonly overrides?: Record<string, unknown>;
+  readonly seed?: string;
+}
+
+/** Result of the shared drought/contamination outlet gate. */
+export interface DroughtOutletLotBlock {
+  readonly allowed: boolean;
+  readonly code: 'OK' | 'LOT_BLOCKED';
+  readonly outlet: SharedConsumptionOutlet;
+  readonly grade: string;
+  readonly severity: number;
+  readonly dockFactor: number;
+  readonly payableMultiplier: number;
+  readonly disposalCostCents: number;
+  readonly enablingTool: string;
+  readonly ignoredArgs: readonly string[];
+}
+
+/**
+ * One gate for drought-damaged or contaminated lots at donation, feed
+ * diversion, custom irrigation work, insurance, salvage and collateral.
+ * Purpose: the severity comes from `droughtSeverityForState`, the lot's
+ * persisted grade/hold/quarantine from `sharedOutletLotBlock`, and caller
+ * override keys are ignored and echoed. A refused lot pays zero and is
+ * disposed of at the posted integer-cent cost; sound lots keep a bounded
+ * drought dock. Owner: engine/water-rights. Sync: no caller-supplied grade,
+ * moisture, buyer or price is ever applied.
+ */
+export function droughtOutletLotBlock(
+  input: DroughtOutletLotInput,
+): DroughtOutletLotBlock {
+  const severity = clamp(droughtSeverityForState(input.state), 0, 1);
+  const ignoredArgs = ignoredWaterOutletArgs(input.overrides);
+  const grade = droughtLotGradeCeiling(
+    severity,
+    input.lot.grade ?? undefined,
+  );
+  const gated = sharedOutletLotBlock(
+    { ...input.lot, grade },
+    input.clock,
+    input.outlet,
+    { ...(input.seed === undefined ? {} : { seed: input.seed }) },
+  );
+  if (gated !== null) {
+    const disposal = refusedLotDisposal(gated, ignoredArgs);
+    return {
+      allowed: false,
+      code: 'LOT_BLOCKED',
+      outlet: input.outlet,
+      grade,
+      severity,
+      dockFactor: 0,
+      payableMultiplier: 0,
+      disposalCostCents: disposal?.disposalCostCents ?? 0,
+      enablingTool: disposal?.enablingTool ?? 'get_inventory',
+      ignoredArgs,
+    };
+  }
+  const dockFactor =
+    1 - clamp(severity * 0.5, 0, 0.5);
+  return {
+    allowed: true,
+    code: 'OK',
+    outlet: input.outlet,
+    grade,
+    severity,
+    dockFactor,
+    payableMultiplier: dockFactor,
+    disposalCostCents: 0,
+    enablingTool: 'get_inventory',
+    ignoredArgs,
+  };
 }
 
 /** Litres already pumped on a field for the current day. */
@@ -1237,6 +1381,46 @@ export function resolveWaterCallerInput(input: {
   }
 }
 
+/** Caller keys that assert irrigation truth, mapped to their resolver name. */
+export const WATER_CALLER_INPUT_ALIASES: Readonly<
+  Record<string, WaterCallerInputName>
+> = {
+  moisture_reading_mm: 'moisture_reading_mm',
+  moistureMm: 'moisture_reading_mm',
+  asserted_grade: 'asserted_grade',
+  grade: 'asserted_grade',
+  asserted_price: 'asserted_price',
+  price: 'asserted_price',
+  water_right_permit: 'water_right_permit',
+  permitId: 'water_right_permit',
+  vri_zone_factor: 'vri_zone_factor',
+  zoneFactor: 'vri_zone_factor',
+  applied_depth_mm: 'applied_depth_mm',
+};
+
+/**
+ * Resolves every caller-supplied irrigation key through the shared resolver.
+ * Purpose: the override-resistance proof reaches the live settlement — forged
+ * keys are echoed in `ignoredArgs` while depth, grade, price and rights come
+ * only from persisted state and published constants.
+ */
+export function resolveIrrigationCallerInputs(
+  input: Readonly<Record<string, unknown>>,
+): {
+  readonly ignoredArgs: readonly string[];
+  readonly resolutions: readonly {
+    readonly key: string;
+    readonly handling: ReturnType<typeof resolveWaterCallerInput>['handling'];
+    readonly accepted: boolean;
+    readonly reason: string;
+  }[];
+} {
+  const resolutions = Object.entries(WATER_CALLER_INPUT_ALIASES)
+    .filter(([key]) => input[key] !== undefined)
+    .map(([key, name]) => ({ key, ...resolveWaterCallerInput({ name }) }));
+  return { ignoredArgs: resolutions.map((entry) => entry.key), resolutions };
+}
+
 function failIrrigationOrder(
   state: FarmState,
   order: WorkOrderState,
@@ -1279,6 +1463,9 @@ export function applyIrrigateCompletion(
   );
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
+  const callerInputs = resolveIrrigationCallerInputs(
+    effectData as Readonly<Record<string, unknown>>,
+  );
   // Physical gate: a burst system cannot take water until it is repaired.
   // Reads the single shared burst-pipe gate (`applyBurstFromField`), the
   // same stamp `checkIrrigationFeasibility` refuses at order time. No permit
@@ -1557,9 +1744,31 @@ export function applyIrrigateCompletion(
             'the pumped volume is charged to the water right and electricity',
         }
       : null;
-  const newNotices = [pivotNotice, overApplicationNotice].filter(
-    (notice): notice is NoticeState => notice !== null,
-  );
+  const callerInputNotice =
+    callerInputs.ignoredArgs.length > 0
+      ? {
+          id: uniqueNoticeId(
+            `NOTICE-WATER-CALLER-INPUT-${order.id}`,
+            state.notices,
+          ),
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code: 'WATER_CALLER_INPUT_IGNORED',
+          ignoredArgs: callerInputs.ignoredArgs,
+          message:
+            `Irrigation ${order.id} ignored caller keys ` +
+            `${callerInputs.ignoredArgs.join(', ')}; ` +
+            `${callerInputs.resolutions
+              .map((entry) => `${entry.key}: ${entry.reason}`)
+              .join(' | ')}. Delivery reads persisted soil water and rights.`,
+        }
+      : null;
+  const newNotices = [
+    pivotNotice,
+    overApplicationNotice,
+    callerInputNotice,
+  ].filter((notice): notice is NoticeState => notice !== null);
   const withNotice =
     newNotices.length === 0
       ? { ...state, fields, water }

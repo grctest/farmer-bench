@@ -66,7 +66,10 @@ import {
   croppingAcresForLandEnterprise,
   croppingAcresZoneIds,
 } from './land-enterprises.ts';
-import { perennialBlockFactor } from './perennial-blocks.ts';
+import {
+  perennialBlockFactor,
+  winterInjuryStampedField,
+} from './perennial-blocks.ts';
 import {
   advancePestPressure,
   PEST_PROFILES,
@@ -1130,6 +1133,17 @@ export function createAgronomySystem(
           nextWorkOrderNumber,
         });
         nextWorkOrderNumber = nextWorkOrderNumberAfter;
+        // Weather/Night exposure caller for perennial blocks: a block has no
+        // annual cropStand, so the annual frost-kill gate never sees it. Stamp
+        // provisional hardiness injury from this field's settled cold; the
+        // helper returns the same field above hardiness or outside Night, so no
+        // stamp and no ledger move occur in the neutral case.
+        const stampedField = winterInjuryStampedField(
+          state,
+          field,
+          frostKillMinC,
+          context.completedClock,
+        );
         const cropGdd =
           field.cropStand === undefined || frost
             ? 0
@@ -1566,7 +1580,7 @@ export function createAgronomySystem(
                 ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
               })) *
           amendmentUptakeFactor(field, context.completedClock) *
-          perennialBlockFactor(field, context.completedClock, seed) *
+          perennialBlockFactor(stampedField, context.completedClock, seed) *
           intercropFactor(field, context.completedClock) *
           protectedYieldFactor(field) *
           hailQualityFactor *
@@ -1879,7 +1893,14 @@ export function createAgronomySystem(
                   settledPestProfileId: settledProfile.id,
                 },
               };
-        return withStandTelemetry(settledField, telemetry);
+        const telemetryField = withStandTelemetry(settledField, telemetry);
+        const stampedBlock = stampedField.perennialBlock;
+        // Carry the Night frost-injury stamp into the tick's field state so
+        // `perennialBlockFactor` and every later consumer read the same stamp
+        // this tick; the neutral case leaves the field untouched.
+        return stampedField === field || stampedBlock === undefined
+          ? telemetryField
+          : { ...telemetryField, perennialBlock: stampedBlock };
       });
       const advancedFields = fields.map((field) => {
         if (

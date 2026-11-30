@@ -659,3 +659,110 @@ export function withPlantingHistoryQuality<T extends PlantingQualityField>(
     yearIndex,
   );
 }
+
+/**
+ * Crop-year rollover markers carried in the bounded field-history seam.
+ * A planting row without a harvest yield is the persisted evidence that the
+ * stand was left standing across the year boundary; no hidden state is read.
+ * Owner: engine/field-history; Sync: every marker is derived from the same
+ * `(cropId, yearIndex)` key used by rotation and `withFieldHistory`.
+ */
+export const UNHARVESTED_HISTORY_MARKERS: Readonly<Record<string, string>> =
+  Object.freeze({
+    pumpkin: 'unharvested_pumpkin',
+    dry_bean: 'unharvested_dry_bean',
+  });
+
+/** Named unharvested marker for a crop, or undefined when none is published. */
+export function unharvestedHistoryMarkerForCrop(
+  cropId: string,
+): string | undefined {
+  return UNHARVESTED_HISTORY_MARKERS[cropId];
+}
+
+/**
+ * True when a prior crop-year still holds an unharvested planting row for the
+ * crop. A zero yield is a harvest, so only a missing yield marks a carry.
+ */
+export function hasUnharvestedHistoryMarker(
+  history: readonly FieldHistoryEntry[] | undefined,
+  cropId: string,
+  currentYearIndex: number,
+): boolean {
+  return (history ?? []).some(
+    (record) =>
+      record.cropId === cropId &&
+      record.yearIndex < currentYearIndex &&
+      record.yieldPerAcre === undefined,
+  );
+}
+
+/** All named unharvested markers present in a field's history. */
+export function unharvestedHistoryMarkers(
+  history: readonly FieldHistoryEntry[] | undefined,
+  currentYearIndex: number,
+): readonly string[] {
+  return Object.entries(UNHARVESTED_HISTORY_MARKERS)
+    .filter(([cropId]) =>
+      hasUnharvestedHistoryMarker(history, cropId, currentYearIndex),
+    )
+    .map(([, marker]) => marker)
+    .sort();
+}
+
+/**
+ * Root crops whose harvested field carries a mandatory next-season plow duty.
+ * Mirrors `PLOW_REQUIRED_AFTER_CROPS` without importing the settlement module.
+ */
+export const PLOW_OBLIGATION_HISTORY_MARKERS: Readonly<
+  Record<string, string>
+> = Object.freeze({
+  potato: 'potato_plow_due',
+  sugar_beet: 'sugar_beet_plow_due',
+});
+
+/** Named plow marker for a root crop, or undefined when none is published. */
+export function plowObligationMarkerForCrop(
+  cropId: string,
+): string | undefined {
+  return PLOW_OBLIGATION_HISTORY_MARKERS[cropId];
+}
+
+/**
+ * A still-open next-season plow obligation derived from the latest harvested
+ * root-crop season in field history. The caller's `plowRequiredNext` seam is
+ * the authority for whether the inversion pass was actually booked; this
+ * helper only attributes the obligation to its crop and year.
+ */
+export function plowObligationFromHistory(
+  history: readonly FieldHistoryEntry[] | undefined,
+  currentYearIndex: number,
+  plowRequiredNext: boolean | undefined,
+): {
+  readonly marker: string;
+  readonly cropId: string;
+  readonly yearIndex: number;
+} | null {
+  if (plowRequiredNext !== true) return null;
+  for (let index = (history ?? []).length - 1; index >= 0; index -= 1) {
+    const record = history?.[index];
+    if (record === undefined || record.yearIndex >= currentYearIndex) continue;
+    const marker = plowObligationMarkerForCrop(record.cropId);
+    if (marker === undefined || record.yieldPerAcre === undefined) continue;
+    return { marker, cropId: record.cropId, yearIndex: record.yearIndex };
+  }
+  return null;
+}
+
+/** True when a follower planting is gated by an outstanding plow duty. */
+export function followerPlantingBlockedByPlow(
+  history: readonly FieldHistoryEntry[] | undefined,
+  currentYearIndex: number,
+  plowRequiredNext: boolean | undefined,
+): boolean {
+  return plowObligationFromHistory(
+    history,
+    currentYearIndex,
+    plowRequiredNext,
+  ) !== null;
+}

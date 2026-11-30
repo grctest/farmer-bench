@@ -12,6 +12,11 @@
 import { absoluteRunDay, PHASES_PER_DAY } from '../../core/calendar.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import type { SimClock } from '../clock.ts';
+import {
+  hasUnharvestedHistoryMarker,
+  plowObligationFromHistory,
+  unharvestedHistoryMarkers,
+} from '../field-history.ts';
 import { postLedgerEntry } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
 import type { WorkOrderState } from './work-orders.ts';
@@ -23,6 +28,66 @@ import {
 } from './work-orders.ts';
 
 // @lat: [[scheduler#Work scheduling#Carry-over and resume]]
+/**
+ * Named field-history markers carried across a crop-year rollover. They are
+ * derived from persisted history rows only, so a replay cannot mint or lose a
+ * marker and a paused order never becomes a hidden state store.
+ */
+export function carryOverFieldMarkers(
+  field: FarmState['fields'][number],
+  currentYearIndex: number,
+): {
+  readonly unharvested: readonly string[];
+  readonly pumpkinUnharvested: boolean;
+  readonly dryBeanUnharvested: boolean;
+  readonly plowDue: ReturnType<typeof plowObligationFromHistory>;
+  readonly fieldId: string;
+} {
+  return {
+    fieldId: field.id,
+    unharvested: unharvestedHistoryMarkers(
+      field.fieldHistory,
+      currentYearIndex,
+    ),
+    pumpkinUnharvested: hasUnharvestedHistoryMarker(
+      field.fieldHistory,
+      'pumpkin',
+      currentYearIndex,
+    ),
+    dryBeanUnharvested: hasUnharvestedHistoryMarker(
+      field.fieldHistory,
+      'dry_bean',
+      currentYearIndex,
+    ),
+    plowDue: plowObligationFromHistory(
+      field.fieldHistory,
+      currentYearIndex,
+      field.plowRequiredNext,
+    ),
+  };
+}
+
+/**
+ * Hold a paused follower-planting order while its field still carries an
+ * unmet root-crop plow obligation. The decision is advisory to the resume
+ * path; it posts nothing and the inversion pass is the only clearing action.
+ */
+export function plowObligationResumeDecision(
+  order: WorkOrderState,
+  field: FarmState['fields'][number],
+  currentYearIndex: number,
+): ResumeDecision | null {
+  if (order.operation !== 'plant' || !isPaused(order)) return null;
+  const plow = carryOverFieldMarkers(field, currentYearIndex).plowDue;
+  if (plow === null) return null;
+  return {
+    action: 'hold',
+    code: 'FIELD_NOT_TRAFFICABLE',
+    reason: `${field.id} still carries ${plow.marker} from ${plow.cropId}; book the inversion pass with start_work_order before the follower is planted`,
+    enablingTool: 'start_work_order',
+  };
+}
+
 /** Days a machine stays committed to a paused order before it goes stale. */
 export const MACHINE_HOLD_DAYS = 5;
 

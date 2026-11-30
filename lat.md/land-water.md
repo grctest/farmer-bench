@@ -72,6 +72,8 @@ Pump-dependent orders gate on serviceable wells and pumps via [[src/farmbench/en
 
 Water caller inputs resolve against persisted truth per [[src/farmbench/engine/water-rights.ts#WATER_CALLER_INPUT_HANDLING]] and [[src/farmbench/engine/water-rights.ts#resolveWaterCallerInput]]: moisture readings stay advisory, variable-rate factors outside 0.5–1.5 are refused, permits without rights are refused, depths are repriced and clamped, and asserted grades or prices are refused. Sensor drift accrues daily via [[src/farmbench/engine/sensor-irrigation.ts#SENSOR_DRIFT_ACCRUAL_PER_DAY]] and [[src/farmbench/engine/sensor-irrigation.ts#accrueSensorDrift]] until the priced recalibration writes it back down.
 
+[[src/farmbench/engine/infrastructure-assets.ts#applyPumpDependentOrderExposure]] re-checks [[src/farmbench/engine/infrastructure-assets.ts#pumpDependentOrdersGate]] at Night for active irrigation orders and emits [[src/farmbench/engine/infrastructure-assets.ts#PUMP_DEPENDENT_ORDER_BLOCKED_CODE]] at most once per field per day, so a pump failing after dispatch cannot silently deliver no water. [[src/farmbench/engine/sensor-irrigation.ts#advanceSensorDriftNight]] widens advice error from the persisted install or service date, and [[src/farmbench/engine/sensor-irrigation.ts#sensorRecalibrationAction]] publishes the same priced recovery so a readout cannot quote a different curve.
+
 ## Farm security
 
 Security controls, patrols and alarms are optional bounded records that change realized theft loss through a single deterrence factor.

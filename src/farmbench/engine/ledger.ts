@@ -215,6 +215,103 @@ export function postLedgerEntry(
   return next;
 }
 
+/** True when a completion key is already stamped in the posting journal. */
+export function hasLedgerOnceKey(
+  ledger: LedgerState,
+  onceKey: string,
+): boolean {
+  return ledger.postings.some((posting) => posting.onceKey === onceKey);
+}
+
+/**
+ * Posts a balanced entry behind a completion marker and reports whether it
+ * posted. Purpose: repair, spill and leak callers share one guard before any
+ * cash or condition write, so a retry across hooks cannot double-post.
+ * Owner: engine ledger. Sync: delegates idempotency to `postLedgerEntry`.
+ */
+export function postOnceKeyedLedgerEntry(
+  ledger: LedgerState,
+  clock: { day: number; phase: Phase; ticks: number },
+  memo: string,
+  entries: readonly LedgerEntry[],
+  onceKey: string,
+): { readonly ledger: LedgerState; readonly posted: boolean } {
+  if (hasLedgerOnceKey(ledger, onceKey)) {
+    return { ledger, posted: false };
+  }
+  return {
+    ledger: postLedgerEntry(ledger, clock, memo, entries, onceKey),
+    posted: true,
+  };
+}
+
+/** Stable ledger marker binding one paid repair to its machine and job. */
+export function repairLedgerOnceKey(machineId: string, jobId: string): string {
+  if (machineId.length === 0 || jobId.length === 0) {
+    throw new RangeError('repair machine id and job id must not be empty');
+  }
+  return `repair:${machineId}:${jobId}`;
+}
+
+/**
+ * True when this repair already posted cash in the finance-visible journal.
+ * Purpose: scheduler, shop, tool and replay hooks consult one marker before a
+ * ledger post or condition heal, so a retried repair cannot double-post.
+ * Owner: engine ledger. Sync: the key is machine + job, never caller-supplied.
+ */
+export function isRepairSettled(
+  ledger: LedgerState,
+  machineId: string,
+  jobId: string,
+): boolean {
+  return hasLedgerOnceKey(ledger, repairLedgerOnceKey(machineId, jobId));
+}
+
+/**
+ * Posts one clamped liability debit exactly once per completion key. Purpose:
+ * waste/deadstock/spill accruals book a single integer-cent posting under a
+ * caller-published cap (for example `WASTE_NIGHT_LIABILITY_CAP_CENTS`), with the
+ * cash contra leg in the same balanced posting. Owner: engine ledger; Sync: no
+ * posting is made for a zero or clamped-away amount.
+ */
+export function postCappedLiabilityOnce(
+  ledger: LedgerState,
+  clock: { day: number; phase: Phase; ticks: number },
+  memo: string,
+  onceKey: string,
+  debitAccountId: string,
+  amountCents: number,
+  capCents: number,
+): {
+  readonly ledger: LedgerState;
+  readonly posted: boolean;
+  readonly postedCents: number;
+} {
+  if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
+    throw new RangeError('liability amount must be non-negative whole cents');
+  }
+  if (!Number.isSafeInteger(capCents) || capCents < 0) {
+    throw new RangeError('liability cap must be non-negative whole cents');
+  }
+  const cents = Math.min(amountCents, capCents);
+  if (cents === 0 || hasLedgerOnceKey(ledger, onceKey)) {
+    return { ledger, posted: false, postedCents: 0 };
+  }
+  return {
+    ...postOnceKeyedLedgerEntry(
+      ledger,
+      clock,
+      memo,
+      [
+        { accountId: debitAccountId, direction: 'debit', amountCents: cents },
+        { accountId: 'cash', direction: 'credit', amountCents: cents },
+      ],
+      onceKey,
+    ),
+    postedCents: cents,
+  };
+}
+
 /** Returns the signed balance in the account's normal direction. */
 export function accountBalanceCents(
   ledger: LedgerState,

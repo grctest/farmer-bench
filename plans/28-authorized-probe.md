@@ -14,6 +14,11 @@ Record the exact dispatcher calls and hashes for a fixed-seed slice:
 - Each tick commit: tick index and canonical state hash.
 - Terminal: score basis and terminal hash.
 
+Authorization is explicit and default off: the runner calls the pure
+`assertProbeAuthorized` gate with `scope: 'fixed-seed-replay'` before recording
+or comparing anything. It imports no providers, draws no RNG and performs no
+IO; this proposal authorizes no probe to run.
+
 Replay equality means the same seed plus the same ruleset reproduces the
 same digest. The comparison points are the per-tick hashes and the terminal
 digest, both built with the versioned canonical hash.
@@ -22,7 +27,10 @@ digest, both built with the versioned canonical hash.
 
 Build one canonical digest over seed, ruleset id, the ordered call log, the
 ordered tick hashes, and the terminal hash, using the shared canonical hash
-with its version domain tag. The scaffolding lives in the pure engine module
+with its version domain tag plus a nested probe-format tag
+(`PROBE_DIGEST_TAG`, from integer `PROBE_DIGEST_VERSION`), so a change to the
+call/hash shape cannot collide with a digest from an older probe format. The
+scaffolding lives in the pure engine module
 for probe helpers; it takes no providers, draws no RNG, performs no IO, and
 clamps log lengths to the documented ceilings. No money, inventory, or health
 value is derived from the digest; it is identity evidence only.
@@ -44,3 +52,7 @@ sharing a ranking without blocking either ruleset on its own board.
   until then.
 - No catalog ids, no new buyer lanes, and no new cash postings are part of
   this probe.
+- The static consequence pins (`scripts/consequence-pins.ts`) and the notice
+  stable-id assertion (`invariants-notice-dedup.ts`) are likewise unwired:
+  recommend running the pin script as its own CI step and having the validity
+  suite call the assertion, rather than editing package.json or test files.

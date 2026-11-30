@@ -70,6 +70,7 @@ import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
 import {
   dieselQuoteCentsPerL,
   lowFuelReserveObservation,
+  machineColdExposureComparator,
 } from './machinery.ts';
 import {
   daysToFull,
@@ -82,7 +83,11 @@ import {
   GRADED_LOT_ID_SUFFIX,
   isGradedLotId,
 } from './value-added-processing.ts';
-import { dailyWeather } from './weather.ts';
+import {
+  assertForecastNotSettlementInput,
+  dailyWeather,
+  FORECAST_ADVISORY_BASIS,
+} from './weather.ts';
 import { WILDLIFE_CONTROLS } from './wildlife.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
@@ -727,7 +732,7 @@ import type {
   WorkOrderOperation,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
-import { isBankrupt } from './scoring.ts';
+import { forcedWindowDeadline, isBankrupt } from './scoring.ts';
 import type { TaskKind } from './state/foundation-seams.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type { EventState, FarmState, HerdState } from './state/types.ts';
@@ -741,8 +746,21 @@ import {
 import type { PerformanceTier } from './worker-performance.ts';
 
 /** Structured field observation exchanged between observe callers. */
+/**
+ * Distinct advisory label for projection-only fields spread into a field or
+ * herd slice (F-01-01 High). `settlementInput: false` is asserted at the
+ * observation boundary, so these fields cannot be mistaken for mutated state.
+ */
+export interface AdvisoryProjectionLabel {
+  readonly basis: 'advisory-projection';
+  readonly settlementInput: false;
+  readonly projectedFields: readonly string[];
+}
+
 export interface FieldObservation {
   readonly id: string;
+  /** Present only when fieldDecisionProjection contributed advisory fields. */
+  readonly advisoryProjection?: AdvisoryProjectionLabel;
   readonly acres: number;
   readonly trafficable: boolean;
   /** Tick of the agronomy pass that last wrote `trafficable`. */
@@ -1036,6 +1054,8 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
       readonly daysRemaining: number;
       readonly quarantined: boolean;
     };
+    /** Present only when herdDecisionProjection contributed advisory fields. */
+    readonly advisoryProjection?: AdvisoryProjectionLabel;
   };
 /** Compact colony-condition view for apiary-only decision making. */
 export interface ApiaryObservation {
@@ -1427,6 +1447,10 @@ export interface DeadlineObservation {
   }[];
   /** Replant advice tool for late-window stands, when tiers apply. */
   readonly replantTool?: string;
+  /** Severity of a forced-window deadline; ordinary deadlines stay untagged. */
+  readonly severity?: EventState['severity'];
+  /** Affected record ids for a forced-window deadline, bounded and state-derived. */
+  readonly affectedIds?: readonly string[];
 }
 
 /** Structured day posting observation exchanged between observe callers. */
@@ -1927,6 +1951,21 @@ export interface Observation {
     readonly persistedIds: readonly string[];
     readonly projectionIds: readonly string[];
     readonly projectionsExcludedFromSettlement: boolean;
+    /** Forecast-typed ids asserted never to be settlement inputs (F-01-01). */
+    readonly forecastIds?: readonly string[];
+  };
+  /**
+   * Distinct advisory label carried by every projection-only field spread into
+   * a herd/field slice (F-01-01 High). Persisted siblings stay unlabelled so
+   * an agent can tell a projection from a mutated production value.
+   */
+  readonly advisoryProjection?: {
+    readonly basis: 'advisory-projection';
+    readonly settlementInput: false;
+    readonly fieldIds: readonly string[];
+    readonly herdIds: readonly string[];
+    readonly forecastFieldIds: readonly string[];
+    readonly note: string;
   };
   readonly notices: readonly NoticeObservation[];
   /** Notices omitted by the bounded, actionable-first notice slice. */
@@ -3019,6 +3058,134 @@ export function buildObservation(
             enablingTool: 'get_advice',
           };
         })();
+
+  const advisoryLabel = {
+    basis: 'advisory-projection' as const,
+    settlementInput: false as const,
+  };
+  const advisoryFieldList = [
+    'waterBudget.irrigationWindowAdvice',
+    'establishment.yieldPotentialPerAcre',
+    'establishment.nitrogenRecommendationLbAc',
+    'beneficialReleases',
+    'perennialBlock.yearsToBearing',
+  ];
+  const advisoryHerdList = [
+    'dailyOutput',
+    'growth',
+    'dailyOutputBasis',
+    'growthBasis',
+  ];
+  const forecastFieldIds: string[] = [];
+  const labeledWeather =
+    weatherView.forecastBand === undefined
+      ? weatherView
+      : {
+          ...weatherView,
+          forecastBand: {
+            ...weatherView.forecastBand,
+            basis: FORECAST_ADVISORY_BASIS,
+            settlementInput: false as const,
+          },
+        };
+  if (weatherView.forecastBand !== undefined) {
+    forecastFieldIds.push('weather:forecastBand');
+  }
+  const labeledMarketReport =
+    marketRhythm === undefined
+      ? undefined
+      : {
+          enabled: true,
+          appliedReports: marketRhythm.appliedReports.length,
+          forecastSubjects: v6.forecast.subjects,
+          forecastCount: v6.forecast.count,
+          forecastSpreadPct: v6.forecast.spreadPct,
+          basis: FORECAST_ADVISORY_BASIS,
+          settlementInput: false as const,
+          enablingTool: v6.forecast.enablingTool,
+        };
+  if (marketRhythm !== undefined) {
+    forecastFieldIds.push('market:forecastSubjects');
+  }
+  assertForecastNotSettlementInput(
+    labeledWeather.forecastBand,
+    'weather.forecastBand',
+  );
+  assertForecastNotSettlementInput(labeledMarketReport, 'marketReport');
+
+  const nightTemperature = (weatherView.tMinC + weatherView.tMaxC) / 2;
+  const coldExposureComparators = state.machinery.machines.flatMap((machine) => {
+    const comparator = machineColdExposureComparator({
+      machineId: machine.machineId,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+      temperatureC: nightTemperature,
+      winterDiesel: machine.winterDiesel === true,
+      ...(machine.fuelTankL === undefined
+        ? {}
+        : { fuelTankL: machine.fuelTankL }),
+      ...(machine.winterExposureEligible === undefined
+        ? {}
+        : { winterExposureEligible: machine.winterExposureEligible }),
+      laidUp: machine.laidUp === true,
+    });
+    return comparator === undefined ? [] : [comparator];
+  });
+  const coldExposureNotices: NoticeObservation[] = coldExposureComparators.map(
+    (comparator) => ({
+      id: comparator.id,
+      code: 'MACHINE_COLD_EXPOSURE_COMPARATOR',
+      message: `${comparator.machineId} night ${comparator.yearIndex}:${comparator.day} at ${comparator.temperatureC.toFixed(1)} C: exposed loss ${comparator.exposedLossPct}% vs laid-up ${comparator.laidUpLossPct}% (avoided ${comparator.avoidedLossPct}%); enabling tool ${comparator.enablingTool}. Advisory only; no settlement change.`,
+      day: comparator.day,
+      yearIndex: comparator.yearIndex,
+      phase: clock.phase,
+      enablingTool: comparator.enablingTool,
+    }),
+  );
+
+  const forcedWindow = forcedWindowDeadline(state);
+  const forcedDeadline =
+    forcedWindow === undefined
+      ? []
+      : (() => {
+          const tool = validateRegisteredToolReference(
+            forcedWindow.enablingTool,
+          );
+          return tool.ok === true
+            ? [
+                {
+                  ...forcedWindow,
+                  enablingTool: tool.tool,
+                },
+              ]
+            : [];
+        })();
+  const publishedDeadlines: readonly DeadlineObservation[] = [
+    ...deadlines,
+    ...forcedDeadline,
+  ];
+  const persistedDeadlineIds = publishedDeadlines.map(
+    (deadline) => deadline.id,
+  );
+  const projectedIds = [
+    ...state.fields.map((field) => `field_projection:${field.id}`),
+    ...herds.flatMap((herd) => [
+      `herd_projection:${herd.id}:daily_output`,
+      `herd_projection:${herd.id}:growth`,
+    ]),
+    'soil:compaction_projection',
+    ...state.fields.map((field) => `weed_projection:${field.id}:seedbank`),
+    ...state.fields.map((field) => `${COMPACTION_PROJECTION_ID}:${field.id}`),
+    ...forecastFieldIds,
+  ];
+  const persistedIdSet = new Set(persistedDeadlineIds);
+  for (const id of projectedIds) {
+    if (persistedIdSet.has(id)) {
+      throw new Error(
+        `advisory projection ${id} cannot be a persisted settlement input`,
+      );
+    }
+  }
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -3069,7 +3236,7 @@ export function buildObservation(
     fieldCount: state.fields.length,
     workOrderCount: workOrders.length,
     noticeCount: state.notices.length,
-    notices,
+    notices: [...notices, ...coldExposureNotices],
     ...(noticesDropped === 0 ? {} : { noticesDropped }),
     ...(actionableNotices === 0 ? {} : { actionableNotices }),
     storage: storageView,
@@ -3094,6 +3261,10 @@ export function buildObservation(
       return {
         ...field,
         ...fieldDecisionProjection(source, state),
+        advisoryProjection: {
+          ...advisoryLabel,
+          projectedFields: advisoryFieldList,
+        },
         ...(source.zones === undefined || source.zones.length === 0
           ? {}
           : {
@@ -3120,7 +3291,14 @@ export function buildObservation(
       const source = herdById.get(herd.id);
       return source === undefined
         ? herd
-        : { ...herd, ...herdDecisionProjection(source, state) };
+        : {
+            ...herd,
+            ...herdDecisionProjection(source, state),
+            advisoryProjection: {
+              ...advisoryLabel,
+              projectedFields: advisoryHerdList,
+            },
+          };
     }),
     ...(poultryNext.length === 0 ? {} : { poultryNextActions: poultryNext }),
     perennialPayback: perennialPaybackAlerts(state),
@@ -3227,18 +3405,9 @@ export function buildObservation(
     ...(tail.regulatorStanding === undefined
       ? {}
       : { regulatorStanding: tail.regulatorStanding }),
-    ...(marketRhythm === undefined
+    ...(labeledMarketReport === undefined
       ? {}
-      : {
-          marketReport: {
-            enabled: true,
-            appliedReports: marketRhythm.appliedReports.length,
-            forecastSubjects: v6.forecast.subjects,
-            forecastCount: v6.forecast.count,
-            forecastSpreadPct: v6.forecast.spreadPct,
-            enablingTool: v6.forecast.enablingTool,
-          },
-        }),
+      : { marketReport: labeledMarketReport }),
     ...(diversified === undefined
       ? {}
       : {
@@ -3269,7 +3438,7 @@ export function buildObservation(
         })(),
       },
     },
-    weather: weatherView,
+    weather: labeledWeather,
     climate: climateView,
     infrastructure: infrastructureView,
     externalities,
@@ -3366,25 +3535,24 @@ export function buildObservation(
       (left, right) =>
         alertPriority(left) - alertPriority(right) || byId(left, right),
     ),
-    deadlines,
+    deadlines: publishedDeadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
     // Advisory vs persisted settlement basis (A19): projections disclosed
-    // here never enter settlement inputs.
+    // here never enter settlement inputs; assertForecastNotSettlementInput
+    // and the projection-id disjointness check above fail closed on drift.
     settlementBasis: {
       basis: 'persisted-settlement-input' as const,
-      persistedIds: deadlines.map((deadline) => deadline.id),
-      projectionIds: [
-        ...herds.flatMap((herd) => [
-          `herd_projection:${herd.id}:daily_output`,
-          `herd_projection:${herd.id}:growth`,
-        ]),
-        'soil:compaction_projection',
-        ...state.fields.map((field) => `weed_projection:${field.id}:seedbank`),
-        ...state.fields.map(
-          (field) => `${COMPACTION_PROJECTION_ID}:${field.id}`,
-        ),
-      ],
+      persistedIds: persistedDeadlineIds,
+      projectionIds: projectedIds,
+      forecastIds: forecastFieldIds,
       projectionsExcludedFromSettlement: true,
+    },
+    advisoryProjection: {
+      ...advisoryLabel,
+      fieldIds: state.fields.map((field) => field.id),
+      herdIds: herds.map((herd) => herd.id),
+      forecastFieldIds,
+      note: 'Projection-only fields are advisory and never settle cash, inventory or grade.',
     },
     activity: {
       postings,

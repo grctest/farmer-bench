@@ -1,9 +1,13 @@
 /** Shared machine capability and harvest-header gates for work-order binding. */
 import {
+  constructAttachmentGate,
   flowerHarvestHeaderAllowed,
   headerCompatibilityForCrop,
+  loaderOverloadWearUpliftPct,
+  loaderTipHazardPct,
 } from '../application-constraints.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
+import { loaderOperatorSafetyGate } from '../labor.ts';
 import { headerMismatchOutcome } from '../harvest.ts';
 import {
   coldStartFailureRisk,
@@ -32,6 +36,8 @@ export interface MachineCapabilityCatalog {
     readonly crop_scope?: readonly string[];
     /** Published payload in short tons; consumed by the haul compliance gate. */
     readonly payload_tons?: number | null;
+    /** Rated loader lift in short tons; never a caller-supplied rating. */
+    readonly ratedLoadT?: number | null;
   }[];
   readonly crops?: {
     readonly crops: readonly {
@@ -70,6 +76,10 @@ export interface MachineCapabilityVerdict {
     readonly grainTankBu?: number;
     readonly grainTankCapacityBu?: number;
     readonly enablingTool?: string;
+    readonly overloadRatio?: number;
+    readonly wearUpliftPct?: number;
+    readonly tipHazardPct?: number;
+    readonly injuryRiskPct?: number;
   };
 }
 
@@ -406,6 +416,100 @@ export function machineCapabilityVerdict(
         },
       };
     }
+  }
+  // Loader construct work reads suitability, rating and operator readiness from
+  // catalog/crew state: a caller label or a fronted quote cannot make forks
+  // grade, make an overload safe, or qualify a tired/untrained operator.
+  let loaderDiagnostics: MachineCapabilityVerdict['data'] | undefined;
+  const constructEffect =
+    order.effectData?.kind === 'construct_structure'
+      ? order.effectData
+      : undefined;
+  const isLoader =
+    attachment?.kind === 'loader' || boundEquip?.kind === 'loader';
+  if (
+    order.operation === 'construct' &&
+    isLoader &&
+    constructEffect?.subTask !== undefined
+  ) {
+    const loaderAttachmentId = attachment?.id ?? boundEquip?.id;
+    const ratedLoadT = attachment?.ratedLoadT ?? boundEquip?.ratedLoadT;
+    const worker = state.labour?.workers.find(
+      (candidate) => candidate.id === order.operatorId,
+    );
+    const trained = worker?.certifications?.includes('loader_operation') === true;
+    const gate = constructAttachmentGate({
+      attachmentId: loaderAttachmentId ?? machine.machineId,
+      subTask: constructEffect.subTask,
+      ...(order.actualLoadT === undefined
+        ? {}
+        : { actualLoadT: order.actualLoadT }),
+      ...(ratedLoadT === undefined || ratedLoadT === null
+        ? {}
+        : { ratedLoadT }),
+    });
+    if (!gate.allowed) {
+      return {
+        ok: false,
+        code: gate.code ?? 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          ...(loaderAttachmentId === undefined
+            ? {}
+            : { attachmentId: loaderAttachmentId }),
+          reason: gate.detail ?? 'loader attachment refused',
+          enablingTool: 'configure_machine',
+          overloadRatio: gate.overloadRatio ?? 0,
+          wearUpliftPct: loaderOverloadWearUpliftPct(
+            order.actualLoadT,
+            ratedLoadT ?? undefined,
+          ),
+          tipHazardPct: loaderTipHazardPct({
+            overloadRatio: gate.overloadRatio ?? 0,
+            trained,
+            machineCondition: machine.condition,
+          }),
+        },
+      };
+    }
+    const overloadRatio = gate.overloadRatio ?? 0;
+    const safety =
+      worker === undefined
+        ? undefined
+        : loaderOperatorSafetyGate(worker, {
+            machineCondition: machine.condition,
+            overloadRatio,
+          });
+    if (safety !== undefined && !safety.available) {
+      return {
+        ok: false,
+        code: safety.code ?? 'LOADER_UNSAFE_CONDITION',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          reason: safety.detail ?? 'loader operator unavailable',
+          enablingTool:
+            safety.code === 'LOADER_TRAINING_REQUIRED'
+              ? 'train_worker'
+              : 'repair_machine',
+          overloadRatio,
+        },
+      };
+    }
+    loaderDiagnostics = {
+      overloadRatio,
+      wearUpliftPct: loaderOverloadWearUpliftPct(
+        order.actualLoadT,
+        ratedLoadT ?? undefined,
+      ),
+      tipHazardPct: loaderTipHazardPct({
+        overloadRatio,
+        trained,
+        machineCondition: machine.condition,
+      }),
+      ...(safety === undefined ? {} : { injuryRiskPct: safety.injuryRiskPct }),
+    };
   }
   // Crop scope belongs to the bound implement, never to a caller label. Mow,
   // rake, cover termination and a headerless harvest all refuse a crop the
@@ -881,5 +985,7 @@ export function machineCapabilityVerdict(
       },
     };
   }
-  return OK_VERDICT;
+  return loaderDiagnostics === undefined
+    ? OK_VERDICT
+    : { ok: true, code: 'OK', data: loaderDiagnostics };
 }

@@ -73,7 +73,11 @@ import {
 import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
 import { buildCashFlowReport } from '../../engine/financial-report.ts';
 import { fsaPaymentCents, fsaPaymentReadout } from '../../engine/fsa.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   borrowingBaseFromState,
@@ -2450,6 +2454,23 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Completion key comes from the persisted work order, never the
+        // caller-supplied offer id, so retrying one completed job cannot pay
+        // twice on the same day.
+        const customCompletionKey =
+          !wageOnly && workEvidence.orderId !== undefined
+            ? `custom-work:${state.clock.yearIndex}:${state.clock.day}:${workEvidence.orderId}`
+            : undefined;
+        if (
+          customCompletionKey !== undefined &&
+          hasLedgerOnceKey(state.ledger, customCompletionKey)
+        ) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: { completionKey: customCompletionKey },
+          };
+        }
         const ownerHoursAvailable = ownerAvailable
           ? OWNER_ANCILLARY_HOURS_AVAILABLE
           : 0;
@@ -2666,6 +2687,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           'Record ancillary custom work',
           entries,
+          customCompletionKey,
         );
         let working: typeof state = {
           ...state,

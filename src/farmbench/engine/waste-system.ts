@@ -12,8 +12,14 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
+import {
+  lotConsumptionBlock,
+  UNSOUND_LOT_GRADES,
+  type LotConsumptionBlock,
+} from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, InventoryLotState } from './state/types.ts';
 
 declare module './state/record-state.ts' {
   interface NoticeState {
@@ -701,6 +707,37 @@ export function advanceWasteNightTick(
       },
     };
   }
+
+  // Unsafe forage: a combustion-risk bale is refused by the shared consumption
+  // gate and its disposal is charged once per lot/crop-year through the same
+  // duty seam. Stable notice ids keep a retried Night from duplicating either.
+  for (const lot of next.inventory) {
+    if (!isUnsafeForageLot(lot)) continue;
+    const block = unsafeForageConsumptionBlock(lot, clock);
+    if (block === null) continue;
+    next = chargeUnsafeForageDisposalOnce(next, clock, lot.id);
+    const noticeId = uniqueNoticeId(
+      `NOTICE-UNSAFE-FORAGE-${lot.id}-${clock.yearIndex}`,
+      next.notices,
+    );
+    if (!next.notices.some((notice) => notice.id === noticeId)) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: noticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'UNSAFE_FORAGE_REFUSED',
+            message: `Forage lot ${lot.id} refused as feed (${block.code}); dispose with ${block.enablingTool}`,
+            enablingTool: block.enablingTool,
+          },
+        ],
+      };
+    }
+  }
   return next;
 }
 
@@ -878,6 +915,89 @@ export function pollutionRiderFor(state: FarmState): {
         riderCapCents: POLLUTION_RIDER_DEFAULT_CAP_CENTS,
       }
     : { riderActive: rider.active, riderCapCents: rider.capCents };
+}
+
+/** Forage inventory products that carry the unsafe-forage consumption gate. */
+export const FORAGE_LOT_PRODUCT_IDS: readonly string[] = ['hay', 'silage'];
+
+/**
+ * Floor of the published forage price band. A factor at or below it means the
+ * bale was delayed or rained on enough to be unsafe as feed, so the price
+ * factor is a persisted unsafe flag and not just a grade discount.
+ */
+export const UNSAFE_FORAGE_PRICE_FACTOR_FLOOR = 0.75;
+
+/** Duty band reused for one unsafe-forage disposal charge (integer cents). */
+export const UNSAFE_FORAGE_DISPOSAL_DUTY: WasteDutyKind = 'chemical_disposal';
+
+/** True when a persisted inventory lot is unsafe forage. */
+export function isUnsafeForageLot(lot: InventoryLotState): boolean {
+  if (!FORAGE_LOT_PRODUCT_IDS.includes(lot.productId)) return false;
+  const grade = typeof lot.grade === 'string' ? lot.grade.toLowerCase() : '';
+  if (UNSOUND_LOT_GRADES.has(grade)) return true;
+  const moisture = lot.storageQuality?.moisturePct ?? lot.moisturePct;
+  if (
+    typeof moisture === 'number' &&
+    Number.isFinite(moisture) &&
+    moisture >= WET_BALING_SEVERE_MOISTURE_PCT
+  ) {
+    return true;
+  }
+  const factor = lot.foragePriceFactor;
+  return (
+    typeof factor === 'number' &&
+    Number.isFinite(factor) &&
+    factor <= UNSAFE_FORAGE_PRICE_FACTOR_FLOOR
+  );
+}
+
+/**
+ * Routes an unsafe forage lot through the shared consumption gate. The gate
+ * authority stays in food-safety; this helper only projects the persisted
+ * unsafe flag onto the grade that authority already refuses, so a feed-ration
+ * or feed-sale caller cannot price a combustion-risk bale as sound feed.
+ */
+export function unsafeForageConsumptionBlock(
+  lot: InventoryLotState,
+  clock: SimClock,
+): LotConsumptionBlock | null {
+  if (!isUnsafeForageLot(lot)) return null;
+  return lotConsumptionBlock(
+    { ...lot, grade: 'unsafe' },
+    clock,
+    { requireTraceability: false },
+  ) ?? { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+}
+
+/** Idempotency stamp: one disposal charge per unsafe forage lot per crop year. */
+export function unsafeForageDisposalStampId(
+  lotId: string,
+  yearIndex: number,
+): string {
+  return `unsafe_forage_disposal:${lotId}:${yearIndex}`;
+}
+
+/**
+ * Prices disposal of one unsafe forage lot exactly once per crop year through
+ * the shared duty charge. The returned state is unchanged on a retry, and the
+ * amount is the published whole-cent duty cost — never a caller price.
+ */
+export function chargeUnsafeForageDisposalOnce(
+  state: FarmState,
+  clock: SimClock,
+  lotId: string,
+): FarmState {
+  const stamp = unsafeForageDisposalStampId(lotId, clock.yearIndex);
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(stamp)) return state;
+  const charged = chargeWasteDuty(state, clock, UNSAFE_FORAGE_DISPOSAL_DUTY);
+  return {
+    ...charged,
+    programsState: {
+      applications: [...applications, stamp],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
 }
 
 /** Outcome of a waste inspection over a sampled duty set. */

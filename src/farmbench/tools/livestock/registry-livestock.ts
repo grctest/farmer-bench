@@ -8,7 +8,11 @@ import {
 import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import { calibrationDue } from '../../engine/calibration.ts';
-import { recordCareTask, recordHerdDiagnostic } from '../../engine/care.ts';
+import {
+  careTaskClaimedThisTick,
+  recordCareTask,
+  recordHerdDiagnostic,
+} from '../../engine/care.ts';
 import {
   bulkTankServiceable,
   deriveMilkComponents,
@@ -51,7 +55,12 @@ import {
   isLotQuarantined,
 } from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
-import { stockWaterOutage } from '../../engine/livestock-husbandry.ts';
+import {
+  applyPenRemediation,
+  PEN_REMEDIATION_BEDDING_PCT,
+  PEN_REMEDIATION_FEE_CENTS,
+  stockWaterOutage,
+} from '../../engine/livestock-husbandry.ts';
 import {
   appendHerdMovement,
   appendMaterialVectorEpisode,
@@ -2935,6 +2944,13 @@ function cleanIncidentLivestock(
       data: { herdId, reason: 'no live fire/spill incident on this herd' },
     };
   }
+  if (careTaskClaimedThisTick(herd, 'clean', state.clock)) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { herdId, reason: 'cleanup already claimed in this phase' },
+    };
+  }
   const rawPoints = input['points'] ?? incident.severityPoints;
   const points =
     typeof rawPoints === 'number' && Number.isFinite(rawPoints)
@@ -2959,7 +2975,15 @@ function cleanIncidentLivestock(
       { accountId: 'repairs', direction: 'debit', amountCents: costCents },
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
+    `herd-incident-clean:${herdId}:${incident.kind}:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`,
   );
+  if (ledger === state.ledger) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { herdId, reason: 'cleanup charge already posted in this phase' },
+    };
+  }
   const remaining = Math.round((incident.severityPoints - points) * 100) / 100;
   const tick = applyHerdIncidentTick(remaining, incident.history ?? []);
   const livestock = [...state.livestock];
@@ -3004,6 +3028,73 @@ function cleanIncidentLivestock(
   };
 }
 
+/** Paid pen-remediation round: one 3,500c charge per phase, no history erase. */
+function remediatePenLivestock(
+  state: FarmState,
+  _input: Record<string, unknown>,
+  herdId: string,
+  herd: LivestockHerd,
+  _index: number,
+): ToolInvocationResult {
+  if (careTaskClaimedThisTick(herd, 'clean', state.clock)) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { herdId, reason: 'pen remediation already claimed in this phase' },
+    };
+  }
+  if (state.finance.cashCents < PEN_REMEDIATION_FEE_CENTS) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { herdId, requiredCents: PEN_REMEDIATION_FEE_CENTS },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Pen remediation: ${herdId}`,
+    [
+      {
+        accountId: 'repairs',
+        direction: 'debit',
+        amountCents: PEN_REMEDIATION_FEE_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: PEN_REMEDIATION_FEE_CENTS,
+      },
+    ],
+    `pen-remediation:${herdId}:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`,
+  );
+  if (ledger === state.ledger) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { herdId, reason: 'remediation charge already posted in this phase' },
+    };
+  }
+  const paid: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  return {
+    state: applyPenRemediation(paid, herdId, state.clock),
+    code: 'OK',
+    data: {
+      herdId,
+      costCents: PEN_REMEDIATION_FEE_CENTS,
+      beddingConditionPct: PEN_REMEDIATION_BEDDING_PCT,
+      enablingTool: 'manage_livestock',
+    },
+  };
+}
+
 /** Agent-advertised `manage_livestock` action enum, including thermal care. */
 export const MANAGE_LIVESTOCK_ACTIONS = [
   'inspect',
@@ -3035,6 +3126,7 @@ export const MANAGE_LIVESTOCK_ACTIONS = [
   'processor_queue',
   'remove_manure',
   'clean_incident',
+  'remediate_pen',
 ] as const;
 
 const LIVESTOCK_ACTION_HANDLERS: Readonly<
@@ -3047,6 +3139,7 @@ const LIVESTOCK_ACTION_HANDLERS: Readonly<
   sell: sellLivestock,
   remove_manure: removeManureLivestock,
   clean_incident: cleanIncidentLivestock,
+  remediate_pen: remediatePenLivestock,
 };
 
 export { manageBees } from './registry-livestock-bees.ts';

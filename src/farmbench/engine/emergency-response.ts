@@ -529,13 +529,38 @@ export function respondToIncident(
   };
 }
 
+/**
+ * Settles paid fire-site cleanup for every stamped machine fire at Night.
+ * The per-fire `onceKey` in `settleMachineFireCleanup` keeps one posting across
+ * replays; the fire history stamp stays on the machine for later repair.
+ */
+export function settleMachineFireCleanupsAtNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
+  for (const machine of state.machinery.machines) {
+    const fireEventId = machine.lastFireEventId;
+    if (fireEventId === undefined) continue;
+    const settled = settleMachineFireCleanup(
+      next,
+      machine.machineId,
+      fireEventId,
+      clock,
+    );
+    if (settled.ok) next = settled.state;
+  }
+  return next;
+}
+
 /** Posts one unmitigated-loss charge per overdue open incident at Night. */
 export function advanceIncidentsNight(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
-  const incidents = state.extendedSystems?.incidents;
-  if (incidents === undefined) return state;
+  const cleaned = settleMachineFireCleanupsAtNight(state, clock);
+  const incidents = cleaned.extendedSystems?.incidents;
+  if (incidents === undefined) return cleaned;
   const now = clock.yearIndex * 365 + clock.day;
   const compoundFactor = Math.min(
     2,
@@ -549,7 +574,7 @@ export function advanceIncidentsNight(
       )?.compoundFactor ?? 1,
     ),
   );
-  let ledger = state.ledger;
+  let ledger = cleaned.ledger;
   let changed = false;
   const next = incidents.map((incident) => {
     const profile = INCIDENT_PLAYBOOKS[incident.kind];
@@ -612,15 +637,15 @@ export function advanceIncidentsNight(
       ].slice(-MAX_UNMITIGATED_LOSSES),
     } as IncidentState;
   });
-  if (!changed) return state;
+  if (!changed) return cleaned;
   return {
-    ...state,
+    ...cleaned,
     ledger,
     finance: {
-      ...state.finance,
+      ...cleaned.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
-    extendedSystems: { ...state.extendedSystems, incidents: next },
+    extendedSystems: { ...cleaned.extendedSystems, incidents: next },
   };
 }
 

@@ -2081,7 +2081,10 @@ export function applyPenRemediation(
     ...herd,
     predation: {
       ...herd.predation,
-      beddingConditionPct: PEN_REMEDIATION_BEDDING_PCT,
+      beddingConditionPct: Math.max(
+        0,
+        Math.min(100, PEN_REMEDIATION_BEDDING_PCT),
+      ),
     },
   };
   return { ...stamped, livestock };

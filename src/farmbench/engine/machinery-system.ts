@@ -14,6 +14,10 @@ import {
   unevenEmergencePenaltyPct,
 } from './calibration.ts';
 import type { SimClock } from './clock.ts';
+import {
+  cleanDairyProductSpill,
+  createDairyProductSpill,
+} from './dairy-operations.ts';
 import { applyEffects } from './effects.ts';
 import { truckLoadsForBushels } from './elevator.ts';
 import { hasCombineLossApplied } from './harvest.ts';
@@ -74,6 +78,7 @@ import {
   type WorkOrderEffectData,
   type WorkOrderState,
 } from './scheduler/work-orders.ts';
+import { advanceSensorDriftNight } from './sensor-irrigation.ts';
 import { soilTrafficabilityReason } from './soil.ts';
 import { drainSprayerForLayUp, hygieneFor } from './sprayer-hygiene.ts';
 import { TILL_SETTINGS_DEFAULTS } from './state/foundation-seams.ts';
@@ -87,6 +92,13 @@ import { weatherForRunDay } from './weather.ts';
 declare module './scheduler/work-orders.ts' {
   interface WorkOrderState {
     readonly chargedDistanceKm?: number;
+  }
+}
+
+declare module './machinery.ts' {
+  interface MachineSpillState {
+    /** Implement that carried a release, resolved from the worked order. */
+    readonly spreadImplementId?: string;
   }
 }
 
@@ -252,6 +264,7 @@ export function createMachinerySystem(
       next = deliverDueFuel(next);
       next = completeReadyRepairs(next, clock);
       const broken = new Set<string>();
+      const structuralBroken = new Set<string>();
       const grounded = new Set<string>();
       const dry = new Set<string>();
       const lowReserve = new Set<string>();
@@ -436,17 +449,52 @@ export function createMachinerySystem(
         const wearFactor =
           (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
           (1 + fuelQualityUpliftPct(machine));
-        if (
-          rollBreakdown(
+        // A tillage frame carries its own Night structural-break curve, keyed
+        // by the implement id so a deep-rip shank failure is not absorbed into
+        // the tractor's engine-hour breakdown roll. Headers keep their own
+        // cutterbar curve, and the power unit never takes the implement roll.
+        const tillageKind =
+          operatingOrder !== undefined && operatingOrder.operation === 'till'
+            ? operatingOrder.effectData?.kind
+            : undefined;
+        const implementId =
+          operatingOrder === undefined
+            ? undefined
+            : workingMachineId(next, operatingOrder, boundId);
+        const structuralBreak =
+          clock.phase === 'night' &&
+          (tillageKind === 'till_soil' || tillageKind === 'deep_till') &&
+          !isPowerUnit &&
+          implementId === machine.machineId &&
+          !isHeaderMachine(machine) &&
+          uniform(
             seed,
+            'machinery',
             clock.day,
-            clock.phase,
-            machine.machineId,
-            probability,
-            clock.yearIndex,
-          )
-        ) {
+            rngPhaseCoordinate(
+              clock.yearIndex,
+              clock.phase,
+              'implement-break',
+              machine.machineId,
+            ),
+            0,
+          ) <
+            tillageImplementBreakageHazard(
+              hours,
+              machine.condition,
+              tillageKind === 'deep_till',
+            );
+        const brokeDown = rollBreakdown(
+          seed,
+          clock.day,
+          clock.phase,
+          machine.machineId,
+          probability,
+          clock.yearIndex,
+        );
+        if (structuralBreak || brokeDown) {
           broken.add(machine.machineId);
+          if (structuralBreak) structuralBroken.add(machine.machineId);
           return {
             ...applyMachineWear(machine, { hours, wearFactor, weather }),
             ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
@@ -602,7 +650,21 @@ export function createMachinerySystem(
             '40 condition. Use repair_machine or schedule_maintenance before resuming.',
         });
       }
+      for (const implementId of structuralBroken) {
+        next = addNoticeOnce(next, {
+          id: `NOTICE-IMPLEMENT-BREAK-${clock.yearIndex}-${clock.day}-${implementId}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'IMPLEMENT_STRUCTURAL_BREAK',
+          enablingTool: 'repair_machine',
+          message:
+            `Tillage implement ${implementId} broke a structural member during Night wear; ` +
+            'its work order is paused. Use repair_machine before the next pass.',
+        });
+      }
       next = settleMachineFireLoss(next, clock, fireBurned);
+      next = settlePivotFireExposure(next, clock, fireBurned);
       next = applyCalibrationConsequences(next, clock, seed);
       next = applyCombineLoss(next, clock);
       next = applyFuelColdNotice(next, clock, seed);
@@ -618,6 +680,7 @@ export function createMachinerySystem(
         next = repossessExpiredLeases(next, clock);
         next = settleMachineSpills(next, clock);
         next = applyYardTankLeak(next, clock);
+        next = advanceSensorDriftNight(next, clock);
       }
       // Delivery arrivals key off the completed tick (the Night tick that
       // just elapsed), not the persisted clock.
@@ -1590,6 +1653,39 @@ function rollMachineFireIgnition(
   return burned;
 }
 
+/** Cap on one Night structural-break chance for a worked tillage implement. */
+export const TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY = 0.12;
+
+/**
+ * Bounded Night structural-break hazard for a worked tillage implement.
+ * Purpose: a worn implement working a deep pass can break its own frame even
+ * behind a serviced tractor; the roll is keyed by the implement id at the
+ * caller, so a broken frame cannot be absorbed into the power-unit hazard.
+ * Owner: machinery system; Sync: hours and condition are state-derived and
+ * every output is clamped before the caller compares it with a seeded draw.
+ */
+export function tillageImplementBreakageHazard(
+  workedHours: number,
+  conditionPct: number,
+  deepPass: boolean,
+): number {
+  const hours =
+    Number.isFinite(workedHours) ? Math.max(0, Math.min(12, workedHours)) : 0;
+  const condition =
+    Number.isFinite(conditionPct) ? Math.max(0, Math.min(100, conditionPct)) : 100;
+  if (hours <= 0 || condition <= 0) return 0;
+  const wear = (100 - condition) / 100;
+  const raw = (hours / 8) * (0.005 + wear * 0.05) * (deepPass ? 1.5 : 1);
+  return (
+    Math.round(
+      Math.max(
+        0,
+        Math.min(TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY, raw),
+      ) * 10_000,
+    ) / 10_000
+  );
+}
+
 /**
  * Settles the once-only Night-fire cash loss and observation. Purpose: the
  * cash charge posts exactly once per fire (the `onceKey` survives replay
@@ -1660,13 +1756,184 @@ function settleMachineFireLoss(
   };
 }
 
+/** Provisional pivot-fire crop loss share (estimate/low). */
+const PIVOT_FIRE_CROP_LOSS_SHARE = 0.15;
+/** Provisional adjacent-structure condition loss in points (estimate/low). */
+const PIVOT_FIRE_CONDITION_POINTS = 6;
+/** Provisional operator-exposure fatigue points (estimate/low). */
+const PIVOT_FIRE_FATIGUE_POINTS = 20;
+/** Provisional liability cents per exposed subject (estimate/low, integer cents). */
+const PIVOT_FIRE_LIABILITY_CENTS_PER_SUBJECT = 400;
+
+/**
+ * Night fire-exposure writer for a pivot burned as a machine. Purpose: the
+ * fire already write-downs the machine; adjacent crop, structure and operator
+ * losses settle here with one once-keyed liability posting and one observation.
+ * Owner: machinery system. Sync: the pivot identity comes from the persisted
+ * machine row and its most recent field order, never from a caller label.
+ */
+function settlePivotFireExposure(
+  state: FarmState,
+  clock: SimClock,
+  burned: ReadonlySet<string>,
+): FarmState {
+  if (clock.phase !== 'night' || burned.size === 0) return state;
+  let ledger = state.ledger;
+  let cashCents = state.finance.cashCents;
+  let notices = state.notices;
+  let fields = state.fields;
+  let structures = state.structures;
+  let labour = state.labour;
+  let changed = false;
+  for (const machineId of burned) {
+    const machine = state.machinery.machines.find(
+      (candidate) => candidate.machineId === machineId,
+    );
+    if (machine === undefined || machine.equipmentId !== 'irrigation_pivot') {
+      continue;
+    }
+    const eventId = nightFireEventId(clock, machineId);
+    const order = [...state.workOrders].reverse().find(
+      (candidate) =>
+        (candidate.machineId === machineId ||
+          workingMachineId(state, candidate, candidate.machineId) ===
+            machineId) &&
+        candidate.fieldId.length > 0,
+    );
+    let exposedSubjects = 0;
+    if (order !== undefined) {
+      const fieldIndex = fields.findIndex(
+        (candidate) => candidate.id === order.fieldId,
+      );
+      const field = fields[fieldIndex];
+      const stand = field?.cropStand;
+      if (
+        field !== undefined &&
+        stand !== undefined &&
+        typeof stand.biologicalYieldPerAcre === 'number' &&
+        Number.isFinite(stand.biologicalYieldPerAcre)
+      ) {
+        const kept =
+          Math.max(
+            0,
+            Math.round(
+              stand.biologicalYieldPerAcre *
+                (1 - PIVOT_FIRE_CROP_LOSS_SHARE) *
+                100,
+            ),
+          ) / 100;
+        const nextFields = [...fields];
+        nextFields[fieldIndex] = {
+          ...field,
+          cropStand: { ...stand, biologicalYieldPerAcre: kept },
+        };
+        fields = nextFields;
+        exposedSubjects += 1;
+      }
+      const operatorId = order.operatorId;
+      if (operatorId !== null && operatorId !== undefined && labour !== undefined) {
+        const workerIndex = labour.workers.findIndex(
+          (candidate) => candidate.id === operatorId,
+        );
+        const worker = labour.workers[workerIndex];
+        if (workerIndex >= 0 && worker !== undefined) {
+          labour = {
+            ...labour,
+            workers: labour.workers.map((candidate, index) =>
+              index === workerIndex
+                ? {
+                    ...candidate,
+                    fatigue: Math.min(
+                      100,
+                      candidate.fatigue + PIVOT_FIRE_FATIGUE_POINTS,
+                    ),
+                  }
+                : candidate,
+            ),
+          };
+          exposedSubjects += 1;
+        }
+      }
+    }
+    if (structures.some((structure) => structure.id === 'machine_shed' || structure.id === 'fuel_tank')) {
+      structures = structures.map((structure) =>
+        structure.id === 'machine_shed' || structure.id === 'fuel_tank'
+          ? {
+              ...structure,
+              condition: Math.max(
+                0,
+                Math.min(
+                  100,
+                  structure.condition - PIVOT_FIRE_CONDITION_POINTS,
+                ),
+              ),
+            }
+          : structure,
+      );
+      exposedSubjects += 1;
+    }
+    const liabilityCents = exposedSubjects * PIVOT_FIRE_LIABILITY_CENTS_PER_SUBJECT;
+    const onceKey = `pivot-fire-exposure:${eventId}`;
+    if (
+      liabilityCents > 0 &&
+      !ledger.postings.some((posting) => posting.onceKey === onceKey)
+    ) {
+      ledger = postLedgerEntry(
+        ledger,
+        clock,
+        `Pivot fire exposure: ${machineId} (${eventId})`,
+        [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: liabilityCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: liabilityCents },
+        ],
+        onceKey,
+      );
+      cashCents = accountBalanceCents(ledger, 'cash');
+    }
+    const noticeId = `NOTICE-PIVOT-FIRE-EXPOSURE-${eventId}`;
+    if (!notices.some((candidate) => candidate.id === noticeId)) {
+      notices = [
+        ...notices,
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'PIVOT_FIRE_EXPOSURE',
+          enablingTool: 'get_machinery_status',
+          message:
+            `Pivot ${machineId} fire exposed ${exposedSubjects} adjacent subject(s): ` +
+            `standing crop, nearby structures and the bound operator; ` +
+            `${liabilityCents}c liability posted once. Inspect and repair before irrigating.`,
+        },
+      ];
+    }
+    changed = true;
+  }
+  if (!changed) return state;
+  return {
+    ...state,
+    ledger,
+    finance: { ...state.finance, cashCents },
+    fields,
+    structures,
+    ...(labour === undefined ? {} : { labour }),
+    notices,
+  };
+}
+
 /**
  * Night settlement for machine spill releases. Purpose: contained spills
  * settle their paid cleanup here — a `losses`/cash posting with a per-spill
  * `onceKey`, marked clean through `cleanMachineSpill` — separately from any
  * `repairMachine` condition quote. Uncontained reportable spills surface the
- * violation notice instead. Owner: machinery system. Sync: the spread field
- * and operator exposure persist from the machine's most recent work order.
+ * violation notice instead. Owner: machinery system. Sync: the spread field,
+ * carrying implement id, and operator exposure persist from the machine's most
+ * recent work order; paid cleanup is never re-posted by the spread stamp.
  */
 function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
   let ledger = state.ledger;
@@ -1678,7 +1945,10 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
     if (spill === undefined || spill.cleaned) return machine;
     changed = true;
     let stamped = machine;
-    if (stamped.spill?.spreadFieldId === undefined) {
+    if (
+      stamped.spill?.spreadFieldId === undefined ||
+      stamped.spill?.spreadImplementId === undefined
+    ) {
       const recent = [...state.workOrders]
         .reverse()
         .find(
@@ -1690,11 +1960,25 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
         );
       const operatorExposed =
         recent?.operatorId !== undefined && recent.operatorId !== null;
+      const workedImplement =
+        recent === undefined
+          ? undefined
+          : workingMachineId(state, recent, recent.machineId);
+      const spreadImplementId =
+        workedImplement !== undefined && workedImplement !== machine.machineId
+          ? workedImplement
+          : undefined;
       stamped = {
         ...stamped,
         spill: {
           ...spill,
-          ...(recent === undefined ? {} : { spreadFieldId: recent.fieldId }),
+          ...(spill.spreadFieldId === undefined && recent !== undefined
+            ? { spreadFieldId: recent.fieldId }
+            : {}),
+          ...(spill.spreadImplementId === undefined &&
+          spreadImplementId !== undefined
+            ? { spreadImplementId }
+            : {}),
           ...(operatorExposed ? { workerExposed: true } : {}),
         },
       };
@@ -1716,8 +2000,10 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
             `Machine ${machine.machineId} released ${active.litres} L ` +
             `(${active.kind}), contained: ${active.contained}. ` +
             `Soil/water spread share ${machineSpillSpreadShare(active)}` +
-            `${active.spreadFieldId === undefined ? '' : ` at field ${active.spreadFieldId}`}` +
-            `${active.workerExposed === true ? '; operator exposure recorded' : ''}. ` +
+             `${active.spreadFieldId === undefined ? '' : ` at field ${active.spreadFieldId}`}` +
+             `${active.spreadImplementId === undefined ? '' : ` from implement ${active.spreadImplementId}`}` +
+             `${active.workerExposed === true ? '; operator exposure recorded' : ''}. ` +
+
             'Contain then clean before the reporting deadline.',
         },
       ];
@@ -1781,13 +2067,37 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
     return cleanMachineSpill(stamped);
   });
   if (!changed) return state;
-  return {
+  let settled: FarmState = {
     ...state,
     ledger,
     finance: { ...state.finance, cashCents },
     machinery: { machines },
     notices,
   };
+  const spillSources = state.machinery.machines
+    .filter((machine) => machine.spill !== undefined && !machine.spill.cleaned)
+    .map((machine) => ({
+      id: `machine-spill:${machine.machineId}:${machine.spill?.onsetTick ?? 0}`,
+      litres: machine.spill?.litres ?? 0,
+    }));
+  for (const source of spillSources) {
+    settled = createDairyProductSpill(
+      settled,
+      clock,
+      source.id,
+      source.litres,
+    );
+  }
+  const cleanedSources = machines
+    .filter((machine) => machine.spill?.cleaned === true)
+    .map(
+      (machine) =>
+        `machine-spill:${machine.machineId}:${machine.spill?.onsetTick ?? 0}`,
+    );
+  for (const sourceId of cleanedSources) {
+    settled = cleanDairyProductSpill(settled, clock, sourceId);
+  }
+  return settled;
 }
 
 /**

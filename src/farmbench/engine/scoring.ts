@@ -1538,6 +1538,75 @@ export function bankruptcyReason(state: FarmState): string | null {
   return null;
 }
 
+/** Named forced-liquidation window deadline published beside `namedDeadlines`. */
+export interface ForcedWindowDeadline {
+  readonly id: string;
+  readonly kind: string;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly daysUntil: number;
+  /** Integer-cent holding-minus-forced gap; non-negative and clamped. */
+  readonly amountCents: number;
+  readonly severity: 'medium' | 'high';
+  readonly affectedIds: readonly string[];
+  readonly enablingTool: string;
+}
+
+const MAX_FORCED_WINDOW_IDS = 8;
+
+/**
+ * Emits the last lawful sale window when bankruptcy has been reached or is one
+ * day away (F-07-05). The named deadline is observability only: it does not
+ * post a haircut or change NAV, and the tool reference is validated by the
+ * observation reader before publication.
+ */
+export function forcedWindowDeadline(
+  state: FarmState,
+): ForcedWindowDeadline | undefined {
+  const reason = bankruptcyReason(state);
+  const insolventDays = state.finance.insolventDays ?? 0;
+  const negativeCashDays = state.finance.negativeCashDays ?? 0;
+  const creditExhausted =
+    state.finance.debtCents >= state.finance.operatingLineCents;
+  const imminent =
+    insolventDays >= 2 ||
+    (creditExhausted &&
+      negativeCashDays >= 4 &&
+      state.finance.cashCents < -200000);
+  if (reason === null && !imminent) return undefined;
+
+  const affectedIds: string[] = [];
+  if (state.finance.defaultedLoanId !== undefined) {
+    affectedIds.push(`loan:${state.finance.defaultedLoanId}`);
+  }
+  const failure = state.finance.mandatoryPaymentFailure;
+  if (failure !== undefined) {
+    affectedIds.push(`payment:${failure.kind}:${failure.yearIndex}:${failure.day}`);
+  }
+  if (insolventDays > 0) affectedIds.push(`nav:insolvent:${insolventDays}`);
+  if (negativeCashDays > 0) {
+    affectedIds.push(`cash:negative:${negativeCashDays}`);
+  }
+  if (affectedIds.length === 0) {
+    affectedIds.push(`forced:${reason ?? 'imminent'}`);
+  }
+  const haircutCents = Math.max(
+    0,
+    Math.round(computeNav(state).total - forcedLiquidationNav(state)),
+  );
+  return {
+    id: `forced_window:${state.clock.yearIndex}:${state.clock.day}`,
+    kind: 'forced_liquidation_window',
+    dueYearIndex: state.clock.yearIndex,
+    dueDay: state.clock.day,
+    daysUntil: 0,
+    amountCents: haircutCents,
+    severity: reason === null ? 'medium' : 'high',
+    affectedIds: affectedIds.slice(0, MAX_FORCED_WINDOW_IDS),
+    enablingTool: 'sell_spot',
+  };
+}
+
 /** Structured detailed nav breakdown exchanged between scoring callers.
  *
  * Per-zone/lot/head audit report; computeNav totals unchanged. The zone, lot,

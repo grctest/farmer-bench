@@ -16,6 +16,7 @@ import type { DeadlineObservation } from '../engine/observe.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   CALIBRATED_PLANTING_WINDOWS,
+  calibratedLateTierNote,
   calibratedPlantingCropForCrop,
   FINAL_PLANTING_DAYS,
   PLANTING_SLOPES,
@@ -136,6 +137,8 @@ export interface PlantingWindowView {
   /** Registered provenance note for the published soil-temperature gate. */
   readonly soilTempGateSource?: string;
   readonly finalPlantingRunDay: number | null;
+  /** Calibrated late tiers quoted verbatim from the settlement authority. */
+  readonly publishedCurveNote?: string;
   readonly lateTiers: readonly {
     readonly startRunDay: number;
     readonly endRunDay: number | null;
@@ -228,22 +231,19 @@ export function plantingWindowsForCrop(
     ...(finalJanDay === undefined
       ? { finalPlantingRunDay: null }
       : { finalPlantingRunDay: runDayFromJanDayOfYear(finalJanDay) }),
+    ...(calibratedLateTierNote(cropId) === null
+      ? {}
+      : { publishedCurveNote: `calibrated_late_tiers:${calibratedLateTierNote(cropId)}` }),
     lateTiers: lateTiers.map(tierToRunDay),
   };
 }
 
 /** Calibrated late-tier suffix for warnings, with the replant advice tool. */
-function calibratedLateTierSuffix(cropId: string): string | null {
-  const calibrated = calibratedPlantingCropForCrop(cropId);
-  if (calibrated === null) return null;
-  const tiers = CALIBRATED_PLANTING_WINDOWS[calibrated].lateTiers.map((tier) => {
-    const start = runDayFromJanDayOfYear(tier.startDay);
-    const end =
-      tier.endDay === null ? '+' : String(runDayFromJanDayOfYear(tier.endDay));
-    return `late_${start}-${end}:${tier.lossPerDay}/day`;
-  });
-  if (tiers.length === 0) return null;
-  return `calibrated_late_tiers:${tiers.join(',')};enablingTool:get_replant_advice`;
+export function calibratedLateTierSuffix(cropId: string): string | null {
+  const note = calibratedLateTierNote(cropId);
+  return note === null
+    ? null
+    : `calibrated_late_tiers:${note};enablingTool:get_replant_advice`;
 }
 
 /** Non-blocking catalog-window warning that cites the converted run days. */

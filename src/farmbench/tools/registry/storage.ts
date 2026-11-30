@@ -2005,6 +2005,15 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
+  /**
+   * F-08-02 scope-out: `authorizeStorageEntry` in infrastructure-assets is the
+   * shared confined-space personnel gate (oxygen, crusted load, harness,
+   * standby observer and dust). Root-cellar entry uses that same gate and has
+   * no cellar-specific incident writer or live caller here; temperature/RH and
+   * clamp regime are storage-quality inputs, not personnel authorization. A
+   * bounded cellar-only incident effect would need a live entry-action caller,
+   * so none is invented in this tool.
+   */
   {
     order: 26.5,
     tool: {

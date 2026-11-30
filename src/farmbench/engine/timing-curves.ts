@@ -1,4 +1,5 @@
 /** Models planting-timing and weather-damage response curves for field crops. */
+import { runDayFromJanDayOfYear } from '../core/calendar.ts';
 import { RMA_CROP_PROFILES } from './calibrated-finance.ts';
 import { remainingSeasonGddForDay } from './varieties.ts';
 
@@ -1150,3 +1151,84 @@ export const MULCH_BONUS_CROPS: ReadonlySet<string> = new Set([
 
 /** Post-sowing roll window (days after planting) for the +2.5% leg. */
 export const ROLL_WINDOW_DAYS = 5;
+
+/**
+ * Advisory labels for legacy calculators that have no production settlement
+ * caller. Tool output cites these labels so an advisory factor is never read
+ * as a second live yield multiplier. Owner: timing curves (tool output only);
+ * Sync: the live paths are `lodgingStressFactor` and `WATER_STRESS_KY`.
+ */
+export const ADVISORY_LOSS_FACTOR_LABELS: Readonly<
+  Record<string, { readonly label: string; readonly livePath: string }>
+> = Object.freeze({
+  lodgingLossFactor: {
+    label: 'advisory: legacy lodging calculator, no settlement caller',
+    livePath: 'lodgingStressFactor',
+  },
+  waterStressFactor: {
+    label: 'advisory: legacy water-stress calculator, no settlement caller',
+    livePath: 'WATER_STRESS_KY',
+  },
+});
+
+/** Advisory label for a legacy calculator, or undefined when it is live. */
+export function advisoryLossFactorLabel(
+  symbol: string,
+): { readonly label: string; readonly livePath: string } | undefined {
+  return ADVISORY_LOSS_FACTOR_LABELS[symbol];
+}
+
+/**
+ * Tool-output view of a field's straw/stubble/mulch carry into the next crop
+ * year. Pure and advisory: it never writes residue or posts a bonus, and the
+ * live +2.5% leg stays in the harvest settlement path.
+ */
+export function mulchCarryStateForField(input: {
+  readonly cropId: string;
+  readonly lastHarvestCropId?: string | undefined;
+  readonly residueKgHa?: number | undefined;
+  readonly lastMulchYearIndex?: number | undefined;
+  readonly lastTillageYearIndex?: number | undefined;
+  readonly currentYearIndex: number;
+}): {
+  readonly marker: string;
+  readonly bonusEligible: boolean;
+  readonly carryState: 'bonus_eligible' | 'residue_carry' | 'none';
+  readonly advisory: true;
+} {
+  const residue = Math.max(0, input.residueKgHa ?? 0);
+  const lastHarvestCropId = input.lastHarvestCropId ?? '';
+  const bonusEligible =
+    MULCH_BONUS_CROPS.has(lastHarvestCropId) &&
+    residue > 0 &&
+    (input.lastTillageYearIndex ?? Number.NEGATIVE_INFINITY) <
+      (input.lastMulchYearIndex ?? Number.NEGATIVE_INFINITY);
+  const carryState = bonusEligible
+    ? 'bonus_eligible'
+    : residue > 0
+      ? 'residue_carry'
+      : 'none';
+  return {
+    marker: carryState === 'none' ? 'none' : `${lastHarvestCropId || input.cropId}:residue`,
+    bonusEligible,
+    carryState,
+    advisory: true,
+  };
+}
+
+/**
+ * Tool-output note quoting the calibrated late-planting tiers for a crop, so
+ * a published window and the applied settlement curve cannot disagree.
+ */
+export function calibratedLateTierNote(cropId: string): string | null {
+  const calibrated = calibratedPlantingCropForCrop(cropId);
+  if (calibrated === null) return null;
+  const tiers = CALIBRATED_PLANTING_WINDOWS[calibrated].lateTiers.map((tier) => {
+    const start = runDayFromJanDayOfYear(tier.startDay);
+    const end =
+      tier.endDay === null ? '+' : String(runDayFromJanDayOfYear(tier.endDay));
+    return `${start}-${end}:${tier.lossPerDay}/day`;
+  });
+  return tiers.length === 0 ? null : tiers.join(',');
+}
+

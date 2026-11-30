@@ -27,6 +27,12 @@ export {
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
+  CONSTRUCT_SUB_TASKS,
+  constructAttachmentGate,
+  loaderOverloadWearUpliftPct,
+  type ConstructSubTask,
+} from './application-constraints.ts';
+import {
   commodityReferenceMovePct,
   macroAdjustedUnitPriceCents,
 } from './input-market.ts';
@@ -236,6 +242,9 @@ export interface MachineWearInput {
   readonly hours: number;
   readonly wearFactor: number;
   readonly weather?: MachineWeatherContext;
+  /** Booked and rated loader lift used to price overload wear (short tons). */
+  readonly loadT?: number;
+  readonly ratedLoadT?: number;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
@@ -270,8 +279,15 @@ export function applyMachineWear(
 ): MachineState {
   const hours = Math.max(0, input.hours);
   const weatherMultiplier = weatherWearMultiplier(input.weather);
+  const overloadWearUplift = loaderOverloadWearUpliftPct(
+    input.loadT,
+    input.ratedLoadT,
+  );
   const baseWear = hours * input.wearFactor * 0.1;
-  const wearPoints = Math.min(5, baseWear * weatherMultiplier);
+  const wearPoints = Math.min(
+    5,
+    baseWear * weatherMultiplier * (1 + overloadWearUplift),
+  );
   const condition = Math.max(0, machine.condition - wearPoints);
   const engineHours =
     machine.engineHours === null ? hours : machine.engineHours + hours;
@@ -788,7 +804,9 @@ export function travelSpeedKphFor(
 export type ConfigureCode =
   | 'IMPLEMENT_INCOMPATIBLE'
   | 'UNKNOWN_IMPLEMENT'
-  | 'UNKNOWN_HEADER';
+  | 'UNKNOWN_HEADER'
+  | 'WRONG_ATTACHMENT'
+  | 'LOADER_OVERLOAD';
 
 /** Named configure check variant used across machinery. */
 export type ConfigureCheck =
@@ -798,6 +816,8 @@ export type ConfigureCheck =
       readonly switchKm: number;
       readonly attachChanged: boolean;
       readonly headerChanged: boolean;
+      /** Priced +25% hours when a wrong attachment is accepted by override. */
+      readonly misuseHoursUpliftPct?: number;
     }
   | {
       readonly ok: false;
@@ -823,6 +843,13 @@ export function checkMachineConfigure(input: {
   readonly headerMount?: string | null | undefined;
   /** Catalog `kind` of the power unit the header would be fitted to. */
   readonly powerUnitKind?: string | undefined;
+  /** Loader construct sub-task the attachment must be suitable for. */
+  readonly subTask?: ConstructSubTask | undefined;
+  /** Booked lift and catalog rating in short tons, for the overload gate. */
+  readonly actualLoadT?: number | undefined;
+  readonly ratedLoadT?: number | undefined;
+  /** Explicit acceptance of the priced wrong-attachment hours uplift. */
+  readonly misuseOverride?: boolean | undefined;
 }): ConfigureCheck {
   const {
     powerHp,
@@ -836,7 +863,36 @@ export function checkMachineConfigure(input: {
     switchTravelKmh,
     headerMount,
     powerUnitKind,
+    subTask,
+    actualLoadT,
+    ratedLoadT,
+    misuseOverride,
   } = input;
+  const loaderAttachmentId = nextAttachmentId ?? currentAttachmentId;
+  const effectiveSubTask =
+    subTask ??
+    (operation !== undefined &&
+    (CONSTRUCT_SUB_TASKS as readonly string[]).includes(operation)
+      ? (operation as ConstructSubTask)
+      : undefined);
+  let constructMisusePct: number | undefined;
+  if (effectiveSubTask !== undefined && loaderAttachmentId !== undefined) {
+    const loaderGate = constructAttachmentGate({
+      attachmentId: loaderAttachmentId,
+      subTask: effectiveSubTask,
+      ...(actualLoadT === undefined ? {} : { actualLoadT }),
+      ...(ratedLoadT === undefined ? {} : { ratedLoadT }),
+      ...(misuseOverride === undefined ? {} : { misuseOverride }),
+    });
+    if (!loaderGate.allowed) {
+      return {
+        ok: false,
+        code: loaderGate.code ?? 'IMPLEMENT_INCOMPATIBLE',
+        reason: loaderGate.detail ?? 'loader attachment refused',
+      };
+    }
+    constructMisusePct = loaderGate.misuseHoursUpliftPct;
+  }
   if (
     nextAttachmentId !== undefined &&
     requiredPowerHp !== undefined &&
@@ -901,6 +957,9 @@ export function checkMachineConfigure(input: {
       ) / 100,
     attachChanged,
     headerChanged,
+    ...(constructMisusePct === undefined
+      ? {}
+      : { misuseHoursUpliftPct: constructMisusePct }),
   };
 }
 
@@ -1480,6 +1539,74 @@ export function machineColdExposureLossPct(
       Math.min(8, severity * (4 + Math.max(0, coldStartRisk) * 16)) * 100,
     ) / 100
   );
+}
+
+/**
+ * Observability-only exposed-versus-laid-up loss comparison for one
+ * machine-night (09-F2). The figures are the same percentage basis the Night
+ * exposure charge uses; this helper never writes condition, inventory or the
+ * ledger, and its result is published with `settlementInput: false`.
+ */
+export interface MachineColdExposureComparator {
+  readonly id: string;
+  readonly machineId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly temperatureC: number;
+  readonly riskPct: number;
+  /** Condition loss if the machine is left out overnight. */
+  readonly exposedLossPct: number;
+  /** Condition loss under the Night lay-up gate (always zero). */
+  readonly laidUpLossPct: number;
+  /** Exposed loss the laid-up baseline would have avoided. */
+  readonly avoidedLossPct: number;
+  readonly enablingTool: string;
+  readonly basis: 'advisory-observation';
+  readonly settlementInput: false;
+}
+
+/** Builds the side-by-side cold-exposure notice payload for a machine-night. */
+export function machineColdExposureComparator(input: {
+  readonly machineId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly temperatureC: number;
+  readonly winterDiesel: boolean;
+  readonly fuelTankL?: number;
+  readonly winterExposureEligible?: boolean;
+  readonly laidUp: boolean;
+}): MachineColdExposureComparator | undefined {
+  const temperature = Number.isFinite(input.temperatureC)
+    ? input.temperatureC
+    : FROZEN_WORK_TEMPERATURE_C;
+  if (temperature >= FROZEN_WORK_TEMPERATURE_C) return undefined;
+  if (
+    input.fuelTankL === undefined &&
+    input.winterExposureEligible !== true
+  ) {
+    return undefined;
+  }
+  const risk =
+    input.fuelTankL === undefined
+      ? sprayerWaterFreezeRisk(true)
+      : coldStartFailureRisk(input.winterDiesel, true);
+  const exposedLossPct = machineColdExposureLossPct(temperature, risk);
+  if (exposedLossPct <= 0) return undefined;
+  const laidUpLossPct = 0;
+  return {
+    id: `machine:cold-exposure-comparator:${input.yearIndex}:${input.day}:${input.machineId}`,
+    machineId: input.machineId,
+    yearIndex: input.yearIndex,
+    day: input.day,
+    temperatureC: temperature,
+    riskPct: Math.round(risk * 1000) / 10,
+    exposedLossPct,
+    laidUpLossPct,
+    avoidedLossPct: Math.round((exposedLossPct - laidUpLossPct) * 100) / 100,
+    enablingTool: 'lay_up_machine',
+    basis: 'advisory-observation',
+    settlementInput: false,
+  };
 }
 
 /* ---------------- combine settings that bite -------------------- */
@@ -2352,6 +2479,10 @@ export interface RepairQuoteBreakdown {
   readonly weightUpliftPct: number;
   readonly express: boolean;
   readonly totalCents: number;
+  /** Enabling tool that changes the fitted options or configured weight. */
+  readonly enablingTool: 'configure_machine';
+  /** Enabling tool for drift that configured weight/options cannot clear. */
+  readonly calibrationEnablingTool: 'calibrate_equipment';
 }
 
 /**
@@ -2386,7 +2517,15 @@ export function repairQuoteBreakdown(
       ? { ballastKg: machine.configure.ballastKg }
       : {}),
   });
-  return { baseCents, optionsPriceCents, weightUpliftPct, express, totalCents: baseCents };
+  return {
+    baseCents,
+    optionsPriceCents,
+    weightUpliftPct,
+    express,
+    totalCents: baseCents,
+    enablingTool: 'configure_machine',
+    calibrationEnablingTool: 'calibrate_equipment',
+  };
 }
 
 /**

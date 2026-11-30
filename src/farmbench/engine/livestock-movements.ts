@@ -622,6 +622,67 @@ export function appendMaterialVectorEpisode(
 }
 
 /**
+ * Single idempotent material-transfer call for an unclean changeover: resolves
+ * the exposure from persisted material-lot state and stamps both the herd's
+ * pending marker and the farm-level `HealthEpisodeState`. The key is the
+ * material lot id plus the absolute crop-year day, so a repeated feed or
+ * changeover call cannot double-stamp; the sale gate reads both stamps and
+ * blocks until the episode is cleared.
+ * Owner: livestock movements; Sync: the material-transfer caller supplies only
+ * ids and the clock — no caller-supplied exposure verdict is honoured.
+ */
+export function transferMaterialVectorExposure(
+  state: FarmState,
+  input: {
+    readonly herdId: string;
+    readonly inventory?: readonly InventoryLotState[];
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly amountKgPerHead?: number;
+  },
+): FarmState {
+  const index = state.livestock.findIndex((herd) => herd.id === input.herdId);
+  const herd = state.livestock[index];
+  if (herd === undefined) return state;
+  const exposure = resolveMaterialVectorExposure({
+    herd,
+    inventory: input.inventory ?? state.inventory,
+    ...(input.amountKgPerHead === undefined
+      ? {}
+      : { amountKgPerHead: input.amountKgPerHead }),
+  });
+  if (exposure === null) return state;
+  const key = materialVectorEpisodeIdFor(
+    exposure.materialLotId,
+    input.yearIndex,
+    input.day,
+  );
+  const known = herd.materialVectorEpisodeIds ?? [];
+  const stamped: FarmState = known.includes(key)
+    ? state
+    : {
+        ...state,
+        livestock: state.livestock.map((candidate, position) =>
+          position === index
+            ? {
+                ...candidate,
+                materialVectorEpisodeIds: [...known, key].slice(
+                  -MATERIAL_VECTOR_MARKER_CAP,
+                ),
+              }
+            : candidate,
+        ),
+      };
+  return appendMaterialVectorEpisode(stamped, {
+    herdId: input.herdId,
+    materialLotId: exposure.materialLotId,
+    pathogen: exposure.pathogen,
+    yearIndex: input.yearIndex,
+    day: input.day,
+  });
+}
+
+/**
  * Active farm-level material-vector episode for a herd at an absolute
  * ordinal (started on or before it, not ended). The sale gate consumes this
  * migrated truth; callers never pass an episode verdict.
@@ -653,6 +714,9 @@ export function activeMaterialVectorEpisode(
 
 /** Freshness window (days) during which a pending tick marker blocks sale. */
 export const MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14;
+
+/** Bounded ring size for pending material-vector markers on one herd. */
+export const MATERIAL_VECTOR_MARKER_CAP = 8;
 
 /**
  * Carries episode/quarantine/withdrawal stamps from a retired herd to its

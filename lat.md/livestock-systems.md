@@ -34,6 +34,8 @@ The Night tick folds dam, density and udder pressure into herd state before any 
 
 Equipment and material vectors write episodes, not flags: [[src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps]] stamps a [[src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState]] with `vectorKind: 'material'`, fresh for [[src/farmbench/engine/livestock-movements.ts#MATERIAL_VECTOR_MARKER_FRESH_DAYS]] (`14`) days as a quarantine block, and carries active quarantine and withdrawal stamps from a retired herd to its replacement so neither gate is shed by a herd swap. Sale-side withdrawal math stays [[src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining]].
 
+Night fire events and freshly opened barn-fire or chemical-spill incidents seed bounded herd damage: [[src/farmbench/engine/species-husbandry.ts#seedHerdIncidentsFromEvents]] stamps one incident per exposed herd under a 0.4 draw, and [[src/farmbench/engine/species-husbandry.ts#advanceHerdIncidentsNight]] debits health, condition and feed until paid cleanup. [[src/farmbench/engine/livestock-movements.ts#transferMaterialVectorExposure]] stamps material-vector exposure once per lot and crop-year day, resolving it from persisted material-lot state and writing both the herd marker and the farm-level `HealthEpisodeState` the sale gate reads; callers pass only ids and the clock, never a verdict.
+
 ## Nutrition and growth
 
 Rations, phases, growth curves, and feed conversion translate feed into gain.
@@ -59,6 +61,10 @@ Dead-stock pressure compounds only on opt-in runs; air, fleece, feet and dose at
 Compounding is gated by the `enableDisposalCompounding` run flag on [[src/farmbench/engine/state/types.ts#ExtendedSystemsState]] (off keeps the flat dispose path unchanged); the Night tick publishes the would-be charge through [[src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview]] and charges only unsettled death movements, guarded by the persisted `disposalCompoundedMovementIds` single-writer set against double posting across Night re-runs. The always-on charge and cap remain [[src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge]] toward [[src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_CAP_CENTS]].
 
 Pen state scores through [[src/farmbench/engine/livestock-husbandry.ts#ammoniaPpmForHerd]], [[src/farmbench/engine/livestock-husbandry.ts#fleeceConditionGrade]] and [[src/farmbench/engine/livestock-husbandry.ts#lamenessScoreForHerd]], remediated by the paid [[src/farmbench/engine/livestock-husbandry.ts#applyPenRemediation]] action. Copper dosing attribution caps at [[src/farmbench/engine/livestock-nutrition.ts#COPPER_DOSING_PER_HEAD_CAP]] (`100`) head per dose with larger flocks falling back to herd-level decay, published as `attributionCapped` on [[src/farmbench/engine/livestock-nutrition.ts#CopperPoisoningOutcome]] for the sale gate to report.
+
+Paid recovery is once per phase: [[src/farmbench/tools/livestock/registry-livestock.ts#cleanIncidentLivestock]] removes herd fire or spill points at the published per-point charge and keeps a bounded residual history, and [[src/farmbench/tools/livestock/registry-livestock.ts#remediatePenLivestock]] books one 3,500-cent pen round without erasing that history.
+
+Copper attribution above [[src/farmbench/engine/livestock-nutrition.ts#COPPER_DOSING_PER_HEAD_CAP]] (`100`) head cannot be reconstructed from the bounded dose stamps, so [[src/farmbench/engine/livestock-nutrition.ts#copperAttributionDisclosure]] publishes the cap, affected and flock head counts and a clamped group withdrawal instead of implying precise per-ewe attribution; settlement and sale gates are unchanged. On standard runs [[src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview]] publishes the would-be deadline charge and enteric pressure without posting, so the compounding clock stays visible while standard hashes remain comparable.
 
 ## Housing and grazing
 

@@ -25,6 +25,8 @@ import {
   ownerCapacityMultiplier,
   SUSTAINABLE_DAILY_HOURS,
   ownerInjuryProbability,
+  ownerDisabilitySickPayDueCents,
+  OWNER_SICK_PAY_CENTS_PER_DAY,
   slipRate,
   isOwnerUnavailable,
 } from '../wellbeing-system.ts';
@@ -71,6 +73,13 @@ export interface CapacityResources {
   readonly injuryRisk?: number;
   /** True when the owner seam blocks W-owner bookings this phase. */
   readonly ownerUnavailable?: boolean;
+  /** Bounded sleep-debt readout (0..100) behind the fatigue multiplier. */
+  readonly sleepDebt?: number;
+  /**
+   * Bounded whole-cent disability pay due today, published so the exactly-once
+   * settlement seam and the capacity readout derive from the same state.
+   */
+  readonly disabilitySickPayCents?: number;
   /**
    * Daily overhead reserve hours held back before scheduling. When undefined
    * the published upkeep reserve is computed from the farm and clamped to a
@@ -97,6 +106,12 @@ export const FATIGUE_CAPACITY_MULTIPLIER_MAX = 1;
 /** Published caps for the capacity-seam risk readouts (match wellbeing). */
 export const CAPACITY_SLIP_RISK_CAP = 0.25;
 export const CAPACITY_INJURY_RISK_CAP = 0.5;
+
+/** Published cap for the sleep-debt readout (matches wellbeing's 0-100 band). */
+export const CAPACITY_SLEEP_DEBT_CAP = 100;
+
+/** Published cap for the disability-pay readout (the flat daily rate). */
+export const CAPACITY_DISABILITY_PAY_CAP_CENTS = OWNER_SICK_PAY_CENTS_PER_DAY;
 
 /**
  * State-derived multiplier on owner crew hours from fatigue and sleep debt.
@@ -399,6 +414,17 @@ export function capacityResourcesForState(
     ownerUnavailable: isOwnerUnavailable(
       injurySeam,
       state.extendedSystems?.ownerLifecycle,
+    ),
+    sleepDebt: Math.max(
+      0,
+      Math.min(CAPACITY_SLEEP_DEBT_CAP, wellbeing?.sleepDebt ?? 0),
+    ),
+    disabilitySickPayCents: Math.max(
+      0,
+      Math.min(
+        CAPACITY_DISABILITY_PAY_CAP_CENTS,
+        ownerDisabilitySickPayDueCents(state, state.clock),
+      ),
     ),
   };
 }

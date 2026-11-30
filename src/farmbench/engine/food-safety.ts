@@ -8,6 +8,10 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import {
+  accountBalanceCents,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import { bushelOnlyLotBlock, type NonBushelLotBlock } from './market-sale-paths.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
@@ -497,19 +501,16 @@ export interface LotConsumptionBlock {
 }
 
 /**
- * Authoritative gate for any lot moving into a human-consumption channel.
- * Purpose: donation and neighbour sale must read the same state-derived hold,
- * residue, traceability and soundness truth instead of a caller-supplied flag.
- * Owner: engine/food-safety. Sync: `requireTraceability` is relaxed only for
- * non-residue-tested crop sales that already use the farm-level chain audit.
+ * Grade/hold/quarantine truth shared by cash sale and every alternate outlet.
+ * Purpose: salvage, insurance, collateral, donation, feed diversion and custom
+ * slaughter must read the same persisted hold, quarantine and unsound-grade
+ * state as the cash path; caller labels cannot clear any of the three. Owner:
+ * engine/food-safety. Sync: `lotConsumptionBlock` and `sharedOutletLotBlock`
+ * both delegate their first check here, and no downstream gate may weaken it.
  */
-export function lotConsumptionBlock(
+export function lotGradeHoldQuarantineBlock(
   lot: InventoryLotState,
   clock: SimClock,
-  options?: {
-    readonly seed?: string;
-    readonly requireTraceability?: boolean;
-  },
 ): LotConsumptionBlock | null {
   if (lotHoldActive(lot, clock.ticks)) {
     return {
@@ -527,6 +528,173 @@ export function lotConsumptionBlock(
   ) {
     return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
   }
+  // A crop-explicit refusal (stone bruise, severe moisture, DON or a
+  // downgraded sample) is persisted by the settlement authority. Weaker
+  // outlets must honour the same refusal instead of regrading the lot into a
+  // premium; caller grade/price keys are never read here.
+  const refusalReason = (lot as { readonly refusalReason?: string | null })
+    .refusalReason;
+  if (typeof refusalReason === 'string' && refusalReason.length > 0) {
+    return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+  }
+  return null;
+}
+
+/**
+ * Published integer-cent charge for the lawful zero-value disposal of a
+ * refused or condemned lot. Purpose: no outlet may mint cash from a refused
+ * lot; the only clean path is disposal at this posted cost. Owner:
+ * engine/food-safety. Sync: integer cents, never caller-supplied.
+ */
+export const LOT_DISPOSAL_COST_CENTS = 2_500;
+
+/**
+ * Caller keys that cannot override the persisted grade/hold/quarantine truth
+ * at any consumption outlet. Purpose: a caller may suggest a grade, hold or
+ * price, but the gate reads state and echoes the refused keys back. Owner:
+ * engine/food-safety.
+ */
+export const LOT_OUTLET_OVERRIDE_KEYS: readonly string[] = [
+  'grade',
+  'gradeOverride',
+  'lotGrade',
+  'holdUntilTick',
+  'quarantine',
+  'quarantineOverride',
+  'qualityStamp',
+  'price',
+  'priceCents',
+  'buyer',
+];
+
+/** Echoes caller keys an outlet refuses to honour, without applying them. */
+export function ignoredLotOutletArgs(
+  args: Record<string, unknown> | undefined,
+): readonly string[] {
+  if (args === undefined) return [];
+  return LOT_OUTLET_OVERRIDE_KEYS.filter((key) => args[key] !== undefined);
+}
+
+/** Zero-value disposal behind a refused lot: no payable, one posted cost. */
+export interface RefusedLotDisposal {
+  readonly code: 'LOT_REFUSED';
+  readonly payableCents: 0;
+  readonly disposalCostCents: number;
+  readonly enablingTool: string;
+  readonly ignoredArgs: readonly string[];
+}
+
+/**
+ * Uniform fallback for a refused/condemned lot at every outlet. Purpose: a
+ * refused lot pays zero everywhere; callers post `disposalCostCents` once per
+ * lot via the ledger (losses debit, cash credit) and remove the lot instead of
+ * routing it to a weaker outlet. Owner: engine/food-safety. Sync: integer cents,
+ * no caller-supplied cost and no premium path.
+ */
+export function refusedLotDisposal(
+  block:
+    | LotConsumptionBlock
+    | NonBushelLotBlock
+    | { readonly enablingTool?: string }
+    | null,
+  ignoredArgs: readonly string[] = [],
+): RefusedLotDisposal | null {
+  if (block === null) return null;
+  return {
+    code: 'LOT_REFUSED',
+    payableCents: 0,
+    disposalCostCents: LOT_DISPOSAL_COST_CENTS,
+    enablingTool:
+      'enablingTool' in block ? block.enablingTool : 'get_inventory',
+    ignoredArgs,
+  };
+}
+
+/**
+ * Lawful zero-value disposal of a refused lot with a once-only posted cost.
+ * Purpose: the shared disposal authority behind every outlet refusal, so a
+ * condemned lot cannot be laundered through a gift or a forced sale. Owner:
+ * engine/food-safety. Sync: keyed by lot id, integer cents, removes the lot.
+ */
+export function disposeRefusedLot(
+  state: FarmState,
+  lotId: string,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lotId: string;
+        readonly productId: string;
+        readonly payableCents: 0;
+        readonly disposalCostCents: number;
+        readonly posted: boolean;
+      };
+    }
+  | { readonly ok: false; readonly code: 'NO_SUCH_LOT' | 'LOT_NOT_REFUSED' } {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return { ok: false, code: 'NO_SUCH_LOT' };
+  if (lotGradeHoldQuarantineBlock(lot, clock) === null) {
+    return { ok: false, code: 'LOT_NOT_REFUSED' };
+  }
+  const onceKey = `refused-lot-disposal:${lot.id}`;
+  const posted = postOnceKeyedLedgerEntry(
+    state.ledger,
+    clock,
+    `Refused lot disposal: ${lot.productId} (${lot.id})`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: LOT_DISPOSAL_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: LOT_DISPOSAL_COST_CENTS,
+      },
+    ],
+    onceKey,
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger: posted.ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(posted.ledger, 'cash'),
+      },
+      inventory: state.inventory.filter((candidate) => candidate.id !== lot.id),
+    },
+    data: {
+      lotId: lot.id,
+      productId: lot.productId,
+      payableCents: 0,
+      disposalCostCents: LOT_DISPOSAL_COST_CENTS,
+      posted: posted.posted,
+    },
+  };
+}
+
+/**
+ * Authoritative gate for any lot moving into a human-consumption channel.
+ * Purpose: donation and neighbour sale must read the same state-derived hold,
+ * residue, traceability and soundness truth instead of a caller-supplied flag.
+ * Owner: engine/food-safety. Sync: `requireTraceability` is relaxed only for
+ * non-residue-tested crop sales that already use the farm-level chain audit.
+ */
+export function lotConsumptionBlock(
+  lot: InventoryLotState,
+  clock: SimClock,
+  options?: {
+    readonly seed?: string;
+    readonly requireTraceability?: boolean;
+  },
+): LotConsumptionBlock | null {
+  const gradeHoldBlock = lotGradeHoldQuarantineBlock(lot, clock);
+  if (gradeHoldBlock !== null) return gradeHoldBlock;
   const traceable = traceabilityComplete(lot);
   if (options?.requireTraceability !== false && !traceable) {
     return {

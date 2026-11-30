@@ -22,9 +22,11 @@ import {
   BULK_TANK_CAPACITY_L,
   bulkTankObservation,
   bulkTankServiceable,
+  consumeDairyIncidentTick,
   COOL_TANK_COST_CENTS,
   COOLER_SERVICE_COST_CENTS,
   coolerForHerdWithTank,
+  dairyIncidentCleanupCostCents,
   type HerdCoolerState,
   requiredCoolerCapacityCPerTick,
   servicedCoolerCapacityCPerTick,
@@ -1729,7 +1731,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_dairy',
       phase: 'M/A/E',
       description:
-        'Bulk-tank cold chain: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
+        'Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -1882,6 +1884,96 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               ambientC,
               installedCapacityCPerTick:
                 servicedCoolerCapacityCPerTick(ambientC),
+            },
+          };
+        }
+        if (action === 'clean_spill' || action === 'repair_fire') {
+          const expectedKind = action === 'clean_spill' ? 'spill' : 'fire';
+          const incident = herd.incident;
+          if (
+            incident === undefined ||
+            incident.kind !== expectedKind ||
+            !(incident.severityPoints > 0)
+          ) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { herdId, reason: `no live dairy ${expectedKind} incident` },
+            };
+          }
+          if (careTaskClaimedThisTick(herd, 'clean', state.clock)) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { herdId, reason: 'CIP already claimed in this phase' },
+            };
+          }
+          const points = Math.max(
+            1,
+            Math.min(100, Math.floor(incident.severityPoints)),
+          );
+          const costCents = dairyIncidentCleanupCostCents(points);
+          if (state.finance.cashCents < costCents) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { herdId, requiredCents: costCents },
+            };
+          }
+          const ledger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Dairy CIP ${expectedKind}: ${herdId}`,
+            [
+              { accountId: 'repairs', direction: 'debit', amountCents: costCents },
+              { accountId: 'cash', direction: 'credit', amountCents: costCents },
+            ],
+            `dairy-cip:${herdId}:${expectedKind}:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`,
+          );
+          if (ledger === state.ledger) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { herdId, reason: 'CIP charge already posted in this phase' },
+            };
+          }
+          const paid = {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+          const cleaned = consumeDairyIncidentTick(
+            points,
+            incident.history ?? [],
+          );
+          const stamped = recordCareTask(paid, herdId, 'clean', state.clock);
+          return {
+            state: {
+              ...stamped,
+              livestock: stamped.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? {
+                      ...candidate,
+                      incident: {
+                        ...incident,
+                        severityPoints: cleaned.residualSeverity,
+                        history: cleaned.history,
+                      },
+                    }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: {
+              herdId,
+              kind: expectedKind,
+              cleanedPoints: points,
+              costCents,
+              residualSeverity: cleaned.residualSeverity,
+              enablingTool: 'manage_dairy',
             },
           };
         }

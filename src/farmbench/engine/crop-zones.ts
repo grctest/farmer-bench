@@ -35,8 +35,10 @@ import {
 } from './field-history.ts';
 import {
   createFlowerCuttingState,
+  FLOWER_GRADES,
   FLOWER_HANDLING_CLASS,
   FLOWER_SALE_UNIT,
+  type FlowerCuttingState,
   type FlowerCutWindow,
   isFlowerCropId,
 } from './flower-contract.ts';
@@ -909,6 +911,59 @@ export interface ZoneCommodityLot extends InventoryLot {
 }
 
 /**
+ * Day-365/730 rollover pin for the cut-cycle caller. Purpose: a replay of the
+ * same harvest must not reset the counter twice or lose the plan, cull grade
+ * and cut-indexed settlement keys. The reset rule itself stays in phenology's
+ * `flowerCutCycleForYear`; this assertion only pins the caller's replay.
+ * Owner: crop zones (caller). Sync: use the published grade ladder and discount
+ * table as the settlement-key authority.
+ */
+function assertFlowerCutRolloverReplay(
+  cutting: FlowerCuttingState,
+  yearIndex: number,
+  day: number,
+  cycle: FlowerCuttingState,
+): void {
+  const replay = flowerCutCycleForYear(cutting, yearIndex, day);
+  if (
+    replay.cutsThisYear !== cycle.cutsThisYear ||
+    replay.cycleStartYearIndex !== cycle.cycleStartYearIndex ||
+    replay.cycleStartDay !== cycle.cycleStartDay ||
+    replay.expectedCutsPerYear !== cycle.expectedCutsPerYear ||
+    replay.maturityStage !== cycle.maturityStage ||
+    replay.windows.length !== cycle.windows.length
+  ) {
+    throw new TypeError('FLOWER_CUT_REPLAY_DIVERGED');
+  }
+  if (yearIndex <= cutting.cycleStartYearIndex) {
+    if (cycle !== cutting) {
+      throw new TypeError('FLOWER_CUT_DUPLICATE_RESET');
+    }
+    return;
+  }
+  if (
+    cycle.cutsThisYear !== 0 ||
+    cycle.cycleStartYearIndex !== yearIndex ||
+    cycle.cycleStartDay !== day ||
+    !Number.isInteger(cycle.cutsThisYear)
+  ) {
+    throw new TypeError('FLOWER_CUT_ROLLOVER_INVALID');
+  }
+  if (
+    cycle.expectedCutsPerYear !== cutting.expectedCutsPerYear ||
+    cycle.windows !== cutting.windows
+  ) {
+    throw new TypeError('FLOWER_CUT_PLAN_LOST');
+  }
+  if (
+    !FLOWER_GRADES.includes('cull') ||
+    GRADE_DISCOUNTS['cull'] === undefined
+  ) {
+    throw new TypeError('FLOWER_CULL_SETTLEMENT_LOST');
+  }
+}
+
+/**
  * Harvests one zone into its own lot. Gates: stand must exist and be mature
  * (`ZONE_NOT_MATURE`), PHI must have cleared (`ZONE_PHI_BLOCKED`), failed
  * stands must be terminated/replanted first (`ZONE_FAILED`). Grade and value
@@ -961,6 +1016,14 @@ export function harvestZone(
     stand.flowerCutting === undefined
       ? undefined
       : flowerCutCycleForYear(stand.flowerCutting, input.yearIndex, input.day);
+  if (flowerCycle !== undefined && stand.flowerCutting !== undefined) {
+    assertFlowerCutRolloverReplay(
+      stand.flowerCutting,
+      input.yearIndex,
+      input.day,
+      flowerCycle,
+    );
+  }
   const cutNumber =
     flowerCycle === undefined ? undefined : flowerCycle.cutsThisYear + 1;
   if (

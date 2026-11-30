@@ -26,6 +26,13 @@ import {
   reportCropLossNotice,
   rmaInsurancePremiumCents,
 } from '../../engine/insurance-engine.ts';
+import {
+  ignoredLotOutletArgs,
+  refusedLotDisposal,
+  type RefusedLotDisposal,
+  sharedOutletLotBlock,
+} from '../../engine/food-safety.ts';
+import { fuelLotOutletGate } from '../../engine/fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   CLAIM_NOTICE_DAYS,
@@ -49,6 +56,7 @@ import {
   resolveNonCropLoss,
 } from '../../engine/non-crop-insurance.ts';
 import { filedAcreageFor } from '../../engine/programs.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -56,6 +64,46 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+
+/**
+ * Insurance-outlet decision for one lot. Purpose: a condemned, held or
+ * crop-refused lot indemnifies zero here through the shared
+ * `refusedLotDisposal` fallback, and a contaminated diesel lot uses the shared
+ * fuel outlet gate; caller grade/price/buyer keys are ignored and echoed.
+ * Owner: tools/registry/insurance. Sync: no state mutation — the caller posts
+ * the one disposal cost through `disposeRefusedLot` if it removes the lot.
+ */
+export function insuranceOutletLotDecision(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+  overrides?: Record<string, unknown>,
+): {
+  readonly allowed: boolean;
+  readonly code: 'OK' | 'LOT_REFUSED';
+  readonly disposal: RefusedLotDisposal | null;
+  readonly ignoredArgs: readonly string[];
+} {
+  if (lot.productId === 'diesel') {
+    const gate = fuelLotOutletGate(lot, 'insurance', overrides);
+    return {
+      allowed: gate.allowed,
+      code: gate.allowed ? 'OK' : 'LOT_REFUSED',
+      disposal: gate.disposal,
+      ignoredArgs: gate.ignoredArgs,
+    };
+  }
+  const ignoredArgs = ignoredLotOutletArgs(overrides);
+  const disposal = refusedLotDisposal(
+    sharedOutletLotBlock(lot, state.clock, 'insurance'),
+    ignoredArgs,
+  );
+  return {
+    allowed: disposal === null,
+    code: disposal === null ? 'OK' : disposal.code,
+    disposal,
+    ignoredArgs,
+  };
+}
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared insurance tool entries constant used across insurance calculations. */
@@ -263,6 +311,28 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const policy = policies[index];
         if (policy === undefined) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+        }
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const lot =
+          lotId.length > 0
+            ? state.inventory.find((candidate) => candidate.id === lotId)
+            : undefined;
+        if (lot !== undefined) {
+          const decision = insuranceOutletLotDecision(state, lot, input);
+          if (!decision.allowed) {
+            return {
+              state,
+              code: 'LOT_REFUSED',
+              data: {
+                policyId,
+                lotId: lot.id,
+                payableCents: 0,
+                disposalCostCents: decision.disposal?.disposalCostCents ?? 0,
+                enablingTool: decision.disposal?.enablingTool ?? 'get_inventory',
+                ignoredArgs: decision.ignoredArgs,
+              },
+            };
+          }
         }
         if (policy.status === 'cancelled') {
           return {
@@ -616,7 +686,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
-        const claimId = stringArgAny(input, 'claimId', 'noticeId');
+        const callerClaimId = stringArgAny(input, 'claimId', 'noticeId');
         const yearIndex = state.clock.yearIndex;
         const policy = (state.insurance?.policies ?? []).find(
           (candidate) => candidate.policyId === policyId,
@@ -624,23 +694,45 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         if (policyId === '' || policy === undefined) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
         }
-        const denial = findInsuranceClaimDenial(state, {
+        // A caller id may only narrow to a denial already persisted for this
+        // policy and year; it can never select or mint a claim of its own.
+        const authoritativeDenial = findInsuranceClaimDenial(state, {
           policyId,
-          claimId,
           yearIndex,
         });
+        const callerDenial =
+          callerClaimId.length > 0
+            ? findInsuranceClaimDenial(state, {
+                policyId,
+                claimId: callerClaimId,
+                yearIndex,
+              })
+            : null;
+        const ignoredClaimId =
+          callerClaimId.length > 0 && callerDenial === null;
+        const denial = callerDenial ?? authoritativeDenial;
         if (denial === null) {
           return {
             state,
             code: 'APPEAL_DENIED',
-            data: { policyId, claimId, reason: 'no_denial' },
+            data: {
+              policyId,
+              claimId: callerClaimId,
+              reason: 'no_denial',
+              ...(ignoredClaimId ? { ignoredArgs: ['claimId'] } : {}),
+            },
           };
         }
         if (insuranceAppealAlreadyGranted(state.notices, denial.claimId)) {
           return {
             state,
             code: 'APPEAL_DENIED',
-            data: { policyId, claimId, reason: 'already_appealed' },
+            data: {
+              policyId,
+              claimId: callerClaimId,
+              reason: 'already_appealed',
+              ...(ignoredClaimId ? { ignoredArgs: ['claimId'] } : {}),
+            },
           };
         }
         let decision: ReturnType<typeof insuranceAppealDecision>;
@@ -673,6 +765,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           'evidenceComplete',
           'yearIndex',
           'windowDays',
+          ...(ignoredClaimId ? ['claimId'] : []),
         ].filter((name) => Object.hasOwn(input, name));
         if (!decision.overturned) {
           return {
@@ -698,10 +791,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
         );
-        const noticePrefix = `NOTICE-INS-APPEAL-${encodeURIComponent(denial.policyId)}-${encodeURIComponent(denial.claimId)}-${denial.yearIndex}-${state.clock.day}`;
-        const existing = state.notices.filter((notice) =>
-          notice.id.startsWith(noticePrefix),
-        ).length;
+        const noticeId = uniqueNoticeId(
+          `NOTICE-INS-APPEAL-${encodeURIComponent(denial.policyId)}-${encodeURIComponent(denial.claimId)}-${denial.yearIndex}-${state.clock.day}`,
+          state.notices,
+        );
         return {
           state: {
             ...state,
@@ -713,10 +806,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...state.notices,
               {
-                id:
-                  existing === 0
-                    ? noticePrefix
-                    : `${noticePrefix}-${existing + 1}`,
+                id: noticeId,
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,

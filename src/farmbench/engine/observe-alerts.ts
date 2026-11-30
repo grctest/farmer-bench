@@ -14,6 +14,7 @@ import {
   calendarDateFromRunDay,
   DAYS_PER_CROP_YEAR,
   daylightHoursForRunDay,
+  runDayFromJanDayOfYear,
   seasonForRunDay,
   weekdayForRunDay,
 } from '../core/calendar.ts';
@@ -128,7 +129,22 @@ import {
   perennialBlockValueCents,
   perennialBlockView,
 } from './perennial-blocks.ts';
-import { leafWetnessHours, PEST_PROFILES, pestDegreeDayPressure, sclerotiniaDiseasePressure } from './pests.ts';
+import {
+  cropSprayWindowAlert,
+  leafWetnessHours,
+  PEST_PROFILES,
+  pestDegreeDayPressure,
+  sclerotiniaDiseasePressure,
+} from './pests.ts';
+import { carryOverFieldMarkers } from './scheduler/carry-over.ts';
+import {
+  advisoryLossFactorLabel,
+  finalPlantingDayForCrop,
+  mulchCarryStateForField,
+  PLANTING_SLOPES,
+  REPLANT_TRIGGERS,
+  soilTemperatureGate,
+} from './timing-curves.ts';
 import { projectWeedSeedbank } from './soil.ts';
 import {
   type GradedLotState,
@@ -187,6 +203,20 @@ import { lodgingPercentFromWeather } from './yield.ts';
 
 /** Horizon (days) used when surfacing named deadlines in observations. */
 export const NAMED_DEADLINE_HORIZON_DAYS = 60;
+
+/** Crust-loss share, percent, at which a small-seeded stand warrants replant advice. */
+export const CANOLA_CRUST_ALERT_LOSS_PCT = 10;
+
+/**
+ * Run-day deadline for a canola crust/replant alert: the published final
+ * planting date (Jan-based extension day) converted once and clamped to the
+ * crop-year range, with the replant-floor date as the unpublished fallback.
+ */
+export function canolaCrustAlertDeadlineRunDay(): number {
+  const final = finalPlantingDayForCrop('canola');
+  const janDay = final ?? REPLANT_TRIGGERS.canola.deadlineDay;
+  return Math.max(1, Math.min(365, runDayFromJanDayOfYear(janDay)));
+}
 
 const waterCatalog = parseWaterCatalog(rawWaterCatalog);
 
@@ -1005,6 +1035,62 @@ export function environmentalReadinessAlerts(
   const alerts: AlertObservation[] = [];
   const clock = state.clock;
   for (const field of state.fields) {
+    const carryMarkers = carryOverFieldMarkers(field, clock.yearIndex);
+    for (const marker of carryMarkers.unharvested) {
+      const cropId = marker === 'unharvested_pumpkin' ? 'pumpkin' : 'dry_bean';
+      alerts.push({
+        id: `field:unharvested:${field.id}:${cropId}`,
+        kind: 'event',
+        severity: 'medium',
+        message: `${field.id} carries ${marker} into the new crop year: a prior-season ${cropId} stand was left standing at rollover and its residue/rotation pressure persists`,
+        enablingTool: 'get_field_status',
+        data: {
+          fieldId: field.id,
+          cropId,
+          marker,
+          basis: 'field-history',
+        },
+      });
+    }
+    if (field.plowRequiredNext === true) {
+      const plow = carryMarkers.plowDue;
+      alerts.push({
+        id: `crop:plow_obligation:${field.id}`,
+        kind: 'event',
+        severity: 'high',
+        message: `${field.id} carries a mandatory next-season plow obligation${plow === null ? '' : ` from ${plow.cropId} harvested in year ${plow.yearIndex} (${plow.marker})`}; book tillage with start_work_order before follower planting`,
+        enablingTool: 'start_work_order',
+        data: {
+          fieldId: field.id,
+          marker: plow?.marker ?? 'potato_plow_due',
+          cropId: plow?.cropId ?? null,
+          harvestedYearIndex: plow?.yearIndex ?? null,
+          blocksFollowerPlanting: true,
+          basis: 'field-history',
+        },
+      });
+    }
+    const mulch = mulchCarryStateForField({
+      cropId: field.cropStand?.cropId ?? '',
+      lastHarvestCropId: field.fieldHistory?.at(-1)?.cropId ?? '',
+      residueKgHa: field.residueKgHa,
+      lastMulchYearIndex: field.lastMulchYearIndex,
+      lastTillageYearIndex: field.lastTillageYearIndex,
+      currentYearIndex: clock.yearIndex,
+    });
+    if (mulch.carryState !== 'none') {
+      alerts.push({
+        id: `field:residue_carry:${field.id}`,
+        kind: 'event',
+        severity: mulch.bonusEligible ? 'low' : 'medium',
+        message: `${field.id} carries ${mulch.marker} (${mulch.carryState}) into the next season; ${mulch.bonusEligible ? 'straw/stubble is in place for the +2.5% mulch-before-cultivate leg' : 'residue is unmanaged and the stubble/mulch bonus is not earned'}; call get_field_status`,
+        enablingTool: 'get_field_status',
+        data: {
+          fieldId: field.id,
+          ...mulch,
+        },
+      });
+    }
     const wfps = waterFilledPoreSpace(field.soil);
     if (wfps > DENITRIFICATION_ONSET_WFPS) {
       alerts.push({
@@ -1164,6 +1250,29 @@ export function environmentalReadinessAlerts(
           });
         }
       }
+      // Crop-bound fungicide windows: each crop's own pressure source and
+      // flowering-derived deadline are published with the spray tool, so a
+      // missed head/blight/white-mould window is visible while it is still
+      // recoverable. The helpers return null outside the open window.
+      const sprayWindowPressure =
+        stand.cropId === 'dry_bean'
+          ? sclerotiniaDiseasePressure({
+              infectionPressure: stand.infectionPressure ?? null,
+              leafWetnessHours: stand.leafWetnessHours ?? null,
+            })
+          : stand.cropId === 'potato'
+            ? (field.cropQuality?.blightPressure ??
+              stand.infectionPressure ??
+              0)
+            : (stand.infectionPressure ?? 0);
+      const sprayWindow = cropSprayWindowAlert({
+        cropId: stand.cropId,
+        fieldId: field.id,
+        floweringDay: stand.predictedFloweringDay,
+        currentDay: clock.day,
+        pressure: sprayWindowPressure,
+      });
+      if (sprayWindow !== null) alerts.push(sprayWindow);
       // BIRD_PLACEHOLDER
       // Sunflower bird-exposure risk past maturity: an unnetted stand loses
       // quantity and grade that no caller label restores.
@@ -1225,20 +1334,39 @@ export function environmentalReadinessAlerts(
         }
       }
       // CRUST_PLACEHOLDER
-      // Canola crust/emergence risk: a small-seeded planting that lost
-      // emergence to crusting must name the 270k replant floor and the
-      // plant_field replant before the day-115 deadline.
+      // Canola crust/emergence risk: a small-seeded planting on a seedbed
+      // below the calibrated soil-temperature gate loses emergence to crusting,
+      // so name the published replant floor and the plant_field replant before
+      // the final planting day.
+      const canolaCrustDeadline = canolaCrustAlertDeadlineRunDay();
       if (
         stand.cropId === 'canola' &&
-        (stand.crustLossPct ?? 0) >= 10 &&
-        clock.day <= 115
+        (stand.crustLossPct ?? 0) >= CANOLA_CRUST_ALERT_LOSS_PCT &&
+        !soilTemperatureGate('canola', field.soil.temperatureC) &&
+        clock.day <= canolaCrustDeadline
       ) {
         alerts.push({
           id: `crop:canola_crust:${field.id}`,
           kind: 'event',
           severity: 'high',
-          message: `${field.id} canola crusting cost ${Math.round(stand.crustLossPct ?? 0)}% of emergence against the 0.65 stand baseline (270k/acre replant floor); replant with plant_field before day 115`,
+          message: `${field.id} canola crusting cost ${Math.round(stand.crustLossPct ?? 0)}% of emergence on a ${field.soil.temperatureC}C seedbed below the ${PLANTING_SLOPES.canola.minSoilTempC}C gate, against the 0.65 stand baseline (${REPLANT_TRIGGERS.canola.thresholdPlantsPerAcre}/acre replant floor); replant with plant_field before run day ${canolaCrustDeadline}`,
           enablingTool: 'plant_field',
+          deadlineDay: canolaCrustDeadline,
+          data: {
+            fieldId: field.id,
+            crustLossPct: stand.crustLossPct ?? 0,
+            soilTempC: field.soil.temperatureC,
+            minSoilTempC: PLANTING_SLOPES.canola.minSoilTempC,
+            replantFloorPlantsPerAcre: REPLANT_TRIGGERS.canola.thresholdPlantsPerAcre,
+            replantDeadlineDay: Math.max(
+              1,
+              Math.min(
+                365,
+                runDayFromJanDayOfYear(REPLANT_TRIGGERS.canola.deadlineDay),
+              ),
+            ),
+            deadlineDay: canolaCrustDeadline,
+          },
         });
       }
       // HANDLING_PLACEHOLDER
@@ -1303,19 +1431,6 @@ export function environmentalReadinessAlerts(
           });
         }
       }
-      // PLOW_PLACEHOLDER
-      // Mandatory plow obligation carried across the year boundary: a
-      // skipped-harvest/failed root field stays consequential until the
-      // inversion pass is booked, blocking premium planting.
-      if (field.plowRequiredNext === true) {
-        alerts.push({
-          id: `crop:plow_obligation:${field.id}`,
-          kind: 'event',
-          severity: 'high',
-          message: `${field.id} carries a mandatory plow obligation into the next planting; book tillage with start_work_order before premium planting`,
-          enablingTool: 'start_work_order',
-        });
-      }
       if (
         stand.waterStressKyStage !== undefined &&
         (stand.etDeficitFactor ?? 1) < 0.85
@@ -1332,6 +1447,11 @@ export function environmentalReadinessAlerts(
               stage: stand.stage,
             }),
             etDeficitFactor: stand.etDeficitFactor ?? null,
+            advisory: advisoryLossFactorLabel('waterStressFactor'),
+            advisoryOnly: true,
+            settlementPath:
+              advisoryLossFactorLabel('waterStressFactor')?.livePath ??
+              'WATER_STRESS_KY',
           },
         });
       }
@@ -1357,6 +1477,13 @@ export function environmentalReadinessAlerts(
           severity: 'medium',
           message: `${field.id} mature ${stand.cropId} stand is lodged/tangled after wind and rain; expect header loss at cut`,
           enablingTool: 'get_field_status',
+          data: {
+            advisory: advisoryLossFactorLabel('lodgingLossFactor'),
+            advisoryOnly: true,
+            settlementPath:
+              advisoryLossFactorLabel('lodgingLossFactor')?.livePath ??
+              'lodgingStressFactor',
+          },
         });
       }
     }

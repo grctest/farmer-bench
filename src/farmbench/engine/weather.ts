@@ -141,6 +141,39 @@ export interface ForecastInterval {
 
 export type ForecastVariable = keyof WeatherForecast['confidence'];
 
+/**
+ * Advisory basis stamped on forecast-typed observation fields (F-01-01 High).
+ * Settlement reads executed `dailyWeather`, never a forecast; any published
+ * forecast field must carry this basis together with `settlementInput: false`.
+ * Owner: engine/weather.ts. Sync: observe.ts calls the assertion below before
+ * it declares an observation's settlement basis.
+ */
+export const FORECAST_ADVISORY_BASIS = 'advisory-forecast' as const;
+
+/**
+ * Fails closed when a forecast-typed value is presented as a settlement input.
+ * Called from the observation boundary; mutation paths outside this module
+ * must keep reading executed weather rather than a forecast object.
+ */
+export function assertForecastNotSettlementInput(
+  value: unknown,
+  field: string,
+): void {
+  if (value === null || typeof value !== 'object') return;
+  const record = value as {
+    readonly basis?: unknown;
+    readonly settlementInput?: unknown;
+  };
+  if (
+    record.basis === FORECAST_ADVISORY_BASIS &&
+    record.settlementInput !== false
+  ) {
+    throw new Error(
+      `${field} is forecast-typed (${FORECAST_ADVISORY_BASIS}) and cannot be a settlement input`,
+    );
+  }
+}
+
 /** Structured weather forecast exchanged between weather callers. */
 export interface WeatherForecast {
   readonly targetDay: number;

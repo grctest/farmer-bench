@@ -1146,3 +1146,129 @@ export function projectResistanceTrajectory(input: {
   }
   return trajectory;
 }
+
+/**
+ * Published crop-bound fungicide windows. One rule per crop names the profile
+ * that prices the risk and the deadline relative to the stand's own projected
+ * flowering day, so an alert can name a field, a deadline and the spray tool
+ * without inventing a hidden calendar. Owner: pests (observation only); Sync:
+ * the harvest-grade gates are `sclerotiniaTimingGrade`, `fusariumTimingAdjustment`
+ * and `potatoBlightTimingAdjustment` in crop-quality.ts.
+ */
+export interface CropSprayWindowRule {
+  readonly cropId: 'dry_bean' | 'barley' | 'potato';
+  readonly profileId: 'dry_bean_sclerotinia' | 'fusarium_head_blight' | 'potato_late_blight';
+  readonly enablingTool: 'spray_field';
+  readonly startsBeforeFloweringDays: number;
+  readonly endsAfterFloweringDays: number;
+  /** Pressure at which a missed window changes the realised grade. */
+  readonly actionPressure: number;
+}
+
+export const CROP_SPRAY_WINDOWS: Readonly<
+  Record<CropSprayWindowRule['cropId'], CropSprayWindowRule>
+> = Object.freeze({
+  dry_bean: {
+    cropId: 'dry_bean',
+    profileId: 'dry_bean_sclerotinia',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 10,
+    actionPressure:
+      PEST_PROFILES['dry_bean_sclerotinia']?.actionThreshold ?? 0.2,
+  },
+  barley: {
+    cropId: 'barley',
+    profileId: 'fusarium_head_blight',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 7,
+    actionPressure:
+      PEST_PROFILES['fusarium_head_blight']?.actionThreshold ?? 0.16,
+  },
+  // The protectant window in `potatoBlightProtectantWindow` opens 10 days
+  // before and closes 14 days after projected flowering; 0.3 is the same
+  // pressure floor that helper uses before it records a window at all.
+  potato: {
+    cropId: 'potato',
+    profileId: 'potato_late_blight',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 10,
+    endsAfterFloweringDays: 14,
+    actionPressure: 0.3,
+  },
+});
+
+/** Crop-bound spray window rule, or undefined for every other crop. */
+export function cropSprayWindowFor(
+  cropId: string,
+): CropSprayWindowRule | undefined {
+  return (
+    CROP_SPRAY_WINDOWS as Readonly<Record<string, CropSprayWindowRule>>
+  )[cropId];
+}
+
+/** Structured, crop-bound fungicide-window observation. */
+export function cropSprayWindowAlert(input: {
+  readonly cropId: string;
+  readonly fieldId: string;
+  readonly floweringDay: number | undefined;
+  readonly currentDay: number;
+  readonly pressure: number;
+}): {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly severity: 'medium' | 'high';
+  readonly message: string;
+  readonly deadlineDay: number;
+  readonly enablingTool: 'spray_field';
+  readonly data: Record<string, unknown>;
+} | null {
+  const rule = cropSprayWindowFor(input.cropId);
+  if (rule === undefined || input.floweringDay === undefined) return null;
+  if (
+    !Number.isSafeInteger(input.floweringDay) ||
+    !Number.isSafeInteger(input.currentDay) ||
+    !Number.isFinite(input.pressure)
+  ) {
+    throw new RangeError('spray window inputs must be finite integers');
+  }
+  const pressure = Math.max(0, Math.min(1, input.pressure));
+  const startDay = Math.max(
+    1,
+    Math.min(365, input.floweringDay - rule.startsBeforeFloweringDays),
+  );
+  const deadlineDay = Math.max(
+    1,
+    Math.min(365, input.floweringDay + rule.endsAfterFloweringDays),
+  );
+  if (
+    input.currentDay < startDay ||
+    input.currentDay > deadlineDay ||
+    pressure < rule.actionPressure
+  ) {
+    return null;
+  }
+  const profile = PEST_PROFILES[rule.profileId];
+  if (profile === undefined) return null;
+  const cropName = profile.name;
+  return {
+    id: `crop:spray_window:${input.cropId}:${input.fieldId}`,
+    kind: 'event',
+    severity: pressure >= 0.5 ? 'high' : 'medium',
+    message: `${input.fieldId} ${input.cropId} ${cropName} fungicide window closes day ${deadlineDay}: pressure ${Math.round(pressure * 100)}% (action ${Math.round(rule.actionPressure * 100)}%); book spray_field before the window closes`,
+    deadlineDay,
+    enablingTool: rule.enablingTool,
+    data: {
+      fieldId: input.fieldId,
+      cropId: input.cropId,
+      profileId: rule.profileId,
+      pressure,
+      actionPressure: rule.actionPressure,
+      windowStartDay: startDay,
+      deadlineDay,
+      treatmentCostCentsPerAcre: profile.treatmentCostCentsPerAcre,
+      advisory: false,
+    },
+  };
+}

@@ -1,4 +1,8 @@
 /** Machinery configure/attach tool: standalone implement/header planning and binding (09 gaps). */
+import {
+  CONSTRUCT_SUB_TASKS,
+  type ConstructSubTask,
+} from '../../engine/application-constraints.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
@@ -7,6 +11,8 @@ import {
   factoryOptionsAdjustments,
   fullConditionValueCents,
   headerCoversCrop,
+  quotedBurnWithWeightL,
+  repairQuoteBreakdown,
   resolveFactoryOptions,
   travelSpeedKphFor,
   withRecomputedResale,
@@ -57,6 +63,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         readonly working_width_m?: number | null;
         readonly working_speed_kph?: number | null;
         readonly crop_scope?: readonly string[];
+        readonly ratedLoadT?: number | null;
       };
       const catalogMachines = (
         context?.catalog as
@@ -72,6 +79,18 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       const headerArg =
         stringArgAny(input, 'headerId', 'header_id') || undefined;
       const cropArg = stringArgAny(input, 'cropId', 'crop_id') || undefined;
+      const subTaskRaw = stringArgAny(input, 'subTask', 'sub_task');
+      const subTask =
+        subTaskRaw !== undefined &&
+        (CONSTRUCT_SUB_TASKS as readonly string[]).includes(subTaskRaw)
+          ? (subTaskRaw as ConstructSubTask)
+          : undefined;
+      const loadRaw = input['actualLoadT'] ?? input['actual_load_t'];
+      const actualLoadT =
+        typeof loadRaw === 'number' && Number.isFinite(loadRaw) && loadRaw >= 0
+          ? Math.min(1_000, loadRaw)
+          : undefined;
+      const misuseOverride = input['misuseOverride'] === true;
       const liveOrderForMachine = state.workOrders.find(
         (order) =>
           order.machineId === machineId &&
@@ -223,6 +242,16 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         ),
         headerMount: headerRec?.mount,
         powerUnitKind: boundEquip?.kind,
+        subTask,
+        actualLoadT,
+        ...(typeof (effectiveAttachmentRec?.ratedLoadT ??
+          boundEquip?.ratedLoadT) === 'number'
+          ? {
+              ratedLoadT: (effectiveAttachmentRec?.ratedLoadT ??
+                boundEquip?.ratedLoadT) as number,
+            }
+          : {}),
+        misuseOverride,
       });
       if (!check.ok) {
         return {
@@ -622,6 +651,18 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           }
         }
       }
+      const quote = repairQuoteBreakdown(stamped, 1, false);
+      const preWorkQuote = {
+        weightUpliftPct: quote.weightUpliftPct,
+        optionsPriceCents: optionsAdjust.priceCents,
+        optionsWeightKg: optionsAdjust.weightKg,
+        burnPer100BaseL: quotedBurnWithWeightL(100, {
+          configure: stamped.configure,
+        }),
+        repairQuoteCents: quote.totalCents,
+        enablingTool: 'configure_machine',
+        calibrationEnablingTool: 'calibrate_equipment',
+      } as const;
       return {
         state: {
           ...priced,
@@ -660,6 +701,17 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           headerChanged: check.headerChanged,
           switchHours: check.switchHours,
           switchKm: check.switchKm,
+          preWorkQuote,
+          ...(check.misuseHoursUpliftPct === undefined
+            ? {}
+            : {
+                loaderMisuse: {
+                  subTask,
+                  hoursUpliftPct: check.misuseHoursUpliftPct,
+                  actualLoadT,
+                  enablingTool: 'configure_machine',
+                },
+              }),
           ...(chargedWorkerId === null
             ? {}
             : {

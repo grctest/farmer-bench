@@ -7,10 +7,12 @@ import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
   CROP_PROTECTION_LABELS,
+  crossFieldResistanceUplift,
   hasRecentScouting,
   isRowCrop,
   mechanicalSeedbankAfter,
   reiUntilTickFromHours,
+  resistanceStampAfterPass,
   scoutingEfficacyFactor,
   sprayerCoverageFactor,
   subLabelRateOutcome,
@@ -84,11 +86,13 @@ import {
   weatherForSprayStop,
 } from './spray-ticket-terms.ts';
 import {
+  hygieneFor,
   pollinatorNoticeActive,
   recordContamination,
   recordSprayResidue,
   sprayEfficacyMultiplier,
 } from './sprayer-hygiene.ts';
+import type { FieldState } from './state/field-state.ts';
 import { TILL_SETTINGS_DEFAULTS } from './state/foundation-seams.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -123,6 +127,111 @@ export const MIN_BALE_RESIDUE_KG_HA = 300;
 export const CRUST_MAX_NIGHT_LOSS_PCT = 5;
 export const CRUST_MIN_PRIOR_SURVIVAL_SHARE = 0.25;
 export const CRUST_MAX_RECOVERY_RATIO = 1.25;
+
+/** Provisional resistance-to-efficacy share for one stamped weed pass (estimate/low). */
+export const WEED_RESISTANCE_EFFICACY_SHARE = 0.5;
+/** Provisional stamp threshold that opens a scouting observation (estimate/low). */
+export const WEED_RESISTANCE_OBSERVATION_THRESHOLD = 0.2;
+/** Caller resistance labels that never set a stamp and are echoed as ignored. */
+export const WEED_RESISTANCE_CALLER_KEYS: readonly string[] = [
+  'moa',
+  'modeOfAction',
+  'resistance',
+  'resistanceFactor',
+  'resistanceLabel',
+];
+
+/** Persisted per-field resistance stamp written by one completed weed pass. */
+export interface WeedResistanceStamp {
+  readonly factor: number;
+  readonly mode: 'weeder' | 'hoe';
+  readonly sameModeStreak: number;
+  readonly orderId: string;
+  readonly machineId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly weedResistance?: WeedResistanceStamp;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    readonly ignoredArgs?: readonly string[];
+  }
+}
+
+/**
+ * Resolves one weed completion against the persisted field and machine truth.
+ * Purpose: the same uncleaned machine carries resistance to the next field;
+ * adjacency alone moves nothing. Repeated same-mode passes accrue through the
+ * bounded helper, a rotated mode starts clean, and the caller's resistance
+ * labels are echoed but never applied. Provisional magnitudes (estimate/low).
+ */
+function weedResistanceForOrder(
+  state: FarmState,
+  fields: readonly FieldState[],
+  field: FieldState,
+  order: WorkOrderState,
+  tool: 'weeder' | 'hoe',
+  completedClock: SimClock,
+): { readonly stamp: WeedResistanceStamp; readonly ignoredArgs: readonly string[] } | undefined {
+  const prior = field.weedResistance;
+  if (prior?.orderId === order.id) return undefined;
+  const callerInput = order.effectData as Readonly<Record<string, unknown>> | undefined;
+  const ignoredArgs = WEED_RESISTANCE_CALLER_KEYS.filter(
+    (key) => callerInput?.[key] !== undefined,
+  );
+  const mode = tool === 'hoe' ? 'hoe' : 'weeder';
+  const machineId = order.lastMachineId ?? order.machineId ?? undefined;
+  const sameMode =
+    prior !== undefined &&
+    prior.mode === mode &&
+    prior.yearIndex === completedClock.yearIndex;
+  const streak = sameMode && prior !== undefined ? prior.sameModeStreak + 1 : 1;
+  const accrued = sameMode && prior !== undefined ? resistanceStampAfterPass(prior.factor, streak) : 0;
+  const hygiene = hygieneFor(state);
+  const cleanout = hygiene?.machines.find(
+    (machine) => machine.machineId === machineId,
+  );
+  const cleanoutOrdinal =
+    cleanout?.lastCleanoutYearIndex !== undefined &&
+    cleanout.lastCleanoutDay !== undefined
+      ? cropOrdinal(cleanout.lastCleanoutYearIndex, cleanout.lastCleanoutDay)
+      : Number.NEGATIVE_INFINITY;
+  const carrier = fields.find(
+    (candidate) =>
+      candidate.id !== field.id &&
+      candidate.weedResistance !== undefined &&
+      machineId !== undefined &&
+      candidate.weedResistance.machineId === machineId &&
+      candidate.weedResistance.orderId !== order.id &&
+      cropOrdinal(
+        candidate.weedResistance.yearIndex,
+        candidate.weedResistance.day,
+      ) > cleanoutOrdinal,
+  );
+  const uplift =
+    carrier?.weedResistance === undefined
+      ? 0
+      : crossFieldResistanceUplift(carrier.weedResistance.factor, true);
+  const factor = Math.round(Math.max(0, Math.min(1, accrued + uplift)) * 1000) / 1000;
+  return {
+    stamp: {
+      factor,
+      mode,
+      sameModeStreak: streak,
+      orderId: order.id,
+      ...(machineId === undefined ? {} : { machineId }),
+      yearIndex: completedClock.yearIndex,
+      day: completedClock.day,
+    },
+    ignoredArgs,
+  };
+}
 
 export interface CrustLossAccumulator {
   readonly lossPct: number;
@@ -1440,6 +1549,44 @@ export function applyFieldOperationCompletion(
       ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
       ...(operatorSkill === undefined ? {} : { operatorSkill }),
     });
+    const resistance = weedResistanceForOrder(
+      state,
+      state.fields,
+      field,
+      order,
+      tool,
+      completedClock,
+    );
+    const stamp = resistance?.stamp;
+    const stampPatch = stamp === undefined ? {} : { weedResistance: stamp };
+    const efficacyShare =
+      stamp === undefined ? 1 : 1 - stamp.factor * WEED_RESISTANCE_EFFICACY_SHARE;
+    const notice =
+      stamp !== undefined &&
+      (stamp.factor >= WEED_RESISTANCE_OBSERVATION_THRESHOLD ||
+        (resistance?.ignoredArgs.length ?? 0) > 0)
+        ? {
+            id: uniqueNoticeId(
+              `NOTICE-WEED-RESISTANCE-${order.id}`,
+              state.notices,
+            ),
+            day: completedClock.day,
+            yearIndex: completedClock.yearIndex,
+            phase: completedClock.phase,
+            code: 'WEED_RESISTANCE_STAMPED',
+            enablingTool: 'manage_sprayer clean',
+            ignoredArgs: resistance?.ignoredArgs ?? [],
+            message:
+              `Weed pass ${order.id} on ${field.id} stamped ${stamp.mode} resistance ` +
+              `${stamp.factor.toFixed(3)} (streak ${stamp.sameModeStreak}); ` +
+              `uncleaned shared equipment carries resistance, adjacency alone does not. ` +
+              `Use manage_sprayer clean before switching fields.`,
+          }
+        : undefined;
+    const withNotice = (next: FarmState): FarmState =>
+      notice === undefined || next.notices.some((entry) => entry.id === notice.id)
+        ? next
+        : { ...next, notices: [...next.notices, notice] };
     if (!decision.allowed) {
       // Oversized weeds or hoe on broadcast: the pass spreads seed and
       // damages the stand (yield penalty via sprayDamage-like compaction).
@@ -1455,14 +1602,15 @@ export function applyFieldOperationCompletion(
           Math.max(0, field.sprayDamage ?? 0) +
             (tool === 'hoe' && !isRowCrop(cropId) ? 0.15 : 0.08),
         ),
+        ...stampPatch,
       };
-      return { ...state, fields };
+      return withNotice({ ...state, fields });
     }
     fields[fieldIndex] = {
       ...field,
       weedSeedbank: mechanicalSeedbankAfter(
         field.weedSeedbank ?? 0.15,
-        decision.efficacy * timing.efficacyFactor,
+        decision.efficacy * timing.efficacyFactor * efficacyShare,
         false,
       ),
       ...(timing.injuryPct > 0
@@ -1473,8 +1621,9 @@ export function applyFieldOperationCompletion(
             ),
           }
         : {}),
+      ...stampPatch,
     };
-    return { ...state, fields };
+    return withNotice({ ...state, fields });
   }
   if (order.operation === 'till') {
     // lane-aware compaction. Tillage loosens (relief) but wet

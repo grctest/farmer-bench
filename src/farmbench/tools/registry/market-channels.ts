@@ -45,9 +45,15 @@ import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
 import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
 import {
   apiarySaleBlocked,
+  disposeRefusedLot,
   honeyResidueViolationActive,
+  ignoredLotOutletArgs,
   lotConsumptionBlock,
+  lotGradeHoldQuarantineBlock,
+  refusedLotDisposal,
+  type RefusedLotDisposal,
 } from '../../engine/food-safety.ts';
+import { fuelLotOutletGate } from '../../engine/fuel-pricing.ts';
 import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
@@ -179,7 +185,20 @@ function disposeRefusedLotForForcedSale(
       data: { ...disposed.data, disposal: true, outlet: 'forced_sale' },
     };
   }
-  return null;
+  // Any other refused/condemned lot pays zero at this weaker outlet too. The
+  // shared fallback supplies the once-only integer-cent charge; no caller
+  // grade or price key can turn it into a premium settlement.
+  const disposal: RefusedLotDisposal | null = refusedLotDisposal(
+    lotGradeHoldQuarantineBlock(lot, state.clock),
+  );
+  if (disposal === null) return null;
+  const disposed = disposeRefusedLot(state, lot.id, state.clock);
+  if (!disposed.ok) return { ok: false as const, code: disposed.code };
+  return {
+    ok: true as const,
+    state: disposed.state,
+    data: { ...disposed.data, disposal: true, outlet: 'forced_sale' },
+  };
 }
 
 /** Shared market channels tool entries constant used across market channels calculations. */
@@ -599,6 +618,25 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         };
         const eligibleLots = matchingLots.filter(gradeAccepted);
         const lot = requestedLot ?? eligibleLots[0];
+        if (lot?.productId === 'diesel') {
+          const fuelGate = fuelLotOutletGate(lot, 'sale', input);
+          if (!fuelGate.allowed) {
+            return {
+              state,
+              code: fuelGate.code ?? 'FUEL_CONTAMINATED',
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                detail: fuelGate.detail,
+                enablingTool: fuelGate.disposal?.enablingTool ?? 'get_inventory',
+                payableCents: 0,
+                disposalCostCents: fuelGate.disposal?.disposalCostCents ?? 0,
+                ignoredArgs: fuelGate.ignoredArgs,
+              },
+            };
+          }
+        }
         if (lot === undefined) {
           const refusedCandidate = matchingLots.find(
             (candidate) =>
@@ -773,6 +811,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             requireTraceability: false,
           });
           if (holdBlock !== null) {
+            const disposal = refusedLotDisposal(
+              holdBlock,
+              ignoredLotOutletArgs(input),
+            );
             return {
               state,
               code: holdBlock.code,
@@ -781,6 +823,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 crop,
                 lotId: lot.id,
                 enablingTool: holdBlock.enablingTool,
+                payableCents: 0,
+                disposalCostCents: disposal?.disposalCostCents ?? 0,
+                ignoredArgs: disposal?.ignoredArgs ?? [],
               },
             };
           }

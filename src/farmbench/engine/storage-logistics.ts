@@ -2,11 +2,8 @@
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type {
-  FarmState,
-  InventoryLotState,
-  StructureState,
-} from './state/types.ts';
+import type { InventoryLotState, StructureState } from './state/storage-state.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Neutral RH fallback matching the weather module's published neutral day. */
 const NEUTRAL_STORAGE_HUMIDITY_PCT = 65;
@@ -49,6 +46,10 @@ declare module './state/storage-state.ts' {
     readonly lastAeratedDay?: number;
     readonly lastAeratedYearIndex?: number;
     readonly aerationEquilibriumTargetPct?: number;
+    /** Sticky contamination stamp read by buyer gates until a paid bait. */
+    readonly pestContaminated?: boolean;
+    readonly pestExposureYearIndex?: number;
+    readonly pestExposureDay?: number;
   }
   interface StructureState {
     readonly stormDamagePct?: number;
@@ -60,6 +61,26 @@ declare module './state/storage-state.ts' {
     readonly lastFloodDamageEventId?: string;
     readonly fullResaleValueCents?: number;
     readonly cause?: string;
+    /** Bounded pest population index 0..100; absent means no infestation. */
+    readonly pestPopulation?: number;
+    readonly lastPestBaitYearIndex?: number;
+    readonly lastPestBaitDay?: number;
+  }
+}
+
+declare module './state/types.ts' {
+  interface InventoryLotState {
+    /** Sticky contamination stamp read by buyer gates until a paid bait. */
+    readonly pestContaminated?: boolean;
+    readonly pestExposureYearIndex?: number;
+    readonly pestExposureDay?: number;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /** Registered tool that resolves this notice; agent-facing only. */
+    readonly enablingTool?: string;
   }
 }
 
@@ -321,6 +342,279 @@ export const BIN_PREP_COST_CENTS = 2_500;
 export const BIN_PREP_OWNER_HOURS = 2;
 /** A bin holding more than ~2% of capacity (min 1 bu) is not empty-ish. */
 export const BIN_PREP_EMPTY_FRACTION = 0.02;
+
+/** Ceiling on a structure's pest population index. */
+export const MAX_STORAGE_PEST_POPULATION = 100;
+
+/** Bounded nightly pest growth in an occupied, unbaited structure. */
+export const STORAGE_PEST_NIGHT_GROWTH = 2;
+
+/** Extra nightly pest growth for warm/moist grain (estimate/low). */
+export const STORAGE_PEST_WET_GROWTH_BONUS = 2;
+
+/** Population at which pests spread to every co-stored lot. */
+export const STORAGE_PEST_SPREAD_THRESHOLD = 40;
+
+/** Integer-cent price of a paid bait/clean recovery visit. */
+export const STORAGE_PEST_BAIT_COST_CENTS = 4_000;
+
+/** Nights a paid bait keeps a structure pest-free. */
+export const STORAGE_PEST_BAIT_FRESH_DAYS = 90;
+
+export const STORAGE_PEST_NOTICE_CODE = 'STORAGE_PEST_SPREAD';
+export const STORAGE_PEST_REFUSAL_CODE = 'PEST_CONTAMINATED_LOT';
+export const STORAGE_PEST_ENABLING_TOOL = 'manage_storage';
+
+/** Reads a bounded integer pest population, defaulting to zero. */
+export function pestPopulationFor(
+  structure: Pick<StructureState, 'pestPopulation'> | undefined,
+): number {
+  const value = structure?.pestPopulation;
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(
+    Math.max(0, Math.min(MAX_STORAGE_PEST_POPULATION, value as number)),
+  );
+}
+
+/** True when a paid bait is still inside its freshness window. */
+function pestBaitFresh(
+  structure: StructureState,
+  clock: Pick<SimClock, 'yearIndex' | 'day'>,
+): boolean {
+  const year = structure.lastPestBaitYearIndex;
+  const day = structure.lastPestBaitDay;
+  if (
+    !Number.isSafeInteger(year) ||
+    !Number.isSafeInteger(day) ||
+    !Number.isSafeInteger(clock.yearIndex) ||
+    !Number.isSafeInteger(clock.day)
+  ) {
+    return false;
+  }
+  const elapsed =
+    (clock.yearIndex as number) * 365 + clock.day - ((year as number) * 365 + (day as number));
+  return elapsed >= 0 && elapsed <= STORAGE_PEST_BAIT_FRESH_DAYS;
+}
+
+/**
+ * Bounded one-night pest growth for an occupied structure.
+ * Purpose: a baited or empty bin does not breed pests; warm/moist grain does.
+ * Owner: storage-logistics; Sync: all inputs are state-derived and the result
+ * is clamped to the remaining room below `MAX_STORAGE_PEST_POPULATION`.
+ */
+export function storagePestNightGrowth(
+  population: number,
+  baited: boolean,
+  lots: readonly Pick<InventoryLotState, 'moisturePct'>[],
+): number {
+  if (baited || lots.length === 0) return 0;
+  const wet = lots.some(
+    (lot) =>
+      typeof lot.moisturePct === 'number' && lot.moisturePct > 14,
+  );
+  const room = MAX_STORAGE_PEST_POPULATION - pestPopulationFor({ pestPopulation: population });
+  return Math.max(
+    0,
+    Math.min(room, STORAGE_PEST_NIGHT_GROWTH + (wet ? STORAGE_PEST_WET_GROWTH_BONUS : 0)),
+  );
+}
+
+/**
+ * Night spread of pest infestation across co-stored lots.
+ * Purpose: pests are a bounded structure-level population that grows at Night
+ * and contaminates every co-stored lot once it crosses the published spread
+ * threshold; a fresh paid bait keeps the structure and its lots clean. Owner:
+ * storage-logistics; Sync: only infested structures get a population stamp,
+ * so farms with no stored grain produce no state or notice changes.
+ */
+export function advanceStoragePestsNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  let structures: readonly StructureState[] = state.structures;
+  let inventory = state.inventory;
+  let notices = state.notices;
+  for (const structure of state.structures) {
+    if (structure.capacityUnit === 'L') continue;
+    const lots = inventory.filter(
+      (lot) =>
+        lot.storageStructureId === structure.id && lot.quantity > 0,
+    );
+    if (lots.length === 0) continue;
+    const before = pestPopulationFor(structure);
+    const growth = storagePestNightGrowth(
+      before,
+      pestBaitFresh(structure, clock),
+      lots,
+    );
+    if (growth <= 0) continue;
+    const population = Math.max(
+      0,
+      Math.min(MAX_STORAGE_PEST_POPULATION, before + growth),
+    );
+    structures = structures.map((candidate) =>
+      candidate.id === structure.id
+        ? { ...candidate, pestPopulation: population }
+        : candidate,
+    );
+    if (population < STORAGE_PEST_SPREAD_THRESHOLD) continue;
+    inventory = inventory.map((lot) =>
+      lot.storageStructureId === structure.id &&
+      lot.quantity > 0 &&
+      lot.pestContaminated !== true
+        ? {
+            ...lot,
+            pestContaminated: true,
+            pestExposureYearIndex: clock.yearIndex,
+            pestExposureDay: clock.day,
+          }
+        : lot,
+    );
+    const id = `NOTICE-${STORAGE_PEST_NOTICE_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`;
+    if (!notices.some((notice) => notice.id === id)) {
+      notices = [
+        ...notices,
+        {
+          id,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: STORAGE_PEST_NOTICE_CODE,
+          enablingTool: STORAGE_PEST_ENABLING_TOOL,
+          message:
+            `Pest population ${population} in ${structure.id} contaminated ${lots.length} co-stored lot(s); ` +
+            `use ${STORAGE_PEST_ENABLING_TOOL} for a paid bait/clean before sale`,
+        },
+      ];
+    }
+  }
+  if (
+    structures === state.structures &&
+    inventory === state.inventory &&
+    notices === state.notices
+  ) {
+    return state;
+  }
+  return { ...state, structures, inventory, notices };
+}
+
+/**
+ * Paid bait/clean recovery for one infested structure: one integer-cent
+ * posting, zero pest population, a fresh bait stamp and cleared lot stamps.
+ * Purpose: contamination must have a priced path back to a saleable lot, and
+ * a clean/baited bin keeps its existing prep spoilage multiplier. Owner:
+ * storage-logistics; Sync: the price is the published constant and a farm
+ * without cash cannot buy a free reset.
+ */
+export function baitStoragePests(
+  state: FarmState,
+  structureId: string,
+  clock: SimClock,
+): { readonly state: FarmState; readonly baited: boolean; readonly costCents: number } {
+  const structure = state.structures.find((candidate) => candidate.id === structureId);
+  if (
+    structure === undefined ||
+    structure.capacityUnit === 'L' ||
+    state.finance.cashCents < STORAGE_PEST_BAIT_COST_CENTS
+  ) {
+    return { state, baited: false, costCents: 0 };
+  }
+  const contaminated = state.inventory.some(
+    (lot) =>
+      lot.storageStructureId === structureId && lot.pestContaminated === true,
+  );
+  if (
+    pestPopulationFor(structure) === 0 &&
+    pestBaitFresh(structure, clock) &&
+    !contaminated
+  ) {
+    return { state, baited: false, costCents: 0 };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Storage pest bait ${structureId}`,
+    [
+      {
+        accountId: 'storage',
+        direction: 'debit',
+        amountCents: STORAGE_PEST_BAIT_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: STORAGE_PEST_BAIT_COST_CENTS,
+      },
+    ],
+  );
+  const structures: readonly StructureState[] = state.structures.map(
+    (candidate) =>
+      candidate.id === structureId
+        ? {
+            ...candidate,
+            pestPopulation: 0,
+            lastPestBaitYearIndex: clock.yearIndex,
+            lastPestBaitDay: clock.day,
+          }
+        : candidate,
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      structures,
+      inventory: state.inventory.map((lot) =>
+        lot.storageStructureId === structureId && lot.pestContaminated === true
+          ? { ...lot, pestContaminated: false }
+          : lot,
+      ),
+    },
+    baited: true,
+    costCents: STORAGE_PEST_BAIT_COST_CENTS,
+  };
+}
+
+/** Buyer gate result for a lot offered for sale or haul. */
+export type StoragePestBuyerGate =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: typeof STORAGE_PEST_REFUSAL_CODE;
+      readonly data: {
+        readonly lotId: string;
+        readonly structureId?: string;
+        readonly enablingTool: typeof STORAGE_PEST_ENABLING_TOOL;
+      };
+    };
+
+/**
+ * Buyer refusal for a pest-contaminated lot.
+ * Purpose: a contaminated lot cannot be silently graded or settled at a
+ * premium; the refusal names the one paid recovery. Owner: storage-logistics.
+ */
+export function storagePestBuyerGate(
+  state: FarmState,
+  lotId: string,
+): StoragePestBuyerGate {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined || lot.pestContaminated !== true) return { ok: true };
+  return {
+    ok: false,
+    code: STORAGE_PEST_REFUSAL_CODE,
+    data: {
+      lotId,
+      ...(lot.storageStructureId === undefined
+        ? {}
+        : { structureId: lot.storageStructureId }),
+      enablingTool: STORAGE_PEST_ENABLING_TOOL,
+    },
+  };
+}
 
 /** Rejects T4 spoilage multiplier inputs (bounded, presence-safe). */
 function assertPrepMultiplier(value: number, label: string): void {

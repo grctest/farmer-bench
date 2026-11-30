@@ -1,4 +1,15 @@
 /** Pure yard-diesel pricing helpers, kept import-free so power and tool seams can price fuel without pulling in machinery. */
+import type { Phase } from './clock.ts';
+import {
+  ignoredLotOutletArgs,
+  refusedLotDisposal,
+  type RefusedLotDisposal,
+} from './food-safety.ts';
+import {
+  hasLedgerOnceKey,
+  postOnceKeyedLedgerEntry,
+  type LedgerState,
+} from './ledger.ts';
 
 /** Bulk discount tiers for yard diesel deliveries (litres → rate). */
 export const FUEL_BULK_DISCOUNT_TIERS = [
@@ -118,6 +129,65 @@ export function fuelLotCollateralValueCents(lot: FuelLotQualityView): number {
   return Math.max(0, Math.round(lot.valueCents));
 }
 
+/**
+ * Every outlet that can consume a diesel lot. Purpose: F-12-11 closes the
+ * helper-only gap by naming burn, collateral, custom hire, feed diversion and
+ * insurance alongside sale, so each wired outlet reads one shared gate and no
+ * caller grade label can pick a softer one. Owner: fuel pricing.
+ */
+export const FUEL_LOT_EXIT_OUTLETS = [
+  'sale',
+  'burn',
+  'collateral',
+  'custom_hire',
+  'feed_diversion',
+  'insurance',
+] as const;
+
+/** One diesel-consuming outlet. */
+export type FuelLotOutlet = (typeof FUEL_LOT_EXIT_OUTLETS)[number];
+
+/** Shared fuel-gate result including the zero-value fallback at a refusal. */
+export interface FuelLotOutletGate extends FuelLotGate {
+  readonly outlet: FuelLotOutlet;
+  readonly disposal: RefusedLotDisposal | null;
+  readonly ignoredArgs: readonly string[];
+}
+
+/**
+ * Fuel exit gate for every diesel outlet in `FUEL_LOT_EXIT_OUTLETS`. Purpose:
+ * contamination refuses sale, burn, collateral, custom hire, feed diversion and
+ * insurance through the single `refusedLotDisposal` fallback; a summer grade
+ * still refuses a winter burn. Caller grade/price/buyer keys are ignored and
+ * echoed, never applied. Owner: fuel pricing. Sync: integer cents, no state
+ * mutation here — the caller posts the one disposal cost through
+ * `disposeRefusedLot` when it actually removes the lot.
+ */
+export function fuelLotOutletGate(
+  lot: FuelLotQualityView,
+  outlet: FuelLotOutlet,
+  overrides?: Record<string, unknown>,
+  options: { readonly requireWinter?: boolean } = {},
+): FuelLotOutletGate {
+  const exit = fuelLotExitGate(lot, options);
+  const ignoredArgs = ignoredLotOutletArgs(overrides);
+  if (exit.allowed) {
+    return { ...exit, outlet, disposal: null, ignoredArgs };
+  }
+  return {
+    ...exit,
+    outlet,
+    disposal: refusedLotDisposal(
+      {
+        enablingTool:
+          exit.code === FUEL_GRADE_MISMATCH_CODE ? 'refuel' : 'get_inventory',
+      },
+      ignoredArgs,
+    ),
+    ignoredArgs,
+  };
+}
+
 /** Litres lost from the yard reserve when the fuel tank leaks at this condition. */
 export function tankLeakLossLitres(condition: number): number {
   if (!Number.isFinite(condition)) {
@@ -164,4 +234,84 @@ export function fuelTankLeakSettlement(condition: number): {
     cleanupCents: tankLeakCleanupCostCents(litresLost),
     restoredLitres: litresLost,
   };
+}
+
+/** Memo/once-key prefix for the priced legs of one yard-tank leak. */
+export const FUEL_TANK_LEAK_ONCE_PREFIX = 'fuel-tank-leak';
+
+/** Stable once-key for one tank's leak costs on one crop-year day. */
+export function fuelTankLeakOnceKey(
+  tankId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  if (tankId.length === 0) {
+    throw new RangeError('fuel tank id must not be empty');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('fuel tank leak year must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('fuel tank leak day must be a crop-year day');
+  }
+  return `${FUEL_TANK_LEAK_ONCE_PREFIX}:${tankId}:${yearIndex}:${day}`;
+}
+
+/**
+ * Posts both priced legs of a yard-tank leak — 850c/L containment and 1,200c/L
+ * cleanup — as one balanced ledger posting, keyed by tank id + year + day. The
+ * key makes the posting exactly once per tank per day across replay and retry.
+ * Purpose: F-12-12 traces the priced leak to cash and expense; the cleanup
+ * restores litres but never stamps a clean lot, so any contamination mark
+ * persists until a separate paid remediation clears it. Owner: fuel pricing;
+ * Sync: all amounts are integer cents and no inventory state is mutated here.
+ * The Night caller (`machinery-system#applyYardTankLeak`) must invoke this
+ * helper; wiring that caller belongs to the machinery-system owner.
+ */
+export function postFuelTankLeakCostOnce(
+  ledger: LedgerState,
+  clock: {
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly phase: Phase;
+    readonly ticks: number;
+  },
+  tankId: string,
+  condition: number,
+): {
+  readonly ledger: LedgerState;
+  readonly posted: boolean;
+  readonly onceKey: string;
+  readonly settlement: ReturnType<typeof fuelTankLeakSettlement>;
+} {
+  const settlement = fuelTankLeakSettlement(condition);
+  const onceKey = fuelTankLeakOnceKey(tankId, clock.yearIndex, clock.day);
+  const totalCents = settlement.containmentCents + settlement.cleanupCents;
+  if (
+    settlement.litresLost <= 0 ||
+    !Number.isSafeInteger(totalCents) ||
+    hasLedgerOnceKey(ledger, onceKey)
+  ) {
+    return { ledger, posted: false, onceKey, settlement };
+  }
+  const posted = postOnceKeyedLedgerEntry(
+    ledger,
+    { day: clock.day, phase: clock.phase, ticks: clock.ticks },
+    `Yard fuel tank leak ${tankId}: ${settlement.litresLost} L containment + cleanup`,
+    [
+      {
+        accountId: 'repairs',
+        direction: 'debit',
+        amountCents: settlement.containmentCents,
+      },
+      {
+        accountId: 'fuel',
+        direction: 'debit',
+        amountCents: settlement.cleanupCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: totalCents },
+    ],
+    onceKey,
+  );
+  return { ...posted, onceKey, settlement };
 }

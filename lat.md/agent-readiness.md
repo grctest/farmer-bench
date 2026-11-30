@@ -68,6 +68,8 @@ Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, o
 
 Seven focused families live in `extra-prompts/`: validity, integrity, observability, operations, spatial, information and interaction, with 106 prompts in total after a quality pass that rewrote weak seams and added grounded coverage.
 
+Advisory-versus-settlement labels are explicit contracts audited here: [[src/farmbench/engine/observe.ts#AdvisoryProjectionLabel]] tags projection-only slices `settlementInput: false`, [[src/farmbench/engine/weather.ts#assertForecastNotSettlementInput]] rejects forecast-typed values, and [[src/farmbench/engine/observe.ts#Observation]] publishes `settlementBasis.forecastIds` for fields kept out of settlement.
+
 They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in `extra-prompts/README.md` and has been audited into `agent-extra-readiness` (102 scenarios across seven families); results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales, [[testing-readiness]] and `agent-readiness-v4` audits.
 
 ## V3 findings remediation (current implemented state)

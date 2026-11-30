@@ -14,6 +14,21 @@ import type { FieldState } from './state/field-state.ts';
 import type { SensorState } from './state/sensing-state.ts';
 import type { FarmState } from './state/types.ts';
 
+declare module './state/sensing-state.ts' {
+  interface SensorState {
+    /** Last Night drift accrual, so repeated ticks in a day cannot stack. */
+    readonly lastDriftYearIndex?: number;
+    readonly lastDriftDay?: number;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /** Registered tool that resolves this notice; agent-facing only. */
+    readonly enablingTool?: string;
+  }
+}
+
 /** Target share of field capacity after irrigation. */
 export const IRRIGATION_TARGET_FRACTION = 0.75;
 
@@ -62,6 +77,76 @@ export function accrueSensorDrift(driftBefore: number, daysElapsed: number): num
   return (
     Math.round(Math.min(1, drift + days * SENSOR_DRIFT_ACCRUAL_PER_DAY) * 1000) / 1000
   );
+}
+
+/** Night notice code for a moisture sensor whose drift now needs service. */
+export const SENSOR_DRIFT_NOTICE_CODE = 'SENSOR_DRIFT_DUE';
+
+/** Enabling tool that prices drift recovery. */
+export const SENSOR_RECALIBRATION_ENABLING_TOOL = 'recalibrate_sensor';
+
+/**
+ * Live Night accrual for installed moisture sensors.
+ * Purpose: `accrueSensorDrift` is only a rate; this is the once-per-night
+ * caller that advances it from the persisted install/service date so advice
+ * error widens until the agent pays for recalibration. Owner: sensor-irrigation;
+ * Sync: elapsed days are clamped non-negative, drift is stamped once per day,
+ * and accuracy is never touched here.
+ */
+export function advanceSensorDriftNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  const today = clock.yearIndex * 365 + clock.day;
+  const sensors = [...(state.sensors ?? [])];
+  const drifted: string[] = [];
+  let changed = false;
+  for (const [index, sensor] of sensors.entries()) {
+    if (
+      sensor.active !== true ||
+      !RECALIBRABLE_SENSOR_KINDS.includes(sensor.kind)
+    ) {
+      continue;
+    }
+    const baseYear = sensor.lastDriftYearIndex ?? sensor.installedYearIndex;
+    const baseDay = sensor.lastDriftDay ?? sensor.installedDay;
+    if (
+      !Number.isSafeInteger(baseYear) ||
+      !Number.isSafeInteger(baseDay)
+    ) {
+      continue;
+    }
+    const elapsed = Math.max(0, today - (baseYear * 365 + baseDay));
+    if (elapsed <= 0) continue;
+    const before = sensor.drift ?? 0;
+    const drift = accrueSensorDrift(before, elapsed);
+    sensors[index] = {
+      ...sensor,
+      drift,
+      lastDriftYearIndex: clock.yearIndex,
+      lastDriftDay: clock.day,
+    };
+    changed = true;
+    if (drift > before) drifted.push(sensor.id);
+  }
+  if (!changed) return state;
+  let next: FarmState = { ...state, sensors };
+  if (drifted.length > 0) {
+    const notice = {
+      id: `NOTICE-${SENSOR_DRIFT_NOTICE_CODE}-${clock.yearIndex}-${clock.day}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: SENSOR_DRIFT_NOTICE_CODE,
+      enablingTool: SENSOR_RECALIBRATION_ENABLING_TOOL,
+      message:
+        `${drifted.length} moisture sensor(s) drifted overnight: ` +
+        `${drifted.join(', ')}; use ${SENSOR_RECALIBRATION_ENABLING_TOOL} to restore accuracy`,
+    };
+    next = { ...next, notices: [...next.notices, notice] };
+  }
+  return next;
 }
 
 /** One sensor-informed irrigation recommendation. */
@@ -262,5 +347,45 @@ export function recalibrateSensor(
       driftAfter: effect.driftAfter,
       costCents: SENSOR_RECALIBRATION_COST_CENTS,
     },
+  };
+}
+
+/** Priced, agent-invocable recovery published for one drifted sensor. */
+export interface SensorRecalibrationAction {
+  readonly sensorId: string;
+  readonly drift: number;
+  readonly costCents: number;
+  readonly enablingTool: typeof SENSOR_RECALIBRATION_ENABLING_TOOL;
+  readonly recalibrate: (
+    state: FarmState,
+    clock: SimClock,
+  ) => SensorRecalibrationResult;
+}
+
+/**
+ * Observation-side handle for the priced recalibration tool.
+ * Purpose: the priced recovery is reachable through one named action whose
+ * `recalibrate` call is `recalibrateSensor`, so a tool or readout cannot quote
+ * a different price or write a different drift curve. Owner: sensor-irrigation.
+ */
+export function sensorRecalibrationAction(
+  state: FarmState,
+  sensorId: string,
+): SensorRecalibrationAction | undefined {
+  const sensor = (state.sensors ?? []).find((item) => item.id === sensorId);
+  if (
+    sensor === undefined ||
+    sensor.active !== true ||
+    !RECALIBRABLE_SENSOR_KINDS.includes(sensor.kind)
+  ) {
+    return undefined;
+  }
+  return {
+    sensorId,
+    drift: Math.max(0, Math.min(1, sensor.drift ?? 0)),
+    costCents: SENSOR_RECALIBRATION_COST_CENTS,
+    enablingTool: SENSOR_RECALIBRATION_ENABLING_TOOL,
+    recalibrate: (current, clock) =>
+      recalibrateSensor(current, sensorId, clock),
   };
 }

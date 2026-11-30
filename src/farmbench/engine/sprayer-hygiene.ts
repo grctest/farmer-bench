@@ -356,6 +356,88 @@ export function contaminationFactor(
   return Math.max(0, Math.min(CONTAMINATION_EFFICACY_CAP, value));
 }
 
+/**
+ * Dedicated refusal for severe uncleaned-changeover residue. Purpose: when a
+ * persisted field/machine residue debit exceeds the published threshold, every
+ * outlet (sale, donation, feed, slaughter, salvage, insurance, collateral)
+ * refuses with this code instead of granting a premium through a weaker path.
+ * Sub-threshold residue stays dockage-only via the shared settlement price; no
+ * outlet may clear the stamp with a caller label. Owner: sprayer hygiene.
+ */
+export const RESIDUE_REFUSAL = 'RESIDUE_REFUSAL' as const;
+
+/**
+ * Strict threshold: a residue debit above this share refuses the lot. It sits
+ * below the `CONTAMINATION_EFFICACY_CAP` so a severe recorded debit can reach
+ * the refusal instead of being swallowed by the efficacy clamp.
+ */
+export const RESIDUE_REFUSAL_THRESHOLD = 0.1;
+
+/** Caller keys that cannot clear or relabel a persisted spray residue. */
+export const SPRAY_RESIDUE_OVERRIDE_KEYS: readonly string[] = [
+  'residuePct',
+  'residueShare',
+  'residueCleared',
+  'residueOverride',
+  'sprayResidueOverride',
+  'machineIdOverride',
+  'cleanedNow',
+];
+
+/** Structured input to the uniform spray-residue refusal gate. */
+export interface SprayResidueRefusalInput {
+  readonly fieldId: string;
+  readonly machineId?: string;
+  readonly productId?: string;
+  readonly overrides?: Record<string, unknown>;
+}
+
+/** A coded residue refusal consumed by every outlet gate. */
+export interface SprayResidueRefusal {
+  readonly code: typeof RESIDUE_REFUSAL;
+  readonly reason: string;
+  readonly enablingTool: 'manage_sprayer clean';
+  readonly residueShare: number;
+  readonly ignoredArgs: readonly string[];
+}
+
+/**
+ * Uniform residue refusal: a persisted residue debit strictly above the
+ * threshold, or an uncleaned changeover into an incompatible mode, is refused
+ * at every outlet with the same code and resolving tool. Owner: sprayer
+ * hygiene. Sync: reads only `contaminationFactor`/`changeoverReason`; caller
+ * residue keys are ignored and echoed, never applied.
+ */
+export function sprayResidueRefusal(
+  state: FarmState,
+  input: SprayResidueRefusalInput,
+): SprayResidueRefusal | undefined {
+  const residueShare = Math.max(
+    0,
+    Math.min(1, contaminationFactor(state, input.fieldId, input.machineId)),
+  );
+  const uncleaned =
+    input.productId !== undefined &&
+    changeoverReason(state, input.machineId ?? '', input.productId) !==
+      undefined;
+  if (residueShare <= RESIDUE_REFUSAL_THRESHOLD && !uncleaned) {
+    return undefined;
+  }
+  const ignoredArgs = SPRAY_RESIDUE_OVERRIDE_KEYS.filter(
+    (key) => input.overrides?.[key] !== undefined,
+  );
+  return {
+    code: RESIDUE_REFUSAL,
+    reason:
+      residueShare > RESIDUE_REFUSAL_THRESHOLD
+        ? 'uncleaned changeover residue exceeds the refusal threshold'
+        : 'uncleaned changeover into an incompatible product mode',
+    enablingTool: 'manage_sprayer clean',
+    residueShare,
+    ignoredArgs,
+  };
+}
+
 /** Deterministic boom-spill record id: one id per machine, field and day. */
 export function boomSpillRecordId(
   clock: SimClock,

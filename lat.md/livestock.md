@@ -76,6 +76,8 @@ Cull and auction outcomes are not a separate economy: they share the bid spread,
 
 The dairy chain is reachable from the opening farm through the published bootstrap in [[src/farmbench/engine/dairy-operations.ts#dairyBootstrapPath]]: buy the cows, install the parlor and tank through their lead times, mix the ration, and collect through the Night dairy tick — no catalog mixer exists and none is invented.
 
+The `manage_dairy` `clean_spill` and `repair_fire` actions are paid CIP: each needs a live matching incident, one claim per phase and a posted repairs/cash entry priced by [[src/farmbench/engine/dairy-operations.ts#dairyIncidentCleanupCostCents]] at 600 cents per point. [[src/farmbench/engine/dairy-operations.ts#consumeDairyIncidentTick]] is the shared tick: it holds 0.5 kg milk and debits 0.2 health per severity point, caps the grade write-down at 0.5, decays residual severity 25% and keeps at most eight history entries. A product spill quarantines the milk lot and the herd through [[src/farmbench/engine/dairy-operations.ts#createDairyProductSpill]], and only [[src/farmbench/engine/dairy-operations.ts#cleanDairyProductSpill]] clears it after one once-keyed integer-cent disposal; caller clean or grade labels cannot clear the persisted flag.
+
 ## Owner load and wellbeing
 
 Owner labour is unpriced but bounded, with sustained overload raising slips and injury risk.

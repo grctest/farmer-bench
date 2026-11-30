@@ -37,6 +37,15 @@ import type {
 } from './state/types.ts';
 import { rootStructureConditionFactor } from './storage-logistics.ts';
 
+declare module './state/storage-state.ts' {
+  interface InventoryStorageQualityState {
+    /** Bounded sub-10 C chilling-injury share for produce lots (percent 0..100). */
+    readonly chillingPct?: number;
+    /** Bounded potato cellar rot-clock share (percent 0..100). */
+    readonly cellarRotPct?: number;
+  }
+}
+
 /** Clamp. */
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -681,6 +690,7 @@ export interface HarvestQualityOverlay {
 
 /** Produce fields of the catalog grain-handling profile used by cool holding. */
 type ProduceHoldingProfile = {
+  readonly crop_id: string;
   readonly short_term_holding_hours: {
     readonly min: number;
     readonly max: number;
@@ -725,7 +735,12 @@ export interface ProduceHoldingOutcome {
   readonly lossPct: number;
   readonly grade: string | null;
   readonly chilled: boolean;
+  /** Bounded pumpkin chilling-injury share, percent 0..30 (explicit 10 C gate). */
+  readonly chillingPct: number;
 }
+
+/** Published pumpkin chilling-injury ceiling: holding below 10 C injures fruit. */
+export const PUMPKIN_CHILLING_INJURY_MAX_C = 10;
 
 /**
  * Prices a produce lot's holding conditions from the catalog window and the
@@ -768,8 +783,21 @@ export function produceHoldingLoss(input: {
       ? Math.min(0.25, (rhPct - humidity.max) * 0.01) * timeFactor
       : 0;
   const lossPct = clamp(base + chill + heat + dry + wet, 0, 0.85);
+  // Explicit sub-10 C injury share for pumpkin, persisted on the lot by the
+  // Night holding pass. The catalog midpoint drives the generic chill above;
+  // this named share keeps a warm catalogue band from hiding injury.
+  const chillingPct =
+    input.profile.crop_id === 'pumpkin' && chilled && typeof tempC === 'number'
+      ? Math.round(
+          clamp(
+            (PUMPKIN_CHILLING_INJURY_MAX_C - tempC) * 4 * timeFactor,
+            0,
+            30,
+          ) * 100,
+        ) / 100
+      : 0;
   const grade = chilled ? 'chilled' : lossPct >= 0.2 ? 'rotted' : null;
-  return { lossPct, grade, chilled };
+  return { lossPct, grade, chilled, chillingPct };
 }
 
 /**
@@ -804,12 +832,42 @@ export function harvestQualityOverlay(input: {
   /** Sclerotinia protectant/pressure truth for dry bean and sunflower. */
   readonly sprayedProtectant?: boolean | undefined;
   readonly sclerotiniaPressure?: number | undefined;
+  /** Pumpkin hand-harvest handling: rough picking bruises, careful preserves grade. */
+  readonly handHarvestHandling?: 'careful' | 'rough' | undefined;
+  /** Potato digger id; a non-scoped digger bruises more than the crop harvester. */
+  readonly diggerTypeId?: string | undefined;
+  /** Field stone state in percent 0..100; stony ground bruises lifted roots. */
+  readonly stoneStatePct?: number | undefined;
 }): HarvestQualityOverlay {
   const stored = {
     cropId: input.cropId,
     storedYearIndex: input.yearIndex,
     storedDay: input.day,
   };
+  // Bounded handling bruise: careful hand-picking leaves pumpkin sound; a
+  // non-scoped potato digger on stony ground bruises tubers. Derived from
+  // persisted field/caller truth, never from a sale-time grade label.
+  const fieldStonePct =
+    input.stoneStatePct !== undefined
+      ? clamp(input.stoneStatePct, 0, 100)
+      : clamp((input.field.stoneLoad ?? 0) * 4, 0, 12);
+  const overlayBruisePct =
+    input.cropId === 'pumpkin'
+      ? input.handHarvestHandling === 'rough'
+        ? 18
+        : 0
+      : input.cropId === 'potato'
+        ? clamp(
+            2 +
+              fieldStonePct * 0.5 +
+              (input.diggerTypeId !== undefined &&
+              !input.diggerTypeId.includes('potato')
+                ? 8
+                : 0),
+            0,
+            40,
+          )
+        : 0;
   if (isFlowerCropId(input.cropId)) {
     const flower = evaluateFlowerQuality({
       cropId: input.cropId,
@@ -867,10 +925,20 @@ export function harvestQualityOverlay(input: {
         ? {}
         : { daysBeforeMaturity: input.daysBeforeMaturity }),
     });
+    const bruiseCeiling =
+      overlayBruisePct >= 25
+        ? 'sample'
+        : overlayBruisePct >= 10
+          ? 'US No. 2'
+          : null;
     return {
       quantityFactor: 1,
       valueFactor: clamp(0.75 + cure.storability * 0.25, 0.8, 1),
-      grade: cure.grade,
+      grade:
+        bruiseCeiling === 'sample' ||
+        (bruiseCeiling === 'US No. 2' && cure.grade === 'US No. 1')
+          ? bruiseCeiling
+          : cure.grade,
       quality: {
         ...stored,
         curingDays: cure.curingDays,
@@ -1007,10 +1075,25 @@ export function harvestQualityOverlay(input: {
         : 0;
     const frostCeiling = pumpkinFrostGradeCeiling(frostInjury);
     const frostValueFactor = 1 - Math.min(0.3, (frostInjury / 100) * 0.75);
+    const baseGrade = immature ? 'immature' : frostCeiling;
+    const bruiseCeiling =
+      input.cropId === 'pumpkin'
+        ? overlayBruisePct >= 25
+          ? 'C'
+          : overlayBruisePct >= 10
+            ? 'B'
+            : null
+        : null;
+    const grade =
+      bruiseCeiling === 'C' ||
+      (bruiseCeiling === 'B' &&
+        (baseGrade === null || baseGrade === 'immature' || baseGrade === 'A'))
+        ? bruiseCeiling
+        : baseGrade;
     return {
       quantityFactor: 1 - frostInjury / 100,
       valueFactor: Math.round((immature ? 0.85 : 1) * frostValueFactor * 1000) / 1000,
-      grade: immature ? 'immature' : frostCeiling,
+      grade,
       quality: {
         ...stored,
         handlingClass: 'produce',
@@ -1062,8 +1145,15 @@ export function fieldCropQuality(
 export function rootCellarConditionMultiplier(
   temperatureC: number | undefined,
   relativeHumidityPct: number | undefined,
+  bruisePct?: number | null,
+  cellarRotPct?: number | null,
 ): number {
-  if (temperatureC === undefined && relativeHumidityPct === undefined) {
+  if (
+    temperatureC === undefined &&
+    relativeHumidityPct === undefined &&
+    bruisePct === undefined &&
+    cellarRotPct === undefined
+  ) {
     return 1;
   }
   const temp =
@@ -1078,7 +1168,49 @@ export function rootCellarConditionMultiplier(
   const warm = Math.max(0, temp - 10) * 0.12;
   const cold = Math.max(0, 4 - temp) * 0.04;
   const dry = Math.max(0, 90 - humidity) * 0.02;
-  return clamp(1 + warm + cold + dry, 1, 3);
+  const bruiseShare =
+    typeof bruisePct === 'number' && Number.isFinite(bruisePct)
+      ? clamp(bruisePct / 100, 0, 0.5)
+      : 0;
+  const rotShare =
+    typeof cellarRotPct === 'number' && Number.isFinite(cellarRotPct)
+      ? clamp(cellarRotPct / 100, 0, 0.6)
+      : 0;
+  return clamp((1 + warm + cold + dry) * (1 + bruiseShare * 0.4 + rotShare), 1, 3);
+}
+
+/**
+ * Bounded potato cellar rot-clock share (percent 0..60). Purpose: warm or wet
+ * holding past the catalog root window accrues a lot-explicit rot share that
+ * the nightly cellar multiplier consumes. Owner: crop quality; Sync: window
+ * from `rootHoldingDays('potato')`, readings persisted at store entry.
+ */
+export function potatoCellarRotSharePct(input: {
+  readonly elapsedDays: number;
+  readonly holdingWindowDays?: number;
+  readonly temperatureC?: number;
+  readonly relativeHumidityPct?: number;
+}): number {
+  if (
+    !Number.isFinite(input.elapsedDays) ||
+    input.elapsedDays <= 0
+  ) {
+    return 0;
+  }
+  const window = input.holdingWindowDays ?? rootHoldingDays('potato').days;
+  const timeFactor = clamp(input.elapsedDays / Math.max(1, window), 0, 1.5);
+  const temp =
+    typeof input.temperatureC === 'number' && Number.isFinite(input.temperatureC)
+      ? input.temperatureC
+      : 7;
+  const rh =
+    typeof input.relativeHumidityPct === 'number' &&
+    Number.isFinite(input.relativeHumidityPct)
+      ? input.relativeHumidityPct
+      : 92;
+  const warm = clamp((temp - 10) * 6, 0, 40);
+  const wet = clamp((rh - 95) * 1, 0, 30);
+  return Math.round(clamp((3 + warm + wet) * timeFactor, 0, 60) * 10) / 10;
 }
 
 /** Applies one night of storage shrink to lots carrying a storability record. */
@@ -1249,11 +1381,17 @@ export function advanceStoredCropQuality(
       // Bruise stamped at harvest/handling sets a growing loss floor: a
       // bruised lot rots faster in holding and no caller label clears it.
       const bruiseBase = clamp((lot.bruisePct ?? 0) / 100, 0, 0.5);
+      const chillingShare = clamp(outcome.chillingPct / 100, 0, 0.3);
+      const priorChilling = clamp((quality.chillingPct ?? 0) / 100, 0, 0.3);
       const bruiseFloor = Math.min(
         0.6,
-        bruiseBase * (1 + Math.min(1, elapsed / 30) * 0.2),
+        bruiseBase * (1 + Math.min(1, elapsed / 30) * 0.2) + chillingShare,
       );
-      const bruisedLoss = Math.max(outcome.lossPct, bruiseFloor);
+      const bruisedLoss = Math.max(
+        outcome.lossPct,
+        bruiseFloor,
+        priorChilling,
+      );
       const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 1);
       if (bruisedLoss <= previousLoss + 1e-9) return lot;
       changed = true;
@@ -1262,7 +1400,14 @@ export function advanceStoredCropQuality(
         ...lot,
         valueCents: Math.round(lot.valueCents * keep),
         ...(outcome.grade === null ? {} : { grade: outcome.grade }),
-        storageQuality: { ...quality, storageLossPct: bruisedLoss },
+        storageQuality: {
+          ...quality,
+          storageLossPct: bruisedLoss,
+          chillingPct:
+            Math.round(
+              Math.max(quality.chillingPct ?? 0, outcome.chillingPct) * 100,
+            ) / 100,
+        },
       };
     }
     const idealMonthlyLoss = clamp(
@@ -1270,13 +1415,30 @@ export function advanceStoredCropQuality(
       0.01,
       0.12,
     );
-    const cellarMultiplier =
-      quality.cropId === 'potato' || lot.productId === 'potato'
-        ? rootCellarConditionMultiplier(
-            quality.holdingTempC,
-            quality.holdingRhPct,
-          )
-        : 1;
+    const isPotatoRoot =
+      quality.cropId === 'potato' || lot.productId === 'potato';
+    const rotSharePct = isPotatoRoot
+      ? Math.max(
+          clamp(quality.cellarRotPct ?? 0, 0, 60),
+          potatoCellarRotSharePct({
+            elapsedDays: elapsed,
+            ...(quality.holdingTempC === undefined
+              ? {}
+              : { temperatureC: quality.holdingTempC }),
+            ...(quality.holdingRhPct === undefined
+              ? {}
+              : { relativeHumidityPct: quality.holdingRhPct }),
+          }),
+        )
+      : 0;
+    const cellarMultiplier = isPotatoRoot
+      ? rootCellarConditionMultiplier(
+          quality.holdingTempC,
+          quality.holdingRhPct,
+          lot.bruisePct ?? 0,
+          rotSharePct,
+        )
+      : 1;
     const clampMultiplier =
       quality.clampCondition === undefined
         ? 1
@@ -1302,7 +1464,17 @@ export function advanceStoredCropQuality(
       0.01,
       0.6,
     );
-    const targetLoss = clamp(1 - (1 - monthlyLoss) ** (elapsed / 30), 0, 0.95);
+    const rootBruiseFloor =
+      clamp((lot.bruisePct ?? 0) / 100, 0, 0.5) *
+      (1 + Math.min(1, elapsed / 30) * 0.2);
+    const targetLoss = clamp(
+      Math.max(
+        1 - (1 - monthlyLoss) ** (elapsed / 30),
+        isPotatoRoot ? rootBruiseFloor : 0,
+      ),
+      0,
+      0.95,
+    );
     const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 0.95);
     // Grain lots (malting/feed) regrade in place: bushel shrink is already
     // charged once by the Night grain-shrink pass, so this sweep only ages
@@ -1353,7 +1525,13 @@ export function advanceStoredCropQuality(
             lot.heatDamageApplied !== undefined,
           )
         : undefined;
-    let nextStorageQuality = { ...quality, storageLossPct: targetLoss };
+    let nextStorageQuality = {
+      ...quality,
+      storageLossPct: targetLoss,
+      ...(isPotatoRoot
+        ? { cellarRotPct: Math.round(rotSharePct * 10) / 10 }
+        : {}),
+    };
     let qualityKeep = 1;
     // Sugar beet sucrose falls and soil tare rises with clamp conditions; the
     // lot regrades from those measured values so the value factor moves with
@@ -2043,6 +2221,133 @@ export function dryBeanDockCentsPerLb(input: {
           ? 1
           : 0;
   return moistureDock + Math.min(8, Math.round(splits * 2)) + Math.min(8, Math.round(fm * 2));
+}
+
+/** Published dry-bean refusal thresholds for split and foreign-material shares. */
+export const DRY_BEAN_REFUSAL_SPLITS_PCT = 10;
+export const DRY_BEAN_REFUSAL_FM_PCT = 6;
+
+/** One crop-explicit refusal decision shared by every sale outlet. */
+export interface CropQualityRefusal {
+  readonly code: 'CROP_QUALITY_REFUSED';
+  readonly reason: string;
+  readonly cropId: string;
+  readonly lotId?: string;
+  readonly grade: string;
+  /** Hard refusals pay zero; soft refusals only cap the grade (malting -> feed). */
+  readonly zeroPayable: boolean;
+}
+
+/** Finite non-negative reader; absent or malformed readings stay neutral. */
+function refusalShare(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, value)
+    : 0;
+}
+
+/**
+ * Crop-explicit refusal matrix consumed before `buildSettlementTicket`.
+ * Beans refuse above 22% moisture or on splits/FM; barley refuses on DON or
+ * loses its malting claim on germination/protein. Inputs are lot-carried
+ * state, so a caller grade label cannot bypass the matrix. Both settlement
+ * and the shared effective-grade gate call this one helper.
+ */
+export function cropQualityRefusal(input: {
+  readonly cropId?: string | null;
+  readonly lotId?: string;
+  readonly grade?: string | null;
+  readonly moisturePct?: number | null;
+  readonly splitsPct?: number | null;
+  readonly foreignMaterialPct?: number | null;
+  readonly donRiskPct?: number | null;
+  readonly germinationPct?: number | null;
+  readonly proteinPct?: number | null;
+  readonly holdingDays?: number | null;
+  readonly overheated?: boolean;
+}): CropQualityRefusal | null {
+  const cropId = input.cropId ?? '';
+  const moisture =
+    typeof input.moisturePct === 'number' && Number.isFinite(input.moisturePct)
+      ? input.moisturePct
+      : null;
+  const decision = (
+    reason: string,
+    grade: string,
+    zeroPayable: boolean,
+  ): CropQualityRefusal => ({
+    code: 'CROP_QUALITY_REFUSED',
+    reason,
+    cropId,
+    ...(input.lotId === undefined ? {} : { lotId: input.lotId }),
+    grade,
+    zeroPayable,
+  });
+  if (cropId === 'dry_bean') {
+    if (moisture !== null && moisture > DRY_BEAN_SEVERE_MOISTURE_PCT) {
+      return decision(
+        `dry_bean moisture ${moisture}% exceeds the 22% severe gate`,
+        'sample',
+        true,
+      );
+    }
+    const splits = refusalShare(input.splitsPct);
+    if (splits > DRY_BEAN_REFUSAL_SPLITS_PCT) {
+      return decision(
+        `dry_bean split share ${splits}% exceeds refusal`,
+        'sample',
+        true,
+      );
+    }
+    const fm = refusalShare(input.foreignMaterialPct);
+    if (fm > DRY_BEAN_REFUSAL_FM_PCT) {
+      return decision(
+        `dry_bean foreign material ${fm}% exceeds refusal`,
+        'sample',
+        true,
+      );
+    }
+    return null;
+  }
+  if (cropId === 'barley') {
+    const risk = donAdjustedMycotoxinRisk(0, input.donRiskPct ?? undefined);
+    if (risk >= MALTING_DON_REJECT_RISK_PCT) {
+      return decision(
+        `barley DON risk ${risk} rejects the lot to sample`,
+        'sample',
+        true,
+      );
+    }
+    if ((input.grade ?? '') === 'malting') {
+      const decay = germinationDecayPctPer30Days(
+        moisture,
+        input.overheated === true,
+      );
+      const days = Math.max(0, Math.min(365, refusalShare(input.holdingDays)));
+      const germination = Math.max(
+        0,
+        Math.min(
+          100,
+          refusalShare(input.germinationPct ?? 100) - decay * (days / 30),
+        ),
+      );
+      const malting = maltingBarleyQuality({
+        proteinPct: refusalShare(input.proteinPct ?? 11),
+        moisturePct: moisture ?? 12,
+        germinationPct: germination,
+        ...(typeof input.donRiskPct === 'number'
+          ? { donRiskPct: input.donRiskPct }
+          : {}),
+      });
+      if (malting.reason !== undefined) {
+        return decision(
+          `barley malting refusal: ${malting.reason}`,
+          malting.grade,
+          false,
+        );
+      }
+    }
+  }
+  return null;
 }
 
 /**

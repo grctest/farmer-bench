@@ -37,6 +37,7 @@ import {
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
 import { isFlowerLot } from './flower-contract.ts';
+import { lotGradeHoldQuarantineBlock } from './food-safety.ts';
 import {
   failedStorageSpoilageFactor,
   postFlowerCoolerOperatingCost,
@@ -1361,6 +1362,21 @@ function limitOrderFillHandling(
         code: ornamental.code,
         reason: ornamental.reason,
         enablingTool: 'sell_direct',
+      },
+    };
+  }
+  // Night fills are a cash sale and must refuse the same persisted hold,
+  // quarantine and unsound-grade truth as the daytime sell_spot gate. Owner:
+  // market Night pass. Sync: delegates to the shared food-safety check; no
+  // distinct night-only grade interpretation is allowed.
+  const gradeHold = lotGradeHoldQuarantineBlock(lot, clock);
+  if (gradeHold !== null) {
+    return {
+      ...empty,
+      block: {
+        code: gradeHold.code,
+        reason: 'lot is held, quarantined or unsound at Night close',
+        enablingTool: gradeHold.enablingTool,
       },
     };
   }

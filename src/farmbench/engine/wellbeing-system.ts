@@ -7,6 +7,7 @@
  * bands rather than the underlying numbers.
  */
 import type { SimClock } from './clock.ts';
+import { disabilityCoverPays } from './household-system.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { isOwnerAvailableForWork } from './owner-health.ts';
 import type {
@@ -644,6 +645,49 @@ export function postOwnerDisabilitySickPayOnce(
     },
     postedCents: amount,
   };
+}
+
+/**
+ * Whole-cent disability pay due tonight, derived only from the persisted
+ * injury seam: unavailable owner, enrolled cover, waiting period met. The
+ * amount is clamped to the published flat daily rate, and the exactly-once
+ * guard lives in `postOwnerDisabilitySickPayOnce`.
+ */
+export function ownerDisabilitySickPayDueCents(
+  state: FarmState,
+  clock: SimClock,
+): number {
+  const seam = state.extendedSystems?.ownerInjury;
+  if (seam === undefined || seam.unavailable !== true) return 0;
+  if (
+    !disabilityCoverPays({
+      enrolled: seam.disabilityEnrolled,
+      waitingDays: seam.waitingDays,
+      currentDay: clock.day,
+      waitingPeriodDays: seam.waitingPeriodDays,
+    })
+  ) {
+    return 0;
+  }
+  const raw = Math.round(seam.sickPayCentsPerDay);
+  if (!Number.isSafeInteger(raw) || raw <= 0) return 0;
+  return Math.max(0, Math.min(OWNER_SICK_PAY_CENTS_PER_DAY, raw));
+}
+
+/**
+ * Settles the due disability pay once through the stamp-guarded posting seam.
+ * A repeated call (or a retry after reflection) posts nothing and returns the
+ * same state, so the capacity readout and the ledger cannot disagree.
+ */
+export function settleOwnerDisabilitySickPayForState(
+  state: FarmState,
+  clock: SimClock,
+): { readonly state: FarmState; readonly postedCents: number } {
+  return postOwnerDisabilitySickPayOnce(
+    state,
+    clock,
+    ownerDisabilitySickPayDueCents(state, clock),
+  );
 }
 
 /**

@@ -112,6 +112,12 @@ export interface HarvestLotInput {
    * progressed by the Night holding pass, consumed by produce grade ceilings.
    */
   readonly bruisePct?: number | null;
+  /** Pumpkin hand-harvest handling; rough picking bruises, careful preserves grade. */
+  readonly handHarvestHandling?: 'careful' | 'rough';
+  /** Potato digger id; a non-scoped digger bruises more than the crop harvester. */
+  readonly diggerTypeId?: string;
+  /** Field stone state in percent 0..100; stony ground bruises lifted roots. */
+  readonly stoneStatePct?: number | null;
   /**
    * Bounded bird-exposure loss share for sunflower. Purpose: an unnetted stand
    * left past the harvest window loses quantity and grade that no caller label
@@ -855,7 +861,25 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   if (input.sproutDamagePct !== undefined) {
     assertPercentage(input.sproutDamagePct, 'sprout damage');
   }
-  const bruisePct = clampHarvestLossPct(input.bruisePct);
+  // Handling bruise is engine-derived, never a caller grade label: careful
+  // hand-picking leaves pumpkin sound; a non-scoped digger on stony ground
+  // bruises potato tubers. Bounded 0..100 and monotone against any prior
+  // bruise stamped by harvest completion.
+  const handlingBruise =
+    input.cropId === 'pumpkin'
+      ? input.handHarvestHandling === 'rough'
+        ? 18
+        : 0
+      : input.cropId === 'potato'
+        ? 2 +
+          clampHarvestLossPct(input.stoneStatePct) * 0.1 +
+          (input.diggerTypeId !== undefined && !input.diggerTypeId.includes('potato')
+            ? 8
+            : 0)
+        : 0;
+  const bruisePct = clampHarvestLossPct(
+    Math.max(clampHarvestLossPct(input.bruisePct), handlingBruise),
+  );
   const birdDamagePct = clampHarvestLossPct(input.birdDamagePct);
   const germinationPct =
     input.germinationPct === undefined || input.germinationPct === null

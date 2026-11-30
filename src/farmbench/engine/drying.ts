@@ -6,6 +6,7 @@ import { ToolInputError } from '../core/errors.ts';
 import { dryingFuelGalPerBuPerPoint } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import {
+  cropQualityRefusal,
   donAdjustedMycotoxinRisk,
   grainGradeAfterDrying,
   grainMoistureBandsForCrop,
@@ -976,23 +977,98 @@ export function effectiveGradeForLot(
     | 'grainTemperatureC'
     | 'donRiskPct'
   > &
-    Partial<Parameters<typeof lotBinTemperatureC>[0]>,
+    Partial<Parameters<typeof lotBinTemperatureC>[0]> & {
+      readonly bruisePct?: number | null;
+      readonly germinationPct?: number | null;
+      readonly refusalReason?: string | null;
+      readonly chillingPct?: number | null;
+      readonly coStoredMateRiskIndexes?: readonly number[];
+      readonly storageQuality?: {
+        readonly handlingClass?: string;
+        readonly chillingPct?: number;
+      } | null;
+    },
 ): string {
   const grade =
     typeof lot.grade === 'string' && lot.grade.length > 0
       ? lot.grade
       : 'US No. 1';
+  // Persisted refusal and bruise/chilling truth cap the grade at every outlet
+  // before the bin-air risk readout; a caller grade label cannot clear them.
+  if (
+    typeof lot.refusalReason === 'string' &&
+    lot.refusalReason.length > 0
+  ) {
+    return 'sample';
+  }
+  const cropRefusal = cropQualityRefusal({
+    cropId: lot.productId,
+    grade,
+    ...(typeof lot.moisturePct === 'number'
+      ? { moisturePct: lot.moisturePct }
+      : {}),
+    ...(typeof lot.donRiskPct === 'number'
+      ? { donRiskPct: lot.donRiskPct }
+      : {}),
+    ...(typeof lot.germinationPct === 'number'
+      ? { germinationPct: lot.germinationPct }
+      : {}),
+  });
+  if (cropRefusal !== null) return cropRefusal.grade;
+  const bruise =
+    typeof lot.bruisePct === 'number' && Number.isFinite(lot.bruisePct)
+      ? Math.max(0, lot.bruisePct)
+      : 0;
+  const chilling =
+    typeof lot.chillingPct === 'number' && Number.isFinite(lot.chillingPct)
+      ? lot.chillingPct
+      : typeof lot.storageQuality?.chillingPct === 'number'
+        ? lot.storageQuality.chillingPct
+        : 0;
+  const isProduce =
+    lot.productId === 'pumpkin' ||
+    lot.storageQuality?.handlingClass === 'produce';
+  const bruiseCeiling =
+    bruise >= 25
+      ? isProduce
+        ? 'C'
+        : 'sample'
+      : bruise >= 10
+        ? isProduce
+          ? 'B'
+          : 'US No. 2'
+        : null;
+  if (
+    bruiseCeiling !== null &&
+    (grade === 'US No. 1' ||
+      grade === 'A' ||
+      (bruiseCeiling === 'sample' && grade === 'US No. 2'))
+  ) {
+    return bruiseCeiling;
+  }
+  if (
+    chilling > 0 &&
+    (grade === 'US No. 1' || grade === 'A' || grade === 'US No. 2')
+  ) {
+    return 'chilled';
+  }
   if (typeof lot.moisturePct !== 'number') return grade;
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
       candidate.crop_id === grainHandlingCropIdFor(lot.productId),
   );
   if (profile?.handling_class === 'produce') return grade;
-  const risk = mycotoxinRiskIndex(
+  const ownRisk = mycotoxinRiskIndex(
     lot.moisturePct,
     lotBinTemperatureC(lot),
     lot.wetHoldingHours ?? 0,
     { profile: profile ?? null, donRiskPct: lot.donRiskPct },
+  );
+  // F-C4: a heating wet mate transfers a bounded share of its risk to clean
+  // lots in the same bin; isolation removes the mates and the uplift with it.
+  const risk = coStoredMycotoxinRisk(
+    ownRisk,
+    lot.coStoredMateRiskIndexes ?? [],
   );
   return risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade;
 }

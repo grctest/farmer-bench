@@ -8,6 +8,28 @@
  */
 import { canonicalHash } from '../core/canonical.ts';
 
+/** Probe payload format version; bump whenever the call/hash shape changes. */
+export const PROBE_DIGEST_VERSION = 1;
+
+/** Probe version tag nested in the hashed payload, separate from canonical JSON. */
+export const PROBE_DIGEST_TAG = `farmbench-probe-v${PROBE_DIGEST_VERSION}`;
+
+/** Explicit opt-in authorization required before a probe may record or replay. */
+export interface ProbeAuthorization {
+  readonly authorized: boolean;
+  readonly scope: 'fixed-seed-replay';
+}
+
+/** Pure precondition gate: refuses any probe use without explicit authorization. */
+export function assertProbeAuthorized(authorization: ProbeAuthorization): void {
+  if (authorization.authorized !== true) {
+    throw new Error('probe is not authorized');
+  }
+  if (authorization.scope !== 'fixed-seed-replay') {
+    throw new RangeError('probe scope must be fixed-seed-replay');
+  }
+}
+
 /** One recorded dispatcher call for the probe log. */
 export interface ProbeCall {
   readonly tool: string;
@@ -80,6 +102,7 @@ export function buildProbeDigest(input: ProbeDigestInput): string {
     throw new RangeError('probe ruleset id must be 1-64 chars');
   }
   return canonicalHash({
+    format: PROBE_DIGEST_TAG,
     seed: input.seed,
     rulesetId: input.rulesetId,
     scenarioId: input.scenarioId ?? '',

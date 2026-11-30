@@ -9,6 +9,7 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { EGG_CENTS_PER_DOZEN } from './automation-effects.ts';
 import { herdIsNeglected, penCleaningDueDays, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
+import { consumeHerdIncidentTick } from './grazing.ts';
 import { herdHousingSeams } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
@@ -1052,24 +1053,157 @@ export function applyHerdIncidentTick(
   };
 }
 
+/** Production species that can carry a persisted fire/spill incident (bees excluded). */
+const HERD_INCIDENT_SPECIES: ReadonlySet<string> = new Set([
+  'beef_cow_calf',
+  'feedlot',
+  'dairy_cow',
+  'sheep',
+  'swine',
+  'guardian_dog',
+  'dog',
+  'layer',
+  'broiler',
+]);
+/** Deterministic exposure share: herds below this seeded draw take the incident. */
+const HERD_INCIDENT_DRAW_LIMIT = 0.4;
+/** Severity points by published catalog event severity band. */
+const EVENT_INCIDENT_SEVERITY: Readonly<Record<string, number>> = {
+  low: 12,
+  medium: 25,
+  high: 40,
+};
+/** Severity points for an operator-opened fire/spill incident. */
+const OPEN_INCIDENT_SEVERITY: Readonly<Record<string, number>> = {
+  barn_fire: 40,
+  chemical_spill: 25,
+};
+/** Notice prefix that records a seeded incident source once per herd. */
+const HERD_INCIDENT_SOURCE_NOTICE = 'NOTICE-HERD-INCIDENT-SOURCE-';
+
+/** One fire/spill trigger derived from persisted event or incident state. */
+interface HerdIncidentTrigger {
+  readonly sourceId: string;
+  readonly kind: 'fire' | 'spill';
+  readonly severityPoints: number;
+}
+
 /**
- * Night pass: consumes each persisted herd incident into health, condition
- * score and feed reserves, carrying the residual with bounded history. A
- * fully decayed incident clears to no seam (legacy-identical thereafter).
+ * Night writer: a live catalog fire event or an operator-opened barn-fire /
+ * chemical-spill incident seeds a bounded persisted incident on exposed
+ * production herds. Only the event/incident state and a seeded draw decide the
+ * outcome; caller labels and care stamps never write or clear damage.
+ */
+export function seedHerdIncidentsFromEvents(
+  state: FarmState,
+  clock: SimClock,
+  seed: string = state.configId,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  const triggers: HerdIncidentTrigger[] = [];
+  for (const event of state.events) {
+    if (
+      event.eventId !== 'fire' ||
+      event.yearIndex !== clock.yearIndex ||
+      event.day !== clock.day
+    ) {
+      continue;
+    }
+    triggers.push({
+      sourceId: event.id,
+      kind: 'fire',
+      severityPoints: EVENT_INCIDENT_SEVERITY[event.severity] ?? 25,
+    });
+  }
+  const openedOrdinal = clock.yearIndex * 365 + clock.day;
+  for (const incident of state.extendedSystems?.incidents ?? []) {
+    if (
+      incident.kind !== 'barn_fire' &&
+      incident.kind !== 'chemical_spill'
+    ) {
+      continue;
+    }
+    if (incident.status === 'contained') continue;
+    const age =
+      openedOrdinal - (incident.openedYearIndex * 365 + incident.openedDay);
+    if (!Number.isFinite(age) || age < 0 || age > 1) continue;
+    triggers.push({
+      sourceId: incident.id,
+      kind: incident.kind === 'barn_fire' ? 'fire' : 'spill',
+      severityPoints: OPEN_INCIDENT_SEVERITY[incident.kind] ?? 25,
+    });
+  }
+  if (triggers.length === 0) return state;
+  let next = state;
+  for (const trigger of triggers) {
+    for (const herd of state.livestock) {
+      if (
+        !HERD_INCIDENT_SPECIES.has(herd.speciesId) ||
+        (herd.head ?? 0) <= 0
+      ) {
+        continue;
+      }
+      const noticeId = `${HERD_INCIDENT_SOURCE_NOTICE}${trigger.sourceId}-${herd.id}`;
+      if (next.notices.some((notice) => notice.id === noticeId)) continue;
+      if (
+        seededIncidentDraw01(
+          seed,
+          herd.id,
+          clock.yearIndex,
+          clock.day,
+        ) >= HERD_INCIDENT_DRAW_LIMIT
+      ) {
+        continue;
+      }
+      const seeded = registerHerdIncident(
+        next,
+        herd.id,
+        trigger.kind,
+        trigger.severityPoints,
+      );
+      if (seeded === next) continue;
+      next = {
+        ...seeded,
+        notices: [
+          ...seeded.notices,
+          {
+            id: noticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: trigger.kind === 'fire' ? 'HERD_FIRE_INCIDENT' : 'HERD_SPILL_INCIDENT',
+            message: `${herd.id}: ${trigger.kind} incident persisted; clean with manage_livestock action=clean_incident`,
+            enablingTool: 'manage_livestock action=clean_incident',
+          },
+        ],
+      };
+    }
+  }
+  return next;
+}
+
+/**
+ * Night pass: seeds live fire/spill events, then consumes each persisted herd
+ * incident into health, condition score and feed reserves with bounded
+ * history. Severity is retained until paid cleanup, so caller labels cannot
+ * clear damage that was never cleaned.
  */
 export function advanceHerdIncidentsNight(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
   if (clock.phase !== 'night') return state;
-  let changed = false;
-  const livestock = state.livestock.map((herd) => {
+  const seeded = seedHerdIncidentsFromEvents(state, clock);
+  let changed = seeded !== state;
+  const livestock = seeded.livestock.map((herd) => {
     const incident = herd.incident;
     if (incident === undefined) return herd;
-    const tick = applyHerdIncidentTick(
-      incident.severityPoints,
-      incident.history,
-    );
+    const tick = consumeHerdIncidentTick({
+      ...(incident.kind === 'fire'
+        ? { fireDamage: incident.severityPoints }
+        : { spillContamination: incident.severityPoints }),
+      history: incident.history,
+    });
     changed = true;
     const healthPct = Math.max(
       0,
@@ -1088,11 +1222,6 @@ export function advanceHerdIncidentsNight(
       0,
       Math.round(((herd.feedReserveKg ?? 0) - tick.feedLossKg) * 100) / 100,
     );
-    if (tick.residualSeverity <= 0) {
-      const { incident: _dropped, ...rest } = herd;
-      void _dropped;
-      return { ...rest, healthPct, conditionScore, feedReserveKg };
-    }
     return {
       ...herd,
       healthPct,
@@ -1100,13 +1229,19 @@ export function advanceHerdIncidentsNight(
       feedReserveKg,
       incident: {
         ...incident,
-        severityPoints: tick.residualSeverity,
+        severityPoints: Math.max(
+          0,
+          Math.min(
+            HERD_INCIDENT_MAX_SEVERITY,
+            Math.round(incident.severityPoints * 100) / 100,
+          ),
+        ),
         history: tick.history,
       },
     };
   });
   if (!changed) return state;
-  let next: FarmState = { ...state, livestock };
+  let next: FarmState = { ...seeded, livestock };
   // Guardian-dog bite liability: a handled guardian incident that settles
   // tonight posts one bounded liability via the helper. Read-only
   // `get_owner_status` never posts; this Night settlement path does, once.
@@ -1116,7 +1251,8 @@ export function advanceHerdIncidentsNight(
     const settled = next.livestock.find(
       (candidate) => candidate.id === herd.id,
     );
-    if (settled === undefined || settled.incident !== undefined) continue;
+    if (settled === undefined || settled.incident === undefined) continue;
+    if (herd.incident.history.length !== 1) continue;
     if (!guardianHandledFresh(herd, clock)) continue;
     const stamp = `NOTICE-GUARDIAN-LIABILITY-${herd.id}-${clock.yearIndex}-${clock.day}`;
     if (next.notices.some((notice) => notice.id === stamp)) continue;
